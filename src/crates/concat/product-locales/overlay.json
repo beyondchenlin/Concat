@@ -1,5 +1,4 @@
 {
-  "schema": 1,
   "locales": {
     "ar": {
       "added": {
@@ -642,6 +641,10 @@
         "settings.scaleHint": {
           "from": "ارسم الواجهة بحجم أكبر من مقياس الشاشة نفسه. صُمّم معظم Concat على حاسوب محمول صغير، ويبدو صغيرًا على الشاشات الكبيرة.",
           "to": "ارسم الواجهة بحجم أكبر من مقياس الشاشة نفسه. صُمّم معظم BK CUT على حاسوب محمول صغير، ويبدو صغيرًا على الشاشات الكبيرة."
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "يقدّم واجهة Concat البرمجية ما دامت النافذة مفتوحة، فيستطيع برنامج نصي أو برنامج آخر إنشاء مشاريعه الخاصة وتحريرها وتصديرها. أي شيء يتصل يستطيع قراءة الملفات وكتابتها كما تستطيع أنت.",
+          "to": "يقدّم واجهة BK CUT البرمجية ما دامت النافذة مفتوحة، فيستطيع برنامج نصي أو برنامج آخر إنشاء مشاريعه الخاصة وتحريرها وتصديرها. أي شيء يتصل يستطيع قراءة الملفات وكتابتها كما تستطيع أنت."
         },
         "settings.upToDate": {
           "from": "Concat {0} هو أحدث إصدار.",
@@ -1410,6 +1413,10 @@
           "from": "İnterfeysi ekranın öz miqyasından daha böyük çəkir. Concat-ın böyük hissəsi kiçik noutbukda hazırlanıb və böyük ekranda xırda görünür.",
           "to": "İnterfeysi ekranın öz miqyasından daha böyük çəkir. BK CUT-ın böyük hissəsi kiçik noutbukda hazırlanıb və böyük ekranda xırda görünür."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Pəncərə açıq olduğu müddətdə Concat API-ni xidmət edir ki, skript və ya başqa proqram öz layihələrini yarada, redaktə edə və ixrac edə bilsin. Qoşulan hər şey sizin kimi faylları oxuya və yaza bilər.",
+          "to": "Pəncərə açıq olduğu müddətdə BK CUT API-ni xidmət edir ki, skript və ya başqa proqram öz layihələrini yarada, redaktə edə və ixrac edə bilsin. Qoşulan hər şey sizin kimi faylları oxuya və yaza bilər."
+        },
         "settings.upToDate": {
           "from": "Concat {0} ən son buraxılışdır.",
           "to": "BK CUT {0} ən son buraxılışdır."
@@ -2172,6 +2179,10 @@
         "settings.scaleHint": {
           "from": "ইন্টারফেস ডিসপ্লের নিজস্ব স্কেলের চেয়ে বড় করে আঁকে। Concat-এর বেশিরভাগ একটি ছোট ল্যাপটপে তৈরি, তাই বড় স্ক্রিনে ছোট দেখায়।",
           "to": "ইন্টারফেস ডিসপ্লের নিজস্ব স্কেলের চেয়ে বড় করে আঁকে। BK CUT-এর বেশিরভাগ একটি ছোট ল্যাপটপে তৈরি, তাই বড় স্ক্রিনে ছোট দেখায়।"
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "উইন্ডো খোলা থাকলে Concat API চালু রাখে, যাতে কোনো স্ক্রিপ্ট বা অন্য প্রোগ্রাম নিজের প্রজেক্ট তৈরি, এডিট ও এক্সপোর্ট করতে পারে। যা-ই সংযুক্ত হোক, আপনার মতো ফাইল পড়তে ও লিখতে পারে।",
+          "to": "উইন্ডো খোলা থাকলে BK CUT API চালু রাখে, যাতে কোনো স্ক্রিপ্ট বা অন্য প্রোগ্রাম নিজের প্রজেক্ট তৈরি, এডিট ও এক্সপোর্ট করতে পারে। যা-ই সংযুক্ত হোক, আপনার মতো ফাইল পড়তে ও লিখতে পারে।"
         },
         "settings.upToDate": {
           "from": "Concat {0}-ই সর্বশেষ রিলিজ।",
@@ -2984,6 +2995,10 @@
           "from": "Zeichnet die Oberfläche größer als die Skalierung des Displays selbst. Das meiste von Concat entstand auf einem kleinen Laptop und wirkt auf einem großen Bildschirm klein.",
           "to": "Zeichnet die Oberfläche größer als die Skalierung des Displays selbst. Das meiste von BK CUT entstand auf einem kleinen Laptop und wirkt auf einem großen Bildschirm klein."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Stellt die Concat-API bereit, solange das Fenster offen ist, damit ein Skript oder ein anderes Programm eigene Projekte anlegen, bearbeiten und exportieren kann. Was sich verbindet, kann Dateien lesen und schreiben wie du.",
+          "to": "Stellt die BK CUT-API bereit, solange das Fenster offen ist, damit ein Skript oder ein anderes Programm eigene Projekte anlegen, bearbeiten und exportieren kann. Was sich verbindet, kann Dateien lesen und schreiben wie du."
+        },
         "settings.sky": {
           "from": "Sky",
           "to": "Himmelblau"
@@ -3767,6 +3782,10 @@
           "from": "Draw the interface larger than the display's own scale. Most of Concat was built on a small laptop, and reads small on a large screen.",
           "to": "Draw the interface larger than the display's own scale. Most of BK CUT was built on a small laptop, and reads small on a large screen."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Serves the Concat API while the window is open, so a script or another program can create, edit and export projects of its own. Anything that connects can read and write files as you can.",
+          "to": "Serves the BK CUT API while the window is open, so a script or another program can create, edit and export projects of its own. Anything that connects can read and write files as you can."
+        },
         "settings.upToDate": {
           "from": "Concat {0} is the latest release.",
           "to": "BK CUT {0} is the latest release."
@@ -4489,6 +4508,10 @@
         "settings.scaleHint": {
           "from": "Dibuja la interfaz más grande que la escala propia de la pantalla. Gran parte de Concat se creó en un portátil pequeño y se ve pequeña en una pantalla grande.",
           "to": "Dibuja la interfaz más grande que la escala propia de la pantalla. Gran parte de BK CUT se creó en un portátil pequeño y se ve pequeña en una pantalla grande."
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "Sirve la API de Concat mientras la ventana está abierta, para que un script u otro programa cree, edite y exporte sus propios proyectos. Todo lo que se conecte puede leer y escribir archivos igual que tú.",
+          "to": "Sirve la API de BK CUT mientras la ventana está abierta, para que un script u otro programa cree, edite y exporte sus propios proyectos. Todo lo que se conecte puede leer y escribir archivos igual que tú."
         },
         "settings.upToDate": {
           "from": "Concat {0} es la última versión.",
@@ -5220,6 +5243,10 @@
         "settings.scaleHint": {
           "from": "رابط را بزرگ‌تر از مقیاس خود نمایشگر رسم می‌کند. بیشتر Concat روی یک لپ‌تاپ کوچک ساخته شده و روی صفحه‌ی بزرگ کوچک به نظر می‌رسد.",
           "to": "رابط را بزرگ‌تر از مقیاس خود نمایشگر رسم می‌کند. بیشتر BK CUT روی یک لپ‌تاپ کوچک ساخته شده و روی صفحه‌ی بزرگ کوچک به نظر می‌رسد."
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "تا وقتی پنجره باز است، Concat API را ارائه می‌کند تا Script یا برنامه دیگری بتواند پروژه‌ها خودش را ایجاد، ویرایش و خروجی گرفتن کند. هر چیزی که متصل شود می‌تواند مانند شما فایل‌ها را خواندن و نوشتن کند.",
+          "to": "تا وقتی پنجره باز است، BK CUT API را ارائه می‌کند تا Script یا برنامه دیگری بتواند پروژه‌ها خودش را ایجاد، ویرایش و خروجی گرفتن کند. هر چیزی که متصل شود می‌تواند مانند شما فایل‌ها را خواندن و نوشتن کند."
         },
         "settings.upToDate": {
           "from": "Concat {0} آخرین نسخه است.",
@@ -6056,6 +6083,10 @@
           "from": "Affiche l'interface plus grande que l'échelle propre à l'écran. Concat a surtout été conçu sur un petit portable et paraît petit sur un grand écran.",
           "to": "Affiche l'interface plus grande que l'échelle propre à l'écran. BK CUT a surtout été conçu sur un petit portable et paraît petit sur un grand écran."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Sert l'API Concat tant que la fenêtre est ouverte, pour qu'un script ou un autre programme crée, modifie et exporte ses propres projets. Tout ce qui se connecte peut lire et écrire des fichiers comme vous.",
+          "to": "Sert l'API BK CUT tant que la fenêtre est ouverte, pour qu'un script ou un autre programme crée, modifie et exporte ses propres projets. Tout ce qui se connecte peut lire et écrire des fichiers comme vous."
+        },
         "settings.sky": {
           "from": "Sky",
           "to": "Bleu ciel"
@@ -6847,6 +6878,10 @@
           "from": "ציירו את הממשק גדול יותר מקנה המידה של המסך עצמו. את רוב Concat בנינו על מחשב נייד קטן, והוא נראה קטן על מסך גדול.",
           "to": "ציירו את הממשק גדול יותר מקנה המידה של המסך עצמו. את רוב BK CUT בנינו על מחשב נייד קטן, והוא נראה קטן על מסך גדול."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "מגיש את ה-API של Concat כל עוד החלון פתוח, כך שסקריפט או תוכנה אחרת יכולים ליצור, לערוך ולייצא פרויקטים משלהם. כל מה שמתחבר יכול לקרוא ולכתוב קבצים כמוך.",
+          "to": "מגיש את ה-API של BK CUT כל עוד החלון פתוח, כך שסקריפט או תוכנה אחרת יכולים ליצור, לערוך ולייצא פרויקטים משלהם. כל מה שמתחבר יכול לקרוא ולכתוב קבצים כמוך."
+        },
         "settings.upToDate": {
           "from": "Concat {0} היא הגרסה האחרונה.",
           "to": "BK CUT {0} היא הגרסה האחרונה."
@@ -7601,6 +7636,10 @@
         "settings.scaleHint": {
           "from": "इंटरफ़ेस को डिस्प्ले के अपने स्केल से बड़ा बनाएँ। Concat का ज़्यादातर हिस्सा एक छोटे लैपटॉप पर बना है, और बड़ी स्क्रीन पर छोटा दिखता है।",
           "to": "इंटरफ़ेस को डिस्प्ले के अपने स्केल से बड़ा बनाएँ। BK CUT का ज़्यादातर हिस्सा एक छोटे लैपटॉप पर बना है, और बड़ी स्क्रीन पर छोटा दिखता है।"
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "विंडो खुली रहने तक Concat API उपलब्ध कराता है, ताकि कोई स्क्रिप्ट या दूसरा प्रोग्राम अपने प्रोजेक्ट बना, संपादित और एक्सपोर्ट कर सके। जो भी जुड़ता है, वह आपकी तरह फ़ाइलें पढ़ और लिख सकता है।",
+          "to": "विंडो खुली रहने तक BK CUT API उपलब्ध कराता है, ताकि कोई स्क्रिप्ट या दूसरा प्रोग्राम अपने प्रोजेक्ट बना, संपादित और एक्सपोर्ट कर सके। जो भी जुड़ता है, वह आपकी तरह फ़ाइलें पढ़ और लिख सकता है।"
         },
         "settings.upToDate": {
           "from": "Concat {0} नवीनतम रिलीज़ है।",
@@ -8381,6 +8420,10 @@
           "from": "Crta sučelje veće od vlastitog mjerila zaslona. Većina Concata nastala je na malom prijenosniku i na velikom zaslonu djeluje sitno.",
           "to": "Crta sučelje veće od vlastitog mjerila zaslona. Većina BK CUTa nastala je na malom prijenosniku i na velikom zaslonu djeluje sitno."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Poslužuje Concat API dok je prozor otvoren, pa skripta ili drugi program može stvarati, uređivati i izvoziti vlastite projekte. Sve što se poveže može čitati i pisati datoteke kao i vi.",
+          "to": "Poslužuje BK CUT API dok je prozor otvoren, pa skripta ili drugi program može stvarati, uređivati i izvoziti vlastite projekte. Sve što se poveže može čitati i pisati datoteke kao i vi."
+        },
         "settings.upToDate": {
           "from": "Concat {0} je najnovije izdanje.",
           "to": "BK CUT {0} je najnovije izdanje."
@@ -9155,6 +9198,10 @@
         "settings.scaleHint": {
           "from": "Gambar antarmuka lebih besar dari skala layar itu sendiri. Sebagian besar Concat dibuat di laptop kecil, dan tampak kecil di layar besar.",
           "to": "Gambar antarmuka lebih besar dari skala layar itu sendiri. Sebagian besar BK CUT dibuat di laptop kecil, dan tampak kecil di layar besar."
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "Menyediakan API Concat selama jendela terbuka, sehingga skrip atau program lain dapat membuat, mengedit, dan mengekspor proyeknya sendiri. Apa pun yang terhubung dapat membaca dan menulis file seperti Anda.",
+          "to": "Menyediakan API BK CUT selama jendela terbuka, sehingga skrip atau program lain dapat membuat, mengedit, dan mengekspor proyeknya sendiri. Apa pun yang terhubung dapat membaca dan menulis file seperti Anda."
         },
         "settings.upToDate": {
           "from": "Concat {0} adalah rilis terbaru.",
@@ -10007,6 +10054,10 @@
           "from": "Disegna l'interfaccia più grande della scala propria dello schermo. Gran parte di Concat è nata su un piccolo portatile e su uno schermo grande risulta piccola.",
           "to": "Disegna l'interfaccia più grande della scala propria dello schermo. Gran parte di BK CUT è nata su un piccolo portatile e su uno schermo grande risulta piccola."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Serve l'API di Concat finché la finestra è aperta, così uno script o un altro programma può creare, modificare ed esportare progetti propri. Tutto ciò che si connette può leggere e scrivere file come te.",
+          "to": "Serve l'API di BK CUT finché la finestra è aperta, così uno script o un altro programma può creare, modificare ed esportare progetti propri. Tutto ciò che si connette può leggere e scrivere file come te."
+        },
         "settings.sky": {
           "from": "Sky",
           "to": "Azzurro cielo"
@@ -10789,6 +10840,10 @@
         "settings.scaleHint": {
           "from": "インターフェースをディスプレイ本来のスケールより大きく描画します。Concat の大半は小さなノートパソコンで作られており、大きな画面では小さく見えます。",
           "to": "インターフェースをディスプレイ本来のスケールより大きく描画します。BK CUT の大半は小さなノートパソコンで作られており、大きな画面では小さく見えます。"
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "ウィンドウが開いている間 Concat API を提供し、スクリプトや他のプログラムが自分のプロジェクトを作成・編集・書き出しできるようにします。接続したものはあなたと同じようにファイルを読み書きできます。",
+          "to": "ウィンドウが開いている間 BK CUT API を提供し、スクリプトや他のプログラムが自分のプロジェクトを作成・編集・書き出しできるようにします。接続したものはあなたと同じようにファイルを読み書きできます。"
         },
         "settings.upToDate": {
           "from": "Concat {0} が最新のリリースです。",
@@ -11601,6 +11656,10 @@
           "from": "인터페이스를 디스플레이 자체 배율보다 크게 그립니다. Concat의 대부분은 작은 노트북에서 만들어져 큰 화면에서는 작게 보입니다.",
           "to": "인터페이스를 디스플레이 자체 배율보다 크게 그립니다. BK CUT의 대부분은 작은 노트북에서 만들어져 큰 화면에서는 작게 보입니다."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "창이 열려 있는 동안 Concat API를 제공하여 스크립트나 다른 프로그램이 자체 프로젝트를 만들고, 편집하고, 내보낼 수 있게 합니다. 연결한 것은 무엇이든 사용자와 똑같이 파일을 읽고 쓸 수 있습니다.",
+          "to": "창이 열려 있는 동안 BK CUT API를 제공하여 스크립트나 다른 프로그램이 자체 프로젝트를 만들고, 편집하고, 내보낼 수 있게 합니다. 연결한 것은 무엇이든 사용자와 똑같이 파일을 읽고 쓸 수 있습니다."
+        },
         "settings.sky": {
           "from": "Sky",
           "to": "하늘색"
@@ -12392,6 +12451,10 @@
           "from": "Teken de interface groter dan de eigen schaal van het scherm. Het grootste deel van Concat is gebouwd op een kleine laptop en oogt klein op een groot scherm.",
           "to": "Teken de interface groter dan de eigen schaal van het scherm. Het grootste deel van BK CUT is gebouwd op een kleine laptop en oogt klein op een groot scherm."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Biedt de Concat-API aan zolang het venster open is, zodat een script of ander programma eigen projecten kan maken, bewerken en exporteren. Alles wat verbinding maakt, kan bestanden lezen en schrijven zoals jij.",
+          "to": "Biedt de BK CUT-API aan zolang het venster open is, zodat een script of ander programma eigen projecten kan maken, bewerken en exporteren. Alles wat verbinding maakt, kan bestanden lezen en schrijven zoals jij."
+        },
         "settings.upToDate": {
           "from": "Concat {0} is de nieuwste release.",
           "to": "BK CUT {0} is de nieuwste release."
@@ -13159,6 +13222,10 @@
           "from": "Rysuj interfejs większy niż skala samego wyświetlacza. Większość Concat powstała na małym laptopie i na dużym ekranie wygląda drobno.",
           "to": "Rysuj interfejs większy niż skala samego wyświetlacza. Większość BK CUT powstała na małym laptopie i na dużym ekranie wygląda drobno."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Udostępnia API Concat, gdy okno jest otwarte, aby skrypt lub inny program mógł tworzyć, edytować i eksportować własne projekty. Wszystko, co się połączy, może odczytywać i zapisywać pliki tak jak Ty.",
+          "to": "Udostępnia API BK CUT, gdy okno jest otwarte, aby skrypt lub inny program mógł tworzyć, edytować i eksportować własne projekty. Wszystko, co się połączy, może odczytywać i zapisywać pliki tak jak Ty."
+        },
         "settings.upToDate": {
           "from": "Concat {0} to najnowsze wydanie.",
           "to": "BK CUT {0} to najnowsze wydanie."
@@ -13921,6 +13988,10 @@
         "settings.scaleHint": {
           "from": "Desenha a interface maior que a escala do próprio monitor. Boa parte do Concat foi feita em um notebook pequeno e parece pequena em uma tela grande.",
           "to": "Desenha a interface maior que a escala do próprio monitor. Boa parte do BK CUT foi feita em um notebook pequeno e parece pequena em uma tela grande."
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "Serve a API do Concat enquanto a janela estiver aberta, para que um script ou outro programa crie, edite e exporte projetos próprios. Tudo que se conectar pode ler e gravar arquivos como você.",
+          "to": "Serve a API do BK CUT enquanto a janela estiver aberta, para que um script ou outro programa crie, edite e exporte projetos próprios. Tudo que se conectar pode ler e gravar arquivos como você."
         },
         "settings.upToDate": {
           "from": "O Concat {0} é a versão mais recente.",
@@ -14685,6 +14756,10 @@
           "from": "Рисует интерфейс крупнее, чем собственный масштаб дисплея. Большая часть Concat создавалась на небольшом ноутбуке и на большом экране выглядит мелко.",
           "to": "Рисует интерфейс крупнее, чем собственный масштаб дисплея. Большая часть BK CUT создавалась на небольшом ноутбуке и на большом экране выглядит мелко."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Раздаёт API Concat, пока окно открыто, чтобы скрипт или другая программа могли создавать, редактировать и экспортировать свои проекты. Всё, что подключится, сможет читать и записывать файлы так же, как вы.",
+          "to": "Раздаёт API BK CUT, пока окно открыто, чтобы скрипт или другая программа могли создавать, редактировать и экспортировать свои проекты. Всё, что подключится, сможет читать и записывать файлы так же, как вы."
+        },
         "settings.upToDate": {
           "from": "Concat {0} — последний выпуск.",
           "to": "BK CUT {0} — последний выпуск."
@@ -15439,6 +15514,10 @@
         "settings.scaleHint": {
           "from": "วาดอินเทอร์เฟซให้ใหญ่กว่าสเกลของจอแสดงผล Concat ส่วนใหญ่สร้างบนแล็ปท็อปเครื่องเล็ก จึงดูเล็กบนจอใหญ่",
           "to": "วาดอินเทอร์เฟซให้ใหญ่กว่าสเกลของจอแสดงผล BK CUT ส่วนใหญ่สร้างบนแล็ปท็อปเครื่องเล็ก จึงดูเล็กบนจอใหญ่"
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "เปิดให้บริการ Concat API ขณะที่หน้าต่างเปิดอยู่ เพื่อให้สคริปต์หรือโปรแกรมอื่นสร้าง แก้ไข และส่งออกโปรเจกต์ของตัวเองได้ ทุกอย่างที่เชื่อมต่อจะอ่านและเขียนไฟล์ได้เหมือนคุณ",
+          "to": "เปิดให้บริการ BK CUT API ขณะที่หน้าต่างเปิดอยู่ เพื่อให้สคริปต์หรือโปรแกรมอื่นสร้าง แก้ไข และส่งออกโปรเจกต์ของตัวเองได้ ทุกอย่างที่เชื่อมต่อจะอ่านและเขียนไฟล์ได้เหมือนคุณ"
         },
         "settings.upToDate": {
           "from": "Concat {0} เป็นรุ่นล่าสุดแล้ว",
@@ -16263,6 +16342,10 @@
           "from": "Arayüzü ekranın kendi ölçeğinden daha büyük çizer. Concat'in büyük kısmı küçük bir dizüstü bilgisayarda geliştirildi ve büyük ekranda küçük görünür.",
           "to": "Arayüzü ekranın kendi ölçeğinden daha büyük çizer. BK CUT'in büyük kısmı küçük bir dizüstü bilgisayarda geliştirildi ve büyük ekranda küçük görünür."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Pencere açıkken Concat API'sini sunar; böylece bir betik ya da başka bir program kendi projelerini oluşturabilir, düzenleyebilir ve dışa aktarabilir. Bağlanan her şey sizin gibi dosya okuyup yazabilir.",
+          "to": "Pencere açıkken BK CUT API'sini sunar; böylece bir betik ya da başka bir program kendi projelerini oluşturabilir, düzenleyebilir ve dışa aktarabilir. Bağlanan her şey sizin gibi dosya okuyup yazabilir."
+        },
         "settings.sky": {
           "from": "Sky",
           "to": "Gök mavisi"
@@ -17046,6 +17129,10 @@
           "from": "Малювати інтерфейс більшим за власний масштаб дисплея. Більшу частину Concat створено на невеликому ноутбуці, тож на великому екрані вона здається дрібною.",
           "to": "Малювати інтерфейс більшим за власний масштаб дисплея. Більшу частину BK CUT створено на невеликому ноутбуці, тож на великому екрані вона здається дрібною."
         },
+        "settings.servesConcatApiWhile": {
+          "from": "Надає Concat API, поки вікно відкрите, щоб сценарій чи інша програма могли створювати, редагувати й експортувати власні проєкти. Усе, що підключається, може читати й записувати файли так само, як ви.",
+          "to": "Надає BK CUT API, поки вікно відкрите, щоб сценарій чи інша програма могли створювати, редагувати й експортувати власні проєкти. Усе, що підключається, може читати й записувати файли так само, як ви."
+        },
         "settings.upToDate": {
           "from": "Concat {0} — найновіший випуск.",
           "to": "BK CUT {0} — найновіший випуск."
@@ -17800,6 +17887,10 @@
         "settings.scaleHint": {
           "from": "انٹرفیس کو ڈسپلے کے اپنے اسکیل سے بڑا دکھائیں۔ Concat کا زیادہ تر حصہ ایک چھوٹے لیپ ٹاپ پر بنا تھا، اور بڑی اسکرین پر چھوٹا لگتا ہے۔",
           "to": "انٹرفیس کو ڈسپلے کے اپنے اسکیل سے بڑا دکھائیں۔ BK CUT کا زیادہ تر حصہ ایک چھوٹے لیپ ٹاپ پر بنا تھا، اور بڑی اسکرین پر چھوٹا لگتا ہے۔"
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "جب تک ونڈو کھلی ہے Concat API فراہم کرتا ہے، تاکہ کوئی اسکرپٹ یا دوسرا پروگرام اپنے پروجیکٹ بنا، ترمیم اور ایکسپورٹ کر سکے۔ جو بھی منسلک ہو وہ آپ کی طرح فائلیں پڑھ اور لکھ سکتا ہے۔",
+          "to": "جب تک ونڈو کھلی ہے BK CUT API فراہم کرتا ہے، تاکہ کوئی اسکرپٹ یا دوسرا پروگرام اپنے پروجیکٹ بنا، ترمیم اور ایکسپورٹ کر سکے۔ جو بھی منسلک ہو وہ آپ کی طرح فائلیں پڑھ اور لکھ سکتا ہے۔"
         },
         "settings.upToDate": {
           "from": "Concat {0} تازہ ترین ورژن ہے۔",
@@ -18567,6 +18658,10 @@
         "settings.scaleHint": {
           "from": "Vẽ giao diện lớn hơn tỷ lệ riêng của màn hình. Phần lớn Concat được làm trên một chiếc laptop nhỏ nên trông nhỏ trên màn hình lớn.",
           "to": "Vẽ giao diện lớn hơn tỷ lệ riêng của màn hình. Phần lớn BK CUT được làm trên một chiếc laptop nhỏ nên trông nhỏ trên màn hình lớn."
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "Cung cấp API của Concat khi cửa sổ đang mở, để một tập lệnh hoặc chương trình khác có thể tự tạo, sửa và xuất dự án. Bất cứ thứ gì kết nối đều có thể đọc và ghi tệp như bạn.",
+          "to": "Cung cấp API của BK CUT khi cửa sổ đang mở, để một tập lệnh hoặc chương trình khác có thể tự tạo, sửa và xuất dự án. Bất cứ thứ gì kết nối đều có thể đọc và ghi tệp như bạn."
         },
         "settings.token": {
           "from": "Token",
@@ -19355,6 +19450,10 @@
           "from": "把界面绘制得比显示器自身的缩放更大。Concat 的大部分是在小笔记本上做的，在大屏幕上显得偏小。",
           "to": "把界面绘制得比显示器自身的缩放更大。BK CUT 的大部分是在小笔记本上做的，在大屏幕上显得偏小。"
         },
+        "settings.servesConcatApiWhile": {
+          "from": "窗口打开期间提供 Concat API，让脚本或其他程序可以自行创建、编辑和导出项目。任何连接进来的程序都能像你一样读写文件。",
+          "to": "窗口打开期间提供 BK CUT API，让脚本或其他程序可以自行创建、编辑和导出项目。任何连接进来的程序都能像你一样读写文件。"
+        },
         "settings.upToDate": {
           "from": "Concat {0} 已是最新版本。",
           "to": "BK CUT {0} 已是最新版本。"
@@ -20078,6 +20177,10 @@
           "from": "將介面繪製得比螢幕本身的縮放更大。Concat 大部分是在小筆電上製作的，在大螢幕上顯得偏小。",
           "to": "將介面繪製得比螢幕本身的縮放更大。BK CUT 大部分是在小筆電上製作的，在大螢幕上顯得偏小。"
         },
+        "settings.servesConcatApiWhile": {
+          "from": "視窗開啟期間提供 Concat API，讓指令碼或其他程式可以自行建立、編輯和匯出專案。任何連線進來的程式都能像你一樣讀寫檔案。",
+          "to": "視窗開啟期間提供 BK CUT API，讓指令碼或其他程式可以自行建立、編輯和匯出專案。任何連線進來的程式都能像你一樣讀寫檔案。"
+        },
         "settings.upToDate": {
           "from": "Concat {0} 已是最新版本。",
           "to": "BK CUT {0} 已是最新版本。"
@@ -20232,5 +20335,6 @@
     "studio.unreadKept",
     "voiceover.permission",
     "voiceover.silent"
-  ]
+  ],
+  "schema": 1
 }
