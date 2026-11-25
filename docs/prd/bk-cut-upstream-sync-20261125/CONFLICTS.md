@@ -88,3 +88,77 @@ G0按执行单第6.1节获取目标、验证祖先、保存全树差异及初次
 | 待G0/G2实际填入 | 未取得目标对象 | 未核验 | 待源码对照 | 待关联 | 未执行 | 未执行 |
 
 状态区分未核验、未执行、通过、失败、阻塞、不适用和继承证据（未当次重跑）。实际数量、逐项结果及原始预演日志须可追溯。G2持久启用并显式记录rerere解法、禁自动暂存，逐项人工复核；任何重叠/无冲突都不代表业务通过。G3合入只建立受控中间基线，禁止发行/自动更新；G3I身份/数据和G4安卓独立验收合入，最终发布按完整门禁。此次仅修订及提交文档，不执行拉取、预演、合并或测试。
+
+## 8. G0首次真实合并预演（2026-11-25）
+
+冻结自有提交：`3506d9de30734e663340c67f50c96fdc61fbcf8e`；固定上游：`c0a87a239677deded9bdc2147c3b15c4c8751d0e`；共同祖先：`995b205492f2da908cc8aa8c83812008b10ae22f`。
+
+本次真实执行 git merge-tree --write-tree --name-only，退出1（存在冲突）；实际61个冲突路径，非原47候选估算。前置收敛后G2必须重跑。本表是G0初次预演结果，不代表已解决或通过。
+
+原始证据：D:\BK-CAT-sync-evidence-20261125\G0\final-stats，含完整差异、数值、改名/删除/二进制、冲突原始输出及JSON台账。
+
+| 实际路径 | 冲突类别 | 责任岗 / 对应验收 | 处置及复核 |
+| --- | --- | --- | --- |
+| `.github/workflows/ci.yml` | 内容 | 集成/发布 / T18/T20/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `.github/workflows/mobile.yml` | 内容 | 集成/发布 / T18/T20/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-hdpi/bk_cut_launcher.png` | 目录改名/新增资源 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-hdpi/bk_cut_launcher_foreground.png` | 目录改名/新增资源 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-hdpi/ic_launcher.png` | 改名/删除 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-mdpi/bk_cut_launcher.png` | 目录改名/新增资源 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-mdpi/bk_cut_launcher_foreground.png` | 目录改名/新增资源 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-mdpi/ic_launcher.png` | 改名/删除 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-xhdpi/bk_cut_launcher.png` | 目录改名/新增资源 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-xhdpi/bk_cut_launcher_foreground.png` | 目录改名/新增资源 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-xhdpi/ic_launcher.png` | 改名/删除 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-xxhdpi/bk_cut_launcher.png` | 目录改名/新增资源 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-xxhdpi/bk_cut_launcher_foreground.png` | 目录改名/新增资源 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-xxhdpi/ic_launcher.png` | 改名/删除 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-xxxhdpi/bk_cut_launcher.png` | 目录改名/新增资源 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-xxxhdpi/bk_cut_launcher_foreground.png` | 目录改名/新增资源 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `android-native/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png` | 改名/删除 | 安卓/发布 / T14a1/T19a/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `src/Cargo.lock` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat-android/Cargo.toml` | 修改/删除 | 安卓/共享 / T14a1/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat-android/build.rs` | 修改/删除 | 安卓/共享 / T14a1/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat-android/java/ConcatFiles.java` | 修改/删除 | 安卓/共享 / T14a1/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat-android/src/lib.rs` | 修改/删除 | 安卓/共享 / T14a1/T29 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat-api/src/lib.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat-host/src/models.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat-host/src/updates.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat-mcp/src/schema.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/ar.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/az.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/bn.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/de.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/en.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/es.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/fa.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/fr.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/he.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/hi.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/hr.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/id.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/it.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/ja.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/ko.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/nl.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/pl.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/pt-BR.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/ru.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/th.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/tr.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/uk.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/ur.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/vi.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/zh-Hans.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/locales/zh-TW.json` | 内容 | 翻译/共享 / T04/T19a | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/src/lib.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/src/panes/export.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/src/panes/mod.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/src/panes/monitor.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/src/panes/settings.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/src/panes/start.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/src/platform.rs` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/ui/app.slint` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+| `src/crates/concat/ui/primitives/select.slint` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
+
+自动合并的路径仍需语义审查。历史候选内容保留，不作为现时冲突关闭证据。
