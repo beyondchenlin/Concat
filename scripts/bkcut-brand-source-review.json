@@ -1,0 +1,4158 @@
+{
+  "schema": 1,
+  "purpose": "Frozen baseline inventory; pending is never a release waiver.",
+  "contexts": [
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "92d0964944dfd877023dbd3e38b32025a3f8545634812b4b474d23f3f02d3d41",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "a4ebe83caa6764ced4ea2530d3dd555d9c9ca71514556f4baa40d046b7ccd4a2",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "f32cf0bf1d89172464b2183674af182ddf4524b24f7681290225fdd5209b3518",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "05402a9da7b5db8cac7e33190b27846632e07cedd8071ca9a16c06eff20c352c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "677bee7e79367d2fc323bb5d039acae13e2c9db55af5a51efe09cb873476df6e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "5d3f0c371eaea4d8b47509e8c3fb49296bb681bd9d6048e8ee00b57e86a366de",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "9d2feb120f50af442a11d68483311450ce5cab9b78a09540e54d2641ebb21b38",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "f27a26d7c9ca2641cb3a322c95222e15cca2d5ba029da82eb36bfdeecc2806f9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "a7e359795b4f82c783cbc50efea8eeccb76eb17ef02540a3352c52065ff0c48c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "ad5e6fd2726ff2d774a4c21662a985e2ad71a0bc904be1dcb62e4adfc1692413",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "72efa79b5b6bf9f932db548e3d7a4e1de39bb922dcac88b1ef3afc856c6a1856",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "0ce4309829cb5889bcb00328006104550ee4f90733d96c3c83921ecfaec59378",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "f79917611f2654f1d4db6262d7f36f48969062b8ce42822e344d22f58911d07e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "2f83fa38d6e5555d58485ae669973783def5ee4de79ce957453d6c6bf7ceb99b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "b6fe8882dd20c0ab5f34c4df37f00f4b18413b39c3074347cc45be14ac1f8e56",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "f0866be83006cb58e4c2da1c2706627802e61edadcd8be1309a32dd1b6a38b27",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "fc7c1658b2a3311944a8642e5d8d085c386e1fc3ef708e0607bd419119d56ca3",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "100c464f662977eade7904384aab20789fb94fe301b2d0eacb7a8c250bae7673",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "49c8e062b4ea9361f9969e056176e0a4716a013799016f177669841b21d1890b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "0b5902ed008787f196a66c4d4a1f6a6c104428a600e65a86c48e47baa6e1790d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "cee26c0bf2f958cc8ff11d0b722d92b0726fd4f63ab3a29adccd0271549bf6d5",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "07d83678a8733b62850af51e120b04c69234b287dbd8ca1391296ba2959b86cd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "22dd90c023ec630cc8459dfdf08a74037fcf5b5ba5c9e7ee105bc4ff878d5761",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "e0041103f9a978d24f21f5638e508b8e0c4c9cc9565b0d3a6a75f1500b294981",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "1e511d247dfbbf4d8fcb3795f0951a695462fe48c842f900533138fc513c2f58",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "a13471c9815fd21e485a5329582b87bd77e9c1c87eb8473a9af76a771b83a719",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "cbd95a1ea2ab1f860d2990fc92d39869b31379b725762d410802b83d53aa006c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "edb52eb0a27188d6e526b5aecb588e118f5491b976f3da120c654982ecf7619a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "90c6e0d5b13ae9e360c4a77ee2d56d3776119d33247ebbc87eadb73ee8d452b7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "68c30869557683eda349c61ae597d5d4bcbeccd7e3004f600b9edf23422cd333",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "f3c3f2522e0fdc9d1cc97c6222d9b4d156bf3130de35e72ccf7686175b2a0d71",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "b73b3361bf1c2c19677a57d69cc14584f9d930174d245212dd0dc60b08c3fb28",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "1a2e0a116c60d7575a21ff2834c680ea7086f717348990496827858e08461485",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "0997841617adcffa697c2b3c742145ed237a8363c34369c4e5cf1724f2bd6ebf",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "84421b74d2d869775e3f2616ce21d3d1a4ca94708d70cd06331497ff439dc511",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "567a1c97e18559c08550818e5d47d1a43e399611e8ce898157be2d8ae7e5105d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "7ca314c16eb49194533ba61481399942b766c46d38f687ff77dd6b4faf815e90",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "48eb41c443ff633c36326e17c5911847cafc83da05546f405ba0cdf9660ff0ac",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "d44e1d19ad8ebab5482e73efc7df437b0b7f5e7def54d34dc8708e9f82d5ef8b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "9853b0f7f5c25332df645bf91ad144b322cf3eba9f49e15face75f028cdabbaa",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "a4758533f0a56fa1d8d48151386c36ff76a4f442608f5829e6caaf5283bb9971",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "2115bca606f84eb61c8fcd61b9c598119c5ceb4d59b0f0152ea6697b9ee75ad7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "bacd2f90fd908c8168716092e5392fc092d6f8bddbae40a3a4da419121d4a830",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "913e1c36916e41283f94986012ee87149f9f7cd0e6dbe44bbcc3c483fba12799",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
+      "contextSha256": "293e11ca3d968f6f9e2bc207d569d08ebf3629a92c04dbe21409e65a319a0147",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "a1491c24ec3fd242e9acd0209f4cf68b2c30c1aff976b02b0e6a48a4b64baf10",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "6573acbb1b0ee45316ef429b5b89e16b7bf7fa6308f46dbaeaaf07a6abdfb20d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "7d686ef8727c16bf5f6e0f2134ee5ed3b08fa8f44a66fa93259aff7ba4be3ec6",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "68f3986ba8f1cec8ce5e26cf1594cbf56601bed4d402e12a6cff67d0b30f6f62",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "d4c71094ced0d2620716c311976b2a654978f17fcb89baefdc30c1724f521a62",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "77f30bc1befff8a6d312689844d168bb48a435cbd77d05be21d7e183afb4473b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "2a698615b8931ae2d8773757a90cb36e5110bce4830255437f902c272ccb3a4f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "f3b07768b05e558b2b96974fc97304a23d444c17c3445e507e30baf205262790",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "1bc7d439d3fedd4aba13b8642fb6f215c1ce876c11c20e0c30d25c58cf94c34d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "b6226ee6c60d875d381052cbce90e80d51d3b40131360d2712c185982d8017b9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "3eb907c696f3f47909685e6a6cb929c608649cde2821ce1e1bf04f1bf57203d7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "ccba64c92b515e48a9e679ff78b9194974ab338ad813310a9d4629a21772a315",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "57cd39d297f28429bb9bdc28238dd808b84ebddd9dfae00b81081211ebf55013",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "fc52b904ec1a9163c7b296e59d6b83ed1ab4e43960872f22692a4e716c692975",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "contextSha256": "630c725d911be25dc1a87789948a4af74bfbf830a37273817d9f9c31ac0383ba",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/mobile.yml",
+      "contextSha256": "16603a1c1f7905cb210c14e6ab950ad2a27ad9518e2cfc9578926b6ab531282d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/mobile.yml",
+      "contextSha256": "1845d68216b740a09e2db4c60318e0ac2cede728ca6d8f3d634b5a1893e1c9c1",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/mobile.yml",
+      "contextSha256": "08831c933633ba7b2944785f0530d54d84da33bd082a9315343034e73804d16e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/mobile.yml",
+      "contextSha256": "6e8c05d8a6625d0bec779c505462a101318ed3f024d6db3b6cbcc958c5b8df45",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/mobile.yml",
+      "contextSha256": "be60ba85c9e0fbb9bc379386d4d42ad624a1fd189367f6a16e744bcff207de41",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/mobile.yml",
+      "contextSha256": "165971eafcbc70ec63169f19045e5d6279b778142ccfa899b7c1a1e3506269f9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/mobile.yml",
+      "contextSha256": "4aecb7f2ced5f4f229a5526bb0850b0b61d953c19e918e64b56ec498d601f556",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/mobile.yml",
+      "contextSha256": "82dcd1b8c5783a924dfc2a447afff6927c79d737b5773718e5b5bf7e40ec570d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/mobile.yml",
+      "contextSha256": "8ee88a95fd717b4550f25ded7a4bdd6071c1c1e669e7eab00065e28ddf4bc117",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/mobile.yml",
+      "contextSha256": "263ea87a065b754f51059d14a6ebfaa54dbf2d7c86f5e0c922e45f70716c5e5b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/models.yml",
+      "contextSha256": "510a5a40527d098e629b68e6375f39d96ff299f18e319281babd66a54ce37724",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/models.yml",
+      "contextSha256": "157f65ed4a5c6c6a16252b1628e9c29fa047291ffcd917e48d936809f46ee433",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/nix.yml",
+      "contextSha256": "16990f8fdded0166d94eb26b9d9ef424afa2882676e1faf4c7920473658c9634",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/nix.yml",
+      "contextSha256": "b5e82de0ce63abba1e5501cdfae35441d8c650a37b206d560c73d32e37f0fd1b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/nix.yml",
+      "contextSha256": "5133e181a717aa0514b659b9f9a34e3e84f8cb015fea18046f1679d9b1f48469",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/script-store.yml",
+      "contextSha256": "13130a5a8131ac725c13ff89652c2590f22034d19e7067ea321a942c54068d4d",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/script-store.yml",
+      "contextSha256": "605d6a0f4cbe01a1a191a46376602534030ca86daf1609b013927e4f66a12b30",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/script-store.yml",
+      "contextSha256": "8a7a180438c5ca3d3664d11b8623dda10ffc42b8b96c9fc46df358cfdeffb08d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/script-store.yml",
+      "contextSha256": "5f43fd77d3a2ada85dcf601772f7aa1393896ff181729301d4c9b6d17bc643a7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/script-store.yml",
+      "contextSha256": "5f1e04c201d715cac9ce177b3c5a84ff5e870c676441cd29d18deb7ed44da10a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/script-store.yml",
+      "contextSha256": "dc109df7fd975333175277d57d3326769dc7763d3ed8408c46a3db7e92540c29",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/terms.yml",
+      "contextSha256": "af82626fa6657aab5a22097944dfa7063321d13a83bedd6561ad08e56ee73878",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/terms.yml",
+      "contextSha256": "633472218663b193efff289a9178a38b3987c5229591157f29de55c772796d21",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/terms.yml",
+      "contextSha256": "5525b9e70f067fece6a332ecc0eb576e7d92381ed5363959837989f596088d19",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/terms.yml",
+      "contextSha256": "8f331ef49e0ef95f6e4e7741846c2b20fac170d52b43fbf64dce6f0330bd0bbc",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": ".github/workflows/terms.yml",
+      "contextSha256": "c7bb432e1d2c57adf39a8124046d36980d09d79b62fb7188e95c50efe78a3f83",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "android-native/app/build.gradle.kts",
+      "contextSha256": "a038c7892f3b034c5c37a305d972e64bbdfaeae9f208a31aa4093f99b1390b53",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/build.gradle.kts",
+      "contextSha256": "dc0205b74bbd8cc97f3b95bddc9bc42be3482fa98500ee6aed43e62db7998bcd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/src/main/AndroidManifest.xml",
+      "contextSha256": "7913c21494e76b4e414cd62c76d739ddecff2c77f4f9244e404865e4949c8887",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/spike/ConcatNative.kt",
+      "contextSha256": "bc5ace6dd0fe8700877ff89266929869af0d4ff16d7ba37697545f2b8bd52715",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/spike/ConcatNative.kt",
+      "contextSha256": "36e39ad55663a2c7105c40cf4d082974e9d119e4c4bc7ac23c4e6793ec844494",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/spike/MainActivity.kt",
+      "contextSha256": "bc5ace6dd0fe8700877ff89266929869af0d4ff16d7ba37697545f2b8bd52715",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/spike/MainActivity.kt",
+      "contextSha256": "4ddc0956a4e66578caef1dbcde8d952aa1a7bf90eceb0dc528fe2e2e73343367",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/spike/MainActivity.kt",
+      "contextSha256": "7e63eecdaee86df925a6cc4c215abed1be591d4da3f15f430e8bb95003562815",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/spike/MainActivity.kt",
+      "contextSha256": "d4eea2c17201c2e67fd49363b57e64bdf021e5d80d9eff4891c3313479c60d45",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/spike/MainActivity.kt",
+      "contextSha256": "19dabaa4a1264d70ba7c26470a7f568037173089ff6d07ebab9759a717c73ace",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/spike/MainActivity.kt",
+      "contextSha256": "3c493ad2148aab451c8995134e50aeca161f8f9ccdfde8f3fbecd9add754bde9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/spike/MainActivity.kt",
+      "contextSha256": "c7130d376b9a6cf37028c3f6a1b1d5d923b160c4fa00425c5e94d167feec7867",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "android-native/settings.gradle.kts",
+      "contextSha256": "7b755c4f24d6d998667271192b2f14483f702540f9e4977a8b7d121c6f60ea24",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "758adc8aeada3c8ddb74c2567bf69076178abbcdf52485dd5c1e4502d05eac34",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "9e3d195f179ea5c23832c5200b6fb2eaf702eb5324d50c6212433650824547b9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "111ad59ed5b7d0632ad10be329586309b96f8c0ec8c4a51f2dbe018a8ea558e2",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "ca6bb3f96eec3fe8ad68dc2fe0a634dcbd4bef8976a2da7bd93a998bbfbe55aa",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "16bf8c5f90fde24438b400bac886fae2d3a48cfa71c86b449249d2abcc6377d6",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "7440f8dc3e2e9c828da50cc300d48e32a5a20d9947c7960b5c1651c1764469da",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "70aef5a01fdcfde2668f388e620e4dc31f0c7eb9f86d0554302944b6ad8ba105",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "e9a9aa5dad1821fd0cd22dd9c6b4f4f206b42c293405f6821fd5bd4f016cc824",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "3ba67009508eeebfa5680f7dac6fec58b2b1f46c0b50806cc9fb5ab9c4d31035",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "a68469c4d541681cb974d8d7b6042157257394a5fbc9e2eaac83a5346462af26",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "a5d2617f8cecffa203b5ffb9476117e6d5987d9d94a8c3153714853534ea718f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "6c0b24fd2e29f2035cf6a674520598a81e6465a7340b6a6f64840cbcb84dd017",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "bfa9aa8ce7a22ab4a03d5d93ef0767f210a7b573afc4e10d407051f0c5a577f8",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "6f3823535080b9ef91a6d2fa6adbc26d0877c9d8e6549842a1188a6c7c33a47b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "74c68181b7b5366816e1d249b4f6a01888f3c31f05739be9ed323807243656f1",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "84b107922617170b3003d10a72b83d387c7dd7fd43726bb2a827be74620dcb53",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "eeceecadc159ef0241301e0c823f80949d516764730c690f607c6ca325c3d6cf",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/brand/bk-cut-assets.json",
+      "contextSha256": "b71383c3385dfd83e7315f87b4350133629b6c1c1ddd8ae2d124d0b1d205563d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "1cf23d2e3f15f7d215da96ce8df58f6147066185a195cf5b04e89ee309e43ef3",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "770898bcd1dfe0419509d1d0bda4cff5c39e722923136adae1dd8d3134139a99",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "7a11a174b39cade361748bc5a4b224085fed089d42b1dd44266c39e4da13f683",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "a2ec627f79509f6bb4da9ed2f3d64152ca33d2ae87ccc5f73b07a219cf24f8b2",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "6420994d6e44bbeb61e3b603d007257363cc5e9d5b25f4414614c73c88b4510a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "25429df1ae3c62f81244cfdde93dc7827b91ce4bb779311140f4635306e70332",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "88ca7806e2982844ce60b9eb27c4fb0fc8b0730290cb5a4091c2d4eda7b380f1",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "fae40a4ff0a37fab65dd0e326cd9581e5104f1b8d08b4442c479731a6308ae78",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "fb4e580f94621aab94390141312c2c08b9fd4f826c0e913d7839a6fb5057bd19",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "e3b918dc490306203af0e275f4e4ed75a44a01fc92ac7c0774a386408ef4bcec",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "9f5bfa56715084c8279c38e291705736a3e08ce61aa777a04cacb071dca804b6",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "43de2f94f5710e650d4a5368617dca335f75a7371888ae568a36dcb7cf4c9999",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "b2b5b3dc78cc4727b2b9a86bc8afa3f47f027039a068fc90c3274291a7b7e8bd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "389a77f7ed76e97c8316d798f2069df0a6c6ab24fc14f51be5489441c57e7b14",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/linux/nfpm.yaml",
+      "contextSha256": "589b0f60144a03d1fda18f4a287e37db4596ec07f90a16d18f9a396e43c71d1f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "8285f86e3c7cebec70762e2e1925db395cebfcb450a8b4f4b07e9720b7b8fc3f",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Accurate upstream contributor attribution; not the product display name.",
+      "phase": "preserve"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "351dc69b68b37c4828b91058d3d7cfa7c0c221686003faf58e588b535f5c274f",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Repository URL, not the display brand.",
+      "phase": "preserve"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "dc743ffb567ca30b4d06b6886c74214ac904f892d97ec8f66ec49c2139d4f0e7",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Support repository URL.",
+      "phase": "preserve"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "3179a090bdcecf14c418ea50d5ece275bf95d6b01ef6a10cd5688dc8ad465a28",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Own repository route; release remains blocked until identity acceptance.",
+      "phase": "preserve"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "1e48e48b65b7d566e7baa2878d19cabd6766369d97dbb77c760df7336cd99a8f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Historical installation directory: verify coexistence, own upgrade and rollback before replacing.",
+      "phase": "G3I"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "98281bb7d715131e4795e764f92b9ab2cacf70a44026f6e298b812565372dbfd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "6361d93e6ad196a24dff1f7fec082ca04d59608c77da229613ff145f4c6a5986",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "d51e7b4cf7f61d0fae7b3b0315ba5e77d2cfa42e167ad2642d4a9970396ac0e7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "b5dcd4e738acd7e3a3e9a46fa6dec044b25126cc371ccb270c2d1699ff9c2642",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "431ada31c508b10e0e47041b26dd3bca6687a6c34671acead5172fbeed744aa2",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "a11fbe4253663873c98b4ce47464d1533ce68c5c9fa2fbe0ec537fd4b5f4aef9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "005f4917ec31e2c0fe88237f6a073d58d0daffdfa3fc26ac09a19c800e9d8068",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "contextSha256": "7ebcebb29a267739da73cf53091ad0703c0988639d927c015038b690ac677be8",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "contextSha256": "24d928781edcb66371a28383df1612c66ffb9c8c5f2702be770e8e4f8267e06a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "contextSha256": "ff49287e7cda5190b885a3fea1543875db0d4fc465943d19b0f2bc119395120a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "contextSha256": "98f2c6faa00f156b6d3a85709324a3127bed2115bf4f598d854763dc643fc14a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "contextSha256": "39e0d7525fdd5f88ddf99fd77bb8b3dd831092ac57510b66bead4faf1bcd1cf7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "contextSha256": "1daa46d6a92b2ee24a710c3833114455dfd92f05148563227df597d473b551dd",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Accurate upstream contributor attribution; not product display name.",
+      "phase": "preserve"
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "contextSha256": "0c0cc2a78eaa6c70ce33601b0347ef2d3b058327fbc15c908e752137a8f99df3",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Repository URL, not display brand.",
+      "phase": "preserve"
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "contextSha256": "4b0da3aedd9cf9545fcec356a8ed98a10ba869e98b2f4959e22d1eec49ad2760",
+      "count": 1,
+      "status": "pending",
+      "reason": "Legacy MSI installation directory: not a release waiver.",
+      "phase": "G3I"
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "contextSha256": "0016816c4bee23b6c588422fb7fa47e193f568dc2519d4f85322b524e793799f",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "contextSha256": "a28e8127dd4b23d5a4284fd3f2d5687b43fcf89fb387f76168607b12134fbcf4",
+      "count": 1,
+      "status": "pending",
+      "reason": "Legacy MSI shortcut registry entry: separate product identity and verify rollback.",
+      "phase": "G3I"
+    },
+    {
+      "path": "src/agent-runtime/src/model-configuration.ts",
+      "contextSha256": "7e6955a668db0ec9f32b19231611b31d0323c069708282e2921a71906af87a64",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/agent-runtime/src/native-adapters.ts",
+      "contextSha256": "49909d0fe0822a9a6a6403c0826314c8e84eaa353500c7d35ba0cb2dd43f3d0b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/agent-runtime/src/native-wire.ts",
+      "contextSha256": "c5a7107c33149bc41e70f55f086de199b6cfa927495c256ae9af89e8bb76f908",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/agent-runtime/src/pi-engine.ts",
+      "contextSha256": "52bfd649b45ade204e293b29633f5a259d4fac2d516c5b102d291149762277a6",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/agent-runtime/src/pi-engine.ts",
+      "contextSha256": "904bdae031711af4b0d4e7ce6cc2ad3dbfbab0ae34c69606f35dae0f644fb589",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/agent-runtime/src/pi-engine.ts",
+      "contextSha256": "3ca417dfb9c8a591266d2a1c2c240f68ca1c5c9b1bc7c6ccd419d8ef981f88f7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/agent-runtime/src/pi-engine.ts",
+      "contextSha256": "46a05011049526d9de8305abf44162b5ffb54ccb3e6ef20c7ac9466e2ea064b7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/agent-runtime/src/pi-engine.ts",
+      "contextSha256": "f4bcd65e0d06a4f2d7cf2863a76ed9758faa247cf89c6c4785ef84149d1c95c2",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/agent-runtime/src/pi-engine.ts",
+      "contextSha256": "91df8301602f651c019dc4b94f8c531226157713906edeb14500ae7858b8ca3e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/agent-runtime/src/presentation.ts",
+      "contextSha256": "29c20a8e97d28a9ddeb8ae1135316ccd62e7fd12dac1220f95746ddc902d93c5",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-agent/src/credentials.rs",
+      "contextSha256": "9a60772afd237bf50177b69e29c4df50fc37c141200cd4e382a7aaf50519cbe2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Historical credential scope digest domain.",
+      "phase": "preserve"
+    },
+    {
+      "path": "src/crates/concat-agent/src/credentials/windows.rs",
+      "contextSha256": "ba7dc8efaf94384ebbb87c7a25e814cd54435a655aa18ad3ba560c66d4eed4db",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Historical exact Windows credential target prefix.",
+      "phase": "preserve"
+    },
+    {
+      "path": "src/crates/concat-agent/src/credentials/windows.rs",
+      "contextSha256": "033baa6788fbedbe73db046b924924bbd06202b93e3b538f98eaf482039749aa",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Historical Windows credential metadata username.",
+      "phase": "preserve"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatCredentialPolicy.java",
+      "contextSha256": "3b47697f845d91cf9cb5756e85ba3b3aa871026ff94273dd365e605d93c8dfa0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatCredentialPolicy.java",
+      "contextSha256": "e2d5fcbc540c5ecd909bebc8b9360d22f971a39ffe45af76f8d80893e92c6f13",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatCredentials.java",
+      "contextSha256": "3b47697f845d91cf9cb5756e85ba3b3aa871026ff94273dd365e605d93c8dfa0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatCredentials.java",
+      "contextSha256": "354dfcdc4dbbc9b557b517a0f035a4ba7bb3a9963c410589b91774e7af89d746",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatRuntime.java",
+      "contextSha256": "3b47697f845d91cf9cb5756e85ba3b3aa871026ff94273dd365e605d93c8dfa0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatRuntime.java",
+      "contextSha256": "1953c4af044f113775287db2ab4f81ed76b7d5c600f4b7253ccaf2000309810b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatRuntime.java",
+      "contextSha256": "5bba6040ce46eb6ddecc85168de9134f3801f2d661f295ed3948c47aaa3e1088",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatRuntime.java",
+      "contextSha256": "3265d8b7f2f96e0e2b5a74702064f033402dbea2ee6c019991f0014245f3d3da",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatRuntime.java",
+      "contextSha256": "7dbf171f0b263d9b83b4743caaea92002ad69a9f7c75f725dccf33c9de0885ec",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatRuntime.java",
+      "contextSha256": "7d039c5113953dffd60c25f4b7717dad7f45e8edc5745a8f595b31417b64b691",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatRuntimePolicy.java",
+      "contextSha256": "3b47697f845d91cf9cb5756e85ba3b3aa871026ff94273dd365e605d93c8dfa0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatRuntimePolicy.java",
+      "contextSha256": "02ea5943b200c18a37955f2e90b26be23b97d367e7595c03c1bab98952121edb",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/ConcatFiles.java",
+      "contextSha256": "3b47697f845d91cf9cb5756e85ba3b3aa871026ff94273dd365e605d93c8dfa0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/ConcatFiles.java",
+      "contextSha256": "456d96a783a88c210fba9eb717524716738a5951abf434fecb7cd169dedb3da5",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/ConcatFiles.java",
+      "contextSha256": "9de40fb9cb585d6224a79ecf596ad22ab32bbb9f086564cf8a5d8fac229b6a01",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/ConcatFiles.java",
+      "contextSha256": "53c940ab7c87cb0677d9ddcad7e905c309a0e95875563477f5e05a72efcdcfdd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/java/ConcatFiles.java",
+      "contextSha256": "eb07719652c5aeb4d1e72a7a8c8c57c7623470825cb45e688ee43689c4333554",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/credentials.rs",
+      "contextSha256": "372aa0173412327967fed1b25137b97fb43dba2aac09192555559386d878f7a0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "8bbc36cdb2171dc888435bca189e99fd9b8b3a45a642ff70775ed60f34212ec3",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "fd3f6680800487f44233b5e4933def1060dcdca63848254549bdbe4017efc9cb",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "97bc3686a579ae8989066b4dfd8af667856d34c7406a9b4c95ba948985c2e9ab",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "92511e261120896a22b8dccde35de8648bc21968cf051ec70da3a976b1e7afad",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "bb9e66f590e3dd816c8a50d09719b7e181afd85e7ac4370af71038d02b556743",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "eca6b4c8913ab783e674445bce3207222ad0cec1a3ce28248558581e82a6fcc6",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "a909f66cf98030616f98f9f34b016fc588755462a08a4788e6b33b4b7c6cf16e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "796ee50aa420646d9ff38a5b5d42958fdea00f509612278179676f2e351a527a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "cd44220d7c60a538653e1d5aafb8d19641cb60433f19b0b24d6f9c577a71cb75",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "c405db19c41dd44d5efb9c3e611e8b5f259b2f58c8ed8c5516a67b89d0cf6925",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "12e2db5896a081fa4ddeba0f17122c8c1f8d3959bf801049b110732217853452",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "9aa8f2d580cdca4527bb4b4f1aabaafb17a8ab99bba080f1d65961e244a89e32",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "90534d423b6c4d3f1257a184403fd3430a4a144a4ac1854460a7b7c4e8411bfa",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "6412a618e9ddb30669e262da930299b69545508eb34a64cfd3632db38e0f0423",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "925f98a107ad846f9c549a48b2b6fa08db655b2c34ef948f94669990d8ce4740",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "b759db4fabde0080c12a4576ec28eab67b838adcae387788285b42680d7ad831",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "709cde68bb8911ada7b8bb8c667664cad317f720c9127c44fcec8159c63b11ad",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "77c886652ee0c937616c20ee210810fd81e2073c1c2a1647d048f78ee57d1106",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "459657d7f66396b2654639993792b04f8641ff4c5061e64270fd2adb8fbf63f1",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "48b28a84344c611127896928ac8e82e3607df72959986f3383a8848aef25b66d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "3b8e0e8052f8f062f46092163266ab730c6534e325ad35541234ceb8ef309737",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "4390d939c7afb32d6f130a7152d1315c5cbaf6f23aeca524407a53b0917cf1f1",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "73af60bf768f69391d3eef1ac8c842d540765f72ea64eab7297f3f6c597431ec",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "c3bd04a6ebdf59383c563243cb75167ce6db1f8ff1082bb801ac660d8e52483a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "db63f0013fac300924730f2818a83ab83b8e9959326ca66993e3bf58c1c79282",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "contextSha256": "8ac6e6fba1269344fed32867193777de3d2a7e28de5188f5cd9f2eb107f60a76",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/runtime.rs",
+      "contextSha256": "9a2cd971ef27286f831ba68c4ec1aeaa9f69658d7528a31bdac55e91bd89e255",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/runtime.rs",
+      "contextSha256": "bb3cc83b354d0537e61c2a7e7922733f8faf03e515d344f6f2043ea534e87c69",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/runtime.rs",
+      "contextSha256": "5e9b3bde0d4d004548bc8d11cce4f824ecb3b92a99f0c66893adf19f3bcd53aa",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/src/runtime.rs",
+      "contextSha256": "de2aa8a34b3bd65aadf1afd7752f2a08b83baefa23f71d83b4a81ad17cb9b801",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatCredentialPolicyTest.java",
+      "contextSha256": "3b47697f845d91cf9cb5756e85ba3b3aa871026ff94273dd365e605d93c8dfa0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatRuntimePolicyTest.java",
+      "contextSha256": "3b47697f845d91cf9cb5756e85ba3b3aa871026ff94273dd365e605d93c8dfa0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatRuntimePolicyTest.java",
+      "contextSha256": "f42e91d3c9cbccd197c3c9ec3e118599d1add291c993e30bd008497413cd03b6",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatRuntimePolicyTest.java",
+      "contextSha256": "487c6ebe7546f964369d232bced0a30e2fafe0e2f6c6fb805e6c8c9dbb0011a3",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatRuntimePolicyTest.java",
+      "contextSha256": "572d01838da8951bf440e4dd086a372e844c32652d8470693d55f1bc4fd8a77a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatRuntimePolicyTest.java",
+      "contextSha256": "b774fd912bc83673f962caa3a470b4fed38c9c703098becde62b4d08237aafb4",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatRuntimePolicyTest.java",
+      "contextSha256": "c6cf936871ac456e40cde65117c6d6140fc84801a61609564ad6baeaeb7bd629",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatRuntimePolicyTest.java",
+      "contextSha256": "3197f4af623f627ea4f30b90aefc81174208dbd643436e620dd60dd06f3db21a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatRuntimePolicyTest.java",
+      "contextSha256": "a1b838855c7beb44b5c108cced97318f8648fe0419e3f9e2f81d2300a9432209",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatRuntimePolicyTest.java",
+      "contextSha256": "8d0a09cae4fe4cf6a35da6280a2f0c5bf1c7d981206e67605e5c50cbd02829f1",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-android/tests/CopyTransferRegression.java",
+      "contextSha256": "3b47697f845d91cf9cb5756e85ba3b3aa871026ff94273dd365e605d93c8dfa0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Review against fixed upstream native Android migration; no release exception.",
+      "phase": "G2/G4"
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "contextSha256": "cd26b93d0d5db386c902a378d038e63dca5c6bed9ec49d0d7ad4350c866faa35",
+      "count": 1,
+      "status": "pending",
+      "reason": "Shared historical data identity: isolate test paths, then implement explicit read-only migration.",
+      "phase": "G3I"
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "contextSha256": "935ecd1adb7175acecf2600a4db82445a5fac9df22fa50931cc6e3b1d58cdc33",
+      "count": 1,
+      "status": "pending",
+      "reason": "Former data identity: compatibility detection only; prove ownership before migration.",
+      "phase": "G3I"
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "contextSha256": "5b25eccfe3bb9ce550d8f2c471976b725c4166ac3a59aa01e10a820d6ed6e13d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "contextSha256": "195b255dabbabe1db764e4127ca33b6924c544ed5dc79b84b1abd6da6da70632",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "contextSha256": "907c7bde7809ef21b2613e79a44eab0dce3351d3dcab8ef5f5a54bf0c895e6b7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "contextSha256": "75e690f3807f1c481cb13ce1fc9881aa0667ac31e3297b9877b49465049aec7e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "contextSha256": "fd2b156b2ec25c5bf6299dc9d64d0d8602b437de3e14e19ae812b1ef170d438e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "contextSha256": "1ed1ecfc563fae0229c2d8920b1081df508367d0741c8510f514d8dc2b077756",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "contextSha256": "63526a728b73ac65b7900b17594c6eaa5f74957ec5d961f4ad04326570962297",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "c4b20c7aad9e10614849ed8838b01851c86b3449de8462020f76417806750e5e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "590db5bebf02f5ce8f6837bf8001f6be9764f5c4d60221041589aa7b9eedf3bc",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "8c5043ba3390df2c197dc8d123bc6d069e3d9ed827d7f441dae8e8b2562ceac7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "1603a0c974cb45e31ab16270f387c9c029d87f1653ab02da9eefb2c5027b4f5c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "7f3202f4a9480d628eb86b16d3992e6935027a88e639e55f3d52c274d2bca4b0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "7f5d71a9f5cec2dab61cb71a32601140ccc8d138ceb37451e76706917e1cbff7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "6bd09def7ee621fcdef4d498bcd7e814f2ef8036d340e6767d9b15b358747025",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "028939ca28d9a1ef691715ae853566aa56319a48536a60540ba751d38c1c85f9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "72c9ff06ef4420fe33d4e28c7103e67d72d6e9e69fb033f06d07d55c245b94c3",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "bac2e2cf275ddcbc624e8adc44fa54deed3d1fb3ff08e0c40705ebc2b783854b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "950775fba206cf2fbd67e429a71213247e52d3e16975dbc7ac47553df9877813",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "438e36a71a33e000b8b7b5c9beba0942c5013573dc6f21b578e2eec65a59aa4f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "a2defa1f03c3d177c0a25bdc2badaa22548713a965b1c670ceb1257b21c630b6",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "39261d38bed66efdc6df58a529fee662c8eb94043f644f5fefb82f7ccce96a36",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "529598189303e739793169a9aed11a8fb0e0ed01305ae3a61d5fcb06f3bd65b5",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "66044f3873500bdcf41bae665c204aa26722a4a5f4b3cc7ed101a05ae2755e36",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "9bc6694483309ebc0194779adfcd4665c70695fbf55206ab0b49a563f2916184",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "460329e2f8f12bbdd5750ff5995286a71477269a86f693540b7f943482f67634",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "22958d66eb3d32a00c949e2a227859f95f4bcfc6275820f101c01c8034cff632",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "fa6bf6080b63333f4965cf9bb13bc90cc1bc653685535252571588680af7bd08",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "5a027805af2949d76b0ab629e6da6352e3d1fbf5d0fd7af944944d614c1edd02",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "afff646bafac81cb23c7cfce032049094a6df139f1917c9cede8a34778027259",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "1b72cc8b60ffc49f304196864751e4f26402d8c5652f08f53f33f80ecc0d94ee",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "502f8e78ea07741e4d1109bc21f558424968167cc165ee7a08b44bc4c380933b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/build.rs",
+      "contextSha256": "379dd7ec2eaaba75b63eb12b413c78ef13e956787b7ea089cc707ad5bb792248",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent.rs",
+      "contextSha256": "d9f755df251321f41acffe7bf5528c1a1d444b7ac1ba5bd3b041918f93940369",
+      "count": 5,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent.rs",
+      "contextSha256": "1597638f30d62d21c922c8376cb99206aed707df5e9dc21b404e28480604c094",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent.rs",
+      "contextSha256": "3be7600db5b0cad54a21435c957a881b1c30ccb198663edb338f49682dbf1f02",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "1b7f4ccf67e368c1effac781311bb5e40382ce7f574fe25c21c98512d475e30c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "25ce4a0ee47dd017c365b2148bdf3f78c9e29e3d5857eae4cb416780fb25cd27",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "12e5dac2110234b1634902d1401cb6074d34346a812a6aece801f6ed7bbc6bf3",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "6ee11d4e7571b9d18243e1a2b75b6551f3082a3286451deca350c8e3a1122e79",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "79fec0fae330ec95f545755f4e673c420de99b611ad9ee7341f9a8fd33f33b26",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "9afd7a527817860b15a7faab3394615b1d5415f284b245908ccf0acad184b44e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "1f7aff58657f34624818bba02609a0cc29d2a297d34f2eda52df8178f30778ab",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "02bdb23d15204b9bcadd4a43b8f11f14ae2be655a8be4f62e11b0a080deace91",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "aa8329fa4100f533545fec8343ca09ea66c546dc14bdb0d894080e417bbbdf5d",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "ce28e138323087eee7ffc681b8967e2ad928306e8873c3946abaf5432e885ff8",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "5619f91de39dfd8ee7ecf0065a874100b7ed1352549fd20f87ccd3ccb2e6f2c6",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "50b29a698b566548a9168b31d6965a5e431d6d5f33ab72d089fab8d197f6ae24",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "9eca792df9a26d0d02eb63d94a6bd2badc81ffb952a7824b49ec5bffde407b58",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "67651bce56b6bcb236ae69f38d054638d5a3882ad556ae61116037d8347a1af6",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "5ea4ce85e932d59c8b17296f8278417cee0b86072cde66d58db511a869065157",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "2c2e3e5939c94776f9d63bcae359accaf0bf8931d603caca9e6cd3ebd4e0a2f1",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/native.rs",
+      "contextSha256": "bf0206221d2217b0ebff97f3cfffc74d28a6dd2cea3e8121c9d9669c3a77317f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe.rs",
+      "contextSha256": "d81eb27cb9b431e4c6f24e839c265ce0c8672e70659b91258323baafc7b1d2a2",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe.rs",
+      "contextSha256": "cf740d26b030adf3b9d6bc6e48b91e40a036411cdb75af22710bab8ccd5f4d08",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe.rs",
+      "contextSha256": "14647b652abe781ea2c20e4b08d5789d005ae9ef735cabe5e01fe1a49239edc0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe.rs",
+      "contextSha256": "f34a5ad019f86d932f9688be00f45d8d84a1e1844685c7bc540cddfa6bee08dd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe.rs",
+      "contextSha256": "bf0bcb4321fa01a614333da2c321424bcfd5309d1add1e9ad393db417d5e2b87",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe.rs",
+      "contextSha256": "1f03d2b3db8dabe790c0250bfecfceced1850555e33d18dc65acd5aa75e8f625",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe.rs",
+      "contextSha256": "aab0b3afca6f3c57fe9718d740410fcc0c3ffc8c6b986b11c491608830b5d71f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe.rs",
+      "contextSha256": "84378bbe7bc0ff7264e1b5f2790c7aeaa443f53f217f891f1b26fa0b18d3b32a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe/crash.rs",
+      "contextSha256": "cf740d26b030adf3b9d6bc6e48b91e40a036411cdb75af22710bab8ccd5f4d08",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe/settings.rs",
+      "contextSha256": "5268b7701dacbac3c5afdbabc6d51655f84cbeaa4246ac84cb54520eec8445b8",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/script_probe.rs",
+      "contextSha256": "f345184ecf24f644be489450c05dbcfa58bc596747c74d217af3d3fadd9b5c2f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/script_probe.rs",
+      "contextSha256": "a0536765b29f815ff57411067669b042b7b1fe383de3f1d36d2f7a130a7d2463",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/script_probe.rs",
+      "contextSha256": "8a57140d6ecc336033ddbfacf586eea53ddf1857540855a1f19ad6ab5b18ed44",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/script_probe.rs",
+      "contextSha256": "9646c3d45ec1dd7160037fb48f3bf213307db46cb63c3f804570e00a6212203b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/script_probe.rs",
+      "contextSha256": "d40593afe8b33be03f74eca3d4b4ca756fae599bca25ce7cd39d373ed36bf6fb",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/script_probe.rs",
+      "contextSha256": "02bdb23d15204b9bcadd4a43b8f11f14ae2be655a8be4f62e11b0a080deace91",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "02bdb23d15204b9bcadd4a43b8f11f14ae2be655a8be4f62e11b0a080deace91",
+      "count": 6,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "44f6f43453677e232c022f8d8ed995aa5cae2a6169f4ae2edbd28949cfdc9ffc",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "14bc1b83bdf0b02094dc00453cbf485881270083b475714414548367a059b848",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "e7b944b9bfec8191b96971d3d4650f516855ad5e4e5a1f176d2c584b5beb5f11",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "28fedec57c7a21bc6b1ca9c617223f5c3421018535b360549f8c0b09267239fb",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "9e80dc07727be24cb94adb6e1b3c2a5bf197a9209aad5ebf6abb06349e1c5aba",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "d63ae59b073918588e3a6696ab63e8eabaf00253aaa83679070fa4b15398480c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "65b27e31c7fa2b759058ebdb239b60a9035775228eb75f4652884e0fbb6238be",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "7f62f894423e9820fba7247d169bb0e8767b5f3f04c17f4b2ac8020f9f89ba01",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "c2972903a4255ac775bcedd8ec90a8682d2c6d39f19320a9b87a9a843f728e0f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "1bdba2d18d5a2c5b5366ad91ff23abcf464ecd9abce0a51ef6d0899e40eb1916",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "010e5932a61e53163f128577be372a2e97501c2e4eecc974551fc89ec27ea403",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tasks.rs",
+      "contextSha256": "38a72b4301beb3f674749504e30533a6f22a131992e9d1dcbe394ab1986a4796",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "b1a6b0b02d2fba01d86c40084badd55dba62e7ec7f7c4d128498be8dcc944417",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "5fa20bfd37d1fa4bc0d11e47e2d48d3c340157e823c192c7a483037d65afd109",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "94a0fffd845b98fd50cff607e6642d321c42b86219515698fe839afa574ecfce",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "38f6df35eccdcd7e7bed8e6198ae0c6cf18cd70ede9189ddfa09e403d547b972",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "f32704bda44f92ae530795b38b4de26742da906cbb0cfebb6b730d9c2720a3cb",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "d6de7d0e81f72808fa2387d3784ab02c23bc92bd6852512acd988efc25ba59ea",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "c1b6b281ef62caefe71291f168fb3909334aa3c8326a3383f8e813d3859b992d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "46f0bd95e9698bf442e42f72f3e96d1876ea7e8242fb4c42e57d29ae3c38596d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "965c4c8e8c48470f7d4c656ac59a8a8d91946411bc144a42aa2bdc0a13b999e2",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "26b0a3e6a671439bea021a45165aea26e94c682b319490de5b8abd9acb6b5297",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "ec3bfe9d481e7858373522330abea249e740a0908c6ae128864fe34c62e74037",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "8e903b4435391bc5b405da7cb756540e99831042d10a51c6b7f8392292267b63",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "a91dfddc05e73abda1960f755320df64a1945a38dc61977d441bb7a9b714304d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/tool_approval.rs",
+      "contextSha256": "5e38956665905843f0200094516942399b4737ceb704d5ad909636de0ccedbd7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/agent/window.rs",
+      "contextSha256": "650d295197a11e1fffaad0ebd5f36ac5c6bcfcfab91b7be2f32331a6be18fecc",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/close_gate_tests.rs",
+      "contextSha256": "5467d07b271588acc641fd89c6244881059088693a4bd97cd747dc616ea92c59",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/close_gate_tests.rs",
+      "contextSha256": "d3ea198807c214a8d3ba1337942920a95d0500e3e2392c60fd597a879051c0f8",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "4543523f8a4ec12f63f87aa9c30f74ec4b05def56b76934eb5c1b54e75b62200",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "846f88ca665ee85f55d65721461093a9996a1bd7f3006cb6d513abc2ad00bcb2",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "bb99ca8cc5aa1b37d187494692fcd2ffcda422c2653b9679a53fe12eaeec2086",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "235eb2314796d32f280174c745266b9169ae667335f2791f24b6b9846d5d19a9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "0e0fbc868b3fb2a3fd4c38c5fda43d429ae6019cf281d40d39423b02ae5b1a59",
+      "count": 4,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "7db0b2a780b24d75d194c84b6d27c807d4df4ef552dc36b6cecd49fbaf81bfff",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "c7b8ce6de24e2b15b284dcdfe3d2dd516b29d073da05aab6f0681cd20afa7543",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "e32d10a318b433775dfc317888324f6806523d1341dcff7264508605fc676e74",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "a1e5e4aba0fe5b5ac452d4dba095d1e91f0182acee52adddbc4165b375f124cd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "0ac5060ff2af28c5ac4ee0e48365c78fe6dd058405af28fccbfab48bdaae6411",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "d9a4596c5792820eabfd65b7c66856e1d6fafdd8216b34108175ab3fd8f17cba",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "650d295197a11e1fffaad0ebd5f36ac5c6bcfcfab91b7be2f32331a6be18fecc",
+      "count": 4,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "0bfc44d0681e9cb28694a075fcf1d9c23fcb7866144b85e86aff5d8a239fe262",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "909c40afc2f35291e47577fea82b6b81a733956bcbe003826ac25bd45c2d2efb",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "74e5f035189eb013bc0405c908e2b1b8c9b9d182d008807c59b8a9e22da65490",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "638305d14c1532eb0a896c7a49bb14cb2ba4b9a71439c5b204e1729007dd3305",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "d9f755df251321f41acffe7bf5528c1a1d444b7ac1ba5bd3b041918f93940369",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "2e7e45ed31903a7e3247125f8b5d1c36e1d1256a255be7a92980e29db9c8d2ee",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "63df9727e623d2c4f10bfbff2b57dfe12436e1ce9db7cce034014aa7098a6dd9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "14bc1b83bdf0b02094dc00453cbf485881270083b475714414548367a059b848",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "792968080a6df969b127b6526d0b97a9bb30c21c991eab6c03c0f994bbdb4545",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "7cc82fff1664cd9a4e49847659998897ab53207edf9081cf07c2b4b96ca60618",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "d618a7d8a7981171eec05d77c40e253b1d8c2c65410d257112ecbe86790d4e58",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "87c16f4cb54ad35c0025dc6a2880e876cf5b6244e1ec56b27ed3bb55d6dff76c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "4e3772ec3d8aa6b4d608775d38f9d716f5257f5d13cc123f1103bac05eda44d4",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "1dd6600df2b9ce947bda2637cd711428065373c82d0a83e654818aa219108a05",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "1597638f30d62d21c922c8376cb99206aed707df5e9dc21b404e28480604c094",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/mod.rs",
+      "contextSha256": "216acd721606b034c7bd22177f8e0f55004ad5c5d33d7d748dd588b8799f8990",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/resources.rs",
+      "contextSha256": "c0fac1f10b7a618168ce03baa6eb7b9c66aafc2dfbb43ed6926795603645533c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/resources.rs",
+      "contextSha256": "b779c2ebcda8241a2c485becd738e08241558818597c3f759d16b7b4c263bb3a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/resources.rs",
+      "contextSha256": "aa8d1e5104713681c81623dc6e50121108f058a663905a576f6055b1be9f111c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "8f36ba73cd89fd65362dd2662c5f24bcfb6aa73d7801ec272d82d6423c58831b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "e56100b118f20191c8ef0854a4f5be1d557c3edc0d969ce37671c18b637ab862",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "278815b19968604894ac7e79d4e3293e345ad557fa67ed14102785687c03a75b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "6fd2a8beb6ed3866062633d9fc71c3838f6c9b8c8bf62630f45b522117fe4cb5",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "c816a1b04a4540eb9e9551c10c99e8c1ce83b5a0be34a72cf4c9ac79407d1018",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "f638e7ce0dafb019cfca4bb5f3eaa817746610fa7ac6c6bab93106bcc9ef5143",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "1081cc22c4a1f8827c0f4316c3981f18bbf50fd4dff5f41cb1de70b2e5221553",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "333112cecfe2405593b9e7c9112eec971cc8fe40a7d2d977c4a44dc79187accf",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "7bede3260324b92227646979be7926cab73e9ac9a7ad4c750962c1e576a119ca",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "2d1bbf836330e5d24212ef24e072bef20344a84e75fca18d03b87f1d81a7d2b7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/embedded/windows.rs",
+      "contextSha256": "bfc99038ce24d8145bdbf4f4861904cf7e2c23700b32e9fe7fc7a78e06148bf3",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/fonts.rs",
+      "contextSha256": "abbd3e6aaa80d6b9f9d136c97e1291ba6bb03ef8d09fce03c79739f42ffc3f68",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/gpu.rs",
+      "contextSha256": "0b1f64c278a01593b82e50f8b8d5c3835687247ffe48e71b3f4761458f34a316",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/gpu.rs",
+      "contextSha256": "876ad6276e91593e24e8effcd06ba1016022293cf97b7409bc05d58830926fad",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/gpu.rs",
+      "contextSha256": "24cbb7bb58272376cb0438711b81f121ce1c006c6c3dc3057e4af4b260f20b23",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/gpu.rs",
+      "contextSha256": "c95f2e47165fe2a233b07903c6a8411aec85dcc740255047fe5e06af095027bb",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/host.rs",
+      "contextSha256": "38c05ef6f295a9f5eab1841316d8e3de7fca04254a35132d36362ad9f0a0fc47",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/host.rs",
+      "contextSha256": "81f3492ddb658cdf25ab1407264f4a0138930487d1bf9d7c7ba00afaab6550f5",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/host.rs",
+      "contextSha256": "23037a4f62ddb9bfc187c578c67535cd886910c0073fec2ebeb803d1fc69bdd7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/host.rs",
+      "contextSha256": "b8633d7fe4f15ff4353cb1ce4ac192d7090a35b06a93a038d63d1d28beed16bb",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/host.rs",
+      "contextSha256": "7f21b3d8b2eb53ee4b3908a5543bc66b973fba0f722c7ca4e9fd77b570b8158d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/host/frame_publication_tests.rs",
+      "contextSha256": "bf638585d776b462fa86d71d4a31628ef7168e958fb5b65d7b5e0b33fd0be0a2",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/i18n.rs",
+      "contextSha256": "2836e372f6a18f3fe1f9c569b64fe7f7a6eaee4b83031e573fa1f85f1f21804b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/i18n.rs",
+      "contextSha256": "cd77c1aee620fa7fb5dd9bcbd474e39554683064c5415ebcadebdcb0d969863c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/i18n.rs",
+      "contextSha256": "e09272b9b834b06daccd181af5c3d6bb767cda6ee7cf389c2cd39ddebcea6eee",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/ios.rs",
+      "contextSha256": "d1df0c758bcc7333288137e9cd715798aac2aebc906d44548ab494741314d69a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/launch.rs",
+      "contextSha256": "68de3b175f2d9581787779fe7cccfcf839ea4de71711cf21828caefbbf210cc1",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "8632f9981175c60713e00517da14deaf6becdedbd7fe1fa96ca6f6e7b2ea992a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "1f40c5e4122375d97a867e26f11a145f46b15570c618b8ab26715c43db9fb292",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "d9f755df251321f41acffe7bf5528c1a1d444b7ac1ba5bd3b041918f93940369",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "e7316bed07612152382cc3f41b78a0cf0fe413f3bbbc512d63d3e337ed268699",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "71ae88bffd0de890d7f77104d7661bb7d627c6df7dd1cee4659d25dbdd970b23",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "ad35d17715ec19c1b5664a5569da6b170564445088ad369287fa44b83a155788",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "530f6fbab241389bc6a8eae9f8db90b670d5441251864b053b7460cf5373fec1",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "c06361ca4167dfa59001b25b911ae870e2ab5d54879bb52993f8697b2fc67e81",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "bee99735cdc29b8fa72e8c101324edf37fdc19d7fe15877fbce3e1a7b175b999",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "7311e17e0673dc79fb574d99bda56a3cd031195acc14e1dba0591e948f400d03",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "82aa774122dd12fe9d3377941b41ae2a211a68f164cb095e313205ef44747211",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "d815010215411e7c7215c2ea738321ec8d483f6d322cd40ab0f7d6edbaf4f936",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/lib.rs",
+      "contextSha256": "36b8160e35ffc068302e9d70d0fe3ff5d56737bd8c57c7130b36a45855e4f03c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/main.rs",
+      "contextSha256": "38317a16d50d5f39efe202c03d6a5d089fb3dcf7e23b678e45ad3d1ad5ef74d9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/main.rs",
+      "contextSha256": "dce7594a02eeea5ff364b83a9f1347d68e36c3103d4fefc960ab2e446436428a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/main.rs",
+      "contextSha256": "b3dcd0446ab61f4f26884fdc78fac41dadf73548925b82fe769c065a8f288f8d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/agent.rs",
+      "contextSha256": "f06b2f101a356d7c3bfe5695fb640832c9c7e115f66313262a5540c2b4ce50eb",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/agent.rs",
+      "contextSha256": "f6afc5626228a3da74e23f0c3dc8d61b45068256e03898b17ec194f50dd6b56a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/agent.rs",
+      "contextSha256": "650d295197a11e1fffaad0ebd5f36ac5c6bcfcfab91b7be2f32331a6be18fecc",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/agent.rs",
+      "contextSha256": "cea18d01b9dc537232158ddb65bf3ba540d142904c3c05da38bfe4213ef7d50b",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/agent_settings.rs",
+      "contextSha256": "f7274f9a36bf5cc7d9d97d7c49d9dac40f829a1663fadaa0ff57d07f125967a3",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/agent_settings.rs",
+      "contextSha256": "1597638f30d62d21c922c8376cb99206aed707df5e9dc21b404e28480604c094",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/agent_settings.rs",
+      "contextSha256": "d8dca12fee314ddfe554c0a4e45faaf0f54e9b72537b574913a9018cf3e0fad3",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/export.rs",
+      "contextSha256": "2050316d7d5969b71dc94d447bcdb59396a13446167cca3eb7fe6d1cf29d9074",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/export.rs",
+      "contextSha256": "55404fcbb0103529ab5ffb20876df59fc98f3273eaaa37c16197d9d40dcc2a81",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/export.rs",
+      "contextSha256": "41eea7f8a49c1e3d8b1d6333c86bacee60e72d6be7b8415bd5a71793fc5352f2",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/monitor.rs",
+      "contextSha256": "d9f755df251321f41acffe7bf5528c1a1d444b7ac1ba5bd3b041918f93940369",
+      "count": 9,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/monitor.rs",
+      "contextSha256": "42a5e218b0995128dc121ebe8e0c14d832a01a68724a353bd9b5c5850e14e4c5",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "7356d72d99edcf0fa5bc2ec133f01bb8070602b88836dc40df4610cbcb6689d4",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "650d295197a11e1fffaad0ebd5f36ac5c6bcfcfab91b7be2f32331a6be18fecc",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "a372ae78abdf4b4f61b20a2b49627382a3b2c56861e2cfcea7c2af238dcf6f23",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "3bc8cad9280c4ffc479282b94ffe03570f50f6de89b3814dad61957fafbb8ac9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "86d34d1a27a07d67d930362ef9058652b2c34b5708f5a49a5ece7b0ee4751447",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "6ea35c34a17e36750685a082619c9b6c6f2004487950b3851006c78992e264ce",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "a8643be57b797d782707ad1179384b8dbcf4b58b3dd2c7a1c1cc75df49f701af",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "44faca0bd0fde07668535100f9bfc700d3d2016863e5b8da92f5fb1dee34792a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "5004886e53346d3bef814dbe741e7c36b0bf19cc4254c5aaab52733f84471848",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "82b2b35261020ea82bfe316526c6f8d0e62ac13c8ce30ce8e05b65518ed3b6cd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "5521ff7f063ba10aead20f871ddc8ef802ea2e8232e7b249a68f45ccdecc2b31",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "4faaa7fb9157abaa2afc0cfe774a9367b9b59a0259e3305d642a2ebd5b3d51a9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "a34e72056149d01c49f9d08d370ee33091dea7a0c48d61a757c491c7cc162c36",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "e5a8e798589ea165878a2b8d05ff67669bf7fefc6663dc02ca96c71def35ff70",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/settings.rs",
+      "contextSha256": "25df5dc6e3cb91ffc66846e735eec1e4a3d9999d532df8a2042de957bb877baa",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/settings.rs",
+      "contextSha256": "dca91e38cfe2ec8ab6ccb614e34f270172e64c0cf0fde25d4246b33091af8055",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/settings.rs",
+      "contextSha256": "62e069627d778841964711ad325392119055f1edcf1b9171133e9e04849b8765",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/settings.rs",
+      "contextSha256": "e05ce05e530794d97256ed4ea5af97c2b153bac8c4c9f49fa46ea9e9913f6975",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/settings.rs",
+      "contextSha256": "69877fe73f065cbc39bb82904eee2b4c1819fd93f40d36390c67d3b628022b27",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/settings.rs",
+      "contextSha256": "bbbc247a15920b26cd2490075e719a262a59e2dd7e1146333d127c0332ce61e6",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/settings.rs",
+      "contextSha256": "9807dc8c4d07a496c25081009007c2436656d0d7e41cadce69af25ce820e9c77",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/settings.rs",
+      "contextSha256": "dd0db897010dd972e2b043338886c686adcf228ebd223618f74a3d6758adda4f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/settings.rs",
+      "contextSha256": "94bdaa516c8a1dd1628de04c3a9a37fe6492571a9dbff6be3c6a1ce1bb67597d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/sounds.rs",
+      "contextSha256": "2e4aa5ed31961a1adaa81102589ecd08a00cf93b1951c0adcad6796ac76fc789",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/sounds.rs",
+      "contextSha256": "74e2f9c9829a373c5e0388f3efbb0cd17b7daea163a931b0d30a9638fbfa55a7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/sounds.rs",
+      "contextSha256": "18125d6c5904e4b83346d563ff269509ffa910dbb2e2e7b9eac9789dae358989",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/speech.rs",
+      "contextSha256": "18416db246bee082fdf4f424c283254207c9c7d0c219f4ab7bd9c4ef1e85dd77",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/speech.rs",
+      "contextSha256": "e69df954127ea55c81a4f53bd252cfd4d95004b82d9744b586e976979f535423",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/speech.rs",
+      "contextSha256": "9b6d321f25973edf558465fafef9f8b74aabbcb6aa3216426915080475063a42",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/speech.rs",
+      "contextSha256": "b2b10499e322e05f1bd6c104175c613d461906259b1adb23d1289ba331fdf28a",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/speech.rs",
+      "contextSha256": "f8a7139bd3f1aef7528997e7f8c644286e188eeaa654cac5e24a4d977514ee03",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/speech.rs",
+      "contextSha256": "b134c1fcbc4971e56ab88b4c6422e14abcc9c1365e67ad29bcce177efcd3c886",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/start.rs",
+      "contextSha256": "a8862278108e3b7687f8c2c99dfa1040c646117d1425416e8a163cc77992b6bb",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/start.rs",
+      "contextSha256": "d35c7fb371a90b6e1d51daa0fa2ba009a2daa2a62360afede46fb6d7f198fcfd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/start.rs",
+      "contextSha256": "c6437d67eff523f7520ecab26e01d1a9c94d5b857a5318cd5b924fe3b779c97e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/start.rs",
+      "contextSha256": "60c9bbc72525b1aec7b9f5530e1dd40320551aa6cb49f668ddf794a432372993",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/start.rs",
+      "contextSha256": "f53946b56cefe4f82ff152a51c71da19132baf3d13b4297fde4b5f4bb0d358bf",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/start.rs",
+      "contextSha256": "60e4a47385767902813c05b407c044d0bd3090b31bb407127b3fcabf859be57f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/start.rs",
+      "contextSha256": "0ae5f2e9457183e8599c67d3a70b9043c7422405a0e6eeac3baecfe1d8cced0c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/start.rs",
+      "contextSha256": "eda5e4a84fadb47e215ea6f7ff5b538162946a1137d3101b9427bd49418341e0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/panes/voiceover.rs",
+      "contextSha256": "ad8bdb0f167f4247ae25cd50a1a8c315d990d0be7285477a553ec36dc0d8faba",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/platform.rs",
+      "contextSha256": "41e412a03a4accf603aa73d0362fff48c040259e0cbcf0331d37b81c7706fa8d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/platform.rs",
+      "contextSha256": "dcdab9df48bda0b717df23b8fb9f849fe02c8b57724f5805fc4c2e2f6686fd26",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/platform.rs",
+      "contextSha256": "5b90cd42243c10a07ab80c300ee6b3b5e0d7ac5562b699778395b9e1e34b1bdf",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/platform.rs",
+      "contextSha256": "d815010215411e7c7215c2ea738321ec8d483f6d322cd40ab0f7d6edbaf4f936",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/platform.rs",
+      "contextSha256": "c2e82ee60ce4f69d4f5c3f3ff49798ff22fd61e61fa430f4a9de8d6060e3e75c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/platform.rs",
+      "contextSha256": "091ab53e6f78e44a301469734f439d550ea66536623b64c369f252427ae9581c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/platform.rs",
+      "contextSha256": "2480de9b8a3ba71e25604446b585708b7dcfce2e0d0c00a0f890a3e171e848f8",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/prefs.rs",
+      "contextSha256": "72201a20e204ea634ca7bdadbcefaf6d856184cec784e7cae8f786749d4f34bc",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/prefs.rs",
+      "contextSha256": "e02a9481eaf07853b94389693fe2373636e41ed0b8acda13aa9967349f84c4ed",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/prefs.rs",
+      "contextSha256": "79703279cacbe0807cef8760f6e45276f0981ff7db9ed96fda4e5494b1e5b3cd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/prefs.rs",
+      "contextSha256": "935a370c335933dac1f2791454acf5e642a0954bc2108b2bb38c6a915348e561",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/presets.rs",
+      "contextSha256": "4cbf5feb14a0f1f140d854635a7e67158abbc3dcbb775623a8a53c6da8fa8c4b",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/product_locale.rs",
+      "contextSha256": "f6619860ab5684d26a5016e687c6fc308c58c535d895111c8297b8e45d6e919e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/product_locale.rs",
+      "contextSha256": "118c15008fd2c3224ed62e431c71e8836f49f767d4175cb38144293fc239b232",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/product_locale.rs",
+      "contextSha256": "ec2d2f240f4cbebf1b682500293d5c5d034c19454db2f30a9d50727c1ece95ee",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/product_locale.rs",
+      "contextSha256": "acbdb9ae05918f46a19bcf7e307ea51d9a6af98b26b495a87fee3fd2482378f1",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/product_locale.rs",
+      "contextSha256": "339a35dce43b8328be0ea66d40f774aa13af3de81d48f120d25f526192832efe",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/product_locale.rs",
+      "contextSha256": "ed713ed8cbeb53629b9cd6d78b532f0757b0188a23523914847b21659022e7d7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/product_locale.rs",
+      "contextSha256": "82c0252af2a75b6274031b3eae34b483e8136fed797a7edbcac8613ef94c50f9",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/start_watch.rs",
+      "contextSha256": "a33664046d1b56466cfb71878f3a6aad37f42b5abebbbd1f2ca8e9d07248b898",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "9edad781da685b247caef7739031da2eb1139557fcc0edb2dae81973ffc4e611",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "91c4b2da9638bce19ae523f6a4f072beb71710e013be002f4edfeddc8840dd14",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "4c3505c8c3457e4d057ee3c1863d6e44e554e47b1ab16fb8cead4f14cf9d455d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "bcbb1abe77c5f5ed335b629edb6ddf427a603acbae69792388cca6073744bd93",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "231415917a34034eac7258d37ee9d632a143904d387dd48ccfa4f2684e287e15",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "7fbbcda1a96ad80a5c01219c8d5472cf0c856b6dd6d8579f45958a4e002357f0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "3aace4680e5038e1b3dd9ed1fe361f1090826e37c2656bfddc68e28d13324adc",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "6cda87196171fcbcdd2d3382f974adefeeeb370ae9e5ac402afcc37169922637",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/consolidate.rs",
+      "contextSha256": "b6fb6096d335d928299f6f9c42164a5c57fad94c5a3dae8fceaa62609eeba8c5",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/copy_tests.rs",
+      "contextSha256": "ae8983aecf4530c04ce447ced7529166e7455a4027c8301865d8792ede2938d3",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/copy_tests.rs",
+      "contextSha256": "58924f95ea7383e1b81cd472929fd8ca4951599368eb89fd058c4996b8638604",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/edit.rs",
+      "contextSha256": "d9f755df251321f41acffe7bf5528c1a1d444b7ac1ba5bd3b041918f93940369",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/keyframes.rs",
+      "contextSha256": "08afc3dbce3b24312d839023f003a76b2042d2c5d4bdac5a421783b7274e0203",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/project_files/project_retirement_tests.rs",
+      "contextSha256": "7211be556503bcf423f2eaac8e43f5d4ff755e25eeabefb4f140962b2647b121",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/project_files/project_retirement_tests.rs",
+      "contextSha256": "02bdb23d15204b9bcadd4a43b8f11f14ae2be655a8be4f62e11b0a080deace91",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/publish.rs",
+      "contextSha256": "07b5729b93c79d04d5bc00864c66b19c4493abc1ab64bed49ccd1523c9c26780",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/speech.rs",
+      "contextSha256": "c626568a9afc2e3e769ebd156d946bd0bdd25a490b4214c9374cf6e549a48ba7",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/text.rs",
+      "contextSha256": "a37fdd3e3e98791d4063e9ff0fb01a51581b9e27524a1710a82b81382cdb4a43",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/vision.rs",
+      "contextSha256": "de3b861189d47f2e129b7b66333b6a9fcad64580fe10826689686173f943626d",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/studio/vision.rs",
+      "contextSha256": "2e72421c8c86b30873f2d9c2d3e8fd80e9f32073f0ed790c81374b6eb5b07934",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/sysinfo.rs",
+      "contextSha256": "5007a596e4ce71230ff0a9f8b932a985363b134d7939e17515d642e8f947f22e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/src/wayland_drop.rs",
+      "contextSha256": "a22ecdce6ce486f90aacebe13f47254e67016e1ccc8f31ed7d06fc4f2c8c30c5",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/app.slint",
+      "contextSha256": "6f29f3df92a5ff7682e68006f30740656a136ce906f5605f3131df6e91232e13",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/app.slint",
+      "contextSha256": "c58e07492b423f3f41acd7cbad42cbe91a5c3bd0aac5b09a23aa0aacf3ec83c0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/app.slint",
+      "contextSha256": "869de4a3839a4b782bdce513c7762bfd371bd89ac6a0a91b777b7ba44403ae54",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/app.slint",
+      "contextSha256": "8648483ca2627015160cebe6db4fc1718792cf67fd2d915a729f1497b4b1a7ed",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/app.slint",
+      "contextSha256": "424126c5fe573555fa97eca1b3422911dbf363ed730fadbc96eb0f44987d85bc",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/app.slint",
+      "contextSha256": "ecbf90381afa2dd6e76c6a6a8a5debdfcc6f6339247d04bb693c34b3a34f8e15",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/dialogs/settings.slint",
+      "contextSha256": "6d1b12d9d12a731a06e6828a19d3049f3e3364d96a29d41a31e95f97876aa424",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/dialogs/settings.slint",
+      "contextSha256": "d17ce8910ddbcddeb6fb7ea2d10b136a6e9ba65ffff6c2e553f8d39bf234874b",
+      "count": 2,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "5fc22b5fbc1fec4c9694ef0f5f5d36dc2431b7a6f5f7174b0d15e9a4cb5bbede",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "4c2b42c52b7e03845d454e14fbc0e4ecfa21b8238f72294af1232d8e14c87dcd",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "e3711166958a8c6a21a46037fb1b1c9104e2f7b3de4cd8e8d5cef78c17152558",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "5a2f5d2d2b97d46407163a93c88793f842b35d2b02d356c5813d87af230927ae",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "b01e28d4f5e72d1cbab4145d5c28153fa7e48369e231dc4942b39013b2c84322",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "0ccf5a44298a3748e8e765aa900b37e51f97b151d61e8aad41ed5a87fdbca420",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "df9fc1499ae2035c45ddd3972a2078bc04a7472d6937e1b1d576f5a8341e878e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "e3dbd61386ccb4acff88c011779fbd10a8d41eaaa9997c399486fd1f2c27a485",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "fe2c4450e0934764033aa5188cbbebf92bb8b55fb6043a2cc53c89eedb35045c",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "d375a2628d7fd4843146f517aa8940f43736e14fbe4a9b32dccbaa82e292ddbe",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/inspector/clip-inspector.slint",
+      "contextSha256": "325b48e1ab3ebbdd4630aaa8c640f03eae5ac7698598c2988c52ff24534b28a8",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/phone/editor.slint",
+      "contextSha256": "865061116e08575ceaba56e82729016f6df4068e49524892704d813389393d8f",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/workspace/config-pane.slint",
+      "contextSha256": "4a31ef56a70e6ae24b924e9f796c605a46cb70ac351edf72901ba43961daab79",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/workspace/config-pane.slint",
+      "contextSha256": "a6c7c0aa4cba503764217e71fe86b329ac73ad778ce71e24af4209d8d05a5dff",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/workspace/media-pane.slint",
+      "contextSha256": "19618dfc9b3f1c5b722e2970a5322fbb99c8251113bc35490c53b8c5a678454e",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    },
+    {
+      "path": "src/crates/concat/ui/workspace/media-pane.slint",
+      "contextSha256": "f5c524bcfd25484e9bc934550e529c97d5d239787aeed16cd365a39475bde5a0",
+      "count": 1,
+      "status": "pending",
+      "reason": "Exact source candidate requires individual semantic review or repair; no release exception.",
+      "phase": "G2/G3"
+    }
+  ]
+}

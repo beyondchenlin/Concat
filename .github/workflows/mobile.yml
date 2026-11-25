@@ -121,6 +121,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      - name: Block intermediate mobile distribution
+        run: python3 scripts/bkcut-release-block.py
       - name: Read the version
         id: version
         run: |
@@ -459,6 +461,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      - name: Block intermediate mobile distribution
+        run: python3 scripts/bkcut-release-block.py
       - name: Read the version
         id: version
         run: |
@@ -567,6 +571,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      - name: Block intermediate mobile distribution
+        run: python3 scripts/bkcut-release-block.py
       - name: The pinned toolchain
         id: toolchain
         timeout-minutes: 1

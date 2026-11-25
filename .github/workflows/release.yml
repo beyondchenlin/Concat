@@ -58,6 +58,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
+      - name: Block intermediate sync release
+        run: python3 scripts/bkcut-release-block.py
       # The tag comes in through the environment, never pasted into the
       # script: a value in ${{ }} is spliced into the shell's text before
       # bash reads it, so a tag typed into the form by hand could have run

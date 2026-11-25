@@ -57,6 +57,10 @@ jobs:
       # keyed off it. See TRANSLATING.md.
       - run: python3 scripts/locales.py --check
         if: ${{ !cancelled() }}
+      - run: python3 scripts/bkcut-brand-check.py
+        if: ${{ !cancelled() }}
+      - run: python3 scripts/test-bkcut-brand-check.py
+        if: ${{ !cancelled() }}
       # The models Concat downloads are mirrored onto a release of this
       # repository; models/manifest.toml is what fills that mirror and the
       # engine's tables are what a download is checked against. This keeps

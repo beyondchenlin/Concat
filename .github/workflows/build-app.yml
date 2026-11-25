@@ -223,6 +223,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      - name: Block intermediate product packaging
+        run: python scripts/bkcut-release-block.py
       - name: Prepare fixed BK CUT runtime (Windows)
         if: matrix.platform == 'windows'
         uses: ./.github/actions/prepare-agent-runtime
