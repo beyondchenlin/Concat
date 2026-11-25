@@ -31,11 +31,14 @@
 //! by the English itself, still loads: each English line is read as the
 //! key `en.json` gives it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::sync::{Arc, OnceLock, RwLock};
 
 use concat_host::AppDirs;
+
+#[path = "product_locale.rs"]
+mod product_locale;
 
 /// A language the interface can be in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,36 +128,77 @@ struct English {
 fn english() -> &'static English {
     static ENGLISH_STRINGS: OnceLock<English> = OnceLock::new();
     ENGLISH_STRINGS.get_or_init(|| {
-        let by_key = parse(BUILT_IN[0].1)
-            .map(|(_, strings)| strings)
-            .unwrap_or_default();
-        let by_text = by_key
-            .iter()
-            .map(|(key, text)| (text.clone(), key.clone()))
-            .collect();
+        let by_key = effective_builtin(ENGLISH, BUILT_IN[0].1).1;
+        // Legacy files may use English text rather than stable keys. Never
+        // choose a random key when several strings have the same English.
+        let mut by_text = HashMap::new();
+        let mut ambiguous = HashSet::new();
+        for (key, text) in &by_key {
+            if by_text.insert(text.clone(), key.clone()).is_some() {
+                ambiguous.insert(text.clone());
+            }
+        }
+        for text in ambiguous {
+            by_text.remove(&text);
+        }
         English { by_key, by_text }
     })
 }
 
 /// A locale's lines keyed as the app asks for them: a line keyed by the
 /// English itself, as every file was before keys, moved to the key
-/// `en.json` gives that English. A key `en.json` does not know is kept, and
-/// never asked for.
+/// the effective English catalogue gives that English. Ambiguous legacy
+/// aliases, unknown keys and invalid user overrides are not applied.
 fn keyed(strings: HashMap<String, String>) -> HashMap<String, String> {
     let english = english();
-    strings
-        .into_iter()
-        .map(|(key, value)| {
-            if english.by_key.contains_key(&key) {
-                (key, value)
-            } else {
-                match english.by_text.get(&key) {
-                    Some(real) => (real.clone(), value),
-                    None => (key, value),
-                }
-            }
+    let mut result = HashMap::new();
+    // Legacy aliases first, exact stable keys last (deterministic precedence).
+    for (key, value) in &strings {
+        if !english.by_key.contains_key(key)
+            && let Some(real) = english.by_text.get(key)
+        {
+            result.insert(real.clone(), value.clone());
+        }
+    }
+    for (key, value) in strings {
+        if english.by_key.contains_key(&key) {
+            result.insert(key, value);
+        }
+    }
+    result.retain(|key, value| {
+        product_locale::embedded().permits_user_value(key, value, &english.by_key)
+    });
+    result
+}
+
+pub(crate) fn effective_builtin(code: &str, text: &str) -> (String, HashMap<String, String>) {
+    let (name, strings) = parse(text).expect("embedded upstream locale must be valid");
+    let strings = product_locale::embedded()
+        .apply(code, strings)
+        .unwrap_or_else(|error| panic!("embedded product locale gate failed: {error}"));
+    (name, strings)
+}
+
+// A custom locale name is a single filename component, not a path.
+// Preserve normal BCP47 and legacy names, refuse device names/path traversal.
+fn safe_locale_code(code: &str) -> bool {
+    if code.is_empty()
+        || code == "."
+        || code == ".."
+        || code.ends_with(['.', ' '])
+        || code.chars().any(|c| {
+            c.is_control() || c == char::from(92) || c == char::from(34) || "/:*?<>|".contains(c)
         })
-        .collect()
+    {
+        return false;
+    }
+    let stem = code.split('.').next().unwrap_or("").to_ascii_uppercase();
+    !matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) && !((stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.len() == 4
+        && matches!(stem.as_bytes()[3], b'1'..=b'9'))
 }
 
 /// Where a machine's own locales live.
@@ -189,7 +233,7 @@ pub fn languages(dirs: &AppDirs) -> Vec<Language> {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .and_then(|name| name.strip_suffix(".json"))
-                .filter(|code| !code.is_empty())
+                .filter(|code| safe_locale_code(code))
             else {
                 continue;
             };
@@ -230,13 +274,14 @@ pub fn select(code: &str, dirs: &AppDirs) {
         && let Some((_, built_in)) = BUILT_IN
             .iter()
             .find(|(held, _)| *held == code)
-            .and_then(|(_, text)| parse(text))
+            .map(|(_, text)| effective_builtin(code, text))
     {
         strings = built_in;
     }
-    if let Some((_, own)) = std::fs::read_to_string(user_dir(dirs).join(format!("{code}.json")))
-        .ok()
-        .and_then(|text| parse(&text))
+    if safe_locale_code(code)
+        && let Some((_, own)) = std::fs::read_to_string(user_dir(dirs).join(format!("{code}.json")))
+            .ok()
+            .and_then(|text| parse(&text))
     {
         strings.extend(keyed(own));
     }
@@ -358,8 +403,7 @@ fn fill(text: &str, args: &[&dyn Display]) -> String {
 /// A locale file's name for its language and its strings. `None` for a
 /// file that is not a JSON object.
 fn parse(text: &str) -> Option<(String, HashMap<String, String>)> {
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    let object = value.as_object()?;
+    let object = product_locale::unique_object(text).ok()?;
     let name = object
         .get("_")
         .and_then(|meta| meta.get("name"))
@@ -420,6 +464,52 @@ mod tests {
                     .collect();
                 assert!(missing.is_empty(), "{code}.json lacks {missing:?}");
             }
+        }
+    }
+
+    #[test]
+    fn effective_inventory_preserves_all_product_keys_and_language_fallback() {
+        let (_, en) = effective_builtin(ENGLISH, BUILT_IN[0].1);
+        for (code, text) in BUILT_IN {
+            let (_, effective) = effective_builtin(code, text);
+            assert!(
+                effective.keys().all(|key| en.contains_key(key)),
+                "{code}: unknown key"
+            );
+            // During G1 the frozen 26 shipped languages must all retain full
+            // coverage. A future upstream language may lack only product keys;
+            // G2 adds the appropriate product English fallback test.
+            assert_eq!(effective.len(), en.len(), "{code}: frozen coverage");
+        }
+        assert!(en.contains_key("modelSettings.verification"));
+        assert_eq!(en["start.welcome"], "Welcome to BK CUT");
+    }
+
+    #[test]
+    fn user_language_key_priority_and_brand_protection() {
+        let held = keyed(HashMap::from([
+            ("Settings".into(), "Legacy".into()),
+            ("common.settings".into(), "Explicit".into()),
+            ("start.welcome".into(), "Other product".into()),
+            ("common.export".into(), "使用Concat".into()),
+        ]));
+        assert_eq!(held["common.settings"], "Explicit");
+        assert!(!held.contains_key("start.welcome"));
+        assert!(!held.contains_key("common.export"));
+        assert!(parse(r#"{"common.export":"a","common.export":"b"}"#).is_none());
+        for code in [
+            "../outside",
+            "..",
+            "C:outside",
+            "a/b",
+            "a\\b",
+            "CON",
+            "LPT1",
+        ] {
+            assert!(!safe_locale_code(code), "{code}");
+        }
+        for code in ["zh-Hans", "en", "pirate", "my_locale"] {
+            assert!(safe_locale_code(code), "{code}");
         }
     }
 

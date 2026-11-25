@@ -276,8 +276,11 @@ mod tests {
             .collect();
         let mut failures = Vec::new();
         for (code, text) in crate::i18n::BUILT_IN {
+            let (_, effective) = crate::i18n::effective_builtin(code, text);
+            let effective = serde_json::to_string(&effective).expect("effective locale");
             let mut missing: Vec<char> = text
                 .chars()
+                .chain(effective.chars())
                 .filter(|ch| !ch.is_control())
                 .filter(|ch| {
                     !charmaps

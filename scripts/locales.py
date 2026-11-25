@@ -35,6 +35,8 @@ import pathlib
 import re
 import sys
 
+import bkcut_locale_check as product_check
+
 # A Windows console prints in its code page - cp1252, most often - which
 # has no Bengali, no Persian and no CJK, and the first locale name printed
 # was an UnicodeEncodeError. The words are written as UTF-8 wherever this
@@ -49,6 +51,8 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CRATE = ROOT / "src" / "crates" / "concat"
 LOCALES = CRATE / "locales"
+PRODUCT_LAYER_PATH = CRATE / "product-locales" / "overlay.json"
+PRODUCT_LAYER = product_check.load_layer(PRODUCT_LAYER_PATH) if PRODUCT_LAYER_PATH.is_file() else None
 I18N = CRATE / "src" / "i18n.rs"
 DOCS = ROOT / "docs"
 
@@ -128,6 +132,8 @@ def code_keys() -> set[str]:
 
 
 def read(path: pathlib.Path) -> dict:
+    if PRODUCT_LAYER is not None and path.parent == LOCALES:
+        return product_check.read_effective(path, PRODUCT_LAYER)
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -151,6 +157,8 @@ def inventory() -> tuple[dict[str, str], list[str]]:
             wanted[key] = current[key]
         else:
             problems.append(f"no English: {key!r} - add it to en.json")
+    if PRODUCT_LAYER is not None:
+        product_check.retain_legacy(wanted, current, problems)
     return wanted, problems
 
 
@@ -219,6 +227,15 @@ def check(wanted: dict[str, str], list_same: bool = False, strict: bool = False)
 
 
 def main() -> int:
+    if PRODUCT_LAYER is not None:
+        if "--check" not in sys.argv:
+            print("Product layer active: update upstream only through a reviewed sync; raw locale writes refused.")
+            return 1
+        errors = product_check.check_catalogues(LOCALES, PRODUCT_LAYER)
+        for error in errors:
+            print(error)
+        if errors:
+            return 1
     wanted, problems = inventory()
     for problem in problems:
         print(problem)
