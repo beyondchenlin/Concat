@@ -1,0 +1,523 @@
+{
+  "schema": 1,
+  "frozenSource": "3506d9de30734e663340c67f50c96fdc61fbcf8e",
+  "localeExceptions": [
+    {
+      "language": "ar",
+      "key": "settings.concatsMirror",
+      "sha256": "a738111240b3e7d15be6805fdd636c05f73a450bbe7bf349e93e60be774526c7",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "ar",
+      "key": "sounds.offline",
+      "sha256": "7373b6c0f791af3664a2782f08bc7e6fa68088d1741a9f2b083e7d2841da47c0",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "ar",
+      "key": "settings.logLevelHint",
+      "sha256": "ffbc31a6ee39263125726f6a4ef447c5955391a5492facd377f8f7902a894d68",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "az",
+      "key": "settings.concatsMirror",
+      "sha256": "489fb1f0453ed814fa9dc5dcbd7193cc4303e29aca4657b2e1c63c16d596091b",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "az",
+      "key": "sounds.offline",
+      "sha256": "83ee4fb7c7ba97e1fc6b200e0e99c424c6983ce60574a19bdfcbc2e8c75e8091",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "az",
+      "key": "settings.logLevelHint",
+      "sha256": "ce1ac0a64315487e365cdd395ec59628864e422b19703f75ff51eaf7528c05c3",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "bn",
+      "key": "settings.concatsMirror",
+      "sha256": "cf5a2f62821ad2dd4013bfca44ae3fd863b677d49d7db73495d0cabaaeb33921",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "bn",
+      "key": "sounds.offline",
+      "sha256": "ad7aff23c43d9b0b138cffc66d8b9ebd2a6d626a3c2140e9c5b1ba30f48e48ee",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "bn",
+      "key": "settings.logLevelHint",
+      "sha256": "a7b5c225cc9fc9078a352899b7c556b708759530b73ca12903b8a511cfb2f7b2",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "de",
+      "key": "sounds.offline",
+      "sha256": "2033fd42e75e25e0e1f915735710004a0856354af03fe371d875fd30cf432019",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "de",
+      "key": "settings.logLevelHint",
+      "sha256": "31d8d052ffffb03cbd2c8f38b39e8a95f88bd4a497fdb96d7dc6a74baaa49797",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "en",
+      "key": "settings.concatsMirror",
+      "sha256": "b7ef196cac0bae74c98c89e8751cde5ee64a12a5971d38261933564989bf8450",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "en",
+      "key": "sounds.offline",
+      "sha256": "97961c775df687375b0e493a906e298deab73ba834ef7de90d6e5ae6c533ec4a",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "en",
+      "key": "settings.logLevelHint",
+      "sha256": "5d2366659c9b9a9c51553b8ca197f0ca2ee33a5b8139783266bd731de8c3a73e",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "es",
+      "key": "settings.concatsMirror",
+      "sha256": "e8d3f9beee9479716fd0fcc52c69f7eea97fdda552d1b13437f161ee1f2e50d0",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "es",
+      "key": "sounds.offline",
+      "sha256": "d54a84de652fef4c5dce47e2b7fbd118962295f73e9708cfdcdd1bc60dfd7f39",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "es",
+      "key": "settings.logLevelHint",
+      "sha256": "475ef9d219616940f1812689a7e97546bd55389081300fbfe61c35bd86225dda",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "fa",
+      "key": "settings.concatsMirror",
+      "sha256": "f7cb68cc7f58c5d5d6edef17e22abd8e9dfab22e34ddc1b305e5588a4e0ddb90",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "fa",
+      "key": "sounds.offline",
+      "sha256": "a34e2cbe28de00695bb694ff87fdfccbb79f494f78fb2c7d3acd632450b92332",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "fa",
+      "key": "settings.logLevelHint",
+      "sha256": "465c3eeabc01b9537ee6f615de7445bdf5f7d98ed57c9f3908b6d909e04df3be",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "fr",
+      "key": "settings.concatsMirror",
+      "sha256": "d05f7c769c3d99856c8f844a9121c607e278520540306e4056dfb6c5bfd2f746",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "fr",
+      "key": "sounds.offline",
+      "sha256": "47d5a2e1f0247b769e1dab16bf909fc116c04b370f1cd65ace5480851316cef8",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "fr",
+      "key": "settings.logLevelHint",
+      "sha256": "0919424a9934ff3fca89218d5d6741b52bd9ea1b6e6a02ddf94bc82ef01fafd2",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "he",
+      "key": "settings.concatsMirror",
+      "sha256": "5120d934906d1997a0dad86b9c1eb71fb35de85ca1dcb6e5523733fda8ec8793",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "he",
+      "key": "sounds.offline",
+      "sha256": "27bb70a5062314296f09e1edd556d3c3a885d6c029282cc88d74c406ba162fb2",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "he",
+      "key": "settings.logLevelHint",
+      "sha256": "79a37d2c715831062a1bf175203cbfd266a9e3ebd1b26339f6eff3bf670c0c34",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "hi",
+      "key": "settings.concatsMirror",
+      "sha256": "ebfa8ed566d94f2866f996ccf3def0e1330730fc1c74ca2af240eb400ada4a15",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "hi",
+      "key": "sounds.offline",
+      "sha256": "29105454ca9c6e338bad63d651da55b1c8fff5e6e3afd89739b35577b36af2ea",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "hi",
+      "key": "settings.logLevelHint",
+      "sha256": "480e36f88fac591dc4b8cb5e308766f783183cb345959ce90b503b5331f8e931",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "hr",
+      "key": "sounds.offline",
+      "sha256": "a6c13a6385eeb1fcd97b20b4bb251b2185549efc6812e596ac7e03aa90ee1add",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "hr",
+      "key": "settings.logLevelHint",
+      "sha256": "26fbdf02374955b32c4b6125b75fd9ccb64f8e226499bc23b0997bb1a15c54df",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "id",
+      "key": "settings.concatsMirror",
+      "sha256": "fe53692724e8c95ff2526bc9df125c8420e60ab4184992278e197f2809ce92ce",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "id",
+      "key": "sounds.offline",
+      "sha256": "04157c374d48fc6841249d8a1a6c6b375a991a03e94489d7d636cd33dd520639",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "id",
+      "key": "settings.logLevelHint",
+      "sha256": "4fd7f51e30002d444218d45f4f7b65ed2fe00a12fb73f7dc035f7c445e427a00",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "it",
+      "key": "settings.concatsMirror",
+      "sha256": "b83be863f6f3bc653e6315282acc1b882a133ea5bc8a7727bcc22e33d8a8bacb",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "it",
+      "key": "sounds.offline",
+      "sha256": "c7b162010a394e240139400f026ff892e36d232cadc4b6cdf5448637c14bd382",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "it",
+      "key": "settings.logLevelHint",
+      "sha256": "079a88085b4dc99223b63a8ff88178aab4617bfc5efb02e1f087218194474a88",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "ja",
+      "key": "settings.concatsMirror",
+      "sha256": "727ca54af2de5d0f347a5aacf89ba28e9a65334cd01c90a46214a2686adeeadd",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "ja",
+      "key": "sounds.offline",
+      "sha256": "01f1142434eb6984be2db51789aa4174c7aaa59b8050521ddee72df35499adc9",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "ja",
+      "key": "settings.logLevelHint",
+      "sha256": "bd0d7ff9f8db6c27a6159cadd7710e839c6553eed009d8b564f25396c71ee584",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "ko",
+      "key": "settings.concatsMirror",
+      "sha256": "697f1a97cf8492a5842e701df50c284650c43c55d475adf7d542e34d80632c95",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "ko",
+      "key": "sounds.offline",
+      "sha256": "0e5a728e4142fffcee92eb6e1b225fd88d6e2e8df3be15091a167aadc7d15a2a",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "ko",
+      "key": "settings.logLevelHint",
+      "sha256": "244c8ddf31d83efbffe9ac599afeb28f41917c70bd83cb4345d985466d84cabb",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "nl",
+      "key": "settings.concatsMirror",
+      "sha256": "5e3c21425c3eded3d2617a4de04a486d76091675e008a2df4350067959ec6ce5",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "nl",
+      "key": "sounds.offline",
+      "sha256": "e2ba60c67bc2be0bfd65addb62df9938fa7b67a2a98a2c56fa879473471f50d9",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "nl",
+      "key": "settings.logLevelHint",
+      "sha256": "ef7ec0b15457abc1dadd05e7c1fe83bc5c73758f640d00809b207a8c56e53f62",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "pl",
+      "key": "settings.concatsMirror",
+      "sha256": "91a99b5ab096250fe1c7239ddfe2b6607acf425477b60d97d16a146965b25292",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "pl",
+      "key": "sounds.offline",
+      "sha256": "899927866c02989e76c4014c1fe4970d862bc2053cec1cb1a247c087f26e725d",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "pl",
+      "key": "settings.logLevelHint",
+      "sha256": "b8ab491cf43e98ff4cff35859384638bf24aefd5f3a4e2dfd6ecdd6e70c83b47",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "pt-BR",
+      "key": "settings.concatsMirror",
+      "sha256": "956a23e30725d631e6657312ff162e367a83e49fb0a1b509513d836b7536e29c",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "pt-BR",
+      "key": "sounds.offline",
+      "sha256": "57186e6176f171e592d465086a4dc6daeb46ee088a550885922d0a2ed2d9f24e",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "pt-BR",
+      "key": "settings.logLevelHint",
+      "sha256": "8c7ba694d3503e96b731301e3282d97b41f729f09a5b4407b0a06733ced701ff",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "ru",
+      "key": "settings.concatsMirror",
+      "sha256": "0f68572c85128e980febf198d9d26d808e09fd027a6dcb6b791f73a8b78056b4",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "ru",
+      "key": "sounds.offline",
+      "sha256": "3178db20f3335f6caadac88823177cce04e84a9b1aef8ff0c3d634cc83a12e12",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "ru",
+      "key": "settings.logLevelHint",
+      "sha256": "278446c9e2d7d0d7cc0a6d49592f3ca9fd889d04a1a4bd588013e5bcc15d77c8",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "th",
+      "key": "settings.concatsMirror",
+      "sha256": "424b9b1a0bfd700b11a291ddf25d840061023472a67cc9f8e1939d6219ce4510",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "th",
+      "key": "sounds.offline",
+      "sha256": "92ae8f79bc47acd637fd9f9eae75eafee455b8814d6ba42582be485ada2bb93d",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "th",
+      "key": "settings.logLevelHint",
+      "sha256": "28d10c57d8dd9a316058f8da5c4c30fb0089505f44f692babf0a1c0b3f582c6a",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "tr",
+      "key": "settings.concatsMirror",
+      "sha256": "0fa3f613b35e3cdb2b967d48e5f0e6dfe24e86f0ac52517f980832609a1e00d5",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "tr",
+      "key": "sounds.offline",
+      "sha256": "409b659c8ef5f99705efa8bb7b04f63eb1ea19234be37cbd682a7f3ce8be3198",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "tr",
+      "key": "settings.logLevelHint",
+      "sha256": "6b1c3bf5ae14dddfd33972f6d0728857495e4acdc7cb5246026a08764a79a12d",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "uk",
+      "key": "settings.concatsMirror",
+      "sha256": "bb5d97d1c3a1af1dae52f735c2c14b9e39cc8bc0df990c2cd43c560b08894b46",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "uk",
+      "key": "sounds.offline",
+      "sha256": "f2107622ec67788e8669125ee2a415488d1f02515de95e749c03f58b66c30bf9",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "uk",
+      "key": "settings.logLevelHint",
+      "sha256": "f27db89c9014d66e241c9368172bdecb0eba4d9aac3e563e8b225459b413a4dc",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "ur",
+      "key": "settings.concatsMirror",
+      "sha256": "8649ef9578278d760a87e1535a6ba28800083f81bc3d29b7ecb15907f7d67444",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "ur",
+      "key": "sounds.offline",
+      "sha256": "d4fb8b705899e6bc6f8518a089d8cd8a5cc46cb227e5102dbb90a4d1f6529c17",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "ur",
+      "key": "settings.logLevelHint",
+      "sha256": "ac3204ba9ff8e24c5fbdca1f7cf0806f26437427b4ebae9aa67979364ab4f962",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "vi",
+      "key": "settings.concatsMirror",
+      "sha256": "9424f52f76889657470db5807bee5faa532fac6a3eb5a143d8196cf761440ba6",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "vi",
+      "key": "sounds.offline",
+      "sha256": "eb330314a8cdecacfa0aa9b4f1924cafd86136c5e5397bb6de92e19990487c2d",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "vi",
+      "key": "settings.logLevelHint",
+      "sha256": "c764d4a6fde7da4872f51cb80ce9dca1f1b097732f319722c54778629a35e68d",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "settings.concatsMirror",
+      "sha256": "5627c15bbbe4227d10658b711bda5636141916e65de051519eee9e48c2f36dd4",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "sounds.offline",
+      "sha256": "d2df01787f84e2e90559fc61cc400a2700295c4b2d62e78b62ce5709600020fa",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "settings.logLevelHint",
+      "sha256": "ecef448c370e8ccdc35d6c84868af85d4eece29a5b9dbd1c19d8731799f046de",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "zh-TW",
+      "key": "settings.concatsMirror",
+      "sha256": "a3b95332f397edc57f96984855cb2d58dd42b33256b1cfe22502af9950fec012",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner."
+    },
+    {
+      "language": "zh-TW",
+      "key": "sounds.offline",
+      "sha256": "f189e07d4b9e38e34fbafca7776ee8d02a97a54121eb0728dfac4da4813f9679",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner."
+    },
+    {
+      "language": "zh-TW",
+      "key": "settings.logLevelHint",
+      "sha256": "045da59fb357d0eb586b113157cf8c03e752509f7c867b7d82308069b43aefb2",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    }
+  ],
+  "requiredHistoricalMarkers": [
+    {
+      "path": "src/crates/concat-agent/src/credentials.rs",
+      "line": "digest.update(b\"app.concat.editor/bk-cat/model-credential/v1\\0\");",
+      "reason": "Historical credential scope digest domain."
+    },
+    {
+      "path": "src/crates/concat-agent/src/credentials/windows.rs",
+      "line": "format!(\"BKCAT:model-credential:v1:{}\", scope.key_id())",
+      "reason": "Historical exact Windows credential target prefix."
+    },
+    {
+      "path": "src/crates/concat-agent/src/credentials/windows.rs",
+      "line": "let mut user: Vec<u16> = \"BK CAT\".encode_utf16().chain(Some(0)).collect();",
+      "reason": "Historical Windows credential metadata username."
+    }
+  ],
+  "deferredIdentityReview": [
+    {
+      "path": "assets/windows/concat.iss",
+      "line": "DefaultDirName={localappdata}\\Programs\\BK-CAT",
+      "phase": "G3I",
+      "reason": "Historical installation directory: verify coexistence, own upgrade and rollback before replacing.",
+      "releaseException": false
+    },
+    {
+      "path": "assets/windows/concat.iss",
+      "line": "AppId={{A8DCE4CA-3E70-4263-9ED8-319D23851DC4}",
+      "phase": "G3I",
+      "reason": "Preserve already established product installer identity until ownership and upgrade evidence is verified.",
+      "releaseException": false
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "line": "<Directory Id=\"INSTALLFOLDER\" Name=\"Concat\" />",
+      "phase": "G3I",
+      "reason": "Legacy MSI installation directory: not a release waiver.",
+      "releaseException": false
+    },
+    {
+      "path": "assets/windows/concat.wxs",
+      "line": "<RegistryValue Root=\"HKCU\" Key=\"Software\\Concat\" Name=\"StartMenu\" Type=\"integer\" Value=\"1\" KeyPath=\"yes\" />",
+      "phase": "G3I",
+      "reason": "Legacy MSI shortcut registry entry: separate product identity and verify rollback.",
+      "releaseException": false
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "line": "pub const IDENTIFIER: &str = \"app.concat.editor\";",
+      "phase": "G3I",
+      "reason": "Shared historical data identity: isolate test paths, then implement explicit read-only migration.",
+      "releaseException": false
+    },
+    {
+      "path": "src/crates/concat-host/src/dirs.rs",
+      "line": "const FORMER_IDENTIFIER: &str = \"org.standalones.concat\";",
+      "phase": "G3I",
+      "reason": "Former data identity: compatibility detection only; prove ownership before migration.",
+      "releaseException": false
+    }
+  ]
+}
