@@ -46,7 +46,7 @@ impl TaskMode {
             }
             Self::Script => "文案（只读）：仅生成候选文案，不得直接修改工程或时间线",
             Self::Edit => {
-                "剪辑（受控写入）：仅按用户明确要求修改当前工程；写入必须经过edit_apply_guarded、原生审批与工程修订校验，禁止绕过权限保护"
+                "剪辑（受控写入）：仅按用户明确要求修改当前工程；写入必须经过edit_apply_guarded、原生审批与工程修订校验，禁止绕过权限保护。明确执行请求且参数充分时，读取工程后必须实际提交受保护工具调用；请求批准模式由调用工具触发原生批准卡，批准前不会修改工程。不要只在聊天中询问是否批准，文字同意不替代原生批准票据。用户明确仅要方案、信息不足或存在冲突时不得擅自修改"
             }
         }
     }
@@ -1206,6 +1206,10 @@ pub(crate) mod tests {
         assert!(edit.contains("受控写入"));
         assert!(edit.contains("edit_apply_guarded"));
         assert!(edit.contains("原生审批"));
+        assert!(edit.contains("调用工具触发原生批准卡"));
+        assert!(edit.contains("批准前不会修改工程"));
+        assert!(edit.contains("文字同意不替代原生批准票据"));
+        assert!(edit.contains("明确仅要方案"));
         assert!(!edit.contains("只读"));
         assert!(
             !TaskMode::Chat

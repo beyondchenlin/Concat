@@ -2614,7 +2614,18 @@ pub(crate) fn project_opened() {
                 connect_now = !cfg!(all(
                     any(target_os = "windows", target_os = "android"),
                     not(feature = "bk-cat-native-probe")
-                ))
+                ));
+                #[cfg(feature = "bk-cat-native-probe")]
+                {
+                    // Only the explicitly configured test modes that own the
+                    // native path or document callbacks bypass auto-connect.
+                    // Ordinary product builds and all other probes are unchanged.
+                    if crate::agent::probe::direct_native_mode()
+                        || crate::agent::script_probe::configured()
+                    {
+                        connect_now = false;
+                    }
+                }
             }
             Some(runtime) => {
                 let view = runtime.view();

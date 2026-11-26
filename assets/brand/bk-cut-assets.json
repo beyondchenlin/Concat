@@ -73,57 +73,57 @@
       "sha256": "2357f64f8a8a5842a6455dc0d8c119ec811f5e4c36d7e7d188e943586fa0badd"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-anydpi-v26/bk_cut_launcher.xml",
+      "path": "android-native/app/src/main/res/mipmap-anydpi-v26/bk_cut_launcher.xml",
       "bytes": 263,
       "sha256": "7adf434298f82f71c21f402485ea36a2c1eaf0862d25f56d673a04b7df199866"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-hdpi/bk_cut_launcher.png",
+      "path": "android-native/app/src/main/res/mipmap-hdpi/bk_cut_launcher.png",
       "bytes": 5097,
       "sha256": "71b57c706d00d6ab36a0461dd89a05453cfb13e49e371f91855e6815c3c7fe78"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-hdpi/bk_cut_launcher_foreground.png",
+      "path": "android-native/app/src/main/res/mipmap-hdpi/bk_cut_launcher_foreground.png",
       "bytes": 6761,
       "sha256": "28a0e65ad78ddd6f89472f2ad869890f42c03a5a765bdb831009d1fb142368b7"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-mdpi/bk_cut_launcher.png",
+      "path": "android-native/app/src/main/res/mipmap-mdpi/bk_cut_launcher.png",
       "bytes": 2883,
       "sha256": "7cff065e3d7f2602ba97f08347adcf9fb667f53102d13b49c681c3667feac8b4"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-mdpi/bk_cut_launcher_foreground.png",
+      "path": "android-native/app/src/main/res/mipmap-mdpi/bk_cut_launcher_foreground.png",
       "bytes": 3810,
       "sha256": "89a761c493b547b91d7a22b7c27be1c02dc830fc9999cfdaf28c96f80b8f42f4"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-xhdpi/bk_cut_launcher.png",
+      "path": "android-native/app/src/main/res/mipmap-xhdpi/bk_cut_launcher.png",
       "bytes": 7615,
       "sha256": "701cdac9f5bb22f59635385135a30fc1fb4bbe274f5c52abd757fc026f38a06e"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-xhdpi/bk_cut_launcher_foreground.png",
+      "path": "android-native/app/src/main/res/mipmap-xhdpi/bk_cut_launcher_foreground.png",
       "bytes": 10164,
       "sha256": "5b50a37826e304e4d7da154ac57ce384090f2c1b2c9964c736edd4ef2a45bf4f"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-xxhdpi/bk_cut_launcher.png",
+      "path": "android-native/app/src/main/res/mipmap-xxhdpi/bk_cut_launcher.png",
       "bytes": 13103,
       "sha256": "b7106a0da4803104baea87760a8e8e3220f36b48e2f54a93731e9954bc9a767f"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-xxhdpi/bk_cut_launcher_foreground.png",
+      "path": "android-native/app/src/main/res/mipmap-xxhdpi/bk_cut_launcher_foreground.png",
       "bytes": 18001,
       "sha256": "97853b7876a9efb491717f97d0fb747732e5550b02ce70b012c0363809630c34"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-xxxhdpi/bk_cut_launcher.png",
+      "path": "android-native/app/src/main/res/mipmap-xxxhdpi/bk_cut_launcher.png",
       "bytes": 19751,
       "sha256": "a4df6f3f5ead66f736d60e19cbb2514204a78b7e380c2d7b26dba0e63b838529"
     },
     {
-      "path": "src/crates/concat-android/res/mipmap-xxxhdpi/bk_cut_launcher_foreground.png",
+      "path": "android-native/app/src/main/res/mipmap-xxxhdpi/bk_cut_launcher_foreground.png",
       "bytes": 27444,
       "sha256": "68fa9337f009185fd5c3a4b70514079a0d796d7e10cec1b3997491679240ca3f"
     }

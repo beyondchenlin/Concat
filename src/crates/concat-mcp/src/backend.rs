@@ -27,7 +27,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concat_api::{Api, ApiError, AppDirs, Request, Response, Stopper};
-use concat_server::client::Client;
+use concat_server::client::{CallError, Client};
 use concat_server::discovery;
 use serde_json::Value;
 
@@ -111,16 +111,67 @@ fn locate() -> Result<(SocketAddr, String), String> {
     match discovery::read(&path)? {
         Some(listing) => Ok((listing.address, listing.token)),
         None => Err(
-            "the Concat window is not serving the API: open Concat, then Settings > Automation, and turn on Scripts and apps"
+            "the BK CUT window is not serving the API: open BK CUT, then Settings > Automation, and turn on Scripts and apps"
                 .to_owned(),
         ),
     }
 }
 
-/// The window's server, over a connection that is reopened once if it
-/// drops - the window restarted its server, say. A guarded mutation is
-/// never replayed: a lost reply leaves its outcome unknown until the
-/// caller reads and reconciles the current native project.
+/// Only explicitly reviewed read-only requests may be retried after a
+/// lost transport reply. Do not infer safety from a method's name or its
+/// UI permission. Cache-writing queries, rendering, jobs and every edit,
+/// including old-client edits, must reconcile an unknown outcome first.
+fn replay_safe(request: &Request) -> bool {
+    match request {
+        Request::Version
+        | Request::ProjectList
+        | Request::ProjectGet { .. }
+        | Request::ProjectDocument { .. }
+        | Request::MediaProbe { .. }
+        | Request::CatalogueList { .. }
+        | Request::TemplateList
+        | Request::ShapesList
+        | Request::ExportStatus { .. } => true,
+        // Exhaustive: adding an API request forces this decision to be
+        // reviewed. Even nominal reads may create caches or model folders.
+        Request::ProjectCreate { .. }
+        | Request::ProjectOpen { .. }
+        | Request::ProjectClose { .. }
+        | Request::ProjectSave { .. }
+        | Request::ProjectSetVideo { .. }
+        | Request::EditApply { .. }
+        | Request::EditApplyGuarded { .. }
+        | Request::EditUndo { .. }
+        | Request::EditRedo { .. }
+        | Request::MediaImport { .. }
+        | Request::TemplateInstantiate { .. }
+        | Request::TemplateSave { .. }
+        | Request::ExportRun { .. }
+        | Request::ExportCancel { .. }
+        | Request::CaptionsTranscribe { .. }
+        | Request::CaptionsPlace { .. }
+        | Request::CaptionsCancel { .. }
+        | Request::MediaFilmstrip { .. }
+        | Request::MediaPeaks { .. }
+        | Request::ProjectCover { .. }
+        | Request::ClipsBounds { .. }
+        | Request::ModelsList
+        | Request::ModelsDownload { .. }
+        | Request::ModelsDelete { .. }
+        | Request::SpeechSpeak { .. }
+        | Request::SpeechCancel { .. }
+        | Request::ClipsFreeze { .. }
+        | Request::ClipsReplace { .. }
+        | Request::ClipsReverse { .. }
+        | Request::ClipsUseReversed { .. }
+        | Request::ReverseCancel { .. }
+        | Request::PreviewFrame { .. } => false,
+    }
+}
+
+/// The window's server, over a connection reopened once for a known
+/// replay-safe query. A lost mutation reply leaves its outcome unknown:
+/// the caller must read and reconcile before any new mutation.
 pub struct Window {
     client: Client,
 }
@@ -146,15 +197,16 @@ impl Window {
         request: Request,
         reconnect: impl FnOnce() -> Result<Window, String>,
     ) -> Result<Value, ApiError> {
-        if matches!(&request, Request::EditApplyGuarded { .. }) {
-            return self.client.call(&request);
-        }
-        match self.client.call(&request) {
-            Err(error)
-                if error
-                    .message
-                    .starts_with("the connection to the Concat server") =>
-            {
+        let safe = replay_safe(&request);
+        match self.client.call_classified(&request) {
+            Err(CallError::Transport(error)) if !safe => Err(ApiError::new(
+                error.code,
+                format!(
+                    "{}; request outcome is unknown; read and reconcile before issuing a new request",
+                    error.message
+                ),
+            )),
+            Err(CallError::Transport(error)) => {
                 let again = reconnect().map_err(|why| {
                     ApiError::failed(format!(
                         "{} - and reconnecting failed: {why}",
@@ -164,7 +216,8 @@ impl Window {
                 *self = again;
                 self.client.call(&request)
             }
-            outcome => outcome,
+            Err(CallError::Rejected(error)) => Err(error),
+            Ok(value) => Ok(value),
         }
     }
 }
@@ -240,6 +293,158 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::net::{Shutdown, TcpListener};
 
+    /// A real socket peer can refuse a call with any message. No display
+    /// wording, including the local transport wording, grants a retry.
+    fn request_peer(
+        listener: TcpListener,
+        method: String,
+        reply: Option<Value>,
+    ) -> std::thread::JoinHandle<Value> {
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("test connection");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .expect("timeout");
+            let mut reader = BufReader::new(stream.try_clone().expect("reader"));
+            let mut line = String::new();
+            reader.read_line(&mut line).expect("authentication frame");
+            let auth: Value = serde_json::from_str(&line).expect("auth JSON");
+            assert_eq!(auth["method"], "auth");
+            writeln!(
+                stream,
+                "{}",
+                json!({"jsonrpc":"2.0","id":auth["id"],"result":{}})
+            )
+            .expect("auth reply");
+            stream.flush().expect("flush");
+            line.clear();
+            reader.read_line(&mut line).expect("request frame");
+            let request: Value = serde_json::from_str(&line).expect("request JSON");
+            assert_eq!(request["method"], method);
+            if let Some(mut reply) = reply {
+                reply["jsonrpc"] = json!("2.0");
+                reply["id"] = request["id"].clone();
+                writeln!(stream, "{reply}").expect("reply");
+                stream.flush().expect("flush");
+            } else {
+                stream.shutdown(Shutdown::Both).expect("lost reply");
+            }
+            request
+        })
+    }
+
+    #[test]
+    fn a_server_refusal_matching_transport_words_is_not_retried() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("address");
+        let message = "the connection to the BK CUT server failed: a remote refusal";
+        let peer = request_peer(
+            listener,
+            "version".to_owned(),
+            Some(json!({"error":{"code":-32000,
+            "message":message,"data":{"code":"failed"}}})),
+        );
+        let mut window = Window::connect(address, "isolated-test-token").expect("connect");
+        let refusal = window
+            .call_with_reconnect(Request::Version, || {
+                panic!("a completed remote refusal cannot cause reconnect")
+            })
+            .expect_err("remote refusal");
+        assert_eq!(refusal, ApiError::failed(message));
+        peer.join().expect("peer completed");
+    }
+
+    #[test]
+    fn an_actual_lost_read_reply_reconnects_and_retries_once() {
+        let first = TcpListener::bind("127.0.0.1:0").expect("first listener");
+        let first_address = first.local_addr().expect("address");
+        let second = TcpListener::bind("127.0.0.1:0").expect("second listener");
+        let second_address = second.local_addr().expect("address");
+        let old = request_peer(first, "version".to_owned(), None);
+        let new = request_peer(
+            second,
+            "version".to_owned(),
+            Some(json!({"result":{"apiVersion":"fixture"}})),
+        );
+        let mut window = Window::connect(first_address, "isolated-test-token").expect("connect");
+        let value = window
+            .call_with_reconnect(Request::Version, || {
+                Window::connect(second_address, "isolated-test-token")
+            })
+            .expect("retry succeeds");
+        assert_eq!(value, json!({"apiVersion":"fixture"}));
+        let a = old.join().expect("old peer completed");
+        let b = new.join().expect("new peer completed");
+        assert_eq!(a["method"], b["method"]);
+        assert_eq!(a["params"], b["params"]);
+    }
+
+    #[test]
+    fn lost_mutating_replies_are_never_replayed_even_for_old_clients() {
+        // A real authenticated loopback peer sees the complete request,
+        // then drops the reply. This includes previously unguarded edits,
+        // saves, jobs, and queries that explicitly write output files.
+        let cases = [
+            json!({"method":"project.create","location":"/isolated","name":"new"}),
+            json!({"method":"project.open","path":"/current"}),
+            json!({"method":"project.close","path":"/current","save":true}),
+            json!({"method":"project.save","path":"/current"}),
+            json!({"method":"edit.apply","path":"/current","command":{"op":"batch","commands":[]}}),
+            json!({"method":"edit.undo","path":"/current"}),
+            json!({"method":"edit.redo","path":"/current"}),
+            json!({"method":"media.import","path":"/current","file":"/fixture.mp4"}),
+            json!({"method":"template.save","path":"/current","name":"test"}),
+            json!({"method":"export.run","path":"/current","output":"/isolated/export.mp4"}),
+            json!({"method":"export.cancel","job":"fixture"}),
+            json!({"method":"models.download","kind":"transcriber","id":"tiny"}),
+            json!({"method":"models.delete","kind":"transcriber","id":"tiny"}),
+            json!({"method":"project.cover","path":"/current","output":"/isolated/cover.png"}),
+            json!({"method":"preview.frame","path":"/current","time":0.0,"output":"/isolated/frame.png"}),
+            json!({"method":"media.peaks","path":"/current","file":"/fixture.mp4"}),
+        ];
+        for wire in cases {
+            let method = wire["method"].as_str().unwrap().to_owned();
+            let request: Request = serde_json::from_value(wire).expect("typed request fixture");
+            assert!(!replay_safe(&request), "{method}");
+            let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+            let address = listener.local_addr().expect("address");
+            let peer = request_peer(listener, method.clone(), None);
+            let mut window = Window::connect(address, "isolated-test-token").expect("connect");
+            let failure = window
+                .call_with_reconnect(request, || {
+                    panic!("{method}: an unknown outcome must not reconnect and replay")
+                })
+                .expect_err("the original lost reply");
+            assert!(
+                failure.message.contains("request outcome is unknown"),
+                "{method}: {failure}"
+            );
+            assert!(
+                failure.message.contains("read and reconcile"),
+                "{method}: {failure}"
+            );
+            assert_eq!(peer.join().expect("peer completed")["method"], method);
+        }
+    }
+
+    #[test]
+    fn reconciliation_queries_are_explicitly_replay_safe() {
+        for wire in [
+            json!({"method":"version"}),
+            json!({"method":"project.list"}),
+            json!({"method":"project.get","path":"/current"}),
+            json!({"method":"project.document","path":"/current"}),
+            json!({"method":"catalogue.list"}),
+            json!({"method":"template.list"}),
+            json!({"method":"shapes.list"}),
+            json!({"method":"export.status","job":"fixture"}),
+            json!({"method":"media.probe","path":"/fixture.mp4"}),
+        ] {
+            let request: Request = serde_json::from_value(wire).expect("typed read fixture");
+            assert!(replay_safe(&request));
+        }
+    }
+
     /// The socket peer receives an authenticated guarded edit and drops
     /// the connection before replying. Its outcome is unknown; the
     /// adapter must return that first error without even trying discovery
@@ -286,7 +491,7 @@ mod tests {
         assert!(
             failure
                 .message
-                .starts_with("the connection to the Concat server")
+                .starts_with("the connection to the BK CUT server failed:")
         );
         assert!(!failure.message.contains("reconnecting"));
         let received = peer.join().expect("peer completed");

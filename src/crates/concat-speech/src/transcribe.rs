@@ -33,6 +33,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use concat_core::Halt;
 use concat_host::{AppDirs, SingleFlight};
 use concat_media::{AudioDecoder, AudioOptions, SampleFormat};
 use serde::{Deserialize, Serialize};
@@ -339,7 +340,7 @@ pub fn cpu_backend() -> Result<String, String> {
                 }
             }
             Err(format!(
-                "whisper's CPU kernels (ggml-cpu-*) are missing from {} - reinstall Concat",
+                "whisper's CPU kernels (ggml-cpu-*) are missing from {} - reinstall BK CUT",
                 folders[0].display()
             ))
         })
@@ -476,7 +477,7 @@ fn speech_spans(dirs: &AppDirs, samples: &[f32], threads: usize) -> Option<Vec<(
     let spans = vad_model(dirs).and_then(|path| {
         let path = path
             .to_str()
-            .ok_or_else(|| format!("{} is not a path Concat can open", path.display()))?
+            .ok_or_else(|| format!("{} is not a path BK CUT can open", path.display()))?
             .to_owned();
         let mut context_params = WhisperVadContextParams::new();
         context_params.set_n_threads(threads as i32);
@@ -844,7 +845,7 @@ pub struct TranscriberStatus {
 }
 
 /// One caption, in seconds relative to the transcribed window's start.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Segment {
     /// Seconds from the window's start.
@@ -856,7 +857,7 @@ pub struct Segment {
 }
 
 /// What to transcribe.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscribeRequest {
     /// The media file to transcribe.
@@ -996,7 +997,7 @@ impl Transcriber {
         dirs: &AppDirs,
         id: &str,
         mut progress: impl FnMut(DownloadProgress),
-    ) -> Result<(), String> {
+    ) -> Result<(), Halt> {
         let job = self.downloads.begin("model download")?;
         let destination = model_file(dirs, id)?;
         if destination.is_file() {
@@ -1076,7 +1077,7 @@ impl Transcriber {
         dirs: &AppDirs,
         request: &TranscribeRequest,
         progress: impl FnMut(JobStage) + Send + 'static,
-    ) -> Result<Vec<Segment>, String> {
+    ) -> Result<Vec<Segment>, Halt> {
         self.run(dirs, request, Recipe::SHIPPED, progress)
     }
 
@@ -1086,7 +1087,7 @@ impl Transcriber {
         request: &TranscribeRequest,
         recipe: Recipe,
         mut progress: impl FnMut(JobStage) + Send + 'static,
-    ) -> Result<Vec<Segment>, String> {
+    ) -> Result<Vec<Segment>, Halt> {
         let job = self.gate.begin("transcription")?;
         let cancel = job.cancel_handle();
 
@@ -1095,11 +1096,12 @@ impl Transcriber {
             return Err(format!(
                 "model {} is not downloaded - see Settings > Transcriber",
                 request.model_id
-            ));
+            )
+            .into());
         }
         // NaN is refused along with zero and negative windows.
         if request.window.is_nan() || request.window <= 0.0 {
-            return Err("nothing to transcribe: the clip covers no time".to_owned());
+            return Err("nothing to transcribe: the clip covers no time".into());
         }
         let asked = asked_language(request.language.as_deref())?;
         // Before anything of ggml's runs - Silero's context below included.
@@ -1120,15 +1122,16 @@ impl Transcriber {
                 channels: 1,
                 format: SampleFormat::F32,
                 stream: request.audio_stream.map(|index| index as usize),
+                stretch: None,
             },
         )
         .map_err(|error| error.to_string())?;
         let samples = decoder.collect_f32().map_err(|error| error.to_string())?;
         if samples.is_empty() {
-            return Err("nothing to transcribe: the clip has no audio".to_owned());
+            return Err("nothing to transcribe: the clip has no audio".into());
         }
         if cancel.load(Ordering::Relaxed) {
-            return Err("transcription cancelled".to_owned());
+            return Err(Halt::Cancelled);
         }
 
         // Two hardware threads are left to the rest of the app: playback,
@@ -1201,7 +1204,7 @@ impl Transcriber {
         } else if recipe.detect_over_speech {
             let code = detect_language(&mut state, &reel.samples, threads)?;
             if cancel.load(Ordering::Relaxed) {
-                return Err("transcription cancelled".to_owned());
+                return Err(Halt::Cancelled);
             }
             code
         } else {
@@ -1274,12 +1277,12 @@ impl Transcriber {
         // told transcription failed when they had stopped it (#388).
         if let Err(error) = run {
             if cancel.load(Ordering::Relaxed) {
-                return Err("transcription cancelled".to_owned());
+                return Err(Halt::Cancelled);
             }
-            return Err(format!("transcription failed: {error}"));
+            return Err(format!("transcription failed: {error}").into());
         }
         if cancel.load(Ordering::Relaxed) {
-            return Err("transcription cancelled".to_owned());
+            return Err(Halt::Cancelled);
         }
 
         let eot = context.token_eot();
@@ -1311,6 +1314,8 @@ impl Transcriber {
     /// Asks the running transcription to stop at its next check.
     pub fn cancel(&self) {
         self.gate.cancel();
+        // And one in a worker of the window's, which this gate does not see.
+        crate::apart::cancel();
     }
 
     /// Whether a transcription is running.
@@ -1603,16 +1608,39 @@ mod tests {
     }
 
     #[test]
-    fn every_known_model_is_asked_of_the_mirror_before_upstream() {
+    fn every_known_model_uses_verified_modelscope_then_legacy_fallbacks_by_default() {
+        use concat_host::models::{self, SourcePreference};
+
+        // No test writes the shared preference in this crate. Verify the
+        // actual startup default, not a test-only reconfiguration of it.
+        assert_eq!(
+            models::preference(),
+            (SourcePreference::ModelScope, String::new())
+        );
+        assert_eq!(SourcePreference::default(), SourcePreference::ModelScope);
+        assert_eq!(KNOWN_MODELS.len(), 6);
         for model in KNOWN_MODELS {
             let file = model_archive(model.id);
             assert_eq!(file, format!("ggml-{}.bin", model.id));
-            assert!(model_upstream(model.id).ends_with(&file));
-            let sources = concat_host::models::sources(&file, &model_upstream(model.id));
-            let (mirror, upstream) = (&sources[0], &sources[1]);
-            assert!(mirror.contains(concat_host::models::RELEASE));
+            let upstream = model_upstream(model.id);
+            assert!(upstream.ends_with(&file));
+            assert!(upstream.contains(UPSTREAM_COMMIT));
+            // These six released files all have independently verified,
+            // commit-pinned ModelScope mappings. A missing mapping fails.
+            let primary = models::modelscope(&file).expect("verified ModelScope file");
+            assert!(primary.starts_with("https://modelscope.cn/"));
+            assert!(primary.contains("Revision=ac12dbec310c2fd6e67398e808c40d80210ce4d0"));
+            assert!(primary.ends_with(&format!("FilePath={file}")));
+            let mirror = models::mirror(&file);
+            assert!(mirror.contains(models::RELEASE));
             assert!(mirror.ends_with(&file));
-            assert_eq!(*upstream, model_upstream(model.id));
+            let fallback =
+                models::hf_mirror(&upstream).expect("known Hugging Face fallback");
+            assert_eq!(
+                models::sources(&file, &upstream),
+                vec![primary, mirror, upstream, fallback],
+                "every verified source occurs once and preserves the expected order"
+            );
             assert!(model.approx_bytes > 0);
         }
     }
@@ -1625,6 +1653,83 @@ mod tests {
         let status = Transcriber::status(&AppDirs::under(&scratch)).expect("status");
         assert_eq!(status.models.len(), KNOWN_MODELS.len());
         assert!(status.models.iter().all(|model| !model.downloaded));
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    /// A folder of its own with a file standing where the first model of
+    /// the table would be, and a request for a clip under a folder named
+    /// `cancelled` in it: enough for a run to get as far as reading the
+    /// clip's sound, which is as far as these tests take one. The stand-in
+    /// is never opened as a model.
+    fn a_clip_under_a_folder_named_cancelled(tag: &str) -> (PathBuf, AppDirs, TranscribeRequest) {
+        let scratch =
+            std::env::temp_dir().join(format!("concat-whisper-halt-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        std::fs::create_dir_all(scratch.join("cancelled")).expect("a temp dir");
+        let dirs = AppDirs::under(&scratch);
+        let model = KNOWN_MODELS[0].id;
+        std::fs::write(
+            model_file(&dirs, model).expect("a known model"),
+            b"stand-in",
+        )
+        .expect("the stand-in");
+        let request = TranscribeRequest {
+            path: scratch
+                .join("cancelled")
+                .join("take.wav")
+                .to_string_lossy()
+                .into_owned(),
+            audio_stream: None,
+            source_start: 0.0,
+            window: 1.0,
+            model_id: model.to_owned(),
+            language: None,
+        };
+        (scratch, dirs, request)
+    }
+
+    #[test]
+    fn a_clip_that_cannot_be_read_under_a_folder_named_cancelled_is_a_failure() {
+        let (scratch, dirs, request) = a_clip_under_a_folder_named_cancelled("unread");
+        let transcriber = Transcriber::new();
+        // There is no take.wav.
+        let failed = transcriber
+            .transcribe(&dirs, &request, |_| {})
+            .expect_err("there is no sound to read");
+        assert!(!failed.is_cancelled(), "{failed}");
+        assert!(
+            failed.failure().is_some_and(
+                |message| message.contains("take.wav") && message.contains("cancelled")
+            ),
+            "the failure names the file, folder and all: {failed}"
+        );
+        assert!(!transcriber.is_busy(), "the slot is free again");
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn a_transcription_told_to_stop_ends_as_a_cancel() {
+        let (scratch, dirs, request) = a_clip_under_a_folder_named_cancelled("stopped");
+        // A second of a tone, so there is sound to have read.
+        let tone: Vec<f32> = (0..SAMPLE_RATE)
+            .map(|index| (index as f32 * 0.05).sin() * 0.25)
+            .collect();
+        std::fs::write(&request.path, crate::tts::wav_bytes(&tone, SAMPLE_RATE)).expect("the clip");
+        let transcriber = Arc::new(Transcriber::new());
+        // Stopped as the run says it is reading: the next look at the
+        // flag, once the sound is in, ends it before whisper is asked.
+        let stopper = Arc::clone(&transcriber);
+        let stopped = transcriber.transcribe(&dirs, &request, move |stage| {
+            if stage == JobStage::Reading {
+                stopper.cancel();
+            }
+        });
+        assert!(
+            matches!(stopped, Err(Halt::Cancelled)),
+            "{:?}",
+            stopped.err()
+        );
+        assert!(!transcriber.is_busy(), "the slot is free again");
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
@@ -2075,6 +2180,7 @@ mod accuracy {
                             channels: 1,
                             format: SampleFormat::F32,
                             stream: None,
+                            stretch: None,
                         },
                     )
                     .and_then(|mut decoder| decoder.collect_f32())

@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 //! Keyframes.
 
+use concat_core::Halt;
+
 use super::*;
 
 impl Studio {
@@ -1722,7 +1724,7 @@ impl Studio {
         for dir in tripped {
             if self.tripped_strokes.insert(dir) {
                 log::warn!(
-                    "cutout: skipped a Smart brush stroke: Concat closed while reading it last time, and would again; painting it again reads it"
+                    "cutout: skipped a Smart brush stroke: BK CUT closed while reading it last time, and would again; painting it again reads it"
                 );
                 self.notify(&t("studio.smartBrushSkipped"), true);
             }
@@ -1762,8 +1764,10 @@ impl Studio {
                         studio.request_preview();
                         studio.ensure_regions();
                     }
-                    Err(error) if error.contains("cancelled") => {}
-                    Err(error) => studio.notify(&tf("studio.smartBrush", &[&error]), true),
+                    Err(Halt::Cancelled) => {}
+                    Err(Halt::Failed(error)) => {
+                        studio.notify(&tf("studio.smartBrush", &[&error]), true);
+                    }
                 }
             },
         );
@@ -1909,13 +1913,7 @@ impl Studio {
                     RecentProjectData {
                         path: project.path.as_str().into(),
                         name: project.name.as_str().into(),
-                        detail: format!(
-                            "{} × {} · {}",
-                            project.width,
-                            project.height,
-                            rate_label(project.rate_num, project.rate_den)
-                        )
-                        .into(),
+                        frame: format!("{} × {}", project.width, project.height).into(),
                         // When it was last worked on, which is what a
                         // person means by recent; when it was last opened
                         // where the file keeps no time.
@@ -2126,7 +2124,8 @@ impl Studio {
             &models.speech_sample_details,
             self.speech.sample_detail_rows(self),
         );
-        app.set_speech(self.speech.data(self));
+        app.global::<crate::ui::Speech>()
+            .set_data(self.speech.data(self));
         app.set_new_voice(self.speech.new_voice_data());
         // The Audio page.
         sync(&models.sounds_mine, self.sounds.mine());
@@ -2179,8 +2178,8 @@ impl Studio {
             self.revision,
             self.on_start,
             self.art_pending.len() + self.posters_pending.len(),
-            // Proxies switched on in Settings are seen to at once.
-            self.prefs.proxies,
+            // Scrub copies switched on in Settings are seen to at once.
+            self.prefs.scrub_copies(),
         );
         if self.art_stamp == Some(stamp) {
             if !self.on_start {

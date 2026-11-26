@@ -15,6 +15,32 @@ class SourceBrandReviewTests(unittest.TestCase):
     def evaluate(self, rows=None, entries=None):
         return inventory.evaluate([self.row] if rows is None else rows,
                                   {"contexts": [self.entry] if entries is None else entries})
+    def test_shared_rust_scope_includes_core_but_not_vendor(self):
+        self.assertEqual(inventory.scope("src/crates/concat-worker/src/lib.rs"), "shared-rust")
+        self.assertEqual(inventory.scope("src/crates/concat-api/src/contract.rs"), "shared-rust")
+        self.assertIsNone(inventory.scope("src/crates/concat-x/src/third_party/file.rs"))
+
+    def test_rust_multiline_literals_and_comments(self):
+        source = "\n".join([
+            "// Concat is only a comment",
+            "/* nested /* Concat */ comment */",
+            "let ordinary = \"first line",
+            "Concat is visible\";",
+            "let raw = r##\"a // quote",
+            "BK CAT is visible\"##;",
+            "let char = '\"';",
+            "let borrow: &'static str = \"concat.json\";",
+            "let escaped = \"quote: \\\" // Concat\";",
+            "let byte = b\"Concat\";",
+            "let c = c\"Concat\";",
+        ])
+        self.assertEqual(inventory.rust_brand_lines(source), {4, 6, 8, 9, 10, 11})
+
+    def test_unterminated_rust_tokens_refuse(self):
+        for source in ['let bad = "Concat', '/* Concat', 'let raw = r#"Concat"']:
+            with self.assertRaises(ValueError):
+                inventory.rust_brand_lines(source)
+
     def test_exact_approved_context(self):
         self.assertTrue(self.evaluate()["sourceGatePassed"])
     def test_pending_is_not_release_approved(self):
@@ -22,6 +48,24 @@ class SourceBrandReviewTests(unittest.TestCase):
         result = self.evaluate()
         self.assertTrue(result["inventoryMatched"])
         self.assertFalse(result["sourceGatePassed"])
+    def test_deferred_identity_is_dispositioned_but_formally_blocked(self):
+        self.entry.update(status="deferred_identity", requiredGate="G3I")
+        result = self.evaluate()
+        self.assertTrue(result["allContextsDispositioned"])
+        self.assertEqual(result["deferredIdentityCount"], 1)
+        self.assertEqual(result["approvedOccurrences"], 0)
+        self.assertFalse(result["sourceGatePassed"])
+        self.assertFalse(self.evaluate(rows=[self.row, self.row])["allContextsDispositioned"])
+        self.entry.pop("requiredGate")
+        with self.assertRaises(ValueError):
+            self.evaluate()
+        self.entry["requiredGate"] = "anything"
+        with self.assertRaises(ValueError):
+            self.evaluate()
+        self.entry.update(status="approved_compat", requiredGate="G4")
+        with self.assertRaises(ValueError):
+            self.evaluate()
+
     def test_changed_or_new_or_duplicate_is_refused(self):
         for rows in ([{**self.row, "contextSha256": "b"*64}],
                      [self.row, self.row], [self.row, {"path": "other", "contextSha256": "a"*64}]):

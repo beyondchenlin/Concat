@@ -158,7 +158,11 @@ fn seconds_cut_out_of_the_recording_stay_out_of_the_merge() {
     let plan = Consolidation::new(studio.project(), &ids).expect("mergeable");
     let stopped = scratch.path().join("stopped.mp4");
     let request = plan.request(studio.project(), Path::new(studio.session.path()), &stopped);
-    assert!(export::run(&request, &AtomicBool::new(true), |_| {}).is_err());
+    assert_eq!(
+        export::run(&request, &AtomicBool::new(true), |_| {}),
+        Err(concat_core::Halt::Cancelled),
+        "a render told to stop ends as a cancel, not as a failure"
+    );
     assert!(!stopped.exists(), "a cancelled render is not a file");
 
     let (plan, output, file) = render(&studio, &ids, "cuts");
@@ -415,7 +419,7 @@ const UNLIT: u8 = 30;
 /// step from its neighbours': the CPU encoders the CI runners write with
 /// move a flat colour by more than such a step, and a frame read back
 /// eleven levels off looked like one three frames earlier.
-fn counting(path: &Path) {
+pub(super) fn counting(path: &Path) {
     let options = EncodeOptions {
         codec: VideoCodec::H264,
         preset: "ultrafast".to_owned(),
@@ -456,7 +460,7 @@ fn counting(path: &Path) {
 /// The number a read-back frame of [`counting`] shows, or None where it
 /// shows no footage - a gap. Each block is read at its centre against the
 /// level half-way between lit and unlit.
-fn number_of(frame: &Frame) -> Option<u32> {
+pub(super) fn number_of(frame: &Frame) -> Option<u32> {
     let block = frame.width() / COUNT_BLOCKS;
     let lit = |slot: u32| {
         let [r, g, b, _] = frame

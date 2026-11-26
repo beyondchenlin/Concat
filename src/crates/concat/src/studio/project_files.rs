@@ -40,6 +40,14 @@ impl Studio {
                 log::error!("project: opening {name} failed: {error}; {left}");
             }
         }
+        // A Text to speech pane the layout brought back, or one the last
+        // project left up, opens on this project's selection and bin.
+        if opened.is_ok() && self.dock.contains(crate::ui::PaneKind::Speech) && !self.speech.running
+        {
+            self.handle(crate::panes::Msg::Speech(
+                crate::panes::speech::SpeechMsg::Open,
+            ));
+        }
         opened
     }
 
@@ -157,6 +165,18 @@ impl Studio {
                 self.dirty = false;
                 self.project_name = info.name.clone();
                 self.export.name = projects::folder_name(&info.name);
+                // Destination: a Browse pick remembered for this project, or
+                // the project folder - also when the pick has since gone (a
+                // drive unplugged, a folder deleted), so an export is never
+                // sent somewhere it cannot be written. Resolution is set when
+                // the sheet opens.
+                self.export.folder = self
+                    .prefs
+                    .export_folders
+                    .get(&info.path)
+                    .filter(|folder| std::path::Path::new(folder.as_str()).is_dir())
+                    .cloned()
+                    .unwrap_or_else(|| info.path.clone());
                 self.selection.clear();
                 self.transition_selected = None;
                 self.media.selected.clear();
@@ -469,6 +489,7 @@ impl Studio {
         self.cutout_jobs.clear();
         self.stabilize_jobs.clear();
         self.stabilize_retry.clear();
+        self.failed_analyses.clear();
         self.cancel_voices();
         self.region_job = None;
         self.picking = None;
@@ -585,6 +606,7 @@ impl Studio {
                 let mut pane = std::mem::take(&mut self.speech);
                 pane.update(msg, self);
                 self.speech = pane;
+                self.speech_to_dock();
             }
             crate::panes::Msg::Voiceover(msg) => {
                 let mut pane = std::mem::take(&mut self.voiceover);

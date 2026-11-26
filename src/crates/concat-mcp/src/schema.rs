@@ -16,6 +16,8 @@
 //! the one that cannot be, the edit command a batch nests inside itself,
 //! stays a reference with its definition carried along under `$defs`.
 
+mod packing;
+
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value, json};
@@ -47,11 +49,17 @@ impl Schemas {
     /// method's params, without `method`. `None` for a method the API does
     /// not have.
     pub fn method(&self, method: &str) -> Option<Value> {
+        let mut schema = self.method_unpacked(method)?;
+        packing::compact_local_definitions(&mut schema);
+        Some(schema)
+    }
+
+    fn method_unpacked(&self, method: &str) -> Option<Value> {
         let variant = self
             .methods
             .iter()
             .find(|variant| tag_of(variant, "method") == Some(method))?;
-        Some(self.finish(without(variant.clone(), "method")))
+        Some(self.finish_unpacked(without(variant.clone(), "method")))
     }
 
     /// The arguments of the edit command `op`, plus the project's `path`
@@ -99,6 +107,12 @@ impl Schemas {
     /// to its first sentence: complete, and a few thousand tokens of an
     /// agent's context rather than twenty.
     fn finish(&self, schema: Value) -> Value {
+        let mut result = self.finish_unpacked(schema);
+        packing::compact_local_definitions(&mut result);
+        result
+    }
+
+    fn finish_unpacked(&self, schema: Value) -> Value {
         let mut kept = BTreeSet::new();
         let mut schema = inline(schema, &self.defs, &mut Vec::new(), &mut kept);
         if schema.get("type").is_none() {
@@ -465,6 +479,9 @@ mod tests {
         // measured list is 252,816 bytes (guarded tool: 72,757 bytes).
         // Bound growth tightly without dropping type information. The embedded
         // profile below still exposes only one edit vocabulary (< 80 KB).
+        // Upstream also added cover, sticker, bounds and lane commands.
+        // Keep the existing product bound; measure this candidate before
+        // considering any limit adjustment. Embedded allowlist is independent.
         let toolbox = crate::tools::Toolbox::new();
         let sizes: Vec<(String, usize)> = toolbox
             .list()

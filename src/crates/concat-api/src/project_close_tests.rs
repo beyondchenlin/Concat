@@ -57,16 +57,30 @@ fn tracks_open(api: &mut Api, path: &str) -> usize {
 }
 
 /// Puts a directory where the manifest goes, so a save cannot land.
-fn block(path: &str) {
+/// Retain the exact persisted identity and document for recovery.
+fn block(path: &str) -> Vec<u8> {
     let manifest = projects::manifest_path(Path::new(path));
-    if manifest.is_file() {
-        std::fs::remove_file(&manifest).expect("moves the manifest away");
-    }
+    let original = std::fs::read(&manifest).expect("original manifest");
+    std::fs::remove_file(&manifest).expect("moves the manifest away");
     std::fs::create_dir(&manifest).expect("blocks the manifest");
+    original
 }
 
-fn unblock(path: &str) {
-    std::fs::remove_dir(Path::new(path).join("concat.json")).expect("clears the block");
+/// Restoring the original manifest (not a new identity) models a repaired
+/// disk. An absent identified manifest must still refuse recovery.
+fn unblock(api: &mut Api, path: &str, original: &[u8]) {
+    let manifest = Path::new(path).join("concat.json");
+    std::fs::remove_dir(&manifest).expect("clears the block");
+    let before = tracks_open(api, path);
+    assert!(refused(api.dispatch(Request::ProjectSave {
+        path: path.to_owned(),
+        name: None,
+    })), "never recreate a missing persisted identity");
+    assert!(!manifest.exists(), "refused save must not recreate manifest");
+    assert_eq!(tracks_open(api, path), before, "edit survives the refusal");
+    assert_eq!(api.open.holder(path), Some(Holder::Api), "lock remains held");
+    std::fs::write(&manifest, original).expect("restores original manifest");
+    assert_eq!(std::fs::read(&manifest).expect("restored bytes"), original);
 }
 
 #[test]
@@ -76,7 +90,7 @@ fn a_save_the_disk_refuses_keeps_the_edit_and_a_later_save_lands() {
     let before = tracks_open(&mut api, &path);
     add_track(&mut api, &path);
 
-    block(&path);
+    let original = block(&path);
     assert!(refused(api.dispatch(Request::ProjectSave {
         path: path.clone(),
         name: None,
@@ -87,7 +101,7 @@ fn a_save_the_disk_refuses_keeps_the_edit_and_a_later_save_lands() {
         "the edit is still held"
     );
 
-    unblock(&path);
+    unblock(&mut api, &path, &original);
     answered(api.dispatch(Request::ProjectSave {
         path: path.clone(),
         name: None,
@@ -104,7 +118,7 @@ fn a_close_whose_save_fails_keeps_the_project_open_and_held() {
     let before = tracks_open(&mut api, &path);
     add_track(&mut api, &path);
 
-    block(&path);
+    let original = block(&path);
     assert!(refused(api.dispatch(Request::ProjectClose {
         path: path.clone(),
         save: true,
@@ -116,7 +130,7 @@ fn a_close_whose_save_fails_keeps_the_project_open_and_held() {
     );
     assert_eq!(api.open.holder(&path), Some(Holder::Api), "still held");
 
-    unblock(&path);
+    unblock(&mut api, &path, &original);
     answered(api.dispatch(Request::ProjectClose {
         path: path.clone(),
         save: true,

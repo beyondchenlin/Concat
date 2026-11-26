@@ -11,6 +11,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use concat_core::Halt;
 use concat_export::{ExportClip, ExportRequest, Reporter, render_on};
 pub use concat_media::{ColorRange, RateMode, VideoCodec};
 pub use concat_render::WgpuCompositor;
@@ -85,6 +86,7 @@ pub fn request_for(
     let video = project.active().video;
     let mut clips = concat_export::flatten::flatten_timeline_in(project, None, Some(project_dir));
     clips.extend(titles);
+    let resume = resume_for(project, &clips);
     ExportRequest {
         output: spec.output.clone(),
         width: video.width,
@@ -103,18 +105,45 @@ pub fn request_for(
         effect_time_offset: 0.0,
         canvas: video.canvas,
         clips,
+        resume,
     }
 }
 
+/// What the edit is, so an export of it that stops is taken up where it
+/// stopped (see `concat_export::parts`): the project as it would be saved,
+/// and every file its clips read by size and time of change, so a file
+/// replaced under the same name is not taken for the one already drawn.
+/// None when the project will not write, and the export starts over.
+fn resume_for(
+    project: &concat_project::model::Project,
+    clips: &[ExportClip],
+) -> Option<concat_export::parts::Resume> {
+    let mut text = serde_json::to_string(project).ok()?;
+    let mut paths: Vec<&str> = clips.iter().map(|clip| clip.path.as_str()).collect();
+    paths.sort_unstable();
+    paths.dedup();
+    for path in paths {
+        let stamp = std::fs::metadata(path)
+            .map(|meta| (meta.len(), meta.modified().ok()))
+            .ok();
+        text.push_str(&format!("\n{path} {stamp:?}"));
+    }
+    Some(concat_export::parts::Resume {
+        key: concat_export::parts::digest(&text),
+        ..Default::default()
+    })
+}
+
 /// Renders `request` and returns the path written, reporting through
-/// `progress` and stopping at the next frame once `cancel` is set. Blocks for
-/// the whole render: run it on its own thread. Draws on a device of its
-/// own; [`run_on`] draws on one the caller lends.
+/// `progress` and stopping at the next frame once `cancel` is set, which
+/// ends it with [`Halt::Cancelled`]. Blocks for the whole render: run it on
+/// its own thread. Draws on a device of its own; [`run_on`] draws on one
+/// the caller lends.
 pub fn run(
     request: &ExportRequest,
     cancel: &AtomicBool,
     progress: impl FnMut(Progress),
-) -> Result<String, String> {
+) -> Result<String, Halt> {
     run_on(request, None, cancel, progress)
 }
 
@@ -129,7 +158,7 @@ pub fn run_on(
     compositor: Option<WgpuCompositor>,
     cancel: &AtomicBool,
     mut progress: impl FnMut(Progress),
-) -> Result<String, String> {
+) -> Result<String, Halt> {
     // What a death part way through needs to be read: what was asked for,
     // which stage it was in, and how far that stage had got. The stages
     // and every quarter of one are a handful of lines an export.

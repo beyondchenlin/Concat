@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 //! Cutouts, stabilization and Enhance.
 
+use concat_core::Halt;
+
 use super::*;
 
 impl Studio {
@@ -35,21 +37,24 @@ impl Studio {
             if Cutouts::outstanding(&request) == 0 {
                 continue;
             }
+            let dir =
+                concat_vision::mask_dir(&request.project, &request.media_path, request.subject);
+            if self.failed_analyses.contains(&dir) {
+                continue;
+            }
             if Cutouts::tripped(&request) {
-                let dir =
-                    concat_vision::mask_dir(&request.project, &request.media_path, request.subject);
                 if self.tripped_strokes.insert(dir) {
                     log::warn!(
-                        "cutout: skipped Remove background on a file: Concat closed while analysing it last time, and would again"
+                        "cutout: skipped Remove background on a file: BK CUT closed while analysing it last time, and would again"
                     );
                     self.notify(&t("studio.removeBackgroundSkipped"), true);
                 }
                 continue;
             }
-            next = Some((id, request));
+            next = Some((id, request, dir));
             break;
         }
-        let Some((id, request)) = next else {
+        let Some((id, request, dir)) = next else {
             return;
         };
         self.cutout_jobs.insert(id.clone(), (false, 0.0));
@@ -78,9 +83,9 @@ impl Studio {
                         });
                     }
                 });
-                (id, result)
+                (id, dir, result)
             },
-            |studio, _, _, (id, result)| {
+            |studio, _, _, (id, dir, result)| {
                 studio.cutout_jobs.remove(&id);
                 match result {
                     Ok(_) => {
@@ -89,8 +94,13 @@ impl Studio {
                         studio.request_preview();
                         studio.ensure_cutouts();
                     }
-                    Err(error) if error.contains("cancelled") => {}
-                    Err(error) => studio.notify(&tf("studio.removeBackground", &[&error]), true),
+                    Err(Halt::Cancelled) => {}
+                    Err(Halt::Failed(error)) => {
+                        studio.failed_analyses.insert(dir);
+                        studio.notify(&tf("studio.removeBackground", &[&error]), true);
+                        // The next clip waiting has its turn.
+                        studio.ensure_cutouts();
+                    }
                 }
             },
         );
@@ -121,6 +131,9 @@ impl Studio {
                 continue;
             }
             let dir = concat_host::Stabilizers::dir(&request);
+            if self.failed_analyses.contains(&dir) {
+                continue;
+            }
             if concat_host::Stabilizers::tripped(&request) {
                 if self.stabilize_retry.remove(&media_id) {
                     concat_host::jobs::Tripwire::clear(&dir);
@@ -129,17 +142,17 @@ impl Studio {
                     // would close the app on every open.
                     if self.tripped_strokes.insert(dir) {
                         log::warn!(
-                            "stabilize: skipped a file: Concat closed while measuring it last time, and would again"
+                            "stabilize: skipped a file: BK CUT closed while measuring it last time, and would again"
                         );
                         self.notify(&t("studio.stabilizeSkipped"), true);
                     }
                     continue;
                 }
             }
-            next = Some((media_id, request));
+            next = Some((media_id, request, dir));
             break;
         }
-        let Some((media_id, request)) = next else {
+        let Some((media_id, request, dir)) = next else {
             return;
         };
         self.stabilize_jobs.insert(media_id.clone(), 0.0);
@@ -161,9 +174,9 @@ impl Studio {
                         });
                     }
                 });
-                (media_id, result)
+                (media_id, dir, result)
             },
-            |studio, _, _, (media_id, result)| {
+            |studio, _, _, (media_id, dir, result)| {
                 studio.stabilize_jobs.remove(&media_id);
                 match result {
                     Ok(_) => {
@@ -173,8 +186,12 @@ impl Studio {
                         studio.request_preview();
                         studio.ensure_stabilizers();
                     }
-                    Err(error) if error.contains("cancelled") => {}
-                    Err(error) => studio.notify(&tf("studio.stabilize", &[&error]), true),
+                    Err(Halt::Cancelled) => {}
+                    Err(Halt::Failed(error)) => {
+                        studio.failed_analyses.insert(dir);
+                        studio.notify(&tf("studio.stabilize", &[&error]), true);
+                        studio.ensure_stabilizers();
+                    }
                 }
             },
         );
@@ -306,7 +323,7 @@ impl Studio {
         let ask_in = out_dir.clone();
         crate::host::after_dialog(
             move || {
-                if cfg!(any(target_os = "android", target_os = "ios")) {
+                if cfg!(target_os = "ios") {
                     return Some(ask_in.join(&suggested));
                 }
                 let chosen = crate::platform::save_file(
@@ -597,8 +614,10 @@ impl Studio {
                         made.blend_at(studio.enhance_strength);
                         studio.enhance_preview = Some(made);
                     }
-                    Err(error) if error.contains("cancelled") => {}
-                    Err(error) => studio.notify(&tf("studio.enhance", &[&error]), true),
+                    Err(Halt::Cancelled) => {}
+                    Err(Halt::Failed(error)) => {
+                        studio.notify(&tf("studio.enhance", &[&error]), true);
+                    }
                 }
             },
         );
@@ -724,8 +743,10 @@ impl Studio {
                         studio.adopt_enhanced(&clip_id, &path, scale, percent, offset);
                     }
                     Ok(_) => {}
-                    Err(error) if error.contains("cancelled") => {}
-                    Err(error) => studio.notify(&tf("studio.enhance", &[&error]), true),
+                    Err(Halt::Cancelled) => {}
+                    Err(Halt::Failed(error)) => {
+                        studio.notify(&tf("studio.enhance", &[&error]), true);
+                    }
                 }
             },
         );
@@ -807,8 +828,10 @@ impl Studio {
                 studio.reverse_jobs.remove(&clip_id);
                 match result {
                     Ok(path) => studio.adopt_reversed(&clip_id, &path, start, covered),
-                    Err(error) if error.contains("cancelled") => {}
-                    Err(error) => studio.notify(&tf("studio.reverse", &[&error]), true),
+                    Err(Halt::Cancelled) => {}
+                    Err(Halt::Failed(error)) => {
+                        studio.notify(&tf("studio.reverse", &[&error]), true);
+                    }
                 }
             },
         );
@@ -936,6 +959,11 @@ impl Studio {
         };
         if mode == 2 {
             self.painting = true;
+        }
+        // Turned on anew: an analysis that failed is tried again, since
+        // the person asked.
+        if clip.cutout.is_none() && cutout.is_some() {
+            self.failed_analyses.clear();
         }
         if cutout != clip.cutout {
             self.apply(Command::SetClipCutout {

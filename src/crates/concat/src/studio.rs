@@ -37,7 +37,7 @@ use concat_host::{
     AnalyseRequest, Cutouts, EnhanceRequest, ProjectInfo, RegionRequest, Session, media, projects,
     templates,
 };
-use concat_media::{Pyramid, jpeg};
+use concat_media::Pyramid;
 use concat_project::commands::{ClipMove, ClipPatch, TrackFlag, TrimEdge};
 use concat_project::model::{
     self, AppliedFilter, Clip, Project, TextAlign, TextStyle, Timeline, Track, Transition,
@@ -82,7 +82,7 @@ use crate::dock::{
     Dock, DockLayout, SEAT_GAP, default_dock, lay_out, nearest_row, row_at, row_top,
 };
 use crate::format::{
-    WAVE_BAR, WAVE_PITCH, colour_of, frames_timecode, hex_of, hex_rgba, hex_with_alpha, rate_label,
+    WAVE_BAR, WAVE_PITCH, colour_of, frames_timecode, hex_of, hex_rgba, hex_with_alpha,
     running_time, wave_columns, wave_path, when_phrase,
 };
 use crate::grading;
@@ -493,6 +493,8 @@ pub enum Gesture {
         /// read live: an `Auto` lane resizes as clips land on it, which
         /// would move the very edges the next event measures against.
         lanes: Vec<f32>,
+        /// The pointer has left the dead zone around the press.
+        started: bool,
     },
     Trim {
         clip: String,
@@ -500,6 +502,8 @@ pub enum Gesture {
         start: f32,
         duration: f32,
         source_start: f32,
+        /// The pointer has left the dead zone around the press.
+        started: bool,
     },
     /// Dragging a transition's duration handle on the timeline.
     TransitionResize {
@@ -1085,6 +1089,8 @@ pub struct Studio {
     /// True only while a phone pinch is changing the viewport.
     pinch_active: bool,
     pub selection: Vec<String>,
+    /// The media bin had the last press: Ctrl+A selects its cards (#696).
+    pub media_focused: bool,
     pub playhead: f32,
     pub playing: bool,
     transport: slint::Timer,
@@ -1149,6 +1155,9 @@ pub struct Studio {
     pub dock_aside: Dock,
     /// Whether `dock` is the compact one.
     pub compact: bool,
+    /// Whether `dock` held the Text to speech pane when last looked at, so
+    /// a dock change can tell the pane taken out from one never put in.
+    pub speech_docked: bool,
     pub workspace: (f32, f32),
     pub divider_press: Option<(usize, f32, f32)>,
     pub gesture: Gesture,
@@ -1310,6 +1319,12 @@ pub struct Studio {
     /// Media whose stabilization was turned on anew, so an analysis the
     /// app died in last time is tried again rather than skipped.
     stabilize_retry: HashSet<String>,
+    /// Cutout and stabilize analyses that failed, by the folder each
+    /// writes: not started again by themselves - offline, every edit
+    /// started the model's download again and said the same thing again -
+    /// until the person turns the feature on anew or the project opens
+    /// again. A changed subject or stretch is another folder, tried as new.
+    failed_analyses: HashSet<std::path::PathBuf>,
     /// The mask the Mask section and the monitor work on, by id: see
     /// `masks`. None, or an id the selected clip does not have, is its
     /// first.
@@ -1980,8 +1995,10 @@ fn command_kind(command: &Command) -> &'static str {
         Command::SetClipVoice { .. } => "Voice isolation off",
         Command::AddCutoutStroke { .. } => "Smart brush stroke",
         Command::MoveClips { .. } => "Move",
+        Command::MoveClipsToNewTrack { .. } => "Move to a new lane",
         Command::TrimClip { .. } => "Trim",
         Command::SplitClips { .. } => "Split",
+        Command::DuplicateClips { .. } => "Duplicate",
         Command::ReplaceClipMedia { .. } => "Replace clip's file",
         Command::SetClipEnhanced { on: true, .. } => "Enhance on",
         Command::SetClipEnhanced { .. } => "Enhance off",
@@ -2022,6 +2039,11 @@ fn command_kind(command: &Command) -> &'static str {
                 "Unmute track"
             }
         }
+        Command::PlaceCaptions { .. } => "Add captions",
+        Command::SetCaptionLook { look: Some(_), .. } => "Caption style",
+        Command::SetCaptionLook { look: None, .. } => "Captions to titles",
+        Command::SetCover { cover: Some(_) } => "Set cover",
+        Command::SetCover { cover: None } => "Cover from the edit",
         Command::AddTimeline => "New timeline",
         Command::RemoveTimeline { .. } => "Delete timeline",
         Command::SetTimelineVideo { .. } => "Project settings",
@@ -2148,7 +2170,9 @@ fn command_words(command: &Command) -> String {
         | Command::ClearClipKey { at, .. }
         | Command::ClearEffectKey { at, .. }
         | Command::ClearMaskKey { at, .. } => format!("{kind} at {at:.2} s"),
-        Command::MoveClips { moves } => format!("{kind} {}", clips_of(moves.len())),
+        Command::MoveClips { moves } | Command::MoveClipsToNewTrack { moves, .. } => {
+            format!("{kind} {}", clips_of(moves.len()))
+        }
         Command::TrimClip {
             edge,
             delta,
@@ -2173,7 +2197,9 @@ fn command_words(command: &Command) -> String {
             format!("{kind}, now {}", file_name_of(&item.path))
         }
         Command::FreezeFrame { time, .. } => format!("{kind} at {time:.2} s"),
-        Command::MergeClips { clip_ids } | Command::RemoveClips { clip_ids, .. } => {
+        Command::MergeClips { clip_ids }
+        | Command::RemoveClips { clip_ids, .. }
+        | Command::DuplicateClips { clip_ids } => {
             format!("{kind} {}", clips_of(clip_ids.len()))
         }
         Command::UpdateClip { patch, .. } => format!("{kind}: {}", patch_words(patch)),
@@ -2852,10 +2878,9 @@ pub enum Confirm {
     /// Restarting for a setting that is read only at launch: the project
     /// is saved, and opens again in the new window.
     Restart,
-    /// The run before this one died, on a phone: said once, at launch,
-    /// with its log to share (#560).
-    #[cfg(target_os = "android")]
-    LastRunClosed,
+    /// Applying a new address for the server, which restarts it and so
+    /// stops the `jobs` scripts and apps have running.
+    StopServerJobs { jobs: usize },
 }
 
 /// One clip on the clipboard: the clip as it was when copied, the row of
@@ -3126,6 +3151,7 @@ impl Studio {
             view_publish_timer: slint::Timer::default(),
             pinch_active: false,
             selection: Vec::new(),
+            media_focused: false,
             playhead: 0.0,
             // ~20px a second: a ten-second cut fits a pane at its default width.
             playing: false,
@@ -3159,6 +3185,7 @@ impl Studio {
             dock,
             dock_aside,
             compact: false,
+            speech_docked: false,
             workspace: (0.0, 0.0),
             divider_press: None,
             gesture: Gesture::None,
@@ -3214,6 +3241,7 @@ impl Studio {
             curve_selected: (String::new(), Vec::new()),
             speed_grabbed: None,
             stabilize_retry: HashSet::new(),
+            failed_analyses: HashSet::new(),
             mask_focus: None,
             enhance_jobs: HashMap::new(),
             enhance_scale: 0.0,

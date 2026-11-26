@@ -36,6 +36,11 @@ struct Configuration {
 
 static CONFIGURATION: OnceLock<Configuration> = OnceLock::new();
 
+/// This opt-in document probe exercises native callbacks without a model runtime.
+pub(crate) fn configured() -> bool {
+    CONFIGURATION.get().is_some()
+}
+
 /// Run the isolated real-window document scenario through the existing example.
 pub fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -48,17 +53,8 @@ pub fn run() -> Result<(), String> {
         .parent()
         .ok_or("probe executable has no parent")?
         .to_path_buf();
-    let portable = output.join("portable");
-    // Refuse even an existing empty directory. There is no adoption or cleanup
-    // of a directory that did not belong to this exact verification attempt.
-    fs::create_dir(&portable)
-        .map_err(|error| format!("probe requires a new portable directory: {error}"))?;
-    let dirs = AppDirs::under(&portable);
-    let located = AppDirs::locate()?;
-    ensure(
-        located.config == dirs.config && located.data == dirs.data,
-        "portable isolation was not selected",
-    )?;
+    let dirs = super::probe::isolated_probe_dirs(&output, true)?;
+    let portable = dirs.data.clone();
     let project_root = portable.join("projects");
     let project_root = project_root.to_str().ok_or("non-Unicode probe path")?;
     let first = projects::create(
@@ -163,6 +159,12 @@ impl Probe {
         let ui = app.global::<ScriptUi>();
         match self.stage {
             0 => {
+                // The first Windows frame is deliberately displayed before
+                // the command-line project is opened. Keep the existing
+                // stage deadline and reject any other project once present.
+                if shell.studio.borrow().session.is_none() {
+                    return Ok(false);
+                }
                 self.ensure_current(shell, &self.configuration.first.path)?;
                 ensure(
                     shell.embedded.borrow().is_none(),

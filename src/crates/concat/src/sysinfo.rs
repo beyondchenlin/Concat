@@ -100,7 +100,7 @@ pub fn system_facts() -> Vec<(String, String)> {
         ),
         (
             t("sysinfo.engine"),
-            format!("concat-engine · FFmpeg {}", concat_media::linked_version()),
+            format!("BK CUT engine · FFmpeg {}", concat_media::linked_version()),
         ),
         (t("sysinfo.operatingSystem"), os_description()),
         (

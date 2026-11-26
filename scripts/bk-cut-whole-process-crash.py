@@ -450,7 +450,7 @@ def wait_for_file(process, root: Path, filename: str, timeout: float):
 def snapshot_persistent_files(root: Path):
     target = root / "after-force-kill"
     target.mkdir()
-    portable = root / "portable"
+    portable = root / "bkcut-sync-test-data" / "app.concat.editor"
     copied = {}
     for file in portable.rglob("*"):
         if file.is_file() and (file.name in ("concat.json", "whole-process-case.json")
@@ -475,7 +475,7 @@ def snapshot_persistent_files(root: Path):
 
 
 def inspect_compaction_evidence(root: Path, fixture: Fixture):
-    database_path = root / "portable" / "bk-cat" / "agent-session" / "pi-session.sqlite3"
+    database_path = root / "bkcut-sync-test-data" / "app.concat.editor" / "bk-cat" / "agent-session" / "pi-session.sqlite3"
     with sqlite3.connect(database_path.as_uri() + "?mode=ro", uri=True) as database:
         entries = [json.loads(row[0]) for row in database.execute("SELECT record FROM entries")]
         tasks = [json.loads(row[0]) for row in database.execute("SELECT record FROM tasks")]
@@ -585,7 +585,7 @@ def inspect_deep_continuation(root: Path, fixture: Fixture, recovery: dict):
         assert expected.get(item["callId"]) == (item["name"], item["outcome"]), "native tool identity or actual outcome differs"
         assert item["conversationId"] == original["conversationId"], "tool result belongs to another native conversation"
     assert fixture.recovery_inference_requests == 8, "the original resumed task did not make eight normal inference requests"
-    database_path = root / "portable" / "bk-cat" / "agent-session" / "pi-session.sqlite3"
+    database_path = root / "bkcut-sync-test-data" / "app.concat.editor" / "bk-cat" / "agent-session" / "pi-session.sqlite3"
     database_before = sqlite_persistent_fingerprint(database_path)
     shared_memory = database_path.with_name(database_path.name + "-shm")
     shared_memory_before = shared_memory.exists()
@@ -641,10 +641,29 @@ def one_case(executable: Path, output: Path, stage: str, decision: str, timeout:
             raise RuntimeError("runtime dependency changed during isolated staging")
         runtime_files.append({"name": source.name, "source": str(source),
             "sha256": digest, "bytes": target.stat().st_size})
-    environment = os.environ.copy()
+    # The native sync candidate requires this exact explicit root. All
+    # persistent probe data belongs to this one case, including recovery.
+    sync_root = root / "bkcut-sync-test-data"
+    sync_root.mkdir()
+    with (sync_root / ".bkcut-sync-test").open("x", encoding="utf-8") as marker:
+        marker.write("BK CUT isolated sync data v1\n")
+    # Keep only OS/runtime environment entries. Do not inherit provider keys,
+    # proxy settings, renderer overrides or another app's data directory.
+    allowed = {
+        "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATH", "PATHEXT",
+        "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PROGRAMDATA",
+        "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432",
+        "OS", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+        "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION",
+        "SESSIONNAME", "ALLUSERSPROFILE",
+    }
+    environment = {k: v for k, v in os.environ.items() if k.upper() in allowed}
     environment["PATH"] = str(executable.parent) + os.pathsep + environment.get("PATH", "")
-    for name in ("CONCAT_GPU", "SLINT_BACKEND", "SLINT_RENDERER"):
-        environment.pop(name, None)
+    for key in ("APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "HOME", "USERPROFILE"):
+        directory = root / "isolated-environment" / key.lower()
+        directory.mkdir(parents=True)
+        environment[key] = str(directory)
+    environment["BK_CUT_SYNC_TEST_ROOT"] = str(sync_root)
     run_id = secrets.token_hex(16)
     fixture = Fixture(root, stage, decision, run_id, deep_continuation)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), make_handler(fixture))

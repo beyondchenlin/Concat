@@ -1,0 +1,130 @@
+{
+  "source": "81475cbee25154e22139822287ca5b7a732c3ac3",
+  "files": [
+    {
+      "path": "src/crates/concat-android/Cargo.toml",
+      "bytes": 4194,
+      "sha256": "17b4360f26dddf475d71a045e1e6fa3024890bf5e2f894e5e295c769cdfc6386"
+    },
+    {
+      "path": "src/crates/concat-android/build.rs",
+      "bytes": 3031,
+      "sha256": "391d79afe0759f482b21b87ad6fb8464f390b70fb3fa305accfd3afd4ec4e230"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatCredentialPolicy.java",
+      "bytes": 3849,
+      "sha256": "58907a9298fc38163ae39bc29e6ad287a50784a83b292382b9493c0986c94218"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatCredentials.java",
+      "bytes": 8656,
+      "sha256": "dcf3a00077bc1c462514c870c53ee8972fd050daeef77c5ef6bcc0ce2c8f07d6"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatRuntime.java",
+      "bytes": 26196,
+      "sha256": "1466013c9910e602f51005455556d0385f173560a770bd0ba313027c04c2b6e3"
+    },
+    {
+      "path": "src/crates/concat-android/java/BKCatRuntimePolicy.java",
+      "bytes": 5095,
+      "sha256": "65038805e81317c4cf107f12481edf4f8f7132e95d5197702e0e6cc28d4ee12e"
+    },
+    {
+      "path": "src/crates/concat-android/java/ConcatFiles.java",
+      "bytes": 52894,
+      "sha256": "7c24068c978b38c8a341cfb24cb9c6f08a1709a0aede14affe116343a8ee99e3"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-anydpi-v26/bk_cut_launcher.xml",
+      "bytes": 263,
+      "sha256": "7adf434298f82f71c21f402485ea36a2c1eaf0862d25f56d673a04b7df199866"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-hdpi/bk_cut_launcher.png",
+      "bytes": 5097,
+      "sha256": "71b57c706d00d6ab36a0461dd89a05453cfb13e49e371f91855e6815c3c7fe78"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-hdpi/bk_cut_launcher_foreground.png",
+      "bytes": 6761,
+      "sha256": "28a0e65ad78ddd6f89472f2ad869890f42c03a5a765bdb831009d1fb142368b7"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-mdpi/bk_cut_launcher.png",
+      "bytes": 2883,
+      "sha256": "7cff065e3d7f2602ba97f08347adcf9fb667f53102d13b49c681c3667feac8b4"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-mdpi/bk_cut_launcher_foreground.png",
+      "bytes": 3810,
+      "sha256": "89a761c493b547b91d7a22b7c27be1c02dc830fc9999cfdaf28c96f80b8f42f4"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-xhdpi/bk_cut_launcher.png",
+      "bytes": 7615,
+      "sha256": "701cdac9f5bb22f59635385135a30fc1fb4bbe274f5c52abd757fc026f38a06e"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-xhdpi/bk_cut_launcher_foreground.png",
+      "bytes": 10164,
+      "sha256": "5b50a37826e304e4d7da154ac57ce384090f2c1b2c9964c736edd4ef2a45bf4f"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-xxhdpi/bk_cut_launcher.png",
+      "bytes": 13103,
+      "sha256": "b7106a0da4803104baea87760a8e8e3220f36b48e2f54a93731e9954bc9a767f"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-xxhdpi/bk_cut_launcher_foreground.png",
+      "bytes": 18001,
+      "sha256": "97853b7876a9efb491717f97d0fb747732e5550b02ce70b012c0363809630c34"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-xxxhdpi/bk_cut_launcher.png",
+      "bytes": 19751,
+      "sha256": "a4df6f3f5ead66f736d60e19cbb2514204a78b7e380c2d7b26dba0e63b838529"
+    },
+    {
+      "path": "src/crates/concat-android/res/mipmap-xxxhdpi/bk_cut_launcher_foreground.png",
+      "bytes": 27444,
+      "sha256": "68fa9337f009185fd5c3a4b70514079a0d796d7e10cec1b3997491679240ca3f"
+    },
+    {
+      "path": "src/crates/concat-android/scripts/verify-runtime-java.ps1",
+      "bytes": 3805,
+      "sha256": "a81c1cbce1d0b766c72119746b2365e9ae0722b223aa5580627c0e12af76da2d"
+    },
+    {
+      "path": "src/crates/concat-android/src/credentials.rs",
+      "bytes": 6168,
+      "sha256": "4538fe953452744f7b8d4b69e38efc940aedf9bfd507f9bcace71c458e3d3741"
+    },
+    {
+      "path": "src/crates/concat-android/src/lib.rs",
+      "bytes": 41396,
+      "sha256": "ec9b381a863cca30368dfe274c4b1e548f601e516b90f653bebbc1460e7202d9"
+    },
+    {
+      "path": "src/crates/concat-android/src/runtime.rs",
+      "bytes": 12126,
+      "sha256": "f0c5b970fc2c7ff7b28359f77acd9a3fe85b1321f10861a0d7498e3a6e9240a5"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatCredentialPolicyTest.java",
+      "bytes": 4725,
+      "sha256": "0cf0ddb3b3168b87b06c0c32bdd72d786eb166c90f1fedf6f938b3ee0dbb3e28"
+    },
+    {
+      "path": "src/crates/concat-android/tests/BKCatRuntimePolicyTest.java",
+      "bytes": 13970,
+      "sha256": "8aff8b1ae2caab81b38048a61d42343e72f58e0edd1e27478a4590ab39734cb2"
+    },
+    {
+      "path": "src/crates/concat-android/tests/CopyTransferRegression.java",
+      "bytes": 10163,
+      "sha256": "6f686c1dab79b12c7cf97ebbdebe57d2627501d9a507a39c6a70d9329fe363bb"
+    }
+  ]
+}

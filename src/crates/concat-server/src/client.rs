@@ -20,6 +20,33 @@ use serde_json::{Value, json};
 /// inline 8K frame.
 const MAX_REPLY: u64 = 256 * 1024 * 1024;
 
+/// Local call failure classification. A returned server refusal must never
+/// be mistaken for a broken socket merely because of its display message.
+/// Keep the existing ApiError wire shape and public call() interface.
+#[derive(Debug)]
+pub enum CallError {
+    Transport(ApiError),
+    Rejected(ApiError),
+}
+
+impl CallError {
+    pub fn into_api_error(self) -> ApiError {
+        match self {
+            Self::Transport(error) | Self::Rejected(error) => error,
+        }
+    }
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Transport(error) | Self::Rejected(error) => std::fmt::Display::fmt(error, f),
+        }
+    }
+}
+
+impl std::error::Error for CallError {}
+
 /// A connection to a server, its token presented.
 pub struct Client {
     reader: BufReader<TcpStream>,
@@ -34,7 +61,7 @@ impl Client {
     /// long as their method does.
     pub fn connect(address: SocketAddr, token: &str, patience: Duration) -> Result<Client, String> {
         let could_not = |error: &dyn std::fmt::Display| {
-            format!("could not reach the Concat server at {address}: {error}")
+            format!("could not reach the BK CUT server at {address}: {error}")
         };
         let stream =
             TcpStream::connect_timeout(&address, patience).map_err(|error| could_not(&error))?;
@@ -68,27 +95,40 @@ impl Client {
     /// Runs one request and returns its result, as the JSON the server
     /// sent.
     pub fn call(&mut self, request: &Request) -> Result<Value, ApiError> {
-        let Value::Object(mut fields) = serde_json::to_value(request)
-            .map_err(|error| ApiError::invalid(format!("not a request: {error}")))?
+        self.call_classified(request)
+            .map_err(CallError::into_api_error)
+    }
+
+    /// Distinguish local transport failures from a completed API refusal.
+    pub fn call_classified(&mut self, request: &Request) -> Result<Value, CallError> {
+        let Value::Object(mut fields) = serde_json::to_value(request).map_err(|error| {
+            CallError::Rejected(ApiError::invalid(format!("not a request: {error}")))
+        })?
         else {
-            return Err(ApiError::invalid("a request is an object"));
+            return Err(CallError::Rejected(ApiError::invalid(
+                "a request is an object",
+            )));
         };
         let method = match fields.remove("method") {
             Some(Value::String(method)) => method,
-            _ => return Err(ApiError::invalid("a request names its method")),
+            _ => {
+                return Err(CallError::Rejected(ApiError::invalid(
+                    "a request names its method",
+                )));
+            }
         };
         self.exchange(&method, Value::Object(fields))
     }
 
     /// Sends one call and reads lines until its reply.
-    fn exchange(&mut self, method: &str, params: Value) -> Result<Value, ApiError> {
+    fn exchange(&mut self, method: &str, params: Value) -> Result<Value, CallError> {
         let id = self.next_id;
         self.next_id += 1;
         let line = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         let gone = |error: &dyn std::fmt::Display| {
-            ApiError::failed(format!(
-                "the connection to the Concat server failed: {error}"
-            ))
+            CallError::Transport(ApiError::failed(format!(
+                "the connection to the BK CUT server failed: {error}"
+            )))
         };
         writeln!(self.writer, "{line}").map_err(|error| gone(&error))?;
         self.writer.flush().map_err(|error| gone(&error))?;
@@ -126,7 +166,7 @@ impl Client {
                 .get("message")
                 .and_then(Value::as_str)
                 .unwrap_or("the server refused the call");
-            return Err(ApiError::new(code, text));
+            return Err(CallError::Rejected(ApiError::new(code, text)));
         }
     }
 }
@@ -143,7 +183,7 @@ mod tests {
         let wrong = Client::connect(address, "not the token, not at all", Duration::from_secs(5));
         assert!(wrong.is_err());
         let mut client =
-            Client::connect(address, server.token(), Duration::from_secs(5)).expect("in");
+            Client::connect(address, &server.token(), Duration::from_secs(5)).expect("in");
         let version = client.call(&Request::Version).expect("answers");
         assert_eq!(version["apiVersion"], concat_api::API_VERSION);
         let location = scratch.path().to_string_lossy().into_owned();

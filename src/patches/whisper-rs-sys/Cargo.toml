@@ -30,6 +30,7 @@ include = [
     "whisper.cpp/LICENSE",
     "src/*.rs",
     "build.rs",
+    "build_policy.rs",
     "wrapper.h",
 ]
 autolib = false

@@ -144,9 +144,18 @@ fn bundle_agent_resources() {
         && matches!(profile.as_str(), "release" | "app");
     let required =
         product_release || std::env::var("BK_CAT_REQUIRE_AGENT_ASSETS").as_deref() == Ok("1");
+    // The original MCP SDK notice is a legal companion to the browser
+    // bundle. A product build must not accept a partial generated directory
+    // containing executable code but missing its third-party notice.
+    let notice = root.join("PI-MCP-THIRD-PARTY-NOTICES/modelcontextprotocol-typescript-sdk.txt");
+    println!("cargo:rerun-if-changed={}", notice.display());
+    let legal_complete = [root.join("PI-LICENSE.txt"), notice].iter().all(|path| {
+        path.metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+    });
     assert!(
-        complete || !required,
-        "build src/agent-runtime with the pinned Pi reference before packaging BK CUT"
+        (complete && legal_complete) || !required,
+        "build src/agent-runtime with the pinned Pi reference and original license notices before packaging BK CUT"
     );
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("out dir"));
     let mut table = String::from("pub static ASSETS: &[(&str, &[u8])] = &[\n");

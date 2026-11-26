@@ -168,8 +168,8 @@ pub fn catalogue() -> Vec<Tool> {
     vec![
         Tool {
             name: "concat_version",
-            title: "Concat version",
-            description: "What this Concat speaks: the API version, the build, its capabilities, and how this MCP server reaches it (`mcp.mode`: \"window\" when it goes through the open Concat window's server, \"headless\" when it runs the editor engine itself). Call it first if unsure what is available.",
+            title: "BK CUT version",
+            description: "What this BK CUT build supports: the API version, the build, its capabilities, and how this MCP server reaches it (`mcp.mode`: \"window\" when it goes through the open BK CUT window's server, \"headless\" when it runs the editor engine itself). Call it first if unsure what is available.",
             read_only: true,
             destructive: false,
             idempotent: true,
@@ -193,7 +193,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "project_open",
             "Open a project",
-            "Opens a project folder so it can be read and edited. Opening one already open returns it as it stands, unsaved edits included. The project open in the Concat window is refused, unless the window lets scripts edit it (Settings > Automation, and `project.live` among `version`'s capabilities): then every call naming it runs in the window, where the person watches each edit land and can undo it. Returns the project summary.",
+            "Opens a project folder so it can be read and edited. Opening one already open returns it as it stands, unsaved edits included. The project open in the BK CUT window is refused, unless the window lets scripts edit it (Settings > Automation, and `project.live` among `version`'s capabilities): then every call naming it runs in the window, where the person watches each edit land and can undo it. Returns the project summary.",
             "project.open",
             Summary,
         )
@@ -217,7 +217,7 @@ pub fn catalogue() -> Vec<Tool> {
         Tool {
             name: "timeline_read",
             title: "Read the timeline",
-            description: "An open project's active timeline as a compact summary: frame size and fps, the lanes (`tracks`, top to bottom, with their ids), every clip in time order with its id, kind, track, start, duration and end in seconds and whatever is not at its default (speed, volume, opacity, transform, effects, keyframed properties, text), and the media bin with each item's id. Read this to learn the ids other tools need.",
+            description: "An open project's active timeline as a compact summary: frame size and fps, the lanes (`tracks`, bottom to top, with their ids and zero-based index; larger indices are visually above smaller indices; omitted lock status is not evidence of an unlocked track), every clip in time order with its id, kind, track, start, duration and end in seconds and whatever is not at its default (speed, volume, opacity, transform, effects, keyframed properties, text), and the media bin with each item's id. Read this to learn the ids other tools need.",
             read_only: true,
             destructive: false,
             idempotent: true,
@@ -314,6 +314,12 @@ pub fn catalogue() -> Vec<Tool> {
             "moveClips",
         ),
         command(
+            "clips_move_to_new_lane",
+            "Move clips onto a new lane",
+            "Moves clips onto a lane made for them, in one undoable step: each to a new `start` (seconds), the lane on top or with `bottom: true` under every other. Its id is `createdId`. A move that lands no clip makes no lane.",
+            "moveClipsToNewTrack",
+        ),
+        command(
             "clips_remove",
             "Delete clips",
             "Deletes clips from the active timeline. `ripple: true` closes the gaps they leave on their lanes, and on the main lane the other lanes follow while the timeline's linkage is on (`timeline_linkage`); false leaves the gaps.",
@@ -398,7 +404,7 @@ pub fn catalogue() -> Vec<Tool> {
         Tool {
             name: "captions_add",
             title: "Add captions",
-            description: "Places a run of captions in one undoable step: one title per entry, from `start` to `end` seconds, each on a lane above the picture. `style` applies to all of them (its `content` is ignored); without one they look like the window's captions - Hanken Grotesk, weight 600, 0.04 of the frame high. `offsetY` is where they sit, as a fraction of frame height from the centre: 0.35 (the default) is near the bottom, 0 the middle, -0.35 the top.",
+            description: "Places a run of captions in one undoable step: one title per entry, from `start` to `end` seconds, on a caption lane of their own above the picture (its id is `createdId`; restyle them all at once with `edit_apply` and a `setCaptionLook` command). `style` applies to all of them (its `content` is ignored); without one they look like the window's captions - Hanken Grotesk, weight 600, 0.04 of the frame high. `offsetY` is where they sit, as a fraction of frame height from the centre: 0.35 (the default) is near the bottom, 0 the middle, -0.35 the top.",
             read_only: false,
             destructive: false,
             idempotent: false,
@@ -440,6 +446,29 @@ pub fn catalogue() -> Vec<Tool> {
             "List effects",
             "Every effect package this build has - id, name, kind (\"effect\", \"filter\", \"audio\", \"transition\" or \"generator\"), category and each parameter's key, range, default and unit - so an effect chain, a layer or a transition can be built correctly. `kind` narrows the list.",
             "catalogue.list",
+            Raw,
+        )
+        .reading(),
+        method(
+            "project_cover",
+            "Write the project's cover",
+            "Writes the project's cover to `output` as a PNG: the picture or frame set with `edit_apply` and a `setCover` command ({\"kind\":\"frame\",\"time\":s} or {\"kind\":\"picture\",\"path\":file}), or with none a frame early in the edit. `width` and `height` default to the timeline's.",
+            "project.cover",
+            Raw,
+        ),
+        method(
+            "clips_bounds",
+            "Where titles and shapes are drawn",
+            "Each title's and shape's painted block in the active timeline, as the renderer measured it: `width` and `height` as fractions of the frame, and `offsetX`/`offsetY`, where the block's centre sits from the clip's position. Sizes are before the clip's scale.",
+            "clips.bounds",
+            Raw,
+        )
+        .reading(),
+        method(
+            "shapes_list",
+            "List stickers",
+            "Every card on the Stickers page, in order: its `id` and the `style` it places. Lay one with `edit_apply` and an `addShapeClip` command carrying the card's style, so it lands as the editor's own card would.",
+            "shapes.list",
             Raw,
         )
         .reading(),
@@ -571,17 +600,27 @@ impl Toolbox {
     /// reached by guessing their names. The caller supplies the current
     /// window backend; this toolbox never discovers or creates one.
     pub fn embedded() -> Toolbox {
-        Self::from_tools(catalogue().into_iter().filter(|tool| {
-            matches!(
-                tool.name,
-                "concat_version"
-                    | "project_get"
-                    | "timeline_read"
-                    | "effects_list"
-                    | "template_list"
-                    | "edit_apply_guarded"
-            )
-        }))
+        Self::from_tools(
+            catalogue().into_iter().filter(|tool| {
+                matches!(
+                    tool.name,
+                    "concat_version"
+                        | "project_get"
+                        | "timeline_read"
+                        | "effects_list"
+                        | "template_list"
+                        | "edit_apply_guarded"
+                )
+            }).map(|mut tool| {
+                if tool.name == "edit_apply_guarded" {
+                    tool.description = concat!(
+                        "In this embedded assistant, invoking this tool is how you submit a concrete native edit and request approval. In Ask mode the original native approval card is displayed and the invocation waits for the user's decision BEFORE dispatching any mutation. Do not replace the tool call with a textual approval question when the user explicitly asks to execute an otherwise complete edit. Chat text is never an approval ticket. Respect plan-only requests, missing information, refusal, cancellation and changed project identity. ",
+                        "First read project_get or timeline_read and retain sessionId and revision; pass them as expectedSession and expectedRevision with the same path. The native editing thread rechecks ownership, session, revision and every affected track lock before applying the whole batch as one undoable step. Use addMediaClipExact for already imported audio/video: explicit mediaId, trackId, kind (video/audio), start, sourceStart and sourceEnd; normal speed, known source duration, existing empty or same-kind lane and an unoccupied exact span. Native file probes and final file identity checks must pass. Use addTextClip with explicit trackId, start and duration on an empty or text-only lane and style.content for the text; collisions refuse instead of moving the text. Tracks are ordered bottom to top. moveClips requires exact unoccupied target times. For an empty timeline with an explicitly selected script, applySingleMainTemplate accepts one top-level typed plan with start, videos, subtitles, overlays, music and voice; main videos contiguous from zero, optional roles fit duration without within-role overlap, media ranges have mediaId, relative start, sourceStart, sourceEnd and volume (0..1); text entries have start, duration, style and offsetY; empty optional arrays omit that role. The native transaction creates five separate role lanes as one undo step, never replaces existing clips. Templates cannot be nested in batches. No addClip, addClipAtFirstFree, generic automatic tracks, imports or nearest-gap movement. Stale plans and locked tracks refuse the whole batch. No fallback to edit_apply or private copies; no automatic replay after interruption or ambiguous results."
+                    );
+                }
+                tool
+            })
+        )
     }
 
     fn from_tools(tools: impl IntoIterator<Item = Tool>) -> Toolbox {
@@ -809,7 +848,7 @@ fn mask(mut arguments: Value) -> Result<Request, ApiError> {
     )
 }
 
-/// `captions_add`: one batch of titles.
+/// `captions_add`: one `placeCaptions`, on a caption lane of their own.
 fn captions(mut arguments: Value) -> Result<Request, ApiError> {
     let invalid = |why: &str| ApiError::invalid(format!("invalid arguments: {why}"));
     let fields = arguments
@@ -845,7 +884,7 @@ fn captions(mut arguments: Value) -> Result<Request, ApiError> {
     if let Some(unknown) = fields.keys().next() {
         return Err(invalid(&format!("unknown field `{unknown}`")));
     }
-    let mut commands = Vec::with_capacity(captions.len());
+    let mut cues = Vec::with_capacity(captions.len());
     for (index, caption) in captions.iter().enumerate() {
         let number = |key: &str| caption.get(key).and_then(Value::as_f64);
         let (Some(start), Some(end), Some(text)) = (
@@ -862,21 +901,21 @@ fn captions(mut arguments: Value) -> Result<Request, ApiError> {
                 "caption {index} ends at {end} s, not after its start at {start} s"
             )));
         }
-        let mut style = style.clone();
-        style["content"] = json!(text);
-        commands.push(json!({
-            "op": "addTextClip",
-            "trackId": null,
-            "above": true,
-            "start": start,
-            "duration": end - start,
-            "style": style,
-            "offsetY": offset,
-        }));
+        cues.push(json!({ "start": start, "duration": end - start, "text": text }));
     }
+    let mut style = style;
+    style["content"] = json!("");
     request(
         "edit.apply",
-        json!({ "path": path, "command": { "op": "batch", "commands": commands } }),
+        json!({
+            "path": path,
+            "command": {
+                "op": "placeCaptions",
+                "trackId": null,
+                "look": { "style": style, "offsetY": offset },
+                "cues": cues,
+            },
+        }),
     )
 }
 
@@ -1057,6 +1096,10 @@ mod tests {
                 json!({ "path": "/tmp/Cut", "moves": [{ "clipId": "c1", "start": 0.0, "trackId": "t2" }] }),
             ),
             (
+                "clips_move_to_new_lane",
+                json!({ "path": "/tmp/Cut", "moves": [{ "clipId": "c1", "start": 2.0 }], "bottom": true }),
+            ),
+            (
                 "clips_remove",
                 json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "ripple": false }),
             ),
@@ -1135,6 +1178,12 @@ mod tests {
             ),
             ("effects_list", json!({ "kind": "transition" })),
             ("template_list", json!({})),
+            ("shapes_list", json!({})),
+            ("clips_bounds", json!({ "path": "/tmp/Cut" })),
+            (
+                "project_cover",
+                json!({ "path": "/tmp/Cut", "output": "/tmp/cover.png", "width": 270, "height": 480 }),
+            ),
             (
                 "template_instantiate",
                 json!({ "template": "/t", "location": "/tmp", "name": "From", "fills": [{ "mediaId": "m1", "file": "/tmp/a.mp4" }] }),

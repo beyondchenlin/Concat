@@ -46,6 +46,12 @@ impl AppDirs {
     /// writes into them - or the `portable` folder beside the executable,
     /// when there is one.
     pub fn locate() -> Result<AppDirs, String> {
+        // The sync candidate must not adopt, migrate, or even select the
+        // installed product's directories. G3I will replace this temporary
+        // policy with the reviewed independent product identity.
+        if SYNC_TEST_BUILD {
+            return sync_test_dirs();
+        }
         if let Some(portable) = portable_root() {
             return Ok(AppDirs::under(&portable));
         }
@@ -103,6 +109,13 @@ impl AppDirs {
         }
     }
 
+    /// The effect packages and looks the user imported, each in a folder
+    /// of its own. Read by the window, and by every process that draws
+    /// the edit apart from it: an export's worker, an agent's server.
+    pub fn effects(&self) -> PathBuf {
+        self.config.join("effects")
+    }
+
     /// Where what the user made and cannot download again is kept - the
     /// Audio page's own sounds, the voices they cloned: `data` everywhere
     /// but an iPhone, whose `data` is `Caches`, which the phone may empty
@@ -115,6 +128,94 @@ impl AppDirs {
             self.data.clone()
         }
     }
+}
+
+// Intentionally compile-time, with no runtime switch to the installed paths.
+const SYNC_TEST_BUILD: bool = true;
+#[cfg(target_os = "android")]
+const SYNC_TEST_PACKAGE: &str = "com.beyondchenlin.bkcut.synctest";
+#[cfg(not(target_os = "android"))]
+const SYNC_ROOT_NAME: &str = "bkcut-sync-test-data";
+#[cfg(not(target_os = "android"))]
+const SYNC_ROOT_MARKER: &str = "BK CUT isolated sync data v1";
+
+fn plain_dir(path: &Path) -> Result<(), String> {
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("sync test directory must be an existing absolute directory".into());
+    }
+    for parent in path.ancestors().filter(|path| path.has_root()) {
+        let meta = std::fs::symlink_metadata(parent).map_err(|e| e.to_string())?;
+        if meta.file_type().is_symlink() {
+            return Err("linked sync test directory is forbidden".into());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 0x400 != 0 {
+                return Err("reparse-point sync test directory is forbidden".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
+fn checked_sync_root(root: &Path) -> Result<AppDirs, String> {
+    plain_dir(root)?;
+    if root.file_name().and_then(|name| name.to_str()) != Some(SYNC_ROOT_NAME) {
+        return Err("use a dedicated bkcut-sync-test-data directory".into());
+    }
+    let marker = root.join(".bkcut-sync-test");
+    let meta = std::fs::symlink_metadata(&marker).map_err(|_| "sync test marker is missing")?;
+    if !meta.is_file() || meta.file_type().is_symlink() {
+        return Err("invalid sync test marker".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err("linked sync test marker is forbidden".into());
+        }
+    }
+    if std::fs::read_to_string(&marker).map_err(|e| e.to_string())?.trim() != SYNC_ROOT_MARKER {
+        return Err("invalid sync test marker content".into());
+    }
+    let folder = root.join(IDENTIFIER);
+    // No legacy-name search, links, adoption or migration in this path.
+    if folder.exists() || std::fs::symlink_metadata(&folder).is_ok() {
+        plain_dir(&folder)?;
+    }
+    Ok(AppDirs::under(&folder))
+}
+
+#[cfg(not(target_os = "android"))]
+fn sync_test_dirs() -> Result<AppDirs, String> {
+    let root = std::env::var_os("BK_CUT_SYNC_TEST_ROOT")
+        .ok_or("BK CUT isolated sync build: dedicated test root is required")?;
+    checked_sync_root(Path::new(&root))
+}
+
+#[cfg(target_os = "android")]
+fn sync_test_dirs() -> Result<AppDirs, String> {
+    let config = std::env::var_os("XDG_CONFIG_HOME").ok_or("missing private Android files directory")?;
+    let data = std::env::var_os("XDG_DATA_HOME").ok_or("missing private Android data directory")?;
+    if config != data {
+        return Err("sync test requires one private Android files directory".into());
+    }
+    let root = std::fs::canonicalize(PathBuf::from(config)).map_err(|e| e.to_string())?;
+    let private = root.file_name().and_then(|name| name.to_str()) == Some("files")
+        && root.parent().and_then(Path::file_name).and_then(|name| name.to_str())
+            == Some(SYNC_TEST_PACKAGE)
+        && root.starts_with("/data");
+    if !private {
+        return Err("not the isolated Android application private files directory".into());
+    }
+    plain_dir(&root)?;
+    let folder = root.join(IDENTIFIER);
+    if folder.exists() || std::fs::symlink_metadata(&folder).is_ok() {
+        plain_dir(&folder)?;
+    }
+    Ok(AppDirs::under(&folder))
 }
 
 /// The folders under `data`, each named where it is made: models, caches
@@ -281,6 +382,26 @@ fn home() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn intermediate_root_requires_explicit_marker_and_never_adopts() {
+        let tmp = tempfile::tempdir().expect("isolated root");
+        let root = tmp.path().join(SYNC_ROOT_NAME);
+        std::fs::create_dir(&root).unwrap();
+        assert!(checked_sync_root(tmp.path()).is_err());
+        assert!(checked_sync_root(&root).is_err());
+        std::fs::write(root.join(".bkcut-sync-test"), "wrong").unwrap();
+        assert!(checked_sync_root(&root).is_err());
+        std::fs::write(root.join(".bkcut-sync-test"), SYNC_ROOT_MARKER).unwrap();
+        let old = root.join(FORMER_IDENTIFIER);
+        std::fs::create_dir(&old).unwrap();
+        let dirs = checked_sync_root(&root).unwrap();
+        assert_eq!(dirs.config, root.join(IDENTIFIER));
+        assert_eq!(dirs.data, dirs.config);
+        assert!(old.is_dir());
+        assert!(!dirs.config.exists());
+    }
 
     #[test]
     fn the_directories_are_named_by_the_identifier() {

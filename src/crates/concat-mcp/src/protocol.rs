@@ -61,7 +61,7 @@ mod code {
 }
 
 /// What the agent is told about this server, once, when it connects.
-const INSTRUCTIONS: &str = "Concat is a video editor; these tools edit its projects. A project is a folder: open one (project_open) or make one (project_create), then pass its folder as `path` to every other tool. Read timeline_read for the ids of lanes (tracks), clips and media. Times and durations are seconds on the timeline; positions within a clip (keyframes) are fractions from 0 to 1; sizes and offsets of titles and pictures are fractions of the frame. Every edit is one undoable step (edit_undo); edit_apply with a batch command makes several into one. Edits live in memory until project_save. To render, export_start then export_wait. preview_frame shows the frame at a time. A refused edit says why in the window's words and changes nothing.";
+const INSTRUCTIONS: &str = "BK CUT is a video editor; these tools edit its projects. A project is a folder: open one (project_open) or make one (project_create), then pass its folder as `path` to every other tool. Read timeline_read for the ids of lanes (tracks), clips and media. Times and durations are seconds on the timeline; positions within a clip (keyframes) are fractions from 0 to 1; sizes and offsets of titles and pictures are fractions of the frame. Every edit is one undoable step (edit_undo); edit_apply with a batch command makes several into one. Edits live in memory until project_save. To render, export_start then export_wait. preview_frame shows the frame at a time. A refused edit says why in the window's words and changes nothing.";
 
 const EMBEDDED_INSTRUCTIONS: &str = "These tools access only the project already open in the native editor. Read project_get or timeline_read to obtain its current sessionId and revision. Retain those values and the exact path when submitting a batch through edit_apply_guarded. Native ownership, recovery consent, session, revision, cancellation and track locks are checked independently of this protocol handshake. A refusal or lost response requires reading and reconciliation before a new user-approved plan; never retry an edit automatically. Read-only effects_list and template_list discover installed effect and template metadata without changing projects. Legacy edits, private project copies, saving, exporting and external calls are not exposed by this connection. One accepted batch shares the native editor's undo history. Protocol initialization never grants permission to resume an interrupted task.";
 
@@ -69,7 +69,7 @@ const EMBEDDED_INSTRUCTIONS: &str = "These tools access only the project already
 fn server_info() -> Value {
     json!({
         "name": "concat",
-        "title": "Concat",
+        "title": "BK CUT",
         "version": env!("CARGO_PKG_VERSION"),
     })
 }
@@ -1082,6 +1082,43 @@ mod tests {
             "subtitles":[],"overlays":[],"music":[],"voice":[]
         }});
         crate::schema::check(schema, &args, schema, "guarded").unwrap();
+    }
+
+    #[test]
+    fn embedded_approval_and_timeline_order_contract_preserves_typed_surface() {
+        let embedded = Toolbox::embedded();
+        let public = Toolbox::new();
+        let (embedded_edit, embedded_schema) = embedded.find("edit_apply_guarded").unwrap();
+        let (public_edit, public_schema) = public.find("edit_apply_guarded").unwrap();
+        assert_eq!(embedded_schema, public_schema);
+        assert!(embedded_edit.description.contains("native approval card"));
+        assert!(
+            embedded_edit
+                .description
+                .contains("BEFORE dispatching any mutation")
+        );
+        assert!(
+            embedded_edit
+                .description
+                .contains("Chat text is never an approval ticket")
+        );
+        assert!(!public_edit.description.contains("native approval card"));
+        assert!(
+            embedded
+                .find("timeline_read")
+                .unwrap()
+                .0
+                .description
+                .contains("bottom to top")
+        );
+        assert!(
+            embedded
+                .find("timeline_read")
+                .unwrap()
+                .0
+                .description
+                .contains("larger indices are visually above smaller indices")
+        );
     }
 
     #[test]

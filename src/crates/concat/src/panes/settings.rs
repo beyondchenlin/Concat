@@ -7,6 +7,9 @@
 //! Everything on the sheet is a preference or follows from one, so most
 //! messages do three things: change the pane, write the preference, and
 //! apply it - to the downloaders, to the server, to the words on screen.
+//! The server's address and token are the exception: what is typed there
+//! is a draft, checked as it is typed and applied only on Apply, because
+//! applying can stop what callers are running (see [`super::server_edit`]).
 //! The model lists are the one part with a worker behind them: a download
 //! reports as [`SettingsMsg::ModelProgress`] and ends as
 //! [`SettingsMsg::ModelFinished`], and the lists are rebuilt from what is
@@ -17,6 +20,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use concat_core::Halt;
 use concat_host::models::SourcePreference;
 use concat_host::updates::{self, Fixed, Installed, Release, Standing, Version};
 use slint::{ModelRc, SharedString, VecModel};
@@ -25,7 +29,7 @@ use crate::close_window;
 use crate::host::{on_ui, spawn_long};
 use crate::i18n::{self, t, tf};
 use crate::keymap;
-use crate::panes::Msg;
+use crate::panes::{Msg, server_edit};
 use crate::platform;
 use crate::prefs;
 use crate::studio::Studio;
@@ -85,7 +89,8 @@ pub enum SettingsMsg {
     /// The log level's row: an index into [`LOG_LEVELS`].
     LogLevelChanged(i32),
     PlayheadStopsChanged(bool),
-    /// The proxies switch: whether large files get a smaller copy to play.
+    /// The scrub copies switch: whether every video gets a small copy that
+    /// a scrub reads; see `Preferences::scrub_copies`.
     ProxiesChanged(bool),
     /// The remember-layout switch: whether a launch opens on the last
     /// session's panels and window size.
@@ -105,10 +110,19 @@ pub enum SettingsMsg {
     ServerEnabledChanged(bool),
     /// The address half of where the server listens; the port is its own
     /// field, so a person types "127.0.0.1" and "7420" and never a colon.
+    /// These four change the page's draft and nothing else.
     ServerHostEdited(String),
     ServerPortEdited(i32),
     ServerTokenEdited(String),
     ServerTokenGenerated,
+    /// The draft put into effect. `stop_jobs` is the person's answer to
+    /// being told that a restart stops the jobs callers are running:
+    /// without it, a restart with jobs running asks first.
+    ServerApply {
+        stop_jobs: bool,
+    },
+    /// The draft dropped: the fields show what is in effect again.
+    ServerRevert,
     /// Make this the model the engine uses.
     ModelActivated(String),
     ModelDownload(String),
@@ -136,7 +150,7 @@ pub enum SettingsMsg {
     /// A download's worker is done: the model on disk, or why not.
     ModelFinished {
         id: String,
-        result: Result<(), String>,
+        result: Result<(), Halt>,
     },
     /// The Version page asks GitHub for the releases.
     CheckUpdates,
@@ -155,12 +169,15 @@ pub enum SettingsMsg {
     /// The switch's worker is done: what it did, or why not.
     InstallFinished {
         version: Version,
-        result: Result<Installed, String>,
+        result: Result<Installed, Halt>,
     },
 }
 
 /// The Version page's index in the column of pages.
 const VERSION_PAGE: i32 = 6;
+/// The Scripts and apps page's index: leaving it drops what was typed
+/// there and not applied.
+const SERVER_PAGE: i32 = 4;
 /// The Shortcuts page's index, which the launch screen's Keyboard
 /// shortcuts card opens the sheet on.
 pub const SHORTCUTS_PAGE: i32 = 7;
@@ -320,6 +337,19 @@ fn failure_line(failure: &concat_host::models::Failure) -> String {
     }
 }
 
+/// A field's note on the Scripts and apps page, as the page says it
+/// beside the field; empty for none.
+fn note_line(note: Option<server_edit::Note>) -> String {
+    match note {
+        None => String::new(),
+        Some(server_edit::Note::NotAnAddress) => t("settings.addressNote"),
+        Some(server_edit::Note::NotAPort) => t("settings.portNote"),
+        Some(server_edit::Note::WeakToken) => {
+            tf("settings.tokenNote", &[&concat_server::MIN_TOKEN_CHARS])
+        }
+    }
+}
+
 /// The models of a kind that are on disk, in the settings' order: the
 /// rows of a sheet's model list.
 pub fn installed(models: &[ModelState]) -> Vec<&ModelState> {
@@ -346,6 +376,12 @@ pub struct SettingsPane {
     /// Why the server is not running when the switch is on: the bind that
     /// failed. Empty while it runs, or is off.
     pub server_error: String,
+    /// The Scripts and apps page's address, port and token as typed and
+    /// not yet applied.
+    server_draft: server_edit::Draft,
+    /// Why the last Apply did not take: the new address could not be
+    /// listened on. The draft stays, and so does what was in effect.
+    server_apply_error: String,
     /// The transcriber models, installed or not.
     pub transcribers: Vec<ModelState>,
     /// The voice models, installed or not.
@@ -445,6 +481,7 @@ impl SettingsPane {
                 self.refresh(studio);
             }
             SettingsMsg::Open => {
+                self.drop_server_draft();
                 self.refresh(studio);
                 self.open = true;
             }
@@ -454,8 +491,15 @@ impl SettingsPane {
                 // with the sheet.
                 self.capturing = None;
                 self.open = false;
+                self.drop_server_draft();
             }
             SettingsMsg::PageChanged(index) => {
+                // What was typed on the server's page and not applied goes
+                // with the page: an edit that waited out of sight would be
+                // applied, later, by someone who forgot it was there.
+                if index != SERVER_PAGE {
+                    self.drop_server_draft();
+                }
                 self.tab = index;
                 // The Version page looks for the releases the first time it
                 // is opened in a run, so it has something to say and to list
@@ -482,14 +526,6 @@ impl SettingsPane {
                 keymap::reset_all(&mut studio.prefs);
                 studio.prefs.save(&studio.host.dirs);
             }
-            // A phone has no folder to show: the log goes to its share sheet.
-            #[cfg(target_os = "android")]
-            SettingsMsg::ShowLog => {
-                if let Err(error) = platform::share_log() {
-                    studio.notify(&i18n::tf("settings.couldNotShareLog", &[&error]), true);
-                }
-            }
-            #[cfg(not(target_os = "android"))]
             SettingsMsg::ShowLog => {
                 // The file this run is writing, when there is one, so the
                 // manager opens with it selected; the folder when there is
@@ -545,10 +581,10 @@ impl SettingsPane {
                 studio.seek(at);
             }
             SettingsMsg::ProxiesChanged(on) => {
-                log::info!("settings: Proxies {}", on_off(on));
-                studio.prefs.proxies = on;
+                log::info!("settings: Scrub copies {}", on_off(on));
+                studio.prefs.scrub_copies = Some(on);
                 studio.prefs.save(&studio.host.dirs);
-                // On, the media already in the project gets its proxies
+                // On, the media already in the project gets its scrub copies
                 // straight away (refresh_art's stamp holds the switch);
                 // off, playback reads the files from the next frame.
             }
@@ -606,33 +642,33 @@ impl SettingsPane {
                 studio.prefs.save(&studio.host.dirs);
                 self.apply_server(studio);
             }
+            // A keystroke at a time, and only the draft: nothing is saved
+            // and the server runs on until Apply.
             SettingsMsg::ServerHostEdited(text) => {
-                let (_, port) = split_listen(&studio.prefs.server.listen);
-                studio.prefs.server.listen = join_listen(&text, port);
-                // A keystroke at a time: detail.
-                log::debug!("settings: Address {}", studio.prefs.server.listen);
-                studio.prefs.save(&studio.host.dirs);
-                self.apply_server(studio);
+                log::debug!("settings: Address edited to {text:?}");
+                self.server_draft.host = Some(text);
+                self.server_apply_error.clear();
             }
             SettingsMsg::ServerPortEdited(port) => {
-                let (host, _) = split_listen(&studio.prefs.server.listen);
-                studio.prefs.server.listen = join_listen(&host, port.clamp(0, 65535) as u16);
-                log::debug!("settings: Address {}", studio.prefs.server.listen);
-                studio.prefs.save(&studio.host.dirs);
-                self.apply_server(studio);
+                log::debug!("settings: Port edited to {port}");
+                self.server_draft.port = Some(port);
+                self.server_apply_error.clear();
             }
             SettingsMsg::ServerTokenEdited(text) => {
                 // Never the token itself.
                 log::debug!("settings: Token edited");
-                studio.prefs.server.token = text.trim().to_owned();
-                studio.prefs.save(&studio.host.dirs);
-                self.apply_server(studio);
+                self.server_draft.token = Some(text);
+                self.server_apply_error.clear();
             }
             SettingsMsg::ServerTokenGenerated => {
-                log::info!("settings: Token new");
-                studio.prefs.server.token = new_token();
-                studio.prefs.save(&studio.host.dirs);
-                self.apply_server(studio);
+                log::info!("settings: New token");
+                self.server_draft.token = Some(new_token());
+                self.server_apply_error.clear();
+            }
+            SettingsMsg::ServerApply { stop_jobs } => self.apply_server_draft(studio, stop_jobs),
+            SettingsMsg::ServerRevert => {
+                log::info!("settings: Revert");
+                self.drop_server_draft();
             }
             SettingsMsg::ModelActivated(id) => {
                 if self.is_transcriber(&id) {
@@ -731,7 +767,13 @@ impl SettingsPane {
                         }
                         studio.prefs.save(&studio.host.dirs);
                     }
-                    Err(error) => match &failure {
+                    // The person stopped it, and knows: nothing is said.
+                    // It used to put up the downloader's own words,
+                    // "download cancelled", as an error and in English
+                    // whatever the language, because a cancel was an
+                    // error like any other.
+                    Err(Halt::Cancelled) => {}
+                    Err(Halt::Failed(error)) => match &failure {
                         Some(failure) => studio.notify(&failure_line(failure), true),
                         None => studio.notify(&error, true),
                     },
@@ -777,7 +819,7 @@ impl SettingsPane {
                 match result {
                     Ok(Installed::InstallerRunning) => {
                         log::info!(
-                            "update: the installer for {version} is running · Concat closes for it"
+                            "update: the installer for {version} is running · BK CUT closes for it"
                         );
                         studio.notify(&tf("settings.installerOpened", &[&version]), false);
                         quit_for_switch("for an update", || {});
@@ -786,7 +828,7 @@ impl SettingsPane {
                         // The bundle on disk is already the new build; what
                         // is left is to start it, and that waits on the
                         // project being saved.
-                        log::info!("update: {version} is in place · Concat starts it");
+                        log::info!("update: {version} is in place · BK CUT starts it");
                         studio.notify(&tf("settings.versionInstalled", &[&version]), false);
                         quit_for_switch("for an update", move || {
                             if let Err(error) = updates::relaunch() {
@@ -800,10 +842,10 @@ impl SettingsPane {
                         studio.notify(&tf("settings.packageOpened", &[&version]), false);
                     }
                     // A cancel is a choice, not a failure worth a toast.
-                    Err(_) if self.install_cancel.load(Ordering::Relaxed) => {
+                    Err(Halt::Cancelled) => {
                         log::info!("update: switching to {version} cancelled");
                     }
-                    Err(error) => {
+                    Err(Halt::Failed(error)) => {
                         log::warn!(
                             "update: installing {version} failed: {error}; this version stays"
                         );
@@ -857,6 +899,7 @@ impl SettingsPane {
         spawn_long(
             move || {
                 let result = updates::fetch_package(&release, kind)
+                    .map_err(Halt::Failed)
                     .and_then(|package| {
                         let mut report = |received: u64, total: u64| {
                             let msg = SettingsMsg::InstallProgress {
@@ -867,7 +910,7 @@ impl SettingsPane {
                         };
                         updates::download_package(&package, &folder, &cancel, &mut report)
                     })
-                    .and_then(|path| updates::install(&path, kind));
+                    .and_then(|path| updates::install(&path, kind).map_err(Halt::Failed));
                 (version, result)
             },
             |studio, _, _, (version, result)| {
@@ -922,11 +965,147 @@ impl SettingsPane {
         );
     }
 
-    /// Starts or stops the API's server to match the preferences. A server
-    /// already running is stopped first, so an edited address or token
-    /// takes effect; a bind that fails turns the switch back off and says
-    /// why on the page.
+    /// Drops what was typed on the server's page and not applied.
+    fn drop_server_draft(&mut self) {
+        self.server_draft = server_edit::Draft::default();
+        self.server_apply_error.clear();
+    }
+
+    /// The server's address and token as they are in effect, which the
+    /// draft is shown over and compared with.
+    fn server_applied(studio: &Studio) -> (String, String) {
+        let prefs = &studio.prefs.server;
+        let token = match &studio.host.server {
+            // A token the server minted for itself is shown where a
+            // chosen one would be typed: it is how a caller gets in.
+            Some(server) if prefs.token.is_empty() => server.token(),
+            _ => prefs.token.clone(),
+        };
+        (prefs.listen.clone(), token)
+    }
+
+    /// Apply: the draft checked once more, and then put into effect with
+    /// as little stopped as it takes - nothing for a token, a restart only
+    /// for an address the server does not listen on, and that asked about
+    /// first while callers have jobs running.
+    fn apply_server_draft(&mut self, studio: &mut Studio, stop_jobs: bool) {
+        let (listen, token) = Self::server_applied(studio);
+        let applied = server_edit::Applied {
+            listen: &listen,
+            token: &token,
+        };
+        let plan = match self.server_draft.plan(applied) {
+            Ok(Some(plan)) => plan,
+            Ok(None) => {
+                self.drop_server_draft();
+                return;
+            }
+            // The button is not pressable while a field is wrong; a press
+            // that arrives anyway saves nothing.
+            Err(note) => {
+                log::debug!("settings: Apply refused, {note:?}");
+                return;
+            }
+        };
+        let state = match (&studio.host.server, studio.prefs.server.enabled) {
+            (Some(_), _) => server_edit::Server::Running,
+            (None, true) => server_edit::Server::Failed,
+            (None, false) => server_edit::Server::Off,
+        };
+        let step = server_edit::step(state, &plan);
+        let jobs = studio
+            .host
+            .server
+            .as_ref()
+            .map_or(0, concat_server::Server::running_jobs);
+        if step == server_edit::Step::Restart && jobs > 0 && !stop_jobs {
+            log::info!("settings: Apply asks first, {jobs} running jobs would stop");
+            studio.confirm = Some(crate::studio::Confirm::StopServerJobs { jobs });
+            return;
+        }
+        log::info!(
+            "settings: Apply, {}{}",
+            if plan.moved {
+                format!("address {}", plan.listen)
+            } else {
+                "same address".to_owned()
+            },
+            if plan.token.is_some() {
+                ", new token"
+            } else {
+                ""
+            }
+        );
+        let before = studio.prefs.server.clone();
+        studio.prefs.server.listen.clone_from(&plan.listen);
+        if let Some(token) = &plan.token {
+            studio.prefs.server.token.clone_from(token);
+        }
+        match step {
+            server_edit::Step::Save => {}
+            server_edit::Step::SwapToken => {
+                let Some(server) = &studio.host.server else {
+                    return;
+                };
+                let chosen = Some(studio.prefs.server.token.as_str()).filter(|t| !t.is_empty());
+                if let Err(error) = server.set_token(chosen) {
+                    // Checked as typed, so not expected; nothing changed.
+                    log::warn!("settings: the token was not taken, {error}");
+                    studio.prefs.server = before;
+                    self.server_apply_error = error;
+                    return;
+                }
+                log::info!(
+                    "server: the token changed while it runs; {} callers already in stay in, and {} running jobs run on",
+                    server.connections(),
+                    server.running_jobs()
+                );
+                // Said, because a token is often changed to shut someone
+                // out, and changing it does not hang up who is in already:
+                // the switch does.
+                studio.notify(&t("settings.tokenApplied"), false);
+            }
+            server_edit::Step::Restart | server_edit::Step::Start => {
+                let restarting = studio.host.server.is_some();
+                if jobs > 0 {
+                    log::info!("server: restarting for a new address stops {jobs} running jobs");
+                }
+                if let Err(error) = self.restart_server(studio) {
+                    // The new address could not be listened on: what was
+                    // in effect comes back, and the draft stays to be
+                    // corrected, with why beside Apply.
+                    log::warn!("server: could not listen on {}: {error}", plan.listen);
+                    studio.prefs.server = before;
+                    if restarting {
+                        let _ = self.restart_server(studio);
+                    }
+                    self.server_apply_error = error;
+                    return;
+                }
+                if let Some(address) = studio.host.server.as_ref().and_then(|s| s.json_addr()) {
+                    log::info!("server: restarted, listening on {address}");
+                }
+            }
+        }
+        studio.prefs.save(&studio.host.dirs);
+        self.drop_server_draft();
+    }
+
+    /// Starts or stops the API's server to match the preferences, as the
+    /// switch and the launch do. A bind that fails turns the switch back
+    /// off and says why on the page.
     fn apply_server(&mut self, studio: &mut Studio) {
+        if let Err(error) = self.restart_server(studio) {
+            studio.prefs.server.enabled = false;
+            studio.prefs.save(&studio.host.dirs);
+            studio.notify(&error, true);
+        }
+    }
+
+    /// The server stopped, if one runs, and started again on the
+    /// preferences if the switch is on. Why it could not start, if it
+    /// could not; the page's line under the switch says so either way.
+    fn restart_server(&mut self, studio: &mut Studio) -> Result<(), String> {
         // Detached: the address is free again when this returns, and a
         // call or an export the old server was in the middle of is
         // cancelled and finished off the event loop, not waited for on it.
@@ -939,14 +1118,14 @@ impl SettingsPane {
         let dirs = studio.host.dirs.clone();
         let prefs = &studio.prefs.server;
         if !prefs.enabled {
-            return;
+            return Ok(());
         }
-        // A token being typed is weak until it is long enough; the switch
-        // stays on and the server waits for it, rather than the switch
-        // flipping off at the first keystroke.
+        // Only a preferences file from before Apply checked the token, or
+        // one edited by hand, can hold a weak one: the switch stays on and
+        // the page says what the token needs.
         if !prefs.token.is_empty() && concat_server::check_token(&prefs.token).is_err() {
             self.server_error = tf("settings.tokenTooWeak", &[&concat_server::MIN_TOKEN_CHARS]);
-            return;
+            return Ok(());
         }
         let started = prefs
             .listen
@@ -973,12 +1152,13 @@ impl SettingsPane {
                 })
             });
         match started {
-            Ok(server) => studio.host.server = Some(server),
+            Ok(server) => {
+                studio.host.server = Some(server);
+                Ok(())
+            }
             Err(error) => {
-                studio.prefs.server.enabled = false;
-                studio.prefs.save(&studio.host.dirs);
                 self.server_error = error.clone();
-                studio.notify(&error, true);
+                Err(error)
             }
         }
     }
@@ -1150,6 +1330,13 @@ impl SettingsPane {
         let defaults = studio.prefs.new_project_defaults.video();
         let model_path = studio.host.dirs.data.to_string_lossy();
         let project_path = crate::panes::start::effective_location(studio);
+        let (listen, token) = Self::server_applied(studio);
+        let applied = server_edit::Applied {
+            listen: &listen,
+            token: &token,
+        };
+        let server_host = self.server_draft.host(applied);
+        let server_notes = self.server_draft.notes(applied);
         SettingsData {
             open: self.open,
             tab: self.tab,
@@ -1177,12 +1364,11 @@ impl SettingsPane {
                 .position(|level| *level == log::max_level())
                 .unwrap_or(2) as i32,
             playhead_stops: self.playhead_stops,
-            proxies: studio.prefs.proxies,
+            proxies: studio.prefs.scrub_copies(),
             remember_layout: studio.prefs.remembers_layout(),
             layout_switchable: !crate::platform::phone(),
             gpu: !studio.prefs.draws_in_software(),
             gpu_switchable: cfg!(any(windows, target_os = "linux", target_os = "macos")),
-            shares_log: cfg!(target_os = "android"),
             magnetic: studio.prefs.magnetic(),
             download_source: self.download_source as i32,
             download_base: self.download_base.as_str().into(),
@@ -1197,21 +1383,22 @@ impl SettingsPane {
             default_project_rate: crate::studio::fps_of(defaults.rate_num, defaults.rate_den)
                 as f32,
             server_enabled: studio.prefs.server.enabled,
-            server_host: split_listen(&studio.prefs.server.listen).0.into(),
-            server_port: i32::from(split_listen(&studio.prefs.server.listen).1),
-            server_token: match &studio.host.server {
-                // A token the server minted for itself is shown where a
-                // chosen one would be typed: it is how a caller gets in.
-                Some(server) if studio.prefs.server.token.is_empty() => server.token().into(),
-                _ => studio.prefs.server.token.as_str().into(),
-            },
+            server_host: server_host.as_str().into(),
+            server_port: self.server_draft.port(applied),
+            server_token: self.server_draft.token(applied).into(),
+            server_host_note: note_line(server_notes[0]).into(),
+            server_port_note: note_line(server_notes[1]).into(),
+            server_token_note: note_line(server_notes[2]).into(),
+            server_pending: self.server_draft.pending(applied),
+            server_can_apply: matches!(self.server_draft.plan(applied), Ok(Some(_))),
+            server_apply_error: self.server_apply_error.as_str().into(),
             server_status: self.server_status(studio).into(),
             server_state: match &studio.host.server {
                 Some(_) => 1,
                 None if !self.server_error.is_empty() => 2,
                 None => 0,
             },
-            server_local: is_loopback(&split_listen(&studio.prefs.server.listen).0),
+            server_local: is_loopback(&server_host),
             disk: {
                 let on_disk: Vec<&ModelState> = installed(&self.transcribers)
                     .into_iter()
@@ -1285,7 +1472,7 @@ pub(crate) fn restart(project: Option<std::path::PathBuf>) {
     quit_for_switch("restarting for a setting", move || {
         if let Err(error) = updates::restart(project.as_deref()) {
             log::warn!(
-                "close: wanted Concat started again after this one closes, and could not arrange it: {error}; start it by hand"
+                "close: wanted BK CUT started again after this one closes, and could not arrange it: {error}; start it by hand"
             );
         }
     });
@@ -1326,7 +1513,7 @@ const LOG_LEVEL_NAMES: [&str; 5] = ["Errors only", "Warnings", "Normal", "Debug"
 /// [`SourcePreference::ALL`]'s order, for the log's line.
 const DOWNLOAD_SOURCE_NAMES: [&str; 6] = [
     "Automatic",
-    "Concat's mirror",
+    "Upstream Concat mirror",
     "hf-mirror.com",
     "Original source",
     "Custom URL",
@@ -1364,6 +1551,202 @@ pub fn new_token() -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Exercise the real settings view, not a reproduction of the layout.
+    /// Both compact paths must use the same content gutters, including when
+    /// the custom download address is present and the complete path wraps.
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn model_download_directory_stays_inside_settings_gutters() {
+        use slint::ComponentHandle;
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{PointerEventButton, WindowEvent};
+        use slint::private_unstable_api::re_exports::{
+            AccessibleRole, AccessibleStringProperty, ComplexText, SimpleText, TextInput,
+            WindowInner,
+        };
+        use std::cell::Cell;
+        use std::ops::ControlFlow;
+        use std::rc::Rc;
+
+        std::thread::Builder::new()
+            .stack_size(32 << 20)
+            .spawn(|| {
+                let _language = crate::i18n::language_lock();
+                let dirs = concat_host::dirs::AppDirs::under(
+                    &std::env::temp_dir().join(format!(
+                        "settings-layout-only-{}",
+                        std::process::id()
+                    )),
+                );
+                struct RestoreLanguage(String, concat_host::dirs::AppDirs);
+                impl Drop for RestoreLanguage {
+                    fn drop(&mut self) {
+                        crate::i18n::select(&self.0, &self.1);
+                    }
+                }
+                let _restore = RestoreLanguage(crate::i18n::current(), dirs.clone());
+                crate::i18n::select("zh-Hans", &dirs);
+                slint::platform::set_platform(Box::new(
+                    crate::agent::window::tests::NativeTestPlatform(
+                        MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer),
+                    ),
+                ))
+                .unwrap();
+
+                let app = crate::ui::App::new().unwrap();
+                crate::i18n::install(&app);
+                app.set_on_start(true);
+                app.set_phone(false);
+                app.window().set_size(slint::LogicalSize::new(1400., 900.));
+                let project = r"D:\Projects\BK CUT\Projects";
+                let long = format!(
+                    "D:/models/{}/{}",
+                    "很长的模型目录".repeat(16),
+                    "long-file-name-".repeat(16)
+                );
+                let url = "https://models.example.test/download/".repeat(5);
+                let mut data = app.get_settings();
+                data.open = true;
+                data.tab = 0;
+                data.default_project_location = project.into();
+                data.default_project_location_short = super::compact_path_label(project).into();
+                data.model_download_location = long.as_str().into();
+                data.model_download_location_short = super::compact_path_label(&long).into();
+                data.default_project_max_side = 8192.;
+                data.default_project_width = 1920.;
+                data.default_project_height = 1080.;
+                data.default_project_rate = 30.;
+                data.download_source = 5;
+                data.download_base = url.as_str().into();
+                app.set_settings(data.clone());
+                let callbacks = Rc::new(Cell::new(0));
+                let events = callbacks.clone();
+                app.on_settings_download_source_changed(move |_| events.set(events.get() + 1));
+                let events = callbacks.clone();
+                app.on_settings_download_base_edited(move |_| events.set(events.get() + 1));
+                app.show().unwrap();
+
+                let render = || {
+                    for _ in 0..3 {
+                        slint::platform::update_timers_and_animations();
+                        app.window().take_snapshot().unwrap();
+                    }
+                };
+                let bounds = |label: &str| {
+                    let root = WindowInner::from_pub(app.window()).window_item_rc().unwrap();
+                    let mut matches = Vec::new();
+                    root.visit_descendants::<()>(|item| {
+                        if item.is_visible()
+                            && item.accessible_role() == AccessibleRole::Button
+                            && item
+                                .accessible_string_property(AccessibleStringProperty::Label)
+                                .is_some_and(|value| value == label)
+                        {
+                            let rect = item.geometry();
+                            let position = item.map_to_window(rect.origin);
+                            matches.push((position.x, position.y, rect.size.width, rect.size.height));
+                        }
+                        ControlFlow::Continue(())
+                    });
+                    assert_eq!(matches.len(), 1, "one actual path control: {label}");
+                    matches[0]
+                };
+                let has_text = |value: &str, input: bool| {
+                    let root = WindowInner::from_pub(app.window()).window_item_rc().unwrap();
+                    let mut found = false;
+                    root.visit_descendants::<()>(|item| {
+                        if item.is_visible() {
+                            if input {
+                                found |= item.downcast::<TextInput>().is_some_and(|text| {
+                                    TextInput::FIELD_OFFSETS.text().apply_pin(text.as_pin_ref()).get()
+                                        == value
+                                });
+                            } else {
+                                found |= item.downcast::<SimpleText>().is_some_and(|text| {
+                                    SimpleText::FIELD_OFFSETS.text().apply_pin(text.as_pin_ref()).get()
+                                        == value
+                                }) || item.downcast::<ComplexText>().is_some_and(|text| {
+                                    ComplexText::FIELD_OFFSETS.text().apply_pin(text.as_pin_ref()).get()
+                                        == value
+                                });
+                            }
+                        }
+                        ControlFlow::Continue(())
+                    });
+                    found
+                };
+                let click = |b: (f32, f32, f32, f32)| {
+                    let position = slint::LogicalPosition::new(b.0 + b.2 / 2., b.1 + b.3 / 2.);
+                    app.window().dispatch_event(WindowEvent::PointerMoved { position });
+                    app.window().dispatch_event(WindowEvent::PointerPressed {
+                        position,
+                        button: PointerEventButton::Left,
+                    });
+                    app.window().dispatch_event(WindowEvent::PointerReleased {
+                        position,
+                        button: PointerEventButton::Left,
+                    });
+                    render();
+                };
+
+                // Open animation and layout use the existing native renderer.
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                for locale in ["zh-Hans", "de"] {
+                    crate::i18n::select(locale, &dirs);
+                    app.global::<crate::ui::I18n>().set_lang(locale.into());
+                    for (width, height, phone) in [
+                        (1400., 900., false),
+                        (900., 1000., false),
+                        (390., 1800., true),
+                    ] {
+                        app.set_phone(phone);
+                        app.window().set_size(slint::LogicalSize::new(width, height));
+                        let project_label = format!(
+                            "{}: {}",
+                            crate::i18n::t("settings.defaultProjectLocation"),
+                            project
+                        );
+                        let model_label =
+                            crate::i18n::tf("settings.modelDownloadLocation", &[&long.as_str()]);
+                        for source in [5, 4] {
+                            data.download_source = source;
+                            app.set_settings(data.clone());
+                            render();
+                            let left = bounds(&project_label);
+                            let right = bounds(&model_label);
+                            eprintln!("settings path geometry {locale} {width} source={source}: project={left:?} model={right:?}");
+                            assert!(
+                                (left.0 - right.0).abs() < 1.
+                                    && (left.0 + left.2 - right.0 - right.2).abs() < 1.,
+                                "both settings paths must align with the same content gutter"
+                            );
+                            assert!(right.2 > 0. && right.0 >= 0. && right.0 + right.2 <= width);
+                            assert_eq!(has_text(&url, true), source == 4);
+                            if has_text(&long, false) {
+                                click(right);
+                            }
+                            assert!(!has_text(&long, false));
+                            click(bounds(&model_label));
+                            assert!(has_text(&long, false), "full path stays accessible");
+                            let expanded = bounds(&model_label);
+                            assert!((expanded.0 - left.0).abs() < 1.);
+                            assert!((expanded.0 + expanded.2 - left.0 - left.2).abs() < 1.);
+                            click(expanded);
+                            assert!(!has_text(&long, false));
+                            assert_eq!(app.get_settings().model_download_location, long);
+                            assert_eq!(app.get_settings().download_base, url);
+                            assert_eq!(app.get_settings().download_source, source);
+                        }
+                    }
+                }
+                assert_eq!(callbacks.get(), 0, "layout and disclosure must not change model settings");
+                app.hide().unwrap();
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
     #[test]
     fn settings_paths_are_shortened_only_for_presentation() {
         let dots = "\u{2026}";

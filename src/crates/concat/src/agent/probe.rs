@@ -42,8 +42,47 @@ struct Configuration {
 
 static CONFIGURATION: OnceLock<Configuration> = OnceLock::new();
 
-/// Entry point for the feature-gated example. Refuses an existing nonempty
-/// portable directory, so a verification run cannot adopt user configuration.
+/// Only the opt-in direct protocol probe owns the native session itself.
+/// Do not let a deferred project-open callback start a competing webpage.
+pub(crate) fn direct_native_mode() -> bool {
+    CONFIGURATION
+        .get()
+        .is_some_and(|configuration| configuration.mode == "native")
+}
+
+/// Select the candidate's explicit isolated root before creating projects or
+/// touching credential storage. A fresh run cannot adopt any prior data.
+/// Recovery may reopen only the sibling root belonging to this executable.
+pub(super) fn isolated_probe_dirs(
+    output: &std::path::Path,
+    fresh: bool,
+) -> Result<AppDirs, String> {
+    let expected = output
+        .join("bkcut-sync-test-data")
+        .join("app.concat.editor");
+    let dirs = AppDirs::locate()?;
+    ensure(
+        dirs.config == dirs.data && dirs.data == expected,
+        "probe must use the dedicated isolated root beside its executable",
+    )?;
+    if fresh {
+        // create_dir, not create_dir_all: an existing directory is not ours.
+        fs::create_dir(&dirs.data)
+            .map_err(|e| format!("probe requires a fresh isolated directory: {e}"))?;
+    } else {
+        ensure(dirs.data.is_dir(), "isolated recovery directory is missing")?;
+    }
+    // Locate again so the production directory policy validates the new path.
+    let checked = AppDirs::locate()?;
+    ensure(
+        checked.config == dirs.config && checked.data == dirs.data,
+        "isolated probe directory changed",
+    )?;
+    Ok(checked)
+}
+
+/// Entry point for the feature-gated example. Requires an explicitly marked
+/// isolated root and refuses to adopt any prior configuration.
 pub fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.get(0).map(String::as_str) == Some("--mode")
@@ -74,22 +113,8 @@ pub fn run() -> Result<(), String> {
         .parent()
         .ok_or("probe executable has no parent")?
         .to_path_buf();
-    let portable = output.join("portable");
-    if portable.exists()
-        && fs::read_dir(&portable)
-            .map_err(|e| e.to_string())?
-            .next()
-            .is_some()
-    {
-        return Err("probe requires a new, empty portable directory beside its executable".into());
-    }
-    fs::create_dir_all(&portable).map_err(|e| e.to_string())?;
-    let dirs = AppDirs::under(&portable);
-    let located = AppDirs::locate()?;
-    ensure(
-        located.config == dirs.config && located.data == dirs.data,
-        "portable application isolation was not selected",
-    )?;
+    let dirs = isolated_probe_dirs(&output, true)?;
+    let portable = dirs.data.clone();
     let info = projects::create(
         portable
             .join("projects")
@@ -199,11 +224,70 @@ pub(crate) fn start_if_requested() -> bool {
     true
 }
 
+/// Move the actual rendered composer caret to the requested UTF-8 offset
+/// before invoking the production edit callback. A global property alone
+/// does not move the TextInput, whose next layout can publish its old caret.
+fn edit_composer_draft(app: &App, text: &str, cursor: usize) -> Result<(), String> {
+    use slint::private_unstable_api::re_exports::{
+        AccessibleRole, AccessibleStringProperty, TextInput, WindowInner,
+    };
+    ensure(
+        cursor <= text.len() && text.is_char_boundary(cursor),
+        "invalid probe caret",
+    )?;
+    let ui = app.global::<crate::ui::AgentUi>();
+    ui.set_draft(text.into());
+    app.window()
+        .take_snapshot()
+        .map_err(|error| error.to_string())?;
+    let window = WindowInner::from_pub(app.window());
+    let root = window
+        .window_item_rc()
+        .ok_or("composer item tree missing")?;
+    let mut matches = Vec::new();
+    root.visit_descendants::<()>(|item| {
+        if item.is_visible()
+            && item.accessible_role() == AccessibleRole::TextInput
+            && item
+                .accessible_string_property(AccessibleStringProperty::Label)
+                .is_some_and(|label| {
+                    label == crate::i18n::t("agent.chatInput")
+                        || label == crate::i18n::t("agent.editRequest")
+                })
+            && item.downcast::<TextInput>().is_some()
+        {
+            matches.push(item.clone());
+        }
+        std::ops::ControlFlow::Continue(())
+    });
+    ensure(matches.len() == 1, "actual composer input is not unique")?;
+    let item = &matches[0];
+    let input = item
+        .downcast::<TextInput>()
+        .ok_or("composer input missing")?;
+    input.as_pin_ref().set_selection_offsets(
+        &window.window_adapter(),
+        item,
+        cursor as i32,
+        cursor as i32,
+    );
+    ensure(
+        input.as_pin_ref().cursor_position(text) == cursor,
+        "actual composer caret differs",
+    )?;
+    ui.invoke_draft_edited(ui.get_draft(), cursor as i32);
+    ensure(
+        ui.get_draft_cursor() == cursor as i32,
+        "native caret callback differs",
+    )
+}
+
 /// Exercises the window's existing import, placement, save and export routes.
 fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(), String> {
     use crate::panes::{Msg, export::ExportMsg, media_bin::MediaMsg};
     let sample = configuration.output.join("sample.mp4");
     ensure(sample.is_file(), "the isolated sample video is missing")?;
+    await_probe_project(&configuration.project)?;
     on_ui(move |shell, app| {
         let mut studio = shell.studio.borrow_mut();
         let session = studio
@@ -264,8 +348,7 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
     );
     on_ui(|_, app| {
         let ui = app.global::<crate::ui::AgentUi>();
-        ui.set_draft("请处理@sample 后半句".into());
-        ui.invoke_draft_edited(ui.get_draft(), "请处理@sample".len() as i32);
+        edit_composer_draft(app, "请处理@sample 后半句", "请处理@sample".len())?;
         ensure(ui.get_suggestions_open(), "media suggestions did not open")
     })?;
     window_snapshot(configuration, "composer-media-suggestions.png")?;
@@ -283,7 +366,11 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
         )?;
         ensure(
             ui.get_draft() == "请处理 后半句",
-            "completion did not preserve text after the caret",
+            &format!(
+                "completion did not preserve text after the caret: draft={:?}, cursor={}",
+                ui.get_draft(),
+                ui.get_draft_cursor()
+            ),
         )
     })?;
     on_ui(|shell, _| {
@@ -298,8 +385,7 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
 
     on_ui(|_, app| {
         let ui = app.global::<crate::ui::AgentUi>();
-        ui.set_draft("/文案".into());
-        ui.invoke_draft_edited(ui.get_draft(), ui.get_draft().len() as i32);
+        edit_composer_draft(app, "/文案", "/文案".len())?;
         let command = ui
             .get_suggestions()
             .row_data(0)
@@ -395,8 +481,7 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
     );
     on_ui(|_, app| {
         let ui = app.global::<crate::ui::AgentUi>();
-        ui.set_draft("/素材".into());
-        ui.invoke_draft_edited(ui.get_draft(), ui.get_draft().len() as i32);
+        edit_composer_draft(app, "/素材", "/素材".len())?;
         let command = ui
             .get_suggestions()
             .row_data(0)
@@ -596,6 +681,28 @@ fn wait_for<T>(
     }
 }
 
+/// Windows defers the command-line project open until after the first frame.
+/// Wait only while there is no project; a different open project is an error.
+fn await_probe_project(path: &str) -> Result<(), String> {
+    let expected = path.to_owned();
+    wait_for("the exact isolated project in the native window", || {
+        let expected = expected.clone();
+        on_ui(move |shell, _| {
+            let studio = shell.studio.borrow();
+            match studio.session.as_ref() {
+                None => Ok(None),
+                Some(session) => {
+                    ensure(
+                        session.path() == expected,
+                        "a different native project was opened",
+                    )?;
+                    Ok(Some(()))
+                }
+            }
+        })
+    })
+}
+
 fn bound(lease: &Value, method: &str, extra: Value) -> Value {
     let mut payload =
         json!({"method":method,"ownerHandle":lease["handle"],"generation":lease["generation"]});
@@ -607,7 +714,7 @@ fn bound(lease: &Value, method: &str, extra: Value) -> Value {
 }
 
 fn protocol(
-    native: &NativeSession,
+    native: &Arc<NativeSession>,
     lease: &Value,
     message: Value,
     call: Option<&str>,
@@ -620,11 +727,72 @@ fn protocol(
         payload["invocation"] =
             json!({"conversationId":1,"taskId":1,"callId":call.unwrap_or(&fallback)});
     }
+    if is_tool && payload["message"]["params"]["name"] == "edit_apply_guarded" {
+        // Use the real native gate, bound to the exact original invocation.
+        // The opt-in deterministic client approves only this isolated probe's
+        // test operation, through the UI-thread decision entry point.
+        let approval = bound(
+            lease,
+            "mcp.authorize",
+            json!({"message":payload["message"],"invocation":payload["invocation"]}),
+        );
+        let session = Arc::clone(native);
+        let request = std::thread::spawn(move || session.handle(approval));
+        let mut decided = false;
+        let pending = wait_for("actual per-invocation approval prompt", || {
+            if request.is_finished() {
+                return Ok(Some(None));
+            }
+            Ok(native.tool_approval.view()?.pending_id.map(Some))
+        });
+        match pending {
+            Ok(Some(id)) => {
+                let session = Arc::clone(native);
+                let decision = on_ui(move |_, _| {
+                    ensure(
+                        session.tool_approval.view()?.pending_id.as_deref() == Some(id.as_str()),
+                        "approval prompt changed before the native decision",
+                    )?;
+                    session.tool_approval.decide_from_ui(&id, true)
+                });
+                if let Err(error) = decision {
+                    native.tool_approval.cancel();
+                    let _ = request.join();
+                    return Err(error);
+                }
+                decided = true;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                native.tool_approval.cancel();
+                let _ = request.join();
+                return Err(error);
+            }
+        }
+        let result = request
+            .join()
+            .map_err(|_| "native approval worker panicked")??;
+        if result["approved"] != true {
+            return Err(result["message"]
+                .as_str()
+                .unwrap_or("native approval refused")
+                .to_owned());
+        }
+        ensure(
+            decided,
+            "default Ask mode granted an edit without the native decision",
+        )?;
+        payload["approvalTicket"] = json!(
+            result["ticket"]
+                .as_str()
+                .ok_or("missing real approval ticket")?
+        );
+    }
     native.handle(payload)
 }
 
 fn tool(
-    native: &NativeSession,
+    native: &Arc<NativeSession>,
     lease: &Value,
     id: u64,
     name: &str,
@@ -651,7 +819,7 @@ fn successful(reply: Value) -> Result<Value, String> {
 }
 
 fn current_view(
-    native: &NativeSession,
+    native: &Arc<NativeSession>,
     lease: &Value,
     id: u64,
     path: &str,
@@ -924,12 +1092,15 @@ fn click_sidebar_collapse() -> Result<(), String> {
 }
 
 fn native_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(), String> {
-    let bridge = on_ui(|shell, _| {
-        shell
-            .agent
-            .borrow()
-            .clone()
-            .ok_or_else(|| "native owner unavailable".into())
+    await_probe_project(&configuration.project)?;
+    let bridge = wait_for("direct native owner after project open", || {
+        on_ui(|shell, _| {
+            ensure(
+                shell.embedded.borrow().is_none(),
+                "direct native probe must not compete with an embedded owner",
+            )?;
+            Ok(shell.agent.borrow().clone())
+        })
     })?;
     let native = Arc::new(NativeSession::new(
         Arc::clone(&bridge),
@@ -1147,6 +1318,29 @@ fn native_steps(
         json!({"session":initial["sessionId"],"revision":initial["revision"]}),
     );
 
+    let missing_ticket = native.handle(bound(
+        &lease,
+        "mcp.send",
+        json!({"message":{"jsonrpc":"2.0","id":91,"method":"tools/call",
+            "params":{"name":"edit_apply_guarded","arguments":plan(&initial)}},
+            "invocation":{"conversationId":1,"taskId":1,"callId":"missing-ticket"}}),
+    ));
+    ensure(
+        missing_ticket
+            .as_ref()
+            .err()
+            .is_some_and(|error| error.contains("approvalTicket")),
+        "guarded write without a native approval ticket was not refused",
+    )?;
+    ensure(
+        current_view(native, &lease, 92, &configuration.project)? == initial,
+        "missing approval ticket changed the project",
+    )?;
+    step(
+        steps,
+        "missing_native_approval_ticket_refused_without_write",
+        json!({"clips":0}),
+    );
     lock_track(track.clone(), true)?;
     let before_lock_plan = current_view(native, &lease, 3, &configuration.project)?;
     let before_arguments = plan(&before_lock_plan);

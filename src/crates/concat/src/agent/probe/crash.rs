@@ -164,23 +164,17 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
         "acceptance executable path is not absolute",
     )?;
     ordinary_directory(&root)?;
-    let portable = root.join("portable");
-    let case = if phase == "interrupt" {
+    if phase == "interrupt" {
         ensure(
             !root.join(MARKER).exists(),
             "case identity already exists; refusing to overwrite a previous run",
         )?;
-        ensure(
-            !portable.exists()
-                || fs::read_dir(&portable)
-                    .map_err(|e| e.to_string())?
-                    .next()
-                    .is_none(),
-            "acceptance requires a new empty portable directory",
-        )?;
-        fs::create_dir_all(&portable).map_err(|e| e.to_string())?;
-        ordinary_directory(&portable)?;
-        let dirs = AppDirs::under(&portable);
+    }
+    // Fail closed before creating a project, configuration, or test key.
+    let dirs = super::isolated_probe_dirs(&root, phase == "interrupt")?;
+    let portable = dirs.data.clone();
+    ordinary_directory(&portable)?;
+    let case = if phase == "interrupt" {
         let info = projects::create(
             portable
                 .join("projects")
@@ -286,12 +280,6 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
             false,
         );
     }
-    let dirs = AppDirs::under(&portable);
-    let located = AppDirs::locate()?;
-    ensure(
-        located.config == dirs.config && located.data == dirs.data,
-        "portable application isolation was not selected",
-    )?;
     ensure(
         ["CONCAT_GPU", "SLINT_BACKEND", "SLINT_RENDERER"]
             .iter()

@@ -21,7 +21,8 @@
 #     "Preview failed" notice, which the log carries as `preview: ...`,
 #     #312),
 #
-# --require-agent also requires this launch's current process to report
+# G2/G3 deliberately reject both agent options before ADB; the preserved
+# G4 contract for --require-agent requires this launch's current process to report
 # the production embedded runtime in native recovery state. Any ownership,
 # host startup or retirement failure during this foreground observation fails;
 # the full wait is retained even when --ready is also supplied.
@@ -44,7 +45,7 @@
 # describes the x86_64 host, not an ARM core, which the detection does not
 # survive. It happens before any of the app's code runs, so such a device
 # cannot test the APK at all: the script says so as a warning, in the job
-# summary, and exits 0 without claiming a pass. Any other crash, or this
+# summary, and exits nonzero to block acceptance. Any other crash, or this
 # one on a device running the APK natively, fails as before. The
 # translation before Android 12 leaves the app's frames out of the crash
 # dump, and there the crash is recognised by its address and its timing
@@ -54,9 +55,9 @@
 # whole logcat from before the launch to the end, the app's lines alone,
 # a screenshot of the screen at the end, the window focus, and the
 # device's properties. CI uploads that folder. The package is
-# app.concat.editor unless --package names another.
+# temporary com.beyondchenlin.bkcut.synctest package only until identity review.
 #
-# --export CLIP needs an APK built with concat-android's `smoke` feature
+# --export CLIP needs an APK built with Gradle's -Psmoke=true (Smoke.kt)
 # (never the one that ships). The clip is pushed into the app's files
 # folder as smoke-export.<extension>, where that build finds it at start, makes a
 # project of it and exports it through the window's own messages
@@ -79,7 +80,7 @@ ready=""
 require_agent=0
 activate_agent_ui=0
 install=1
-package=app.concat.editor
+package=com.beyondchenlin.bkcut.synctest
 export_clip=""
 wait_given=""
 
@@ -106,6 +107,24 @@ done
 [ $# -eq 1 ] || usage
 apk=$1
 [ -f "$apk" ] || { echo "smoke: no APK at $apk" >&2; exit 2; }
+
+# G2/G3: verify actual APK identity before any ADB operation.
+[ "$package" = com.beyondchenlin.bkcut.synctest ] || {
+  echo "smoke: only the isolated sync package may be operated on" >&2; exit 2;
+}
+if [ "$require_agent" = 1 ] || [ "$activate_agent_ui" = 1 ]; then
+  echo "smoke: original embedded-agent acceptance remains blocked until G4 native migration" >&2
+  exit 2
+fi
+aapt="${BK_CUT_AAPT:-}"
+if [ -z "$aapt" ]; then
+  aapt="$(command -v aapt || true)"
+fi
+[ -n "$aapt" ] || { echo "smoke: aapt is required to verify APK identity" >&2; exit 2; }
+actual_package=$("$aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+[ "$actual_package" = "$package" ] || {
+  echo "smoke: APK identity does not match isolated sync package" >&2; exit 2;
+}
 if [ -n "$export_clip" ] && { [ "$require_agent" = 1 ] || [ "$activate_agent_ui" = 1 ]; }; then
   echo "smoke: --export and native agent activation are separate verification runs" >&2
   exit 2
@@ -232,7 +251,7 @@ fi
 adb shell pm path "$package" > /dev/null 2>&1 || fail "$package is not installed"
 
 # The activity the launcher would start, asked of the package manager
-# rather than written down: cargo-apk names it, not this script.
+# rather than written down: the app's manifest names it, not this script.
 activity=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$package" 2>/dev/null \
   | tr -d '\r' | tail -n 1)
 case "$activity" in
@@ -397,10 +416,7 @@ untestable_here() {
     printf '### Android smoke, API %s: not tested\n\n%s\n' "$sdk" "$why" >> "$GITHUB_STEP_SUMMARY"
   fi
   say "not tested"
-  if [ "$require_agent" = 1 ]; then
-    fail "required native agent could not be tested on this device; no startup acceptance"
-  fi
-  exit 0
+  fail "native acceptance blocked: ARM translation cannot run the engine on this device"
 }
 
 # `am start -W` has its own shorter activity-launch timeout. That is not

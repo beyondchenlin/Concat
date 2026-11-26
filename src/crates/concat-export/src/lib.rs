@@ -23,6 +23,7 @@
 mod ahead;
 pub mod chains;
 pub mod flatten;
+pub mod parts;
 mod resolve;
 #[cfg(test)]
 mod speed_curve_tests;
@@ -36,6 +37,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use concat_core::Halt;
 use concat_core::SpeedCurve;
 use concat_core::animate::{Animation, Ease as AnimEase, Key as AnimKey, Track as AnimTrack};
 use concat_core::frame::{Frame, Signal};
@@ -297,6 +299,11 @@ pub struct ExportClip {
     /// `Clip::motion`.
     #[serde(default)]
     pub motion: Option<concat_project::model::ClipMotion>,
+    /// A moment of the clip this one stands in for, held: `(seconds into
+    /// it, its length)`. Set on a transition's stand-ins, never read from
+    /// a request; see `concat_core::timeline::Clip::frozen`.
+    #[serde(skip)]
+    pub frozen: Option<(f64, f64)>,
     /// Draw the cutout tinted over the whole picture instead of cutting
     /// it: the view while the clip's brushes are in use. Preview only.
     #[serde(default)]
@@ -434,6 +441,7 @@ impl ExportClip {
             has_audio: None,
             cutout: None,
             motion: None,
+            frozen: None,
             masks: Vec::new(),
             mask_dir: String::new(),
             stabilize: None,
@@ -562,6 +570,11 @@ pub struct ExportRequest {
     pub canvas: [u8; 4],
     /// The flattened clip list to render.
     pub clips: Vec<ExportClip>,
+    /// What lets this export be taken up again where it stopped, when
+    /// whoever flattened it can say what the edit is; see [`parts`].
+    /// None: an export that stops starts over.
+    #[serde(skip)]
+    pub resume: Option<parts::Resume>,
 }
 
 /// The engine's word for a document's colour range: the two enums are one
@@ -625,9 +638,9 @@ impl Reporter<'_> {
         (self.progress)(frame, total, stage);
     }
 
-    fn cancelled(&self) -> Result<(), String> {
+    fn cancelled(&self) -> Result<(), Halt> {
         if self.cancel.load(Ordering::Relaxed) {
-            Err("export cancelled".to_owned())
+            Err(Halt::Cancelled)
         } else {
             Ok(())
         }
@@ -947,10 +960,9 @@ fn last_frame_held(clip: &ExportClip, start: f64, length: f64, frame: f64) -> Ex
 }
 
 /// `clip` placed at `start` for `length` seconds with no sound, no fades,
-/// no transitions and no speed of its own, and every property it keys held
-/// where its keys leave it at its head (`head`) or its tail: keys are
-/// absolute and a keyed property's constant is the neutral value, so the
-/// end of each ride becomes the copy's constant.
+/// no transitions and no speed of its own, and held at its head (`head`)
+/// or its tail: its keys, its moves and its masks' and effects' keyed
+/// numbers all read that one moment of it for the copy's whole span.
 fn held_at(clip: &ExportClip, start: f64, length: f64, head: bool) -> ExportClip {
     let mut held = clip.clone();
     held.start = start;
@@ -967,33 +979,11 @@ fn held_at(clip: &ExportClip, start: f64, length: f64, head: bool) -> ExportClip
     held.video_fade_in = 0.0;
     held.transition_shapes.clear();
     held.roles.clear();
-    let ends: Vec<(String, f64)> = [
-        "scale", "offsetX", "offsetY", "rotation", "stretchX", "stretchY", "opacity",
-    ]
-    .into_iter()
-    .filter_map(|property| {
-        let keys = held.animation.iter().filter(|key| key.property == property);
-        let end = if head {
-            keys.min_by(|a, b| a.at.total_cmp(&b.at))
-        } else {
-            keys.max_by(|a, b| a.at.total_cmp(&b.at))
-        };
-        end.map(|key| (property.to_owned(), key.value))
-    })
-    .collect();
-    held.animation.clear();
-    for (property, value) in ends {
-        match property.as_str() {
-            "scale" => held.scale = value,
-            "offsetX" => held.offset_x = value,
-            "offsetY" => held.offset_y = value,
-            "rotation" => held.rotation = value,
-            "stretchX" => held.stretch_x = value,
-            "stretchY" => held.stretch_y = value,
-            "opacity" => held.opacity = value,
-            _ => {}
-        }
-    }
+    // A copy of a copy holds what the first one held.
+    held.frozen = clip.frozen.or(Some((
+        if head { 0.0 } else { clip.duration },
+        clip.duration,
+    )));
     held
 }
 
@@ -1029,7 +1019,7 @@ fn tail_handle(clip: &ExportClip, frame: f64) -> f64 {
 
 /// Renders `request` and returns the path written, drawing on a device of
 /// its own; [`render_on`] draws on one the caller lends.
-pub fn render(request: &ExportRequest, reporter: Reporter<'_>) -> Result<String, String> {
+pub fn render(request: &ExportRequest, reporter: Reporter<'_>) -> Result<String, Halt> {
     render_on(request, None, reporter)
 }
 
@@ -1045,11 +1035,16 @@ pub fn render(request: &ExportRequest, reporter: Reporter<'_>) -> Result<String,
 /// on Windows laptops with NVIDIA chips it was a road that ended in the
 /// driver at the first frame, taking the app with it and leaving nothing
 /// in the log (issue #202).
+///
+/// An export stopped through the reporter's flag ends with
+/// [`Halt::Cancelled`], which is how a caller knows it from one that
+/// failed: the flag may be set a moment after a failure, and a failure's
+/// words may say anything.
 pub fn render_on(
     request: &ExportRequest,
     compositor: Option<WgpuCompositor>,
     mut reporter: Reporter<'_>,
-) -> Result<String, String> {
+) -> Result<String, Halt> {
     // A clear canvas bound for a format that keeps no alpha is laid over
     // black first, as the frame is drawn, rather than having its alpha
     // dropped by the encoder after: dropped, a soft edge or a glow keeps
@@ -1070,7 +1065,7 @@ pub fn render_on(
         return Err("the effect timeline offset is not a valid time".into());
     }
     if request.clips.is_empty() {
-        return Err("there is nothing on the timeline to export".to_owned());
+        return Err("there is nothing on the timeline to export".into());
     }
 
     let rate = FrameRate::checked(request.rate_num, request.rate_den).ok_or_else(|| {
@@ -1090,7 +1085,8 @@ pub fn render_on(
             request.width,
             request.height,
             concat_core::frame::MAX_SIDE
-        ));
+        )
+        .into());
     }
     let output = PathBuf::from(&request.output);
     // An alpha codec's file is only what it says in its own container: a
@@ -1108,7 +1104,8 @@ pub fn render_on(
                 "{} is written to a .{wanted} file, and {} is not one",
                 request.codec.label(),
                 output.display()
-            ));
+            )
+            .into());
         }
     }
 
@@ -1155,7 +1152,7 @@ pub fn render_on(
 
     let (timeline_end, total_frames) = timeline_extent(&resolved, rate, request.effect_time_offset);
     if total_frames <= 0 {
-        return Err("the timeline is empty".to_owned());
+        return Err("the timeline is empty".into());
     }
 
     // Render into siblings of the output so the move at the end stays on one
@@ -1172,7 +1169,8 @@ pub fn render_on(
         return Err(format!(
             "could not create the folder {}: {error}",
             directory.display()
-        ));
+        )
+        .into());
     }
     // Each in the container the codec is written in, which the muxers pick
     // by the extension: a ProRes picture goes in a QuickTime file, and a
@@ -1181,6 +1179,25 @@ pub fn render_on(
     let container = request.codec.container();
     let sound_container = if container == "webm" { "webm" } else { "m4a" };
     let silent = directory.join(format!(".{stem}.concat-video.{container}"));
+    // Written in parts when whoever flattened the edit can say what it
+    // is, so an export that stops is taken up where it stopped.
+    let plan = request.resume.as_ref().map(|resume| parts::Plan {
+        folder: parts::folder_for(&output),
+        container,
+        ranges: parts::ranges(total_frames, rate, resume.part_frames),
+        identity: format!(
+            "{}\n{}x{} {}/{} {:?} {} {total_frames}\n{}",
+            resume.key,
+            request.width,
+            request.height,
+            request.rate_num,
+            request.rate_den,
+            request.canvas,
+            request.effect_time_offset,
+            env!("CARGO_PKG_VERSION"),
+        ),
+        stop_after: resume.stop_after,
+    });
     let mixed = directory.join(format!(".{stem}.concat-audio.{sound_container}"));
     let muxed = directory.join(format!(".{stem}.concat-muxed.{container}"));
 
@@ -1199,48 +1216,90 @@ pub fn render_on(
     // way the file was made. The mux used to write it directly, and a mux
     // that failed - the disk full, a read error - left a truncated file
     // where the previous export had been (audit 2026-10-09, finding 4).
-    let result = (|| -> Result<(), String> {
-        op.step("render");
-        render_picture(
-            request,
-            compositor,
-            rate,
-            total_frames,
-            &visible,
-            transitions,
-            &silent,
-            &mut reporter,
-            &mut spent,
-        )?;
+    let result = (|| -> Result<(), Halt> {
+        // The sound is mixed on a thread of its own while the picture is
+        // drawn: it needs nothing of the picture, and mixed after it, every
+        // export took its whole mix on top - on a phone, a third of the
+        // export. Cancel is asked at every frame of the mix, so a long
+        // timeline's stops within the frame it is on; a picture that fails
+        // stops the mix the same way.
+        let mix: Vec<AudioClip> = sound.iter().flat_map(|clip| audio_pieces(clip)).collect();
+        let buses = audio_buses(&resolved);
+        let cancel = reporter.cancel;
+        let picture_failed = AtomicBool::new(false);
+        let (picture, sound_mixed) = std::thread::scope(|scope| {
+            let mixing = (!sound.is_empty()).then(|| {
+                let (mix, buses, mixed, picture_failed) = (&mix, &buses, &mixed, &picture_failed);
+                std::thread::Builder::new()
+                    .name("export mix".to_owned())
+                    .spawn_scoped(scope, move || {
+                        let began = std::time::Instant::now();
+                        audio::mix_to_file_until(mix, buses, timeline_end.as_f64(), mixed, &|| {
+                            cancel.load(Ordering::Relaxed) || picture_failed.load(Ordering::Relaxed)
+                        })
+                        .map(|()| began.elapsed())
+                    })
+            });
+            op.step("render");
+            let picture = render_picture(
+                request,
+                compositor,
+                rate,
+                total_frames,
+                &visible,
+                transitions,
+                &silent,
+                plan.as_ref(),
+                &mut reporter,
+                &mut spent,
+            );
+            if picture.is_err() {
+                picture_failed.store(true, Ordering::Relaxed);
+            }
+            let sound_mixed = mixing.map(|spawned| {
+                let thread = spawned.map_err(|error| {
+                    Halt::Failed(format!("could not start the sound's mix: {error}"))
+                })?;
+                if picture.is_ok() && !thread.is_finished() {
+                    // What is left of the mix once the picture is done.
+                    reporter.emit(0, total_frames, "mixing audio");
+                    op.step("mix audio");
+                }
+                match thread.join() {
+                    Ok(mixed) => mixed.map_err(Halt::from),
+                    Err(_) => Err(Halt::Failed("the sound's mix panicked".to_owned())),
+                }
+            });
+            (picture, sound_mixed)
+        });
+        picture?;
 
-        let finished = if sound.is_empty() {
-            &silent
-        } else {
-            reporter.cancelled()?;
-            reporter.emit(0, total_frames, "mixing audio");
-            op.step("mix audio");
-            let mix: Vec<AudioClip> = sound.iter().flat_map(|clip| audio_pieces(clip)).collect();
-            let buses = audio_buses(&resolved);
-            audio::mix_to_file_with(&mix, &buses, timeline_end.as_f64(), &mixed)
-                .map_err(|error| error.to_string())?;
-
-            reporter.cancelled()?;
-            reporter.emit(total_frames, total_frames, "muxing");
-            op.step("mux");
-            audio::mux(&silent, &mixed, &muxed).map_err(|error| error.to_string())?;
-            &muxed
+        let finished = match sound_mixed {
+            None => &silent,
+            Some(took) => {
+                op.note(format_args!(
+                    "sound mixed alongside the picture in {}",
+                    concat_log::span(took?)
+                ));
+                reporter.cancelled()?;
+                reporter.emit(total_frames, total_frames, "muxing");
+                op.step("mux");
+                audio::mux(&silent, &mixed, &muxed).map_err(|error| error.to_string())?;
+                &muxed
+            }
         };
         op.end_step();
         std::fs::rename(finished, &output)
-            .map_err(|error| format!("could not write {}: {error}", output.display()))
+            .map_err(|error| format!("could not write {}: {error}", output.display()))?;
+        Ok(())
     })();
     spent.note(&mut op);
     match &result {
         Ok(()) => {
-            let fps = spent.frames as f64 / op.elapsed().as_secs_f64().max(1e-9);
+            let fps = spent.drawn() as f64 / op.elapsed().as_secs_f64().max(1e-9);
             op.done(format_args!(
                 "{} frames at {fps:.1} fps{}",
-                spent.frames,
+                spent.drawn(),
                 if spent.on_cpu {
                     ", drawn on the CPU"
                 } else {
@@ -1248,13 +1307,27 @@ pub fn render_on(
                 }
             ));
         }
-        Err(_) if reporter.cancel.load(Ordering::Relaxed) => op.cancelled(),
-        Err(error) => op.failed(error),
+        Err(Halt::Cancelled) => op.cancelled(),
+        Err(Halt::Failed(error)) => op.failed(error),
     }
 
     let _ = std::fs::remove_file(&silent);
     let _ = std::fs::remove_file(&mixed);
     let _ = std::fs::remove_file(&muxed);
+    // The parts are kept only for an export that failed, which the next
+    // export of the same edit takes up; one that finished or was stopped
+    // on purpose leaves nothing behind.
+    if let Some(plan) = &plan {
+        match &result {
+            Err(Halt::Failed(_)) if plan.folder.is_dir() => log::info!(
+                "export: the parts written are kept in {}; exporting again takes up from there",
+                plan.folder.display()
+            ),
+            _ => {
+                let _ = std::fs::remove_dir_all(&plan.folder);
+            }
+        }
+    }
 
     result.map(|()| output.to_string_lossy().into_owned())
 }
@@ -1641,6 +1714,14 @@ fn headless_sibling() -> Option<WgpuCompositor> {
 }
 
 /// The ladder [`headless`] draws on, made the first time it is asked for.
+/// The adapter the shared headless compositor draws on, as its back end
+/// and its name, once it has drawn a frame; None before, and where there
+/// is none to draw on.
+pub fn headless_adapter() -> Option<(String, String)> {
+    let info = headless_sibling()?.adapter_info();
+    Some((format!("{:?}", info.backend), info.name))
+}
+
 fn headless_ladder() -> &'static std::sync::Mutex<concat_render::Ladder> {
     static HEADLESS: std::sync::OnceLock<std::sync::Mutex<concat_render::Ladder>> =
         std::sync::OnceLock::new();
@@ -1824,7 +1905,7 @@ fn drawn_on<T>(
     if strict && left_out {
         return Err(
             "this frame has effects or HDR that cannot be drawn now: the graphics \
-             device was lost, and previews are drawn on the CPU without them until Concat \
+             device was lost, and previews are drawn on the CPU without them until BK CUT \
              restarts"
                 .to_owned(),
         );
@@ -1841,9 +1922,10 @@ fn render_picture(
     visible: &[&ExportClip],
     transitions: Vec<TransitionSpan>,
     destination: &Path,
+    plan: Option<&parts::Plan>,
     reporter: &mut Reporter<'_>,
     spent: &mut Spent,
-) -> Result<(), String> {
+) -> Result<(), Halt> {
     let effect_offset = quantise(request.effect_time_offset, rate);
     // Whether the window lent its device: a death under the export is then
     // answered on that device again before anything else (see `recovered`).
@@ -1872,7 +1954,8 @@ fn render_picture(
         return Err(format!(
             "{}×{} is more than {} can draw; the most it takes is {most} a side",
             request.width, request.height, adapter.name
-        ));
+        )
+        .into());
     }
     let mut compositor = Held(Some(Drawer::Gpu(Box::new(gpu))));
     let BuiltTimeline {
@@ -1930,19 +2013,32 @@ fn render_picture(
         } else {
             "rendering"
         };
-        let (path, size, settings) = (
-            destination.to_path_buf(),
-            (request.width, request.height),
-            options.clone(),
-        );
-        let mut writer = Writer::start(destination, move || {
+        let (size, settings) = ((request.width, request.height), options.clone());
+        let open: parts::Open = Arc::new(move |path: &Path| {
             if hdr {
-                Encoder::create_hdr(&path, size.0, size.1, rate, &settings, signal)
+                Encoder::create_hdr(path, size.0, size.1, rate, &settings, signal)
             } else {
-                Encoder::create(&path, size.0, size.1, rate, &settings)
+                Encoder::create(path, size.0, size.1, rate, &settings)
             }
-        })
+        });
+        // Whole, or in parts taken up where a stopped export left them;
+        // what it encodes with is part of what the parts are for, so a
+        // pass begun again on the CPU's encoder starts the parts afresh.
+        let mut writer = parts::Split::start(
+            destination,
+            total_frames,
+            rate,
+            plan,
+            &format!("{options:?} hdr {hdr} {signal:?}"),
+            parts::warm_up(rate, !cutouts.is_empty()),
+            open,
+        )
         .map_err(|error| failed_encoding(&error, &options))?;
+        let first = writer.first();
+        spent.first = first;
+        if writer.taken_up() {
+            reporter.emit(first, total_frames, stage);
+        }
         // The encoder's own YUV out of the device where it takes one: the
         // frame is converted where it was drawn, and comes back at a byte
         // and a half a pixel rather than four.
@@ -1961,7 +2057,7 @@ fn render_picture(
         // times without any seeking - including retimed clips. Each reads on
         // a thread of its own, ahead of the drawing, and is opened a moment
         // before its run begins; see `ahead`.
-        let mut feeds = ahead::Feeds::new(read_lead(rate), spent.decoding.clone());
+        let mut feeds = ahead::Feeds::new(read_lead(rate), spent.decoding.clone()).from(first);
         let paced = |layer: &PlannedLayer| {
             // Aspect-correct: decode at the source's fitted size and let
             // the compositor place it, rather than stretching to the frame
@@ -2014,7 +2110,7 @@ fn render_picture(
             std::collections::VecDeque::new();
         while compositor.compositor().collect().is_some() {}
 
-        for index in 0..total_frames {
+        for index in first..total_frames {
             reporter.cancelled()?;
 
             let reading = std::time::Instant::now();
@@ -2211,6 +2307,9 @@ fn render_picture(
                 again_in_software(&error, &mut options, written, total_frames)?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
                 continue 'pass;
+            }
+            if let Some(why) = writer.halt() {
+                return Err(Halt::Failed(why));
             }
 
             // Retire decoders whose run has finished, so a long timeline does
@@ -2482,9 +2581,12 @@ struct Spent {
     /// The output's size and frames a second.
     size: (u32, u32),
     fps: f64,
-    /// The frames the picture has, and how many were drawn.
+    /// The frames the picture has, the one after the last drawn, and the
+    /// first this run drew: an export taken up from its parts starts past
+    /// the frames an earlier run wrote (see [`Spent::drawn`]).
     total: i64,
     frames: i64,
+    first: i64,
     /// The adapter the picture was drawn on, as the drivers name it.
     adapter: String,
     /// How many times the device died under the export; see `recovered`.
@@ -2523,6 +2625,13 @@ struct Spent {
 }
 
 impl Spent {
+    /// The frames this run drew. Counting from frame 0 credited a run taken
+    /// up from its parts with the frames an earlier run wrote, and said it
+    /// drew faster than it did.
+    fn drawn(&self) -> i64 {
+        (self.frames - self.first).max(0)
+    }
+
     /// A pass begins, on `encoder`: what the last one spent is for a file
     /// nobody will finish.
     fn pass(&mut self, encoder: &str) {
@@ -2571,7 +2680,8 @@ impl Spent {
         if self.cpu_frames > 0 {
             op.note(format_args!(
                 "{} of {} frames drawn on the CPU, faster than that adapter",
-                self.cpu_frames, self.frames
+                self.cpu_frames,
+                self.drawn()
             ));
         }
         if self.losses > 0 {
@@ -2581,12 +2691,18 @@ impl Spent {
                 if self.losses == 1 { "" } else { "s" }
             ));
         }
-        let drawn = self.frames as f64 / self.picture.as_secs_f64().max(1e-9);
+        if self.first > 0 {
+            op.note(format_args!(
+                "taken up at frame {} of {}: the frames before it were written by an earlier run",
+                self.first, self.total
+            ));
+        }
+        let drawn = self.drawn() as f64 / self.picture.as_secs_f64().max(1e-9);
         op.note(format_args!(
             "picture {} of {} frames at {drawn:.1} fps: planning {}, waiting for footage {}, \
              seeking footage {} for {} frames, drawing {}, waiting for the encoder {}, encoding {} \
              alongside",
-            self.frames,
+            self.drawn(),
             self.total,
             span(self.reading.saturating_sub(self.footage + self.seeking)),
             span(self.footage),
@@ -3498,6 +3614,7 @@ pub fn preview_plan(
         effect_time_offset: 0.0,
         canvas,
         clips: Vec::new(),
+        resume: None,
     };
     PreviewPlan {
         built: build_timeline(&shim, rate, &visible, transitions),
@@ -3985,6 +4102,91 @@ mod tests {
             before.source_start
         );
         assert!(before.muted);
+    }
+
+    /// A transition's stand-ins hold the clips they extend at the cut: the
+    /// outgoing side as its last instant has it, the incoming as its first.
+    /// Read at their own time, a stand-in replayed its clip's entrance or
+    /// exit and keys squeezed into the transition, then the clip played
+    /// them again from the cut (audit 2026-11-15, E3).
+    #[test]
+    fn a_transitions_stand_ins_hold_their_clips_moves_and_keys_at_the_cut() {
+        use concat_project::model::{ClipMotion, ClipMove};
+        let moving = |kind: &str| {
+            Some(ClipMove {
+                kind: kind.into(),
+                seconds: 0.5,
+            })
+        };
+        let mut clips = vec![
+            clip("video", 0, 0.0, 2.0, 0.0),
+            clip("video", 0, 2.0, 2.0, 5.0),
+            transition_clip("concat.dissolve", 1.5, 1.0, 1),
+        ];
+        for footage in &mut clips[..2] {
+            footage.media_duration = Some(10.0);
+        }
+        clips[0].motion = Some(ClipMotion {
+            exit: moving("slide-right"),
+            ..Default::default()
+        });
+        clips[0].animation = vec![
+            ExportKey {
+                property: "scale".into(),
+                at: 0.0,
+                value: 1.0,
+                ease: linear_ease(),
+            },
+            ExportKey {
+                property: "scale".into(),
+                at: 1.0,
+                value: 2.0,
+                ease: linear_ease(),
+            },
+        ];
+        clips[1].motion = Some(ClipMotion {
+            enter: moving("slide-left"),
+            ..Default::default()
+        });
+        let plan = preview_plan(&clips, 64, 36, 30, 1, ColorSpace::default(), [0, 0, 0, 255]);
+        let timeline = &plan.built.timeline;
+        let engine: Vec<&concat_core::timeline::Clip> = timeline
+            .tracks()
+            .flat_map(|(_, track)| track.clips().iter())
+            .filter_map(|id| timeline.clip(*id))
+            .collect();
+        let at = |seconds: f64| Rational::approximate(seconds).expect("a time");
+        let own = |start: f64| {
+            engine
+                .iter()
+                .find(|clip| clip.frozen.is_none() && (clip.start.as_f64() - start).abs() < 1e-6)
+                .unwrap_or_else(|| panic!("the clip at {start}"))
+        };
+        let (outgoing, incoming) = (own(0.0), own(2.0));
+        let stand_ins: Vec<_> = engine.iter().filter(|clip| clip.frozen.is_some()).collect();
+        assert_eq!(stand_ins.len(), 2, "one stand-in a side");
+        for stand_in in stand_ins {
+            let tail = stand_in.start >= outgoing.start + outgoing.duration;
+            // Both at the cut itself: the outgoing clip's exit has ended
+            // there, and the incoming one's entrance begins.
+            let (clip, cut) = (if tail { outgoing } else { incoming }, at(2.0));
+            let (early, late) = (
+                stand_in.start,
+                stand_in.start + stand_in.duration - at(1.0 / 30.0),
+            );
+            for moment in [early, late] {
+                assert_eq!(
+                    stand_in.pose_at(moment),
+                    clip.pose_at(cut),
+                    "tail {tail}: pose"
+                );
+                let (held, real) = (stand_in.transform_at(moment), clip.transform_at(cut));
+                assert!(
+                    (held.scale - real.scale).abs() < 0.05,
+                    "tail {tail}: scale {held:?} {real:?}"
+                );
+            }
+        }
     }
 
     /// A clip with nothing past its out-point holds its last frame into the
@@ -4729,6 +4931,97 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
+    /// An export told to stop ends as a cancel, and one that fails ends as
+    /// a failure whatever its words say: a folder named `cancelled` in the
+    /// path it names does not make it one.
+    #[test]
+    fn an_export_tells_its_cancel_from_a_failure_under_a_folder_named_cancelled() {
+        use concat_core::frame::Frame;
+        use concat_media::{EncodeOptions, Encoder, FrameSink};
+
+        let root = std::env::temp_dir().join(format!(
+            "concat-export-halt-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_nanos())
+        ));
+        let folder = root.join("cancelled");
+        std::fs::create_dir_all(&folder).expect("a temp dir");
+        let source = folder.join("source.mp4");
+        let Ok(mut encoder) = Encoder::create(
+            &source,
+            64,
+            64,
+            FrameRate::THIRTY,
+            &EncodeOptions::default(),
+        ) else {
+            return; // no ffmpeg here
+        };
+        for _ in 0..6 {
+            encoder.write_frame(&Frame::black(64, 64)).expect("writes");
+        }
+        encoder.finish().expect("finishes");
+
+        let mut footage = clip("video", 0, 0.0, 0.2, 0.0);
+        footage.path = source.to_string_lossy().into_owned();
+        footage.media_width = Some(64);
+        footage.media_height = Some(64);
+        let request = |codec: VideoCodec, output: &Path| ExportRequest {
+            canvas: [0, 0, 0, 255],
+            output: output.to_string_lossy().into_owned(),
+            width: 64,
+            height: 64,
+            rate_num: 30,
+            rate_den: 1,
+            crf: 30,
+            preset: "ultrafast".into(),
+            codec,
+            ten_bit: false,
+            rate_mode: RateMode::Vbr,
+            bitrate_kbps: 0,
+            color_range: concat_media::ColorRange::Limited,
+            color_space: ColorSpace::Sdr,
+            hdr: false,
+            effect_time_offset: 0.0,
+            clips: vec![footage.clone()],
+            resume: None,
+        };
+        let render = |request: &ExportRequest, stop: bool| {
+            let cancel = AtomicBool::new(stop);
+            let mut progress = |_: i64, _: i64, _: &'static str| {};
+            let reporter = Reporter {
+                progress: &mut progress,
+                cancel: &cancel,
+            };
+            render_on(request, None, reporter)
+        };
+
+        // Refused for its name, before a frame is drawn: a failure, with
+        // the folder's name in its words.
+        let misnamed = folder.join("overlay.mp4");
+        let failed = render(&request(VideoCodec::ProRes4444, &misnamed), false)
+            .expect_err("an .mp4 is refused");
+        assert!(!failed.is_cancelled(), "{failed}");
+        assert!(
+            failed
+                .failure()
+                .is_some_and(|message| message.contains("cancelled")),
+            "the failure names the file, folder and all: {failed}"
+        );
+
+        // Told to stop before its first frame: a cancel, and no file. A
+        // machine with nothing to draw on fails before the flag is looked
+        // at, and that is a failure.
+        let output = folder.join("out.mp4");
+        let stopped = render(&request(VideoCodec::H264, &output), true);
+        if stopped != Err(Halt::Failed(NO_RENDERER.to_owned())) {
+            assert_eq!(stopped, Err(Halt::Cancelled));
+        }
+        assert!(!output.exists(), "a stopped export leaves no file");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// The folder the file goes in is made by the export: a phone's
     /// Movies folder does not exist until the first export (#280).
     #[test]
@@ -4781,6 +5074,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: vec![footage],
+            resume: None,
         };
         assert!(!nested.exists());
         let cancel = AtomicBool::new(false);
@@ -4863,6 +5157,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: vec![footage],
+            resume: None,
         };
         let cancel = AtomicBool::new(false);
         let mut progress = |_: i64, _: i64, _: &'static str| {};
@@ -4966,6 +5261,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: vec![footage.clone(), sound.clone()],
+            resume: None,
         };
         let render = |request: &ExportRequest| {
             let cancel = AtomicBool::new(false);
@@ -4987,7 +5283,12 @@ mod tests {
             }
             let misnamed = dir.join("overlay.mp4");
             let error = render(&request(codec, &misnamed)).expect_err("an .mp4 is refused");
-            assert!(error.contains(codec.container()), "{error}");
+            assert!(
+                error
+                    .failure()
+                    .is_some_and(|message| message.contains(codec.container())),
+                "{error}"
+            );
             assert!(!misnamed.exists());
 
             let output = dir.join(format!("overlay.{}", codec.container()));
@@ -5154,6 +5455,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: vec![clip],
+            resume: None,
         };
         let render = |request: &ExportRequest, lent: WgpuCompositor| {
             let cancel = AtomicBool::new(false);
@@ -5190,7 +5492,12 @@ mod tests {
         let output = dir.join("effected.mp4");
         let error = render(&request(effected, &output), dead)
             .expect_err("the CPU cannot draw the effect, so the export stops");
-        assert!(error.contains("only the GPU draws"), "{error}");
+        assert!(
+            error
+                .failure()
+                .is_some_and(|message| message.contains("only the GPU draws")),
+            "{error}"
+        );
         assert!(!output.exists(), "no file of frames without the effect");
 
         NO_DEVICE_OPENS.set(false);
@@ -5264,6 +5571,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: vec![clip],
+            resume: None,
         };
         let middles = |clip: ExportClip, name: &str, lent: WgpuCompositor| {
             let cancel = AtomicBool::new(false);
@@ -5662,6 +5970,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: pictures.into_iter().chain([sound]).collect(),
+            resume: None,
         };
         let cancel = AtomicBool::new(false);
         let mut progress = |_: i64, _: i64, _: &'static str| {};

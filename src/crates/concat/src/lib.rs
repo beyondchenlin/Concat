@@ -9,8 +9,8 @@
 //! to it; nothing here decides what an edit means.
 //!
 //! A library so that every entry point is a few lines: `main.rs` on the
-//! desktop and on iOS, and the `concat-android` activity on Android. Each
-//! one calls [`run`].
+//! desktop and on iOS. Each one calls [`run`]. Android's app is its own,
+//! over `concat-mobile`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -50,28 +50,20 @@ mod live;
 mod meters;
 mod motion_tiles;
 mod platform;
-/// How a phone keeps its screen on while a job runs; see
-/// `concat_host::awake`.
-#[cfg(target_os = "android")]
-pub use concat_host::awake::install as install_awake;
 /// What a phone's own crate installs before the window runs: the way to
 /// the system's file picker, and where a finished export is put so the
 /// phone shows it. See `platform::pick_files_async` and
 /// `platform::publish_export`.
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(target_os = "ios")]
 pub use platform::{
     ExportPublisher, FilePicker, PickKinds, PickProgress, PickTransfer, install_export_publisher,
     install_file_picker,
 };
-#[cfg(target_os = "android")]
-pub use platform::{LinkOpener, install_link_opener};
-#[cfg(target_os = "android")]
-pub use platform::{LogSharer, install_log_sharer, log_file_name, note_last_exit};
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(target_os = "ios")]
 pub use platform::{MicrophoneAccess, install_microphone_access};
 /// What a backend's hooks say of the window, for safe start: it drew a
-/// frame, or the person used it. On a desktop `DropHandler` says it; on
-/// Android, the activity's event listener. See `start_watch`.
+/// frame, or the person used it. On a desktop `DropHandler` says it. See
+/// `start_watch`.
 pub use start_watch::{window_drew, window_touched};
 #[cfg(test)]
 mod close_gate_tests;
@@ -89,7 +81,7 @@ mod sysinfo;
 mod wayland_drop;
 /// Elsewhere the listener is a name that starts nothing, so platform.rs
 /// reads the same on every desktop.
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(not(target_os = "linux"))]
 mod wayland_drop {
     /// Nothing to listen to: no desktop but Linux draws through Wayland.
     pub struct Listener;
@@ -270,6 +262,71 @@ pub(crate) fn close_window(
 /// a few seconds of scrubbing around where the monitor is, at its size.
 const IDLE_FRAMES: usize = 96 * 1024 * 1024;
 
+/// How long one callback may hold the window's thread before the log says
+/// so: past about six frames a drag or a click is felt to stick.
+const SLOW_CALLBACK: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// How long the window's thread may go without ticking before the log says
+/// it stalled: a drag that sticks for a quarter of a second is a bug to
+/// the person dragging.
+const STALL: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// A callback's body as a short name for the log: its first statement,
+/// whitespace folded, at most 80 characters - enough to find it by.
+fn callback_name(body: &str) -> String {
+    let folded: String = body
+        .trim_start_matches('{')
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let first = folded.split(';').next().unwrap_or(&folded).trim();
+    first.chars().take(80).collect()
+}
+
+/// Watches the window's thread from another: a timer on the window's
+/// thread ticks every 50 ms, and a thread of its own logs every stretch of
+/// [`STALL`] or more without a tick, once it is over - a stall in a timer,
+/// in a background job's arrival or in drawing, which no callback's own
+/// timing sees. Returns the timer, which must be kept for the watch to run.
+fn watch_window_thread() -> slint::Timer {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let started = std::time::Instant::now();
+    let ticked = Arc::new(AtomicU64::new(0));
+    let tick = slint::Timer::default();
+    {
+        let ticked = Arc::clone(&ticked);
+        tick.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(50),
+            move || ticked.store(started.elapsed().as_millis() as u64, Ordering::Relaxed),
+        );
+    }
+    let _ = std::thread::Builder::new()
+        .name("concat window watch".into())
+        .spawn(move || {
+            let mut stalled_since: Option<u64> = None;
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let now = started.elapsed().as_millis() as u64;
+                let last = ticked.load(Ordering::Relaxed);
+                // Not before the first tick: the window is still opening.
+                if last == 0 {
+                    continue;
+                }
+                if now.saturating_sub(last) >= STALL.as_millis() as u64 {
+                    stalled_since.get_or_insert(last);
+                } else if let Some(from) = stalled_since.take() {
+                    log::warn!(
+                        "window: the window's thread stalled for {} ms",
+                        last.saturating_sub(from)
+                    );
+                }
+            }
+        });
+    tick
+}
+
 fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint::PlatformError> {
     // What Import and a finished export reach on an iPhone. Android's own
     // crate installs its; iOS runs this crate's binary, so it is here.
@@ -371,7 +428,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                     terminating.set(true);
                     if let Err(error) = studio.save_and_release_on_termination() {
                         log::error!(
-                            "close: saving {} before quitting failed: {error}; Concat quits without it",
+                            "close: saving {} before quitting failed: {error}; BK CUT quits without it",
                             studio.project_name
                         );
                     }
@@ -415,7 +472,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // The launch screen's version line, and whether its drop zone is
     // offered: a drag in from the system is a desk's (see platform.rs).
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
-    app.set_can_drop(cfg!(not(any(target_os = "android", target_os = "ios"))));
+    app.set_can_drop(cfg!(not(target_os = "ios")));
     app.set_capcut(concat_host::capcut::drafts_folder().is_some());
 
     // The user's own packages - imported looks, and any effect folder they
@@ -424,22 +481,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // first thing the window says.
     let mut studio = Studio::new(host);
     studio.set_phone(phone);
-    // A phone whose last run died says so once, now, and offers its log;
-    // the next launch reads this run, which did not (#560).
-    #[cfg(target_os = "android")]
-    if platform::last_run_died() {
-        log::info!("start: the last run died; offering its log");
-        studio.confirm = Some(studio::Confirm::LastRunClosed);
-    }
     if safe {
-        // Each key in a call of its own: scripts/locales.py finds a key by
-        // the literal inside `t(...)`, and one held in a variable is lost.
-        let notice = if cfg!(target_os = "android") {
-            i18n::t("start.safeModePhone")
-        } else {
-            i18n::t("start.safeMode")
-        };
-        studio.notify(&notice, false);
+        studio.notify(&i18n::t("start.safeMode"), false);
     } else if platform::no_graphics_driver() {
         // The machine's own state, not a choice: what makes Concat slow
         // here, and what fixes it, said once.
@@ -569,7 +612,25 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // the window answered a touch. Asked on a worker; the sheet offers
     // what needs no asking meanwhile (H.264, and a desktop's software
     // encoders), and the publish after this lands brings the rest.
-    host::spawn_long(concat_media::encode::probe_encoders, |_, _, _, ()| {});
+    // And asked by a helper, this program started again, where the machine
+    // can start one: opening a chip's encoder runs its driver, and a
+    // driver that crashes there used to close the editor at launch. What
+    // the helper found is remembered here, and the asking after it opens
+    // nothing. Where no helper starts or speaks - a phone, a sandbox that
+    // forbids it - the encoders are asked here, as they were.
+    host::spawn_long(
+        || {
+            #[cfg(not(target_os = "ios"))]
+            if let Ok(program) = std::env::current_exe()
+                && let Err(why) =
+                    concat_media::encode::apart::ask(&program, &[concat_media::encode::apart::FLAG])
+            {
+                log::warn!("export: the encoder helper was no use ({why}); asking here");
+            }
+            concat_media::encode::probe_encoders();
+        },
+        |_, _, _, ()| {},
+    );
 
     // Handed over once, here, and never replaced: a fresh model is a reset,
     // and a reset rebuilds every row that hangs off it.
@@ -623,14 +684,22 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         app.set_caption_languages(ModelRc::from(models.caption_languages.clone()));
         editor.set_caption_models(ModelRc::from(models.caption_models.clone()));
         editor.set_caption_languages(ModelRc::from(models.caption_languages.clone()));
-        app.set_speech_models(ModelRc::from(models.speech_models.clone()));
-        app.set_speech_model_details(ModelRc::from(models.speech_model_details.clone()));
-        app.set_speech_voices(ModelRc::from(models.speakers.clone()));
-        app.set_speech_voice_details(ModelRc::from(models.speaker_details.clone()));
-        app.set_speech_voice_avatars(ModelRc::from(models.speaker_avatars.clone()));
-        app.set_speech_samples(ModelRc::from(models.speech_samples.clone()));
-        app.set_speech_sample_waves(ModelRc::from(models.speech_sample_waves.clone()));
-        app.set_speech_sample_details(ModelRc::from(models.speech_sample_details.clone()));
+        app.global::<Speech>()
+            .set_models(ModelRc::from(models.speech_models.clone()));
+        app.global::<Speech>()
+            .set_model_details(ModelRc::from(models.speech_model_details.clone()));
+        app.global::<Speech>()
+            .set_voices(ModelRc::from(models.speakers.clone()));
+        app.global::<Speech>()
+            .set_voice_details(ModelRc::from(models.speaker_details.clone()));
+        app.global::<Speech>()
+            .set_voice_avatars(ModelRc::from(models.speaker_avatars.clone()));
+        app.global::<Speech>()
+            .set_samples(ModelRc::from(models.speech_samples.clone()));
+        app.global::<Speech>()
+            .set_sample_waves(ModelRc::from(models.speech_sample_waves.clone()));
+        app.global::<Speech>()
+            .set_sample_details(ModelRc::from(models.speech_sample_details.clone()));
         app.global::<Sounds>()
             .set_mine(ModelRc::from(models.sounds_mine.clone()));
         app.global::<Sounds>()
@@ -858,6 +927,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // return skipped the publish and left the window showing the state from
     // before until the next event republished it: Generate captions from a
     // clip's menu opened the sheet only at the next click (#433).
+    // Every callback from the window is timed, its three parts apart: one
+    // that holds the window's thread past `SLOW_CALLBACK` is said in the
+    // log by its first words, so a window that "froze for a moment" is a
+    // line naming what it was doing, and not an impression. See also
+    // `watch_window_thread` for a stall outside any callback.
     macro_rules! handler {
         ($publish:ident, |$state:ident $(, $arg:ident : $ty:ty)*| $body:block) => {
             handler!($publish, true, |$state $(, $arg : $ty)*| $body)
@@ -865,15 +939,29 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         ($publish:ident, $refresh_art:expr, |$state:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
             move |$($arg : $ty),*| {
                 Shell::with(|shell, app| {
+                    let began = std::time::Instant::now();
                     {
                         let mut $state = shell.studio.borrow_mut();
                         #[allow(clippy::redundant_closure_call)]
                         (|| $body)();
                     }
+                    let handled = began.elapsed();
                     if $refresh_art {
                         shell.studio.borrow_mut().refresh_art();
                     }
+                    let refreshed = began.elapsed();
                     shell.studio.borrow().$publish(&app, &shell.models);
+                    let total = began.elapsed();
+                    if total >= SLOW_CALLBACK {
+                        log::warn!(
+                            "window: {} held the window's thread {} - {} handling, {} art, {} publishing",
+                            callback_name(stringify!($body)),
+                            concat_log::span(total),
+                            concat_log::span(handled),
+                            concat_log::span(refreshed - handled),
+                            concat_log::span(total - refreshed),
+                        );
+                    }
                 });
             }
         }};
@@ -988,13 +1076,18 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         // whichever is showing.
         state.set_compact(width < studio::COMPACT_WIDTH);
     }));
-    editor.on_dock_set(on_dock!(|state, seat: i32, kind: PaneKind| {
+    // These three can put Text to speech in the dock or take it out, which
+    // opens or puts away the tool itself, so the whole window is published
+    // and not the seats alone.
+    editor.on_dock_set(on_window!(|state, seat: i32, kind: PaneKind| {
         let Some(path) = state.dock.leaf_path(seat.max(0) as usize) else {
             return;
         };
         if let Dock::Leaf(held) = state.dock.at_mut(&path) {
             *held = kind;
         }
+        state.speech_from_dock();
+        state.remember_layout_soon();
     }));
     editor.on_dock_dropped(on_dock!(|state, from: i32, onto: i32, side: DockSide| {
         let (from, onto) = (from.max(0) as usize, onto.max(0) as usize);
@@ -1024,8 +1117,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.dock.split_leaf(&onto_path, taken, side);
         state.dock.remove_leaf(&from_path);
     }));
-    editor.on_dock_add(on_dock!(|state, kind: PaneKind| {
+    editor.on_dock_add(on_window!(|state, kind: PaneKind| {
         add_pane(&mut state, kind);
+        state.speech_from_dock();
+        state.remember_layout_soon();
     }));
     // Not on a phone or in the compact dock: there the two seats are the
     // monitor and the timeline, and a third would squeeze both.
@@ -1034,11 +1129,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             add_pane(&mut state, PaneKind::Keyframes);
         }
     }));
-    editor.on_dock_remove(on_dock!(|state, seat: i32| {
+    editor.on_dock_remove(on_window!(|state, seat: i32| {
         let Some(path) = state.dock.leaf_path(seat.max(0) as usize) else {
             return;
         };
         state.dock.remove_leaf(&path);
+        state.speech_from_dock();
+        state.remember_layout_soon();
     }));
     editor.on_divider_pressed(on_dock!(|state, index: i32| {
         let index = index.max(0) as usize;
@@ -1076,8 +1173,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_media_sort_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Media(MediaMsg::SortChanged(index)));
     }));
-    editor.on_media_select(on_window!(|state, row: i32, additive: bool| {
-        state.handle(Msg::Media(MediaMsg::Select { row, additive }));
+    editor.on_media_select(on_window!(|state, row: i32, toggle: bool, range: bool| {
+        state.handle(Msg::Media(MediaMsg::Select { row, toggle, range }));
+    }));
+    editor.on_media_focused(on_window!(|state| {
+        state.handle(Msg::Media(MediaMsg::Focused));
     }));
     editor.on_media_band_selected(on_window!(
         |state,
@@ -1836,10 +1936,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     // Text to speech keeps the sample it reads in as a voice of the
     // user's own, with a name and a picture.
-    app.on_speech_save_name_edited(on_window!(|state, name: SharedString| {
-        state.handle(Msg::Speech(SpeechMsg::SaveNameEdited(name.to_string())));
-    }));
-    app.on_speech_pick_picture(|| {
+    app.global::<Speech>()
+        .on_save_name_edited(on_window!(|state, name: SharedString| {
+            state.handle(Msg::Speech(SpeechMsg::SaveNameEdited(name.to_string())));
+        }));
+    app.global::<Speech>().on_pick_picture(|| {
         host::pick_files_then(
             i18n::t("speech.picture"),
             Some((
@@ -1853,10 +1954,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             },
         );
     });
-    app.on_speech_save_voice(on_window!(|state| {
+    app.global::<Speech>().on_save_voice(on_window!(|state| {
         state.handle(Msg::Speech(SpeechMsg::SaveVoice));
     }));
-    app.on_speech_clear_style(on_window!(|state| {
+    app.global::<Speech>().on_clear_style(on_window!(|state| {
         state.handle(Msg::Speech(SpeechMsg::ClearStyle));
     }));
     {}
@@ -2322,6 +2423,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_settings_server_token_generated(on_window!(|state| {
         state.handle(Msg::Settings(SettingsMsg::ServerTokenGenerated));
     }));
+    app.on_settings_server_apply(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::ServerApply { stop_jobs: false }));
+    }));
+    app.on_settings_server_revert(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::ServerRevert));
+    }));
     app.on_settings_check_updates(on_window!(|state| {
         state.handle(Msg::Settings(SettingsMsg::CheckUpdates));
     }));
@@ -2485,39 +2592,47 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_captions_export_srt(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::ExportSrt));
     }));
-    app.on_speech_closed(on_window!(|state| {
+    app.global::<Speech>().on_closed(on_window!(|state| {
         state.handle(Msg::Speech(SpeechMsg::Close));
     }));
-    app.on_speech_text_edited(on_window!(|state, text: SharedString| {
-        state.handle(Msg::Speech(SpeechMsg::TextEdited(text.to_string())));
-    }));
-    app.on_speech_voice_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Speech(SpeechMsg::VoiceChanged(index)));
-    }));
-    app.on_speech_model_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Speech(SpeechMsg::ModelChanged(index)));
-    }));
-    app.on_speech_speed_changed(on_window!(|state, value: f32| {
-        state.handle(Msg::Speech(SpeechMsg::SpeedChanged(value)));
-    }));
-    app.on_speech_reference_start_changed(on_window!(|state, seconds: f32| {
-        state.handle(Msg::Speech(SpeechMsg::ReferenceStartChanged(seconds)));
-    }));
-    app.on_speech_use_sample_changed(on_window!(|state, on: bool| {
-        state.handle(Msg::Speech(SpeechMsg::UseSampleChanged(on)));
-    }));
-    app.on_speech_sample_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Speech(SpeechMsg::SampleChanged(index)));
-    }));
+    app.global::<Speech>()
+        .on_text_edited(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Speech(SpeechMsg::TextEdited(text.to_string())));
+        }));
+    app.global::<Speech>()
+        .on_voice_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Speech(SpeechMsg::VoiceChanged(index)));
+        }));
+    app.global::<Speech>()
+        .on_model_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Speech(SpeechMsg::ModelChanged(index)));
+        }));
+    app.global::<Speech>()
+        .on_speed_changed(on_window!(|state, value: f32| {
+            state.handle(Msg::Speech(SpeechMsg::SpeedChanged(value)));
+        }));
+    app.global::<Speech>()
+        .on_reference_start_changed(on_window!(|state, seconds: f32| {
+            state.handle(Msg::Speech(SpeechMsg::ReferenceStartChanged(seconds)));
+        }));
+    app.global::<Speech>()
+        .on_use_sample_changed(on_window!(|state, on: bool| {
+            state.handle(Msg::Speech(SpeechMsg::UseSampleChanged(on)));
+        }));
+    app.global::<Speech>()
+        .on_sample_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Speech(SpeechMsg::SampleChanged(index)));
+        }));
     // A string cut, and nothing of the window's: the sheet keeps the text,
     // Rust only knows where a character starts.
-    app.on_speech_insert_tag(|text: SharedString, tag: SharedString, at: i32| {
-        panes::speech::insert_tag(text.as_str(), tag.as_str(), at.max(0) as usize).into()
-    });
-    app.on_speech_begin(on_window!(|state| {
+    app.global::<Speech>()
+        .on_insert_tag(|text: SharedString, tag: SharedString, at: i32| {
+            panes::speech::insert_tag(text.as_str(), tag.as_str(), at.max(0) as usize).into()
+        });
+    app.global::<Speech>().on_begin(on_window!(|state| {
         state.handle(Msg::Speech(SpeechMsg::Begin));
     }));
-    app.on_speech_cancel(on_window!(|state| {
+    app.global::<Speech>().on_cancel(on_window!(|state| {
         state.handle(Msg::Speech(SpeechMsg::Cancel));
     }));
 
@@ -2861,14 +2976,45 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // memory all of that freed goes back to the system. Open on a 4K
     // project, idle, it held 590 MB, a hundred of it freed and kept by the
     // allocator; the caches fill again as soon as frames are asked for.
+    //
+    // A device that ran out of memory since the last look closes every
+    // reader not decoding now instead: a hardware one holds its pictures
+    // on the card, and the card is what ran out (#873).
+    // Every stall of the window's thread, in the log; see the function.
+    let _window_watch = watch_window_thread();
+
+    // The bin's "Preparing" while scrub copies are written: its cards
+    // redrawn twice a second as long as any copy is under way, and once
+    // more after the last, so the words go when the copy is there.
+    let preparing = slint::Timer::default();
+    let was_preparing = std::cell::Cell::new(false);
+    preparing.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(500),
+        move || {
+            let now = concat_host::proxy::any_preparing();
+            let before = was_preparing.replace(now);
+            if now || before {
+                Shell::with(|shell, _| shell.studio.borrow().publish_bin(&shell.models));
+            }
+        },
+    );
+
     let reader_sweep = slint::Timer::default();
     let quiet = std::cell::Cell::new((u64::MAX, false));
+    let pressure = std::cell::Cell::new(concat_render::memory::pressure());
     reader_sweep.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_secs(5),
         move || {
             let pool = concat_host::scheduler().pool();
-            let closed = pool.close_idle(std::time::Duration::from_secs(10));
+            let now = concat_render::memory::pressure();
+            let idle = if now == pressure.replace(now) {
+                std::time::Duration::from_secs(10)
+            } else {
+                std::time::Duration::ZERO
+            };
+            let closed = pool.close_idle(idle);
             if closed > 0 {
                 log::debug!("memory: closed {closed} idle decoder(s)");
             }
@@ -2923,7 +3069,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // anything else can end the process, and the exit says it failed.
     if let Err(error) = &result {
         log::error!(
-            "close: the window could not run: {error}; Concat quits, and the next launch starts safe"
+            "close: the window could not run: {error}; BK CUT quits, and the next launch starts safe"
         );
         // The mark stays: the next launch starts safe.
         if let Some(watch) = &startup_mark {
@@ -2931,24 +3077,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }
         leave(1);
     }
-    // Android ends the loop when it destroys the activity - Back on the
-    // launch screen, or the system taking it back - with no close request
-    // first, and the process then left without a save: the edits since the
-    // last autosave were lost and the project's lock was left behind. A
-    // desktop's every way out closes the project before the loop ends.
-    #[cfg(target_os = "android")]
-    Shell::with(|shell, _| {
-        let mut studio = shell.studio.borrow_mut();
-        closing("by the system");
-        if studio.session.is_some()
-            && let Err(error) = studio.save_and_release_on_termination()
-        {
-            log::error!(
-                "close: saving {} as the system ended the app failed: {error}; it closes without it",
-                studio.project_name
-            );
-        }
-    });
     stop_exports();
     drop(startup_mark);
     leave(0);
@@ -3101,6 +3229,11 @@ pub(crate) fn editor_key_chord(
                 || shell.studio.borrow().sheet_open()
                 || (app.get_phone() && app.global::<AgentUi>().get_phone_sheet_state() > 0))
         {
+            // Forward the upstream text-field copy/paste/select-all fix
+            // without dispatching any timeline action behind the assistant.
+            if typing(&app) && text_edit_shortcut(&app, action) {
+                handled = true;
+            }
             return;
         }
         handled = true;
@@ -3162,6 +3295,37 @@ fn typing(app: &App) -> bool {
         .borrow()
         .upgrade()
         .is_some_and(|item| item.downcast::<TextInput>().is_some())
+}
+
+/// Runs a text-editing shortcut on the focused [`TextInput`], if any.
+/// Used when Ctrl+C/V/A bubble out of a field and would otherwise be
+/// eaten as timeline clip actions (#799).
+fn text_edit_shortcut(app: &App, action: &str) -> bool {
+    use slint::private_unstable_api::re_exports::{TextInput, WindowInner};
+
+    let inner = WindowInner::from_pub(app.window());
+    let Some(item) = inner.focus_item.borrow().upgrade() else {
+        return false;
+    };
+    let Some(input) = item.downcast::<TextInput>() else {
+        return false;
+    };
+    let adapter = inner.window_adapter();
+    match action {
+        "copy" => {
+            input.as_pin_ref().copy(&adapter, &item);
+            true
+        }
+        "paste" => {
+            input.as_pin_ref().paste(&adapter, &item);
+            true
+        }
+        "select-all" => {
+            input.as_pin_ref().select_all(&adapter, &item);
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Adds a pane of `kind` beside the largest seat: to its right when that
@@ -3230,7 +3394,7 @@ fn stop_exports() {
     }
     if exporter.is_busy() {
         log::warn!(
-            "close: wanted the export stopped before quitting, but it ran on past {}; Concat quits anyway",
+            "close: wanted the export stopped before quitting, but it ran on past {}; BK CUT quits anyway",
             concat_log::span(EXPORT_PATIENCE)
         );
     }
@@ -3252,20 +3416,12 @@ fn stop_exports() {
 /// Task Manager kill or a crash an update fixed left fast machines drawing
 /// every hover on it (#476). Settings > General's GPU switch goes back
 /// sooner. On Windows and Linux, which have a software rasteriser to draw
-/// on, and on Android, where the safe way is OpenGL ES in place of Vulkan:
-/// a phone whose Vulkan driver dies on the first frame closed on every
-/// launch, and the backend's fall back to OpenGL ES only catches a surface
-/// that fails to open (#507). A Mac draws the window on Skia's own
+/// on. A Mac draws the window on Skia's own
 /// rasteriser and keeps the compositor on Metal: an Iris Pro or a patched
 /// Radeon whose Metal compiler failed as the device opened never showed a
 /// window at all (#600, #423).
 fn safe_start() -> (Option<concat_host::jobs::Tripwire>, bool) {
-    if !cfg!(any(
-        windows,
-        target_os = "linux",
-        target_os = "android",
-        target_os = "macos"
-    )) {
+    if !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
         return (None, false);
     }
     let Ok(dirs) = concat_host::AppDirs::locate() else {
@@ -3282,12 +3438,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, bool) {
     // own lines only say that it is so. A person on a fast GPU drawing on
     // the CPU, and nothing in the log saying why, could not be told apart
     // from a driver that would not open.
-    // On Android "software" is OpenGL ES in place of Vulkan, not the CPU.
-    let how = if cfg!(target_os = "android") {
-        "drawing on OpenGL ES in place of Vulkan"
-    } else {
-        "drawing in software"
-    };
+    let how = "drawing in software";
     match std::env::var("CONCAT_GPU") {
         // Set before Concat started: it wins over the setting either way.
         Ok(value) if value.trim().eq_ignore_ascii_case("software") => {
@@ -3306,7 +3457,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, bool) {
         // good after any start that failed. So the line says all three.
         Err(_) if preferences.software_gpu => {
             log::info!(
-                "start: {how} · the setting that draws on the GPU is off (turned off in Settings, by --software, or by Concat 0.2.8 after a start that failed)"
+                "start: {how} · the setting that draws on the GPU is off (turned off in Settings, by --software, or by upstream Concat 0.2.8 after a start that failed)"
             );
         }
         // The launch that set it has said so in `settle_start` already.
@@ -3317,10 +3468,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, bool) {
     }
     if preferences.draws_in_software() && std::env::var_os("CONCAT_GPU").is_none() {
         // SAFETY: on a desk the process is single-threaded here, as for the
-        // scale above. On Android the activity's glue thread is running, but
-        // it is Java's and reads no environment; Rust's own readers take
-        // the same lock this does. On Android the variable means OpenGL ES
-        // in place of Vulkan (the Skia patch reads it), not the CPU.
+        // scale above.
         unsafe { std::env::set_var("CONCAT_GPU", "software") };
     }
     // Said on every launch it holds, not only the first: the person on
@@ -3372,23 +3520,13 @@ pub fn draw_in_software() {
 /// rest of the run - so a quit after any transcription died of SIGABRT in
 /// `exit`, and macOS said Concat had quit unexpectedly. macOS ends an app
 /// that way itself when it opts into sudden termination.
-///
-/// And on Android, which Rust does not count as Linux. There `exit`
-/// destroys the system libraries' static mutexes while the runtime's own
-/// threads - binder's, and any thread in Java's file I/O - still take
-/// them: the mutex of libandroidio's AsynchronousCloseMonitor, which every
-/// blocking Java read and write locks, and one of libgui's. The thread
-/// that took one next aborted ("FORTIFY: pthread_mutex_lock called on a
-/// destroyed mutex"), after the export had finished. Those threads are the
-/// system's, not ours to stop first, and Android ends an app's process
-/// with a kill, never an `exit`, so nothing on a phone needs the handlers.
 fn leave(code: i32) -> ! {
     // Process exit bypasses destructors. Revoke even on the error/smoke path.
     agent::window::stop();
     // The log's last line: a run that got here ended in order, whatever
     // its code, and the next run reads the lack of this line as a crash.
     concat_host::logs::end();
-    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::io::Write;
         let _ = std::io::stdout().flush();
@@ -3397,7 +3535,7 @@ fn leave(code: i32) -> ! {
         // this one's is touched after it.
         unsafe { libc::_exit(code) }
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "android")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     std::process::exit(code);
 }
 

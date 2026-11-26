@@ -166,7 +166,7 @@ jobs:
         working-directory: src
         run: |
           set -o pipefail
-          cargo clippy --workspace --exclude concat --exclude concat-android --all-targets -- -D warnings 2>&1 | tee clippy.log
+          cargo clippy --workspace --exclude concat --all-targets -- -D warnings 2>&1 | tee clippy.log
       # The native save boundary must be exercised even when a later window
       # build fails. Reuse these dependencies, with the same low-memory test
       # profile as the full workspace gate below.
@@ -180,24 +180,19 @@ jobs:
           cargo test --locked -p concat-host --test project_identity -j 1 -- --test-threads=2 2>&1 | tee native-project-identity.log
           cargo test --locked -p concat-host --lib -j 1 -- --test-threads=2 2>&1 | tee native-host-regression.log
       - name: Clippy (the window)
+        if: ${{ !cancelled() }}
         timeout-minutes: 30
         working-directory: src
         run: |
           set -o pipefail
           cargo clippy -p concat --lib --profile test -- -D warnings 2>&1 | tee clippy-window.log
-      - name: Clippy (the Android shell)
-        timeout-minutes: 25
-        working-directory: src
-        run: |
-          set -o pipefail
-          cargo clippy -p concat-android --all-targets --no-deps -- -D warnings 2>&1 | tee clippy-shell.log
-
       # The tests are compiled in a step of their own, so a slow compile
       # and a slow test are told apart by which step ran out of time. One
       # job at a time and no debug info, to stay inside the runner's
       # memory; the run below finds everything already built.
       # A cold cache, one build job at a time, has run past 25 minutes.
       - name: Build the tests
+        if: ${{ !cancelled() }}
         id: build-tests
         timeout-minutes: 50
         working-directory: src
@@ -211,6 +206,7 @@ jobs:
       # report and the log are kept when it fails (the last step). The
       # corpus is left to the step after this one.
       - name: Run the tests
+        if: ${{ !cancelled() && steps.build-tests.outcome == 'success' }}
         timeout-minutes: 20
         working-directory: src
         env:
@@ -245,6 +241,7 @@ jobs:
           exit "$status"
       # nextest does not run the examples in the documentation; cargo does.
       - name: Run the documentation's examples
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         working-directory: src
         env:
@@ -253,12 +250,14 @@ jobs:
       # The gRPC transport is a feature nothing else in the workspace turns
       # on, so it is linted and tested here on its own. See concat-server.
       - name: Clippy (gRPC)
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         working-directory: src
         run: |
           set -o pipefail
           cargo clippy -p concat-server -p concat-cli --features grpc --all-targets -- -D warnings 2>&1 | tee clippy-grpc.log
       - name: Run the gRPC tests
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         working-directory: src
         run: |
@@ -273,7 +272,7 @@ jobs:
       # failures in it into annotations on the run (scripts/ci/annotate.py).
       - name: Failures to annotations (failure only)
         if: failure()
-        run: python3 scripts/ci/annotate.py src/clippy.log src/native-project-identity.log src/native-host-regression.log src/clippy-window.log src/clippy-shell.log src/build-tests.log src/nextest-workspace.log src/nextest-corpus.log src/clippy-grpc.log src/nextest-grpc.log
+        run: python3 scripts/ci/annotate.py src/clippy.log src/native-project-identity.log src/native-host-regression.log src/clippy-window.log src/build-tests.log src/nextest-workspace.log src/nextest-corpus.log src/clippy-grpc.log src/nextest-grpc.log
 
       - name: Keep the test report (failure only)
         if: failure()
@@ -317,6 +316,18 @@ jobs:
             verb: Compiles
           - os: windows-2022
             verb: Tests
+          # Windows 11's codecs, which are not Windows 10's: its AAC
+          # encoder was replaced between the two, and what it does with a
+          # sound's first frames changed with it (see the engine's
+          # audio/lead.rs). The 2022 runner is the older one; this is the
+          # newer. The engine's media tests only, a few minutes.
+          - os: windows-2025
+            verb: Sound
+          # The corpus where the app is developed and on the one adapter
+          # family the other two runners do not have, Metal: the third
+          # system the harness has to be green on.
+          - os: macos-15
+            verb: Corpus
     runs-on: ${{ matrix.os }}
     # Windows' steps that can run long have timeouts of their own, 115
     # minutes between them, so whichever is stuck is named by its own
@@ -408,20 +419,34 @@ jobs:
       # mode (--profile test: its code and its tests in one rustc) in the
       # second.
       - name: Check
-        if: runner.os != 'Windows'
-        timeout-minutes: 30
+        if: runner.os != 'Windows' && matrix.verb == 'Compiles'
+        # Thirteen minutes with the build cache warm; with it cold, as
+        # after any change to Cargo.lock, the window's generated UI alone
+        # takes this runner over half an hour to check, and thirty minutes
+        # called two such runs stuck that were only slow.
+        timeout-minutes: 50
         working-directory: src
         run: |
           set -o pipefail
           cargo check --workspace --exclude concat --all-targets 2>&1 | tee check.log
           cargo check -p concat --bins 2>&1 | tee -a check.log
       - name: Check the window's tests
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.verb == 'Compiles'
         timeout-minutes: 30
         working-directory: src
         run: |
           set -o pipefail
           cargo check -p concat --lib --profile test 2>&1 | tee check-window.log
+
+      # By the package, with cargo's own runner: nothing else is built in
+      # this job, so there is no workspace build for it to disagree with.
+      - name: The corpus (macOS)
+        if: runner.os == 'macOS' && matrix.verb == 'Corpus'
+        timeout-minutes: 60
+        working-directory: src
+        run: |
+          set -o pipefail
+          cargo test -p concat-corpus 2>&1 | tee nextest-corpus.log
 
       # Windows: compile, then run, then the one scenario that has hung
       # here on its own. Each step has its own timeout, so a red run says
@@ -434,7 +459,7 @@ jobs:
       # so the run below does not rebuild a different feature graph.
       - name: Build the tests (Windows)
         id: build-tests
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.verb == 'Tests'
         timeout-minutes: 60
         working-directory: src
         shell: bash
@@ -443,7 +468,7 @@ jobs:
           cargo nextest run --workspace --no-run --build-jobs 1 --bins --test '*' --examples 2>&1 | tee build-tests.log
           cargo nextest run --workspace --no-run --build-jobs 1 --lib 2>&1 | tee -a build-tests.log
       - name: Run the tests (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.verb == 'Tests'
         timeout-minutes: 30
         working-directory: src
         shell: bash
@@ -452,6 +477,21 @@ jobs:
           cargo nextest run --workspace --build-jobs 1 --profile ci \
             -E 'not test(=every_edit_still_exports) and not package(concat-corpus)' 2>&1 | tee nextest-workspace.log || status=$?
           mv target/nextest/ci/junit.xml target/nextest/ci/junit-workspace.xml 2>/dev/null || true
+          exit "$status"
+      # What this Windows' AAC encoder does with a sound's start, said in
+      # the log whether or not anything fails, then every test of the
+      # media crate: the saved sound's first frame among them.
+      - name: The media tests (Windows 11)
+        if: runner.os == 'Windows' && matrix.verb == 'Sound'
+        timeout-minutes: 45
+        working-directory: src
+        shell: bash
+        run: |
+          status=0
+          cargo nextest run -p concat-media --build-jobs 2 --profile ci --no-capture \
+            -E 'test(windows_encoder_is_measured)' 2>&1 | tee nextest-encoder.log || status=$?
+          cargo nextest run -p concat-media --build-jobs 2 --profile ci 2>&1 | tee nextest-sound.log || status=$?
+          mv target/nextest/ci/junit.xml target/nextest/ci/junit-sound.xml 2>/dev/null || true
           exit "$status"
       # The corpus, as on Linux: its own step and timeout, on WARP, which
       # is slower than lavapipe, hence the longer one. Runs whether or
@@ -489,12 +529,12 @@ jobs:
         run: |
           python=python3
           command -v python3 >/dev/null 2>&1 || python=python
-          "$python" scripts/ci/annotate.py src/check.log src/check-window.log src/build-tests.log src/nextest-workspace.log src/nextest-corpus.log src/nextest-every-edit.log
+          "$python" scripts/ci/annotate.py src/check.log src/check-window.log src/build-tests.log src/nextest-workspace.log src/nextest-corpus.log src/nextest-every-edit.log src/nextest-sound.log
       - name: Keep the test report (failure only)
         if: failure() && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-report-windows
+          name: test-report-${{ matrix.os }}
           path: |
             src/target/nextest/ci/*.xml
             src/nextest-*.log
@@ -502,9 +542,9 @@ jobs:
             src/check*.log
           if-no-files-found: ignore
       - name: Keep the corpus report (failure only)
-        if: failure() && runner.os == 'Windows'
+        if: failure() && (runner.os == 'Windows' || matrix.verb == 'Corpus')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: corpus-windows
+          name: corpus-${{ matrix.os }}
           path: src/target/corpus/
           if-no-files-found: ignore

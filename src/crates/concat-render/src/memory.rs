@@ -41,7 +41,7 @@
 //! A figure the driver does not give is "unknown", never a guess and never
 //! a panic.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Where a heap's memory is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,7 +149,7 @@ impl Memory {
             .iter()
             .map(|heap| {
                 format!(
-                    "{head} · {}, {} · size {} · budget {} · Concat uses {}",
+                    "{head} · {}, {} · size {} · budget {} · BK CUT uses {}",
                     heap.name,
                     heap.kind.words(),
                     figure(heap.size),
@@ -166,6 +166,29 @@ impl Memory {
             log::log!(level, "{line}");
         }
     }
+
+    /// The card's own memory: the largest heap on the card, mapped for the
+    /// CPU or not, with a budget the driver reports. `None` on a GPU with
+    /// no memory of its own (integrated, Apple's) or one whose API says
+    /// nothing of budgets.
+    pub fn card(&self) -> Option<&Heap> {
+        self.heaps
+            .iter()
+            .filter(|heap| matches!(heap.kind, Kind::Card | Kind::Mapped))
+            .filter(|heap| heap.budget.is_some())
+            .max_by_key(|heap| heap.size.or(heap.budget))
+    }
+}
+
+/// How many times a device of this process has run out of memory: what
+/// the caches on the card read to know they must hold less. It only ever
+/// goes up.
+static PRESSURE: AtomicU64 = AtomicU64::new(0);
+
+/// See [`PRESSURE`]: compare with the figure last read, and a change means
+/// a device has run out since.
+pub fn pressure() -> u64 {
+    PRESSURE.load(Ordering::Relaxed)
 }
 
 /// Says `memory` once a device - `owner`, as the log names it - has run
@@ -173,7 +196,10 @@ impl Memory {
 /// that draws on it, so only its first refusal is said: what an export
 /// refused fifty times needs is the figures behind the first, not fifty
 /// copies. `memory` is read only then.
+///
+/// Every call counts as [`pressure`], said or not.
 pub fn ran_out(said: &AtomicBool, owner: &str, memory: impl FnOnce() -> Memory) {
+    PRESSURE.fetch_add(1, Ordering::Relaxed);
     if !said.swap(true, Ordering::Relaxed) {
         memory().say(log::Level::Warn, &format!("as {owner} ran out of memory"));
     }
@@ -529,12 +555,12 @@ mod tests {
             lines,
             vec![
                 "gpu: memory of NVIDIA GeForce MX150 (Vulkan) as the window's device opened · \
-                 heap 0, on the card · size 2.00 GB · budget 1.50 GB · Concat uses 90.0 MB",
+                 heap 0, on the card · size 2.00 GB · budget 1.50 GB · BK CUT uses 90.0 MB",
                 "gpu: memory of NVIDIA GeForce MX150 (Vulkan) as the window's device opened · \
-                 heap 1, in system memory · size 8.00 GB · budget unknown · Concat uses 30.0 MB",
+                 heap 1, in system memory · size 8.00 GB · budget unknown · BK CUT uses 30.0 MB",
                 "gpu: memory of NVIDIA GeForce MX150 (Vulkan) as the window's device opened · \
                  heap 2, the CPU's window onto the card (BAR) · size 246.0 MB · budget 114.6 MB · \
-                 Concat uses 131.4 MB",
+                 BK CUT uses 131.4 MB",
             ]
         );
         let none = Memory {

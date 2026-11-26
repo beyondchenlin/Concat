@@ -658,14 +658,6 @@
           "from": "تم تثبيت Concat {0}. سيبدأ Concat من جديد الآن.",
           "to": "تم تثبيت BK CUT {0}. سيبدأ BK CUT من جديد الآن."
         },
-        "start.lastRunClosed": {
-          "from": "أُغلق Concat من تلقاء نفسه في آخر مرة استخدمته فيها. يوضّح سجله ما كان يفعله: شاركه معنا لنعرف السبب.",
-          "to": "أُغلق BK CUT من تلقاء نفسه في آخر مرة استخدمته فيها. يوضّح سجله ما كان يفعله: شاركه معنا لنعرف السبب."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "أُغلق Concat في المرة الماضية",
-          "to": "أُغلق BK CUT في المرة الماضية"
-        },
         "start.newProjectNote": {
           "from": "اختر الشكل ومعدّل الإطارات",
           "to": "ابدأ التحرير في مسودة محفوظة"
@@ -681,10 +673,6 @@
         "start.safeMode": {
           "from": "أُغلق Concat أثناء بدء تشغيله في المرة السابقة، لذا يرسم الآن برمجيًا: أبطأ، لكنه يفتح. لتجربة بطاقة الرسوميات مجددًا، فعّل الرسم على GPU من الإعدادات > عام.",
           "to": "أُغلق BK CUT أثناء بدء تشغيله في المرة السابقة، لذا يرسم الآن برمجيًا: أبطأ، لكنه يفتح. لتجربة بطاقة الرسوميات مجددًا، فعّل الرسم على GPU من الإعدادات > عام."
-        },
-        "start.safeModePhone": {
-          "from": "أُغلق Concat أثناء بدء تشغيله مرة، لذا يرسم بوضع أبطأ وأكثر أمانًا حتى تحديثه التالي.",
-          "to": "أُغلق BK CUT أثناء بدء تشغيله مرة، لذا يرسم بوضع أبطأ وأكثر أمانًا حتى تحديثه التالي."
         },
         "start.welcome": {
           "from": "مرحبًا بك في Concat",
@@ -1433,14 +1421,6 @@
           "from": "Jump cut",
           "to": "Sıçrayışlı kəsim"
         },
-        "start.lastRunClosed": {
-          "from": "Concat sonuncu dəfə istifadə etdiyiniz zaman özü bağlandı. Jurnalında nə etdiyi yazılıb: bizimlə paylaşın, səbəbini tapaq.",
-          "to": "BK CUT sonuncu dəfə istifadə etdiyiniz zaman özü bağlandı. Jurnalında nə etdiyi yazılıb: bizimlə paylaşın, səbəbini tapaq."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat ötən dəfə bağlandı",
-          "to": "BK CUT ötən dəfə bağlandı"
-        },
         "start.newProjectNote": {
           "from": "Forma və kadr tezliyi seçin",
           "to": "Saxlanmış qaralamada montaja başlayın"
@@ -1456,10 +1436,6 @@
         "start.safeMode": {
           "from": "Concat bir dəfə başlayarkən bağlandı, ona görə növbəti yeniləməyə qədər proqram vasitəsilə çəkir: daha yavaş, lakin açılır. Qrafik kartı indi sınamaq üçün Ayarlar > Ümumi bölməsində GPU-da çək seçimini aktiv edin.",
           "to": "BK CUT bir dəfə başlayarkən bağlandı, ona görə növbəti yeniləməyə qədər proqram vasitəsilə çəkir: daha yavaş, lakin açılır. Qrafik kartı indi sınamaq üçün Ayarlar > Ümumi bölməsində GPU-da çək seçimini aktiv edin."
-        },
-        "start.safeModePhone": {
-          "from": "Concat bir dəfə açılarkən bağlandı, ona görə növbəti yeniləməyə qədər daha yavaş, daha təhlükəsiz rejimdə çəkir.",
-          "to": "BK CUT bir dəfə açılarkən bağlandı, ona görə növbəti yeniləməyə qədər daha yavaş, daha təhlükəsiz rejimdə çəkir."
         },
         "start.welcome": {
           "from": "Concat-a xoş gəlmisiniz",
@@ -2196,14 +2172,6 @@
           "from": "Concat {0} ইনস্টল হয়েছে। Concat এখন আবার চালু হচ্ছে।",
           "to": "BK CUT {0} ইনস্টল হয়েছে। BK CUT এখন আবার চালু হচ্ছে।"
         },
-        "start.lastRunClosed": {
-          "from": "আপনি শেষবার ব্যবহার করার সময় Concat নিজে থেকেই বন্ধ হয়ে গিয়েছিল। এর লগে লেখা আছে এটি কী করছিল: আমাদের সঙ্গে শেয়ার করুন, আমরা কারণ খুঁজে বের করব।",
-          "to": "আপনি শেষবার ব্যবহার করার সময় BK CUT নিজে থেকেই বন্ধ হয়ে গিয়েছিল। এর লগে লেখা আছে এটি কী করছিল: আমাদের সঙ্গে শেয়ার করুন, আমরা কারণ খুঁজে বের করব।"
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat গতবার বন্ধ হয়ে গিয়েছিল",
-          "to": "BK CUT গতবার বন্ধ হয়ে গিয়েছিল"
-        },
         "start.newProjectNote": {
           "from": "আকৃতি ও ফ্রেম রেট বেছে নিন",
           "to": "সংরক্ষিত খসড়ায় সম্পাদনা শুরু করুন"
@@ -2219,10 +2187,6 @@
         "start.safeMode": {
           "from": "গতবার শুরু হওয়ার সময় Concat বন্ধ হয়ে গিয়েছিল, তাই এখন সফটওয়্যারে আঁকছে: ধীর, কিন্তু খোলে। গ্রাফিক্স কার্ড আবার চেষ্টা করতে সেটিংস > সাধারণ-এ GPU-তে আঁকা চালু করুন।",
           "to": "গতবার শুরু হওয়ার সময় BK CUT বন্ধ হয়ে গিয়েছিল, তাই এখন সফটওয়্যারে আঁকছে: ধীর, কিন্তু খোলে। গ্রাফিক্স কার্ড আবার চেষ্টা করতে সেটিংস > সাধারণ-এ GPU-তে আঁকা চালু করুন।"
-        },
-        "start.safeModePhone": {
-          "from": "একবার শুরু হওয়ার সময় Concat বন্ধ হয়ে গিয়েছিল, তাই পরবর্তী আপডেট পর্যন্ত এটি ধীর কিন্তু নিরাপদ মোডে আঁকে।",
-          "to": "একবার শুরু হওয়ার সময় BK CUT বন্ধ হয়ে গিয়েছিল, তাই পরবর্তী আপডেট পর্যন্ত এটি ধীর কিন্তু নিরাপদ মোডে আঁকে।"
         },
         "start.welcome": {
           "from": "Concat-এ স্বাগতম",
@@ -3015,14 +2979,6 @@
           "from": "Concat {0} ist installiert. Concat startet jetzt neu.",
           "to": "BK CUT {0} ist installiert. BK CUT startet jetzt neu."
         },
-        "start.lastRunClosed": {
-          "from": "Concat hat sich beim letzten Mal von selbst beendet. Sein Protokoll zeigt, was es gerade getan hat: Teile es mit uns, dann finden wir den Grund heraus.",
-          "to": "BK CUT hat sich beim letzten Mal von selbst beendet. Sein Protokoll zeigt, was es gerade getan hat: Teile es mit uns, dann finden wir den Grund heraus."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat wurde zuletzt beendet",
-          "to": "BK CUT wurde zuletzt beendet"
-        },
         "start.newProjectNote": {
           "from": "Form und Bildrate wählen",
           "to": "Direkt in einem gespeicherten Entwurf bearbeiten"
@@ -3038,10 +2994,6 @@
         "start.safeMode": {
           "from": "Concat wurde beim letzten Start geschlossen und zeichnet deshalb jetzt in Software: langsamer, aber es öffnet sich. Um es wieder mit der Grafikkarte zu versuchen, schalte „Auf der GPU zeichnen“ unter Einstellungen > Allgemein ein.",
           "to": "BK CUT wurde beim letzten Start geschlossen und zeichnet deshalb jetzt in Software: langsamer, aber es öffnet sich. Um es wieder mit der Grafikkarte zu versuchen, schalte „Auf der GPU zeichnen“ unter Einstellungen > Allgemein ein."
-        },
-        "start.safeModePhone": {
-          "from": "Concat wurde einmal beim Start geschlossen und zeichnet deshalb bis zum nächsten Update in einem langsameren, sichereren Modus.",
-          "to": "BK CUT wurde einmal beim Start geschlossen und zeichnet deshalb bis zum nächsten Update in einem langsameren, sichereren Modus."
         },
         "start.welcome": {
           "from": "Willkommen bei Concat",
@@ -3798,14 +3750,6 @@
           "from": "Concat {0} is installed. Concat starts again now.",
           "to": "BK CUT {0} is installed. BK CUT starts again now."
         },
-        "start.lastRunClosed": {
-          "from": "Concat closed on its own the last time you used it. Its log says what it was doing: share it with us and we can find out why.",
-          "to": "BK CUT closed on its own the last time you used it. Its log says what it was doing: share it with us and we can find out why."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat closed last time",
-          "to": "BK CUT closed last time"
-        },
         "start.newProjectNote": {
           "from": "Pick a shape and a frame rate",
           "to": "Start editing in a saved draft"
@@ -3821,10 +3765,6 @@
         "start.safeMode": {
           "from": "Concat closed while starting once, so it draws in software until its next update: slower, but it opens. To try the graphics card now, turn on Draw on the GPU in Settings > General.",
           "to": "BK CUT closed while starting once, so it draws in software until its next update: slower, but it opens. To try the graphics card now, turn on Draw on the GPU in Settings > General."
-        },
-        "start.safeModePhone": {
-          "from": "Concat closed while starting once, so it draws in a slower, safer mode until its next update.",
-          "to": "BK CUT closed while starting once, so it draws in a slower, safer mode until its next update."
         },
         "start.welcome": {
           "from": "Welcome to Concat",
@@ -4525,14 +4465,6 @@
           "from": "Concat {0} está instalado. Concat se reinicia ahora.",
           "to": "BK CUT {0} está instalado. BK CUT se reinicia ahora."
         },
-        "start.lastRunClosed": {
-          "from": "Concat se cerró por sí solo la última vez que lo usaste. Su registro dice qué estaba haciendo: compártelo con nosotros y descubriremos el motivo.",
-          "to": "BK CUT se cerró por sí solo la última vez que lo usaste. Su registro dice qué estaba haciendo: compártelo con nosotros y descubriremos el motivo."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat se cerró la última vez",
-          "to": "BK CUT se cerró la última vez"
-        },
         "start.newProjectNote": {
           "from": "Elige la forma y los fotogramas por segundo",
           "to": "Empieza a editar en un borrador guardado"
@@ -4548,10 +4480,6 @@
         "start.safeMode": {
           "from": "Concat se cerró al iniciarse la última vez, así que ahora dibuja por software: más lento, pero se abre. Para volver a probar la tarjeta gráfica, activa Dibujar en la GPU en Ajustes > General.",
           "to": "BK CUT se cerró al iniciarse la última vez, así que ahora dibuja por software: más lento, pero se abre. Para volver a probar la tarjeta gráfica, activa Dibujar en la GPU en Ajustes > General."
-        },
-        "start.safeModePhone": {
-          "from": "Concat se cerró una vez al iniciarse, así que dibuja en un modo más lento y seguro hasta su próxima actualización.",
-          "to": "BK CUT se cerró una vez al iniciarse, así que dibuja en un modo más lento y seguro hasta su próxima actualización."
         },
         "start.welcome": {
           "from": "Te damos la bienvenida a Concat",
@@ -5260,14 +5188,6 @@
           "from": "Concat {0} نصب شد. Concat اکنون دوباره آغاز می‌شود.",
           "to": "BK CUT {0} نصب شد. BK CUT اکنون دوباره آغاز می‌شود."
         },
-        "start.lastRunClosed": {
-          "from": "Concat آخرین باری که از آن استفاده کردید خودبه‌خود بسته شد. گزارش آن می‌گوید چه کار می‌کرده است: آن را با ما هم‌رسانی کنید تا دلیلش را پیدا کنیم.",
-          "to": "BK CUT آخرین باری که از آن استفاده کردید خودبه‌خود بسته شد. گزارش آن می‌گوید چه کار می‌کرده است: آن را با ما هم‌رسانی کنید تا دلیلش را پیدا کنیم."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat دفعهٔ قبل بسته شد",
-          "to": "BK CUT دفعهٔ قبل بسته شد"
-        },
         "start.newProjectNote": {
           "from": "شکل و نرخ فریم را انتخاب کنید",
           "to": "تدوین را در پیش‌نویسی ذخیره‌شده آغاز کنید"
@@ -5283,10 +5203,6 @@
         "start.safeMode": {
           "from": "Concat دفعهٔ قبل هنگام شروع بسته شد، برای همین اکنون به‌صورت نرم‌افزاری رسم می‌کند: کندتر، اما باز می‌شود. برای امتحان دوبارهٔ کارت گرافیک، «رسم با GPU» را در تنظیمات > عمومی روشن کنید.",
           "to": "BK CUT دفعهٔ قبل هنگام شروع بسته شد، برای همین اکنون به‌صورت نرم‌افزاری رسم می‌کند: کندتر، اما باز می‌شود. برای امتحان دوبارهٔ کارت گرافیک، «رسم با GPU» را در تنظیمات > عمومی روشن کنید."
-        },
-        "start.safeModePhone": {
-          "from": "Concat یک بار هنگام شروع بسته شد، برای همین تا به‌روزرسانی بعدی در حالتی کندتر و امن‌تر رسم می‌کند.",
-          "to": "BK CUT یک بار هنگام شروع بسته شد، برای همین تا به‌روزرسانی بعدی در حالتی کندتر و امن‌تر رسم می‌کند."
         },
         "start.welcome": {
           "from": "به Concat خوش آمدید",
@@ -6107,14 +6023,6 @@
           "from": "Jump cut",
           "to": "Coupe sautée"
         },
-        "start.lastRunClosed": {
-          "from": "Concat s'est fermé tout seul la dernière fois que vous l'avez utilisé. Son journal dit ce qu'il faisait : partagez-le avec nous et nous trouverons pourquoi.",
-          "to": "BK CUT s'est fermé tout seul la dernière fois que vous l'avez utilisé. Son journal dit ce qu'il faisait : partagez-le avec nous et nous trouverons pourquoi."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat s'est fermé la dernière fois",
-          "to": "BK CUT s'est fermé la dernière fois"
-        },
         "start.newProjectNote": {
           "from": "Choisissez une forme et une cadence",
           "to": "Commencer le montage dans un brouillon enregistré"
@@ -6130,10 +6038,6 @@
         "start.safeMode": {
           "from": "Concat s'est fermé pendant son dernier démarrage, il dessine donc maintenant de façon logicielle : plus lent, mais il s'ouvre. Pour réessayer la carte graphique, activez Dessiner avec le GPU dans Réglages > Général.",
           "to": "BK CUT s'est fermé pendant son dernier démarrage, il dessine donc maintenant de façon logicielle : plus lent, mais il s'ouvre. Pour réessayer la carte graphique, activez Dessiner avec le GPU dans Réglages > Général."
-        },
-        "start.safeModePhone": {
-          "from": "Concat s'est fermé une fois au démarrage, il dessine donc dans un mode plus lent et plus sûr jusqu'à sa prochaine mise à jour.",
-          "to": "BK CUT s'est fermé une fois au démarrage, il dessine donc dans un mode plus lent et plus sûr jusqu'à sa prochaine mise à jour."
         },
         "start.welcome": {
           "from": "Bienvenue dans Concat",
@@ -6894,14 +6798,6 @@
           "from": "Concat {0} הותקן. Concat מופעל מחדש עכשיו.",
           "to": "BK CUT {0} הותקן. BK CUT מופעל מחדש עכשיו."
         },
-        "start.lastRunClosed": {
-          "from": "Concat נסגרה מעצמה בפעם האחרונה שהשתמשת בה. היומן שלה מראה מה היא עשתה: שתף אותו איתנו ונברר מה קרה.",
-          "to": "BK CUT נסגרה מעצמה בפעם האחרונה שהשתמשת בה. היומן שלה מראה מה היא עשתה: שתף אותו איתנו ונברר מה קרה."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat נסגרה בפעם הקודמת",
-          "to": "BK CUT נסגרה בפעם הקודמת"
-        },
         "start.newProjectNote": {
           "from": "בחירת צורה וקצב פריימים",
           "to": "תחילת עריכה בטיוטה שמורה"
@@ -6917,10 +6813,6 @@
         "start.safeMode": {
           "from": "Concat נסגר בזמן ההפעלה בפעם הקודמת, ולכן הוא מצייר עכשיו בתוכנה: איטי יותר, אבל נפתח. כדי לנסות שוב את כרטיס המסך, יש להפעיל את ציור ב-GPU בהגדרות > כללי.",
           "to": "BK CUT נסגר בזמן ההפעלה בפעם הקודמת, ולכן הוא מצייר עכשיו בתוכנה: איטי יותר, אבל נפתח. כדי לנסות שוב את כרטיס המסך, יש להפעיל את ציור ב-GPU בהגדרות > כללי."
-        },
-        "start.safeModePhone": {
-          "from": "Concat נסגר פעם אחת בזמן ההפעלה, ולכן עד העדכון הבא הוא מצייר במצב איטי ובטוח יותר.",
-          "to": "BK CUT נסגר פעם אחת בזמן ההפעלה, ולכן עד העדכון הבא הוא מצייר במצב איטי ובטוח יותר."
         },
         "start.welcome": {
           "from": "ברוכים הבאים ל-Concat",
@@ -7653,14 +7545,6 @@
           "from": "Concat {0} इंस्टॉल हो गया है। Concat अब फिर से शुरू हो रहा है।",
           "to": "BK CUT {0} इंस्टॉल हो गया है। BK CUT अब फिर से शुरू हो रहा है।"
         },
-        "start.lastRunClosed": {
-          "from": "पिछली बार इस्तेमाल करते समय Concat अपने आप बंद हो गया था। इसका लॉग बताता है कि यह क्या कर रहा था: इसे हमारे साथ साझा करें, ताकि हम कारण ढूँढ सकें।",
-          "to": "पिछली बार इस्तेमाल करते समय BK CUT अपने आप बंद हो गया था। इसका लॉग बताता है कि यह क्या कर रहा था: इसे हमारे साथ साझा करें, ताकि हम कारण ढूँढ सकें।"
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat पिछली बार बंद हो गया था",
-          "to": "BK CUT पिछली बार बंद हो गया था"
-        },
         "start.newProjectNote": {
           "from": "आकृति और फ़्रेम रेट चुनें",
           "to": "सहेजे हुए ड्राफ़्ट में संपादन शुरू करें"
@@ -7676,10 +7560,6 @@
         "start.safeMode": {
           "from": "पिछली बार Concat शुरू होते समय बंद हो गया था, इसलिए अब सॉफ़्टवेयर से ड्रॉ कर रहा है: धीमा, लेकिन खुल जाता है। ग्राफ़िक्स कार्ड फिर से आज़माने के लिए सेटिंग > सामान्य में GPU पर ड्रॉ करें चालू करें।",
           "to": "पिछली बार BK CUT शुरू होते समय बंद हो गया था, इसलिए अब सॉफ़्टवेयर से ड्रॉ कर रहा है: धीमा, लेकिन खुल जाता है। ग्राफ़िक्स कार्ड फिर से आज़माने के लिए सेटिंग > सामान्य में GPU पर ड्रॉ करें चालू करें।"
-        },
-        "start.safeModePhone": {
-          "from": "Concat एक बार शुरू होते समय बंद हो गया था, इसलिए अगले अपडेट तक यह धीमे, सुरक्षित मोड में ड्रॉ करता है।",
-          "to": "BK CUT एक बार शुरू होते समय बंद हो गया था, इसलिए अगले अपडेट तक यह धीमे, सुरक्षित मोड में ड्रॉ करता है।"
         },
         "start.welcome": {
           "from": "Concat में आपका स्वागत है",
@@ -8440,14 +8320,6 @@
           "from": "Jump cut",
           "to": "Skokoviti rez"
         },
-        "start.lastRunClosed": {
-          "from": "Concat se zadnji put sam zatvorio. Njegov zapisnik kaže što je radio: podijelite ga s nama i otkrit ćemo zašto.",
-          "to": "BK CUT se zadnji put sam zatvorio. Njegov zapisnik kaže što je radio: podijelite ga s nama i otkrit ćemo zašto."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat se zadnji put zatvorio",
-          "to": "BK CUT se zadnji put zatvorio"
-        },
         "start.newProjectNote": {
           "from": "Odaberite oblik i broj sličica",
           "to": "Počnite uređivati u spremljenoj skici"
@@ -8463,10 +8335,6 @@
         "start.safeMode": {
           "from": "Concat se prošli put zatvorio tijekom pokretanja, pa sada crta softverski: sporije, ali se otvara. Da ponovno isprobaš grafičku karticu, uključi Crtaj na GPU-u u Postavke > Općenito.",
           "to": "BK CUT se prošli put zatvorio tijekom pokretanja, pa sada crta softverski: sporije, ali se otvara. Da ponovno isprobaš grafičku karticu, uključi Crtaj na GPU-u u Postavke > Općenito."
-        },
-        "start.safeModePhone": {
-          "from": "Concat se jednom zatvorio tijekom pokretanja, pa do sljedećeg ažuriranja crta u sporijem, sigurnijem načinu.",
-          "to": "BK CUT se jednom zatvorio tijekom pokretanja, pa do sljedećeg ažuriranja crta u sporijem, sigurnijem načinu."
         },
         "start.welcome": {
           "from": "Dobro došli u Concat",
@@ -8551,6 +8419,721 @@
       },
       "removed": {
         "start.chooseWhereProjectFolder": "Odaberite kamo će mapa projekta"
+      }
+    },
+    "hu": {
+      "added": {
+        "agent.actionRefused": "Action not performed",
+        "agent.addMedia": "Add media",
+        "agent.allowCalls": "Allow calls",
+        "agent.allowSend": "Allow and send",
+        "agent.alreadyWaiting": "A message is waiting for connection. Wait or stop; your draft is retained.",
+        "agent.approveOnce": "Approve this action",
+        "agent.approveQuestion": "Approve this edit to the current project?",
+        "agent.assistant": "Assistant",
+        "agent.authorizeModel": "Authorize current model",
+        "agent.autoConnect": "Sending automatically connects the current project.",
+        "agent.billingNotice": "There is no task-wide request, cost or conversation-token budget. Individual output uses the connection’s technical limit. Providers charge for actual usage.",
+        "agent.cancel": "Cancel",
+        "agent.cancelReference": "Cancel references",
+        "agent.chat": "Chat",
+        "agent.chatHint": "Ask about this project. Choose Editing to make changes.",
+        "agent.chatInput": "Chat input",
+        "agent.chatNotReady": "Conversation not ready",
+        "agent.chatPlaceholder": "Enter a message; type @ for media or / for commands…",
+        "agent.checkAccess": "Check whether your account can access the selected model.",
+        "agent.checkBilling": "Check your model service balance and billing allowance.",
+        "agent.checkCredential": "Check the service credential and model configuration.",
+        "agent.checkModel": "Check model",
+        "agent.chooseModel": "Choose model",
+        "agent.chooseReference": "Project media · choose a reference",
+        "agent.closeSendHint": "Close sending hint",
+        "agent.closed": "Conversation closed",
+        "agent.closedDetail": "Review the current project and conversation before using them again.",
+        "agent.collapse": "Collapse details",
+        "agent.collapseAssistant": "Collapse assistant",
+        "agent.commandMedia": "/Media",
+        "agent.commandMediaHelp": "Search project media",
+        "agent.commandModel": "/Model",
+        "agent.commandModelHelp": "Open model settings",
+        "agent.commandScript": "/Writing",
+        "agent.commandScriptHelp": "Open writing and choose a version",
+        "agent.commands": "Commands",
+        "agent.compactionPreview": "Earlier conversation was summarized. Expand to view the original text.",
+        "agent.configureBeforeSend": "Set up a model connection and save its credentials before sending.",
+        "agent.configureModel": "Configure model",
+        "agent.confirmContinue": "Confirm and continue",
+        "agent.confirmEnable": "Confirm and enable",
+        "agent.confirmOpen": "Project checked. Confirm opening the conversation.",
+        "agent.confirmReviewCurrent": "Confirm this project’s results",
+        "agent.connectAndReview": "Connect the conversation and complete native recovery review first.",
+        "agent.connectBeforeSend": "Sending waits for project and conversation checks; old tasks will not resume automatically.",
+        "agent.connecting": "Connecting current project",
+        "agent.describeEdit": "Describe the changes you want. All editing uses the current project.",
+        "agent.discardTask": "Discard task",
+        "agent.disconnected": "Not connected",
+        "agent.edit": "Editing",
+        "agent.editDetails": "Edit operation details",
+        "agent.editPlaceholder": "Describe edits; type @ for media or / for commands…",
+        "agent.editRequest": "Editing request",
+        "agent.enterRequest": "Enter your editing request.",
+        "agent.errorAccess": "The provider denied access. Check the account region and model permissions.",
+        "agent.errorAuthentication": "Authentication failed. Check the credential for this connection.",
+        "agent.errorBilling": "The provider reported a billing or balance problem. Check your service account.",
+        "agent.errorDetails": "Error details",
+        "agent.errorModelRequired": "Choose a model and save its connection credentials first.",
+        "agent.errorModelUnavailable": "This conversation’s model connection is unavailable. Choose a model for the next task.",
+        "agent.errorProjectIdentity": "This project identity is already associated with another location. Review the project identity before continuing.",
+        "agent.errorRecoveryBinding": "This project has no verifiable historical conversation binding. Unfinished tasks remain stopped.",
+        "agent.errorRecoveryChanged": "The project, task or connection changed during recovery. Reopen recovery to review the current state.",
+        "agent.errorRecoveryConnectionChanged": "The original model connection or credentials changed. This task remains stopped; review and discard it before starting a new task.",
+        "agent.errorRecoveryOtherProject": "Another project has unreviewed edit outcomes. Open that project and review those outcomes first.",
+        "agent.errorRecoveryPending": "Native recovery verification is not complete. No model request or editing task has been authorized.",
+        "agent.errorRecoveryScope": "The pending work does not match this project's original task. Open its original project and review the task again.",
+        "agent.errorRecoverySnapshotConflict": "This task identity is already bound to a different snapshot. The original record is preserved and the new request was refused.",
+        "agent.errorRecoverySnapshotInvalid": "The original task snapshot is incomplete or inconsistent. Existing records are preserved; this task cannot continue.",
+        "agent.errorRecoverySnapshotMissing": "This old task has no verifiable original model and language snapshot. It remains stopped; you can discard it after reviewing the current project.",
+        "agent.errorRecoverySnapshotRead": "The original task snapshot could not be read. Check access to the application data folder and reopen recovery.",
+        "agent.errorRecoverySnapshotWrite": "The original task choices could not be saved, so the model request was not sent. Check storage access and retry.",
+        "agent.errorRecoveryStorage": "The conversation database version or structure is incompatible. Existing records remain read-only and will not be migrated or overwritten automatically.",
+        "agent.errorUnexpected": "The operation could not complete. Review the details and retry.",
+        "agent.expand": "Show full content",
+        "agent.expandAssistant": "Expand assistant",
+        "agent.failed": "Task failed",
+        "agent.failedDetail": "Resolve the error and submit again. Your draft is retained.",
+        "agent.fullAccessExplanation": "This conversation will automatically apply edits that pass native checks within the current project, including moves, deletions and batches. Project and task permissions still apply; this does not grant access to all computer files or networks.",
+        "agent.fullAccessQuestion": "Enable full access?",
+        "agent.idle": "Ready for input",
+        "agent.importMedia": "Import media",
+        "agent.importingReference": "Importing and referencing media…",
+        "agent.inputRegion": "Conversation input area",
+        "agent.manualAvailable": "No intelligent task has started. Manual editing remains available.",
+        "agent.manualEdit": "Manual editing",
+        "agent.mediaMissing": "The media no longer exists. Choose again.",
+        "agent.mediaService": "Media service",
+        "agent.mediaServiceUnavailable": "The media service is not connected; search is unavailable.",
+        "agent.mediaTypes": "Video, audio and images",
+        "agent.missingCredential": "Credentials",
+        "agent.missingItems": "Required: {0}.",
+        "agent.missingModel": "Model name",
+        "agent.missingProvider": "Model connection",
+        "agent.missingRuntime": "Conversation readiness",
+        "agent.model": "Model",
+        "agent.modelAuthorized": "Current model authorized · click to revoke",
+        "agent.modelSettings": "Model settings",
+        "agent.noCommand": "No matching command.",
+        "agent.noMediaMatch": "No matching project media. Use + to import.",
+        "agent.noModel": "No model configured",
+        "agent.notReady": "The conversation or model is not ready. Complete the checks before sending.",
+        "agent.openProject": "Open a project first.",
+        "agent.permissionAsk": "Ask for approval",
+        "agent.permissionAskHint": "Ask before every edit",
+        "agent.permissionAssist": "Help me approve",
+        "agent.permissionAssistHint": "Automatically approve safe additions; other actions need approval",
+        "agent.permissionFull": "Full access",
+        "agent.permissionFullHint": "Work within the current project without asking each time",
+        "agent.phoneChat": "Return to conversation",
+        "agent.phoneFull": "Expand assistant to full screen",
+        "agent.phoneHalf": "Return assistant to half screen",
+        "agent.phoneMove": "Tap to open; drag to move",
+        "agent.phoneOpen": "Open assistant",
+        "agent.processing": "Processing",
+        "agent.project": "Project",
+        "agent.projectChanged": "The project changed. Choose media again.",
+        "agent.projectMedia": "Project media",
+        "agent.readyToSend": "This message is ready to send.",
+        "agent.receiving": "Receiving model and native tool results.",
+        "agent.recoveryExisting": "Project and saved conversation checked. Confirmation opens the conversation without resuming old tasks.",
+        "agent.recoveryNew": "Project checked. Confirmation initializes an empty conversation without calling a model or editing.",
+        "agent.recoveryNoInterruptedTask": "There is no unfinished task to discard. Use the confirmation to continue opening this conversation.",
+        "agent.recoveryResumeNotice": "Continuing keeps the original model and language choices and can make real, billable model calls. Recorded edits will not be replayed; unresolved outcomes remain unknown.",
+        "agent.recoveryReviewedNotice": "This project’s operation facts have been reviewed. Other projects still need review. Tasks remain stopped; open the corresponding project to continue the checks.",
+        "agent.recoveryWaiting": "Awaiting recovery review",
+        "agent.referenceCancelled": "References cancelled. Media importing may still be running.",
+        "agent.referencePartial": "Some media could not be referenced or the project changed. Check the media bin.",
+        "agent.referenceStale": "A media reference belongs to an old project or is unavailable. Remove it and choose again.",
+        "agent.reject": "Reject",
+        "agent.reopenIdentity": "Save and reopen the project, then open the assistant.",
+        "agent.requirements": "Complete the following before sending.",
+        "agent.resumeTask": "Resume original task",
+        "agent.reviewBeforeContinue": "Review the current project and conversation, then decide whether to continue.",
+        "agent.reviewFirst": "Review the current project first.",
+        "agent.reviewProject": "Review project",
+        "agent.revoke": "Revoke authorization",
+        "agent.roleAssistant": "Assistant",
+        "agent.roleCompaction": "System · context summary",
+        "agent.roleTool": "Tool",
+        "agent.roleUser": "You",
+        "agent.runningChat": "Responding",
+        "agent.runningEdit": "Editing current project",
+        "agent.runningWriting": "Generating writing candidate",
+        "agent.save": "Save",
+        "agent.send": "Send",
+        "agent.sendNeedsRecovery": "Message not sent: recovery review is required. Your draft is retained.",
+        "agent.sessionDetails": "Conversation status details",
+        "agent.sessionUnavailable": "Conversation unavailable",
+        "agent.setupFirst": "Set up a model and authorize calls first.",
+        "agent.setupRequirements": "Set up the connection, model and credentials, then authorize calls.",
+        "agent.stop": "Stop",
+        "agent.stopDetail": "New intelligent operations are blocked. Review is required before using them again.",
+        "agent.stopSession": "Stop conversation",
+        "agent.stopped": "Stopped",
+        "agent.stopping": "Stopping",
+        "agent.streamingSuffix": " · Receiving",
+        "agent.toolPreview": "Tool result: {0}",
+        "agent.transcript": "Conversation history",
+        "agent.waitImport": "Media is still importing. Wait before sending.",
+        "agent.waitMedia": "Media is importing. You can send when it finishes.",
+        "agent.waitingDetail": "This submission is waiting for connection checks. Your draft remains in the editor.",
+        "app.startupFailed": "BK CUT could not start",
+        "catalogue.busy": "A refresh is already running for this connection.",
+        "catalogue.cancelled": "Request cancelled.",
+        "catalogue.credential": "The credential is absent or system secure storage could not read it.",
+        "catalogue.invalidProbeParameters": "Validation parameters are unsupported. Check the address, protocol, model identifier and output limit; Responses verification requires at least 16 output tokens. No request was sent.",
+        "catalogue.invalidResponse": "The directory or probe response failed validation.",
+        "catalogue.network": "The service request could not be completed.",
+        "catalogue.outputExhausted": "Verification reached this connection’s output limit before completing. Increase the saved output limit or choose another model, then run verification again. No automatic retry was made.",
+        "catalogue.probeFailed": "The model did not return the expected minimal verification result.",
+        "catalogue.rateLimit": "The service rate limit was reached.",
+        "catalogue.redirect": "The service returned a redirect; credentials were not forwarded.",
+        "catalogue.requestRejected": "The configured service rejected this configuration request. Check the protocol and supported options.",
+        "catalogue.serverError": "The configured service reported a server error. Keep the current settings and try again when the service has recovered.",
+        "catalogue.stale": "The connection changed; this result was not applied.",
+        "catalogue.timeout": "The complete directory request exceeded its 15-second deadline, or the explicit probe timed out.",
+        "catalogue.tooLarge": "The directory exceeded the supported response size.",
+        "catalogue.unexpectedStatus": "The configured service returned an unexpected HTTP status. Review the connection and service status before trying again.",
+        "catalogue.unsupported": "This product endpoint does not expose the requested directory operation; enter an identifier manually.",
+        "common.unsavedChanges": "unsaved changes",
+        "export.customResolution": "Custom long edge",
+        "export.encoderSizeCheck": "The selected encoder checks these dimensions when export starts. An unsupported size shows its actual error; you can then choose the suggested size.",
+        "export.enlargedSize": "{0} × {1} · enlarged",
+        "export.evenSizeNotice": "Output uses even dimensions {2} × {3} instead of {0} × {1}. The project canvas is unchanged.",
+        "export.longEdge": "Long edge (pixels)",
+        "export.retrySnapshot": "Retry this snapshot",
+        "export.snapshotOlder": "The project has newer edits. This export keeps the captured version.",
+        "export.snapshotVersion": "Project snapshot · revision {0}",
+        "export.upscaleNotice": "The output is larger than the project canvas. Confirm that you want a larger output.",
+        "export.useCurrentProject": "Use current project",
+        "export.useSuggestedSize": "Use suggested size {0} × {1}",
+        "import.cancelHint": "Cancel prevents this batch from being added. Reading the current file will finish in the background.",
+        "import.cancelled": "Import cancelled; the remaining files were not added.",
+        "import.copying": "Copying media {0}/{1} · {2} bytes copied",
+        "import.preparing": "Preparing media: {0} of {1}",
+        "import.title": "Importing media",
+        "language.followInterface": "Follow interface language",
+        "language.writing": "Writing language",
+        "lifecycle.activityPaused": "Android moved to the background.",
+        "lifecycle.activitySaved": "Android is saving its state.",
+        "lifecycle.activityStopped": "Android is no longer visible.",
+        "lifecycle.windowsClosed": "The desktop runtime has closed.",
+        "lifecycle.windowsStopping": "The desktop runtime is stopping.",
+        "mediaBin.copyFailed": "Could not retain {0}: {1}",
+        "modelSettings.anthropicProduct": "This connection uses the Claude model API. Claude Code subscriptions and browser sign-in credentials are separate products and are not API keys.",
+        "modelSettings.applicationDefault": "Application default: {0}",
+        "modelSettings.busy": "Another configuration write is in progress. Reload when it finishes.",
+        "modelSettings.cancelRequest": "Cancel request",
+        "modelSettings.capacitySaved": "Explicit conservative capacity saved for this connection and model.",
+        "modelSettings.catalogueCached": "Cached directory older than 24 hours, or with an invalid clock; refresh required",
+        "modelSettings.catalogueCountAge": "{0} models; loaded {1} minutes ago",
+        "modelSettings.catalogueManual": "Manually retained identifier; directory availability is unverified",
+        "modelSettings.catalogueNone": "No complete model directory has been loaded for this connection.",
+        "modelSettings.catalogueNotListed": "Not listed in the last complete directory; the saved reference is retained and access remains unverified",
+        "modelSettings.catalogueOfficial": "Directory returned by the configured service; inference and tool access still require separate verification",
+        "modelSettings.catalogueRecommended": "Public recommendations from official documentation; no account directory was fetched",
+        "modelSettings.choiceDetail": "{0} · {1}",
+        "modelSettings.chooseModel": "Choose a model",
+        "modelSettings.chooseProtocol": "Choose protocol",
+        "modelSettings.commitUnconfirmed": "Configuration replacement could not be confirmed. Reload and check before starting another task.",
+        "modelSettings.configurationOnly": "Saving credentials and loading model lists are configuration operations. They do not read project media or start inference. Inference and tool checks require their separate buttons below.",
+        "modelSettings.configurationSaved": "Connection saved.",
+        "modelSettings.configurationUnavailable": "Model configuration is unavailable",
+        "modelSettings.connection": "Connection",
+        "modelSettings.connectionDeleted": "Connection and its credential removed. No other default was selected automatically.",
+        "modelSettings.connectionName": "Connection name",
+        "modelSettings.conservativeCapacity": "Optional conservative context capacity for this model (tokens, 1–100,000,000). Enter only a capacity you explicitly accept; blank removes your override. This is user configuration, not provider verification.",
+        "modelSettings.contextKnown": "Context capacity: {0} tokens. Source: {1}",
+        "modelSettings.contextUnknown": "Context capacity is unknown. Automatic compaction requires traceable model metadata or an explicit conservative capacity.",
+        "modelSettings.credential": "API key",
+        "modelSettings.credentialBlank": "Leave the credential field empty to retain the existing credential for this exact connection and address.",
+        "modelSettings.credentialCorrupt": "The stored credential cannot be authenticated or decrypted. Save it again.",
+        "modelSettings.credentialDeleted": "Credential removed. Previous connection authorization is invalid.",
+        "modelSettings.credentialInvalidScope": "Credential connection or service scope is invalid.",
+        "modelSettings.credentialInvalidSecret": "Credential must be nonempty, contain no control characters and be at most 2,560 bytes.",
+        "modelSettings.credentialMissing": "No key saved for this connection.",
+        "modelSettings.credentialNew": "Enter your key to load models.",
+        "modelSettings.credentialNotRead": "Configuration could not be read; credential absence has not been assumed.",
+        "modelSettings.credentialPresent": "Key saved securely. Leave blank to keep it.",
+        "modelSettings.credentialReadback": "Credential storage readback did not confirm the saved value.",
+        "modelSettings.credentialSaved": "Credential saved to system storage and read back successfully.",
+        "modelSettings.credentialStillPresent": "Credential remains readable; removal is not confirmed.",
+        "modelSettings.credentialUnavailable": "System secure storage is unavailable. The credential was not saved in plaintext.",
+        "modelSettings.credentialUnsupported": "System secure credential storage is not available on this platform.",
+        "modelSettings.customProduct": "Choose the exact protocol, address, model and authorized credential for your service. An existing label never proves compatibility or account access.",
+        "modelSettings.defaultSaved": "Application default saved; running tasks and existing conversation selections are unchanged.",
+        "modelSettings.defaultScope": "The application default initializes future conversations. A conversation's next-task selection and a running task's captured model remain independent.",
+        "modelSettings.deleteConnection": "Delete this connection",
+        "modelSettings.deleteCredential": "Delete this connection's credential",
+        "modelSettings.directoryComplete": "Model list loaded.",
+        "modelSettings.endpoint": "Service base address",
+        "modelSettings.endpointScope": "Changing the host, port or base path requires a credential saved for that address. Use Custom for another product or region.",
+        "modelSettings.factAt": "{0} · {1} UTC",
+        "modelSettings.hideAdvanced": "Hide advanced settings",
+        "modelSettings.historicalSuccess": "Successful check for a previous configuration: {0} UTC",
+        "modelSettings.inference": "Inference",
+        "modelSettings.invalidAddress": "The service address is invalid or differs from the selected product preset. Use a secure address with no user information, query or fragment; plain HTTP is allowed only on loopback.",
+        "modelSettings.invalidCapacity": "Conservative capacity must be an integer from 1 to 100,000,000 tokens, or empty to remove the override.",
+        "modelSettings.invalidDocument": "The model settings file is invalid. It has not been overwritten.",
+        "modelSettings.invalidIdentity": "Connection identity is invalid. Reload settings.",
+        "modelSettings.invalidLabel": "Connection name must contain 1–80 characters and no control characters.",
+        "modelSettings.invalidModel": "Model identifier must contain 1–256 visible characters with no whitespace or control characters.",
+        "modelSettings.invalidOutputLimit": "Output limit must be an integer from 1 to 1,000,000 tokens.",
+        "modelSettings.invalidTime": "Time unavailable",
+        "modelSettings.invalidTimeout": "Request timeout must be 1–600 seconds, with up to 3 decimal places.",
+        "modelSettings.lastSuccess": "Most recent successful check: {0} UTC",
+        "modelSettings.localRead": "Local configuration and credential status loaded. No inference was requested.",
+        "modelSettings.manualModel": "Model identifier (manual entry is supported)",
+        "modelSettings.missingChannel": "The selected connection no longer exists. Reload settings.",
+        "modelSettings.models": "Models on this connection",
+        "modelSettings.newConnection": "New connection",
+        "modelSettings.noDefault": "No default model selected",
+        "modelSettings.notVerified": "Not verified",
+        "modelSettings.outputLimit": "Output limit per request (1–1,000,000 tokens)",
+        "modelSettings.outputNotBudget": "The output limit is not a price or spending budget and does not limit the number of task requests.",
+        "modelSettings.protocol": "Protocol",
+        "modelSettings.protocolChat": "OpenAI compatible chat completions",
+        "modelSettings.protocolGoogle": "Google Generative AI",
+        "modelSettings.protocolMessages": "Anthropic Messages",
+        "modelSettings.protocolResponses": "OpenAI Responses",
+        "modelSettings.provider": "Provider",
+        "modelSettings.provider.anthropic": "Anthropic Claude",
+        "modelSettings.provider.custom": "Custom service",
+        "modelSettings.provider.deepseek": "DeepSeek",
+        "modelSettings.provider.doubao": "Doubao",
+        "modelSettings.provider.google": "Google Gemini",
+        "modelSettings.provider.minimax": "MiniMax",
+        "modelSettings.provider.moonshot": "Moonshot",
+        "modelSettings.provider.openai": "OpenAI",
+        "modelSettings.provider.openrouter": "OpenRouter",
+        "modelSettings.provider.qwen": "Qwen",
+        "modelSettings.provider.siliconflow": "SiliconFlow",
+        "modelSettings.provider.zhipu": "Zhipu",
+        "modelSettings.randomUnavailable": "A secure connection identity could not be generated. No connection was created.",
+        "modelSettings.readFirst": "Read the current model configuration successfully first.",
+        "modelSettings.realCallNotice": "Each verification button makes a real model request and may incur provider charges. It uses only fixed test text and no project media. Tool verification checks a harmless test function and does not edit a project.",
+        "modelSettings.refreshComplete": "Last directory operation completed. This does not verify inference or tool capability.",
+        "modelSettings.refreshFailed": "Last refresh failed: {0}. The last complete directory and its timestamp are retained.",
+        "modelSettings.refreshModels": "Refresh model list",
+        "modelSettings.refreshNever": "No directory refresh has been attempted.",
+        "modelSettings.region.cn": "Mainland China",
+        "modelSettings.region.cnBeijing": "Mainland China · Beijing",
+        "modelSettings.region.custom": "Custom region; confirm with the service owner",
+        "modelSettings.region.global": "Standard international API; availability follows the provider’s supported regions",
+        "modelSettings.reload": "Reload local configuration and credential status",
+        "modelSettings.runtimeNotClosed": "The previous runtime has not closed safely. Configuration was not changed.",
+        "modelSettings.saveCapacity": "Save conservative capacity",
+        "modelSettings.saveChangesFirst": "Save the edited connection fields before this operation.",
+        "modelSettings.saveConfiguration": "Save connection configuration",
+        "modelSettings.saveFirst": "Save and select a connection first.",
+        "modelSettings.saveLoad": "Save and load models",
+        "modelSettings.searchModels": "Search by model name or identifier",
+        "modelSettings.secureOnly": "Credentials are kept only in the system vault for this connection and full service address. Ordinary configuration stores references, never plaintext credentials.",
+        "modelSettings.sessionBusy": "The session is owned by another instance; configuration was not changed.",
+        "modelSettings.sessionRelease": "Session ownership release was not confirmed; reload and check configuration.",
+        "modelSettings.sessionStorage": "The product session directory is unavailable; configuration was not changed.",
+        "modelSettings.setDefault": "Use as application default",
+        "modelSettings.showAdvanced": "Advanced settings",
+        "modelSettings.staleConfiguration": "Configuration changed. The stale operation was rejected; reload settings.",
+        "modelSettings.standardProduct": "This preset targets the provider's documented standard API in the stated region. Other regions, enterprise gateways and subscription products require a separate custom connection.",
+        "modelSettings.storageUnavailable": "Model settings storage is unavailable; saving is not confirmed.",
+        "modelSettings.supportedRegion": "Supported product region: {0}",
+        "modelSettings.timeout": "Request timeout in seconds (1–600, up to 3 decimal places)",
+        "modelSettings.title": "Model providers",
+        "modelSettings.tooManyChannels": "Up to 32 connections can be stored.",
+        "modelSettings.tools": "Tools",
+        "modelSettings.unsupportedProtocol": "Choose a supported protocol and provider.",
+        "modelSettings.unsupportedSchema": "This model settings version is unsupported. The original file is preserved.",
+        "modelSettings.verification": "Independent verification results",
+        "modelSettings.verificationComplete": "Explicit verification completed. See the independent capability results.",
+        "modelSettings.verificationFailed": "Verification failed",
+        "modelSettings.verificationState": "{0}: {1}",
+        "modelSettings.verified": "Verified",
+        "modelSettings.verifyCostNotice": "Verification makes real requests; provider charges may apply.",
+        "modelSettings.verifyInference": "Verify model inference",
+        "modelSettings.verifyTools": "Verify tool capability",
+        "modelSettings.versionExhausted": "Configuration revision cannot be increased; changes were not saved.",
+        "modelSettings.working": "Processing the requested configuration operation…",
+        "permission.addMedia": "Add media {0} → track {1}, time {2}–{3} s; source {4}–{5} s",
+        "permission.addText": "Add text → track {0}, time {1}–{2} s; {3}",
+        "permission.alreadyDecided": "A decision has already been made for this editing operation.",
+        "permission.alreadyPending": "An editing operation is already awaiting approval or execution.",
+        "permission.batch": "{0} native editing operations. Complete targets:\n{1}\nThe current project, revision and track locks will still be checked before execution.",
+        "permission.batchSize": "An editing batch must contain 1–64 commands.",
+        "permission.currentClip": "\n· Clip {0} “{1}”: current track {2}, current time {3}–{4} s",
+        "permission.currentClips": "Existing project clips (review before approving):",
+        "permission.currentProject": "Current project: {0} (request {1})",
+        "permission.defaultText": "Use default text",
+        "permission.editContextChanged": "The project version, selected writing or task permissions changed. The outdated edit plan was rejected. Review the current project before submitting a new plan.",
+        "permission.emptyMoves": "The clip move list is empty; execution was rejected.",
+        "permission.emptyPatch": "The clip property changes are empty; execution was rejected.",
+        "permission.emptyRemovals": "The clip deletion list is empty; execution was rejected.",
+        "permission.expiredDecision": "This editing approval expired; the project was not changed.",
+        "permission.finishBeforeMode": "Finish the current editing approval and execution before changing permission mode.",
+        "permission.finishBeforeTask": "Finish the current editing approval and execution before starting a new task.",
+        "permission.invalidArguments": "The editing tool arguments could not be verified.",
+        "permission.invalidBatch": "The editing command batch is invalid.",
+        "permission.invalidClipId": "The clip identifier for deletion is invalid.",
+        "permission.invalidInvocation": "The original editing tool invocation identity is invalid.",
+        "permission.invalidOperation": "The editing command has no valid operation type.",
+        "permission.invalidPatch": "The clip properties cannot be displayed; execution was rejected.",
+        "permission.invalidRecord": "The editing approval record is no longer valid.",
+        "permission.invalidSourceTime": "The source media time range is invalid; execution was rejected.",
+        "permission.invalidTemplateMediaTime": "The template media time range is invalid; execution was rejected.",
+        "permission.invalidTemplateTextTime": "The template text clip time range is invalid; execution was rejected.",
+        "permission.invalidTextTime": "The text clip duration is invalid; execution was rejected.",
+        "permission.invalidTime": "Editing approval time {0} is invalid; execution was rejected.",
+        "permission.missingBatchType": "A command in the editing batch has no operation type.",
+        "permission.missingClip": "\n· Clip {0}: missing from the current project; the editor will reject invalid targets",
+        "permission.missingCommand": "The structured editing command is missing; execution permission was not requested.",
+        "permission.missingId": "Editing approval is missing {0}; execution was rejected.",
+        "permission.missingInvocation": "The editing tool has no original agent invocation identity.",
+        "permission.missingMoves": "The clip move list is missing.",
+        "permission.missingPatch": "The clip property changes are missing.",
+        "permission.missingRemovals": "The clip deletion list is missing.",
+        "permission.missingTemplate": "The main-track template plan is missing.",
+        "permission.missingTemplateList": "The template has no {0} list.",
+        "permission.missingTicket": "The editing approval ticket is missing or already used.",
+        "permission.missingTime": "Editing approval is missing time {0}; execution was rejected.",
+        "permission.move": "Move clip {0} → track {1}, new start {2} s",
+        "permission.nestedBatch": "Nested editing batches are not allowed.",
+        "permission.noPending": "No editing operation is awaiting approval.",
+        "permission.noRipple": "Automatic editing does not allow ripple deletion; execution was rejected.",
+        "permission.onlyGuarded": "Approval tickets can only authorize guarded editing tools.",
+        "permission.patch": "Change clip {0} (track and start unchanged), exact properties: {1}",
+        "permission.patchTooLong": "The property changes are too long to review fully before approval; split the operation.",
+        "permission.previewTooLong": "There are too many clips to review fully before approval; split the editing batch.",
+        "permission.readOnlyTask": "This task is read-only. Native authorization refused a project edit. Choose editing mode and submit a new request to edit the project.",
+        "permission.remove": "Delete clip {0} (position checked against the current project; other clips do not move)",
+        "permission.replayed": "This tool invocation already requested approval; repeated execution was rejected.",
+        "permission.roleMusic": "Background music",
+        "permission.roleOverlay": "Overlay text",
+        "permission.roleSubtitles": "Subtitles",
+        "permission.roleVideo": "Main video",
+        "permission.roleVoice": "Voiceover",
+        "permission.staleDecision": "This approval is stale; the current editing operation was not approved.",
+        "permission.staleTicket": "The approval expired or differs from the current task, project or command; the project was not changed.",
+        "permission.stateUnavailable": "Native tool authorization state is unavailable.",
+        "permission.stopped": "The conversation has stopped.",
+        "permission.stoppedApproval": "The conversation stopped; a new editing approval cannot begin.",
+        "permission.stoppedMode": "The conversation stopped; permission mode cannot be changed.",
+        "permission.taskScope": "This request, tool call or callback does not match the current native task authorization. Review the current project and conversation before continuing.",
+        "permission.taskStopped": "The editing task has stopped.",
+        "permission.template": "Apply a main-track template to an empty timeline, starting at {0} s; create tracks for nonempty video, subtitle, overlay, music and voice roles",
+        "permission.templateMedia": "{0} media {1} → new track, time {2}–{3} s; source {4}–{5} s",
+        "permission.templateText": "{0} → new track, time {1}–{2} s; {3}",
+        "permission.text": "Text “{0}”",
+        "permission.textTooLong": "The text exceeds 512 characters and cannot be fully reviewed before approval; split it into clips.",
+        "permission.timeout": "Waiting for editing approval timed out; the project was not changed.",
+        "permission.unknownMode": "Unknown assistant permission mode.",
+        "permission.unsafeClipId": "The clip identifier for deletion cannot be safely displayed; execution was rejected.",
+        "permission.unsafeId": "Editing approval field {0} cannot be safely displayed; execution was rejected.",
+        "permission.unsafeText": "The text contains control characters that cannot be safely displayed; execution was rejected.",
+        "permission.unsupportedOperation": "The operation is outside native editing operations that can be safely previewed; authorization was denied.",
+        "permission.userDenied": "The user rejected this editing operation; the project was not changed.",
+        "permission.userStopped": "The user stopped the editing tool operation.",
+        "permission.waitUnavailable": "The approval state became unavailable while waiting.",
+        "project.formatDefaultRate": "Source rate unavailable; project default retained",
+        "project.formatDisabled": "Automatic format matching is off for this project",
+        "project.formatMatched": "Initial format matched from {0}",
+        "project.formatUserSet": "Using the project’s chosen format",
+        "project.formatWaiting": "Waiting for the first picture or video on the timeline",
+        "recovery.appliedNotSaved": "Application receipt recorded, exact save not proven: {0}.",
+        "recovery.capturedWithoutReceipt": "Operations with a saved-document capture but no receipt: {0}. This proves a saved document, not that the operation succeeded.",
+        "recovery.notApplied": "Native rejection confirmed with no project changes: {0}.",
+        "recovery.notified": "Exact save and completion acknowledgement recorded: {0}.",
+        "recovery.otherPending": "Unreviewed operation records in other projects: {0}. Review those projects separately; this action does not grant access to them.",
+        "recovery.outcomeUnknown": "Outcome not established: {0}. No edit is claimed and the old call will not be replayed.",
+        "recovery.savedNotNotified": "Exact save verified, completion delivery not acknowledged: {0}.",
+        "recovery.unchanged": "Native result confirmed an unchanged project: {0}.",
+        "runtime.approvalDeliveryFailed": "The approval result could not reach the runtime. Further execution has stopped. Review the conversation before continuing.",
+        "runtime.editReceiptUnconfirmed": "The native editing result could not be verified against the durable operation record. Review the project and operation records; do not assume the edit was applied or repeat the original operation.",
+        "runtime.editUnverified": "The model finished, but no native editing change could be verified for this task. A text reply cannot establish that editing succeeded.",
+        "runtime.inputTooLarge": "The encoded request and display text exceed the conversation transport limit. Shorten the input or selected writing and retry.",
+        "runtime.invalidRequest": "The assistant request contains invalid identifiers or data. Reopen the assistant and review the input before trying again.",
+        "runtime.loadTimeout": "The assistant component did not finish loading. Update the system web component and restart the app. Manual editing remains available.",
+        "runtime.modelSettingsBusy": "Model settings are still being saved or loaded. Wait for them to finish before sending. Your draft is retained.",
+        "runtime.platformFailed": "The embedded assistant runtime failed. Review the technical details, then reopen the assistant.",
+        "runtime.protocolViolation": "The assistant reported inconsistent runtime data and has stopped. Reopen the assistant and review the project before continuing.",
+        "runtime.queueFull": "The assistant message queue is busy. This submission was not accepted. Wait or reopen the assistant; your draft is retained.",
+        "runtime.saveNotificationUnconfirmed": "The save notification was not acknowledged. Review the native project and operation records before continuing.",
+        "runtime.scriptExecution": "The assistant scripts could not start. Update the system web component and restart the app. Manual editing remains available.",
+        "runtime.scriptResource": "The assistant resources could not load. Restart the app; if the problem continues, reinstall this version. Manual editing remains available.",
+        "runtime.startupFailed": "The assistant could not start. Review the diagnostic details, correct the reported problem, then reopen the assistant.",
+        "runtime.stateChanged": "The project or conversation changed while this task was being prepared. The message was not sent. Review the current project and send again.",
+        "runtime.submissionUnconfirmed": "Task submission was not clearly acknowledged. Model calls have stopped and your input is retained. Review the conversation; the result of the original submission remains unconfirmed.",
+        "runtime.taskBusy": "A task is already running. Wait for it to finish or stop it before sending another task.",
+        "runtime.taskIncomplete": "The model task did not finish. Check the connection, available credit and current project before sending again.",
+        "runtime.unsupportedPlatform": "A controlled assistant runtime is not installed on this platform. Manual editing remains available.",
+        "runtime.waitTimeout": "The conversation did not become ready in time. Your message was not sent and your draft is retained. Reopen the assistant and review the conversation.",
+        "runtime.webCapability": "The system web component lacks a required assistant capability. Update it through the system update channel, then restart the app. Manual editing remains available.",
+        "script.acceptCandidate": "Accept as draft",
+        "script.acceptChanged": "The text changed while accepting the candidate. Your draft is retained and the candidate remains available.",
+        "script.acceptHint": "Accepting creates an editable draft. Saving a new version and selecting it for editing remain separate actions.",
+        "script.candidateLabel": "Candidate {0} · {1} characters",
+        "script.candidateSaveFailed": "Candidate saving was not confirmed. Your draft is unchanged: {0}",
+        "script.candidateStale": "The draft or saved version changed after generation. The candidate can be viewed but cannot overwrite this draft.",
+        "script.candidateView": "Candidate view; your draft will not be overwritten",
+        "script.changedAfterGeneration": "Writing changed after generation. The candidate is retained and the current draft is unchanged.",
+        "script.chooseLegacy": "Choose legacy writing to view",
+        "script.chooseVersion": "Choose writing version",
+        "script.closeInterrupted": "Local writing work was interrupted; the closing save did not complete.",
+        "script.closePicker": "Close version picker",
+        "script.componentBound": "Writing generation is already bound to a runtime and cannot be rebound.",
+        "script.componentStopped": "The generation runtime stopped; the late result was not saved as a candidate.",
+        "script.copyLegacy": "Confirm ownership and copy legacy writing to this project",
+        "script.discardChanges": "Discard these changes",
+        "script.dismissCandidate": "Not now",
+        "script.documentMissing": "The original project document is missing. Review the native project before opening writing.",
+        "script.editExhausted": "The writing revision limit was reached. Preserve this text and reopen.",
+        "script.editorHint": "Project writing; save independent versions",
+        "script.emptyResult": "The model returned no writing text. Your draft is unchanged.",
+        "script.errorCandidate": "Writing changed during generation. The result is retained as a candidate.",
+        "script.errorConnection": "The writing storage connection was interrupted. Preserve your draft and reload.",
+        "script.errorDatabase": "Writing storage is unavailable. Preserve your draft and retry.",
+        "script.errorFormat": "Writing storage is incompatible or damaged. The original files are unchanged.",
+        "script.errorInput": "The project identity or writing content exceeds storage limits.",
+        "script.errorIo": "Writing could not be read or saved. Preserve your draft and check the storage location.",
+        "script.errorLimit": "The writing version limit was reached. Preserve your current text.",
+        "script.errorMissing": "This project has no saved writing. Preserve your draft and reload.",
+        "script.errorReadOnly": "Writing storage is read-only. Preserve your draft and check write permissions.",
+        "script.errorSelection": "Select the writing version to use for editing first.",
+        "script.errorStale": "Another operation updated the writing. Preserve your draft and reload the latest version.",
+        "script.errorVersion": "The selected writing version does not belong to this project. Reload it.",
+        "script.finishFirst": "Finish the current operation, then save or discard writing changes.",
+        "script.generate": "Generate candidate",
+        "script.generating": "Generating a candidate. You can keep writing; the result will not overwrite your draft.",
+        "script.generationFailed": "Writing generation did not complete. Your draft is retained. Review the model error before trying again.",
+        "script.identitySaveFailed": "The project identity was not safely saved. Writing was not opened: {0}",
+        "script.invalidPath": "The project path cannot be used for writing storage.",
+        "script.invalidVersion": "Invalid writing version.",
+        "script.lateStopped": "Writing generation stopped; the late result was not saved.",
+        "script.legacyCopyFailed": "Legacy copying was not confirmed. Original records are retained; reload to review: {0}",
+        "script.legacyLabel": "{0} · version {1} (view only)",
+        "script.legacyMissing": "Legacy writing is no longer readable. The original text is unchanged.",
+        "script.legacyRetained": "This project already has independent writing. Legacy writing is retained for review and will not overwrite it.",
+        "script.legacyReview": "Legacy writing belongs to an unconfirmed location. Review it before copying. History is retained; select the editing version again.",
+        "script.legacyVersions": "{0} · {1} versions",
+        "script.loading": "Loading writing…",
+        "script.localInterrupted": "Local writing work was interrupted and cannot continue saving.",
+        "script.locationCheck": "The current project location could not be verified. Writing was not opened.",
+        "script.locationOther": "This location belongs to another project. Writing was not opened.",
+        "script.locationUnreadable": "The project location cannot be read.",
+        "script.newDraft": "New draft",
+        "script.newHint": "New writing: save a first version before generating. Empty drafts are accepted.",
+        "script.noSelection": "No version selected for editing",
+        "script.noStorage": "The writing storage location is missing; the closing save did not complete.",
+        "script.noVersions": "No saved versions. Create one in Writing.",
+        "script.openHint": "Open writing to create and save versions",
+        "script.openStorageFailed": "Could not open writing storage: {0}",
+        "script.openWorkspace": "Open Writing",
+        "script.processing": "Processing",
+        "script.projectChanged": "The native project changed during generation. This result was not saved to writing.",
+        "script.projectClosing": "The project is closing; writing operations have stopped.",
+        "script.readingSaving": "Reading or saving writing",
+        "script.recoveryInvalid": "The saved writing task is incomplete or belongs to another task or document. Recovery did not change your draft.",
+        "script.reload": "Reload",
+        "script.reloadKeepDraft": "Reload and retain draft",
+        "script.reopen": "Reopen the writing workspace.",
+        "script.requireInstruction": "Enter a writing request of 1–8192 bytes.",
+        "script.requireText": "Enter the text to rewrite first.",
+        "script.requirements": "Writing request",
+        "script.requirementsHint": "Topic, audience, duration or rewriting instructions",
+        "script.rewrite": "Rewrite draft",
+        "script.saveBeforeSelect": "Save or discard writing changes before selecting an editing version.",
+        "script.saveFailed": "Writing saving was not confirmed: {0}",
+        "script.saveFirst": "Save the first writing version before generating. An empty draft can also be saved.",
+        "script.saveOrDiscard": "Save or discard unsaved writing changes first.",
+        "script.saveVersion": "Save new version",
+        "script.selectedFixedSuffix": " · Selected",
+        "script.selectedSuffix": " · Selected",
+        "script.selectedVersion": "Editing uses version {0}",
+        "script.stopBeforeReload": "Stop writing generation before reloading.",
+        "script.stopGeneration": "Stop generation",
+        "script.stopped": "Model calls stopped. Candidates already being saved were retained; your draft was unchanged.",
+        "script.title": "Writing",
+        "script.unsaved": "Writing has unsaved changes",
+        "script.unsavedClose": "Writing has unsaved changes. Save a new version or discard these changes first.",
+        "script.useForEditing": "Use for editing",
+        "script.versionLabel": "Version {0} · {1} characters",
+        "script.versionMissing": "This writing version is not in the current project. Reload it.",
+        "script.viewingVersion": "Viewing version {0}",
+        "script.waitClose": "Wait for writing work to finish before switching or closing the project.",
+        "script.waitOperation": "Wait for the current writing operation to finish.",
+        "settings.defaultHeight": "Height",
+        "settings.defaultProjectLocation": "Default project directory",
+        "settings.defaultRate": "Frame rate",
+        "settings.defaultWidth": "Width",
+        "settings.futureProjectsOnly": "These values affect future projects only. Current project properties and export settings are separate.",
+        "settings.matchFirstVisual": "Match the first visual media",
+        "settings.matchFirstVisualHint": "Match canvas and frame rate once, when the first visual media enters the timeline. Manual format changes take priority.",
+        "settings.modelDownloadLocation": "Model download directory: {0}",
+        "settings.modelscope": "ModelScope",
+        "settings.modelscopeHint": "Verified mirrors first; models without a matching file use other available sources.",
+        "settings.newProjectDefaults": "New project defaults",
+        "settings.transcriberBaseEnglishHint": "Balances speed and caption quality.",
+        "settings.transcriberBaseMultilingualHint": "Balances speed and caption quality across supported languages.",
+        "settings.transcriberEnglishModel": "{0} (English)",
+        "settings.transcriberMultilingualModel": "{0} (Multilingual)",
+        "settings.transcriberSmallEnglishHint": "Prioritizes wording accuracy; takes longer to process.",
+        "settings.transcriberSmallMultilingualHint": "Prioritizes wording accuracy across supported languages; takes longer to process.",
+        "settings.transcriberTinyEnglishHint": "Fast draft. Review names and punctuation.",
+        "settings.transcriberTinyMultilingualHint": "Fast draft across supported languages.",
+        "settings.voiceStudioHint": "Reads English with a built-in voice or your sample recording. Requires a model download and more processing time.",
+        "settings.voiceStudioModel": "Studio voice",
+        "settings.voiceSystemHint": "Uses the phone's speech engine and available languages; no model download in this app.",
+        "settings.voiceSystemModel": "Phone voice",
+        "start.filesNote": "Choose video, pictures or audio from Files",
+        "start.newFromFiles": "New from files",
+        "start.selectMediaNote": "Select photos and videos to start",
+        "studio.cacheClearFailed": "Could not clear the project cache. Check folder access, then retry. Open the log for details.",
+        "studio.cacheCleared": "Cache files cleared: {0}.",
+        "studio.projectSavedTaskNeedsReview": "The project was saved; the agent task status needs to be checked again."
+      },
+      "overrides": {
+        "close.unsavedMessage": {
+          "from": "A Concat nem tudta menteni ezt a projektet: {0}\n\nLépj ki mégis, és a legutóbbi mentés óta végzett változtatások elvesznek, vagy válaszd a Mégse gombot, hogy az ablak nyitva maradjon, és újrapróbálhasd, amikor a lemez újra elérhető.",
+          "to": "A BK CUT nem tudta menteni ezt a projektet: {0}\n\nLépj ki mégis, és a legutóbbi mentés óta végzett változtatások elvesznek, vagy válaszd a Mégse gombot, hogy az ablak nyitva maradjon, és újrapróbálhasd, amikor a lemez újra elérhető."
+        },
+        "export.photosNotAllowed": {
+          "from": "A Concat nem adhat hozzá a Fotókhoz; engedélyezd itt: Beállítások, Concat, Fotók",
+          "to": "A BK CUT nem adhat hozzá a Fotókhoz; engedélyezd itt: Beállítások, BK CUT, Fotók"
+        },
+        "monitor.drawnSlowly": {
+          "from": "A Concat az újraindulásáig a lassabb módon, effektek nélkül rajzolja az előnézetet.",
+          "to": "A BK CUT az újraindulásáig a lassabb módon, effektek nélkül rajzolja az előnézetet."
+        },
+        "relink.cantFind": {
+          "from": "A Concat nem találja ezeket a fájlokat. A klipjeik offline maradnak az idővonalon, amíg meg nem keresed őket.",
+          "to": "A BK CUT nem találja ezeket a fájlokat. A klipjeik offline maradnak az idővonalon, amíg meg nem keresed őket."
+        },
+        "settings.concat": {
+          "from": "Concat {0}",
+          "to": "BK CUT {0}"
+        },
+        "settings.couldNotInstall": {
+          "from": "Nem sikerült telepíteni a Concat {0} verziót: {1}",
+          "to": "Nem sikerült telepíteni a BK CUT {0} verziót: {1}"
+        },
+        "settings.downloadBlocked": {
+          "from": "Valami ezen a számítógépen elzárta a Concatot az internettől: tűzfal, víruskereső vagy VPN. Engedélyezd ott a Concatot, vagy töltsd le a fájlt a böngésződben.",
+          "to": "Valami ezen a számítógépen elzárta a BK CUT-ot az internettől: tűzfal, víruskereső vagy VPN. Engedélyezd ott a BK CUT-ot, vagy töltsd le a fájlt a böngésződben."
+        },
+        "settings.downloadProxy": {
+          "from": "A Concat nem tudott csatlakozni a(z) {0} proxyn keresztül. Ellenőrizd, hogy fut-e.",
+          "to": "A BK CUT nem tudott csatlakozni a(z) {0} proxyn keresztül. Ellenőrizd, hogy fut-e."
+        },
+        "settings.downloadingVersion": {
+          "from": "A Concat {0} letöltése…",
+          "to": "A BK CUT {0} letöltése…"
+        },
+        "settings.gpuHint": {
+          "from": "Kikapcsolva az ablak és az előnézet szoftveresen rajzolódik: lassabb, de nem akad össze olyan grafikus illesztőprogrammal, amely bezárja a Concatot. Magától kikapcsol, ha a Concat indítás közben bezáródik, egészen a Concat következő frissítéséig. A Concat következő indításakor lép életbe.",
+          "to": "Kikapcsolva az ablak és az előnézet szoftveresen rajzolódik: lassabb, de nem akad össze olyan grafikus illesztőprogrammal, amely bezárja a BK CUT-ot. Magától kikapcsol, ha a BK CUT indítás közben bezáródik, egészen a BK CUT következő frissítéséig. A BK CUT következő indításakor lép életbe."
+        },
+        "settings.installerOpened": {
+          "from": "A Concat {0} telepítője meg van nyitva. A Concat most bezáródik, hogy a telepítés befejeződhessen.",
+          "to": "A BK CUT {0} telepítője meg van nyitva. A BK CUT most bezáródik, hogy a telepítés befejeződhessen."
+        },
+        "settings.packageOpened": {
+          "from": "A Concat {0} letöltődött, és meg van nyitva a csomagtelepítőben. Telepítsd ott, majd indítsd újra a Concatot.",
+          "to": "A BK CUT {0} letöltődött, és meg van nyitva a csomagtelepítőben. Telepítsd ott, majd indítsd újra a BK CUT-ot."
+        },
+        "settings.rememberLayoutHint": {
+          "from": "Bekapcsolva a Concat ott nyitja meg a paneleket, ahol hagytad őket, és az ablakot a legutóbbi méretében. Kikapcsolva minden indítás az alapértelmezett elrendezéssel kezdődik.",
+          "to": "Bekapcsolva a BK CUT ott nyitja meg a paneleket, ahol hagytad őket, és az ablakot a legutóbbi méretében. Kikapcsolva minden indítás az alapértelmezett elrendezéssel kezdődik."
+        },
+        "settings.restartMessage": {
+          "from": "A GPU-n vagy szoftveresen történő rajzolás a Concat indításakor lép életbe. A projekted mentve van, és az újraindítás után ismét megnyílik.",
+          "to": "A GPU-n vagy szoftveresen történő rajzolás a BK CUT indításakor lép életbe. A projekted mentve van, és az újraindítás után ismét megnyílik."
+        },
+        "settings.restartTitle": {
+          "from": "Újraindítod a Concatot?",
+          "to": "Újraindítod a BK CUT-ot?"
+        },
+        "settings.scaleHint": {
+          "from": "A kezelőfelület nagyobb rajzolása a kijelző saját méretezésénél. A Concat nagy része egy kis laptopon készült, és nagy képernyőn kicsinek hat.",
+          "to": "A kezelőfelület nagyobb rajzolása a kijelző saját méretezésénél. A BK CUT nagy része egy kis laptopon készült, és nagy képernyőn kicsinek hat."
+        },
+        "settings.servesConcatApiWhile": {
+          "from": "Amíg az ablak nyitva van, kiszolgálja a Concat API-t, így egy szkript vagy másik program saját projekteket hozhat létre, szerkeszthet és exportálhat. Bármi, ami csatlakozik, ugyanúgy olvashat és írhat fájlokat, mint te.",
+          "to": "Amíg az ablak nyitva van, kiszolgálja a BK CUT API-t, így egy szkript vagy másik program saját projekteket hozhat létre, szerkeszthet és exportálhat. Bármi, ami csatlakozik, ugyanúgy olvashat és írhat fájlokat, mint te."
+        },
+        "settings.upToDate": {
+          "from": "A Concat {0} a legújabb kiadás.",
+          "to": "A BK CUT {0} a legújabb kiadás."
+        },
+        "settings.updateAvailable": {
+          "from": "Megjelent a Concat {0}. Ez a(z) {1}.",
+          "to": "Megjelent a BK CUT {0}. Ez a(z) {1}."
+        },
+        "settings.versionInstalled": {
+          "from": "A Concat {0} telepítve. A Concat most újraindul.",
+          "to": "A BK CUT {0} telepítve. A BK CUT most újraindul."
+        },
+        "start.newProjectNote": {
+          "from": "Válassz képarányt és képkockasebességet",
+          "to": "Kezdj el szerkeszteni egy mentett piszkozatban"
+        },
+        "start.noGraphicsDriver": {
+          "from": "A Concat nem talált ezen a számítógépen használható grafikus illesztőprogramot, ezért a processzorral rajzol, ami jóval lassabb. Ezt általában megoldja, ha telepíted a legújabb grafikus illesztőprogramot a számítógép vagy a videokártya gyártójától.",
+          "to": "A BK CUT nem talált ezen a számítógépen használható grafikus illesztőprogramot, ezért a processzorral rajzol, ami jóval lassabb. Ezt általában megoldja, ha telepíted a legújabb grafikus illesztőprogramot a számítógép vagy a videokártya gyártójától."
+        },
+        "start.notConcatProjectFolder": {
+          "from": "A(z) {0} nem Concat-projektmappa",
+          "to": "A(z) {0} nem BK CUT-projektmappa"
+        },
+        "start.safeMode": {
+          "from": "A Concat egyszer bezáródott indítás közben, ezért a következő frissítéséig szoftveresen rajzol: lassabb, de megnyílik. Ha most szeretnéd kipróbálni a videokártyát, kapcsold be a Rajzolás a GPU-n opciót a Beállítások > Általános részben.",
+          "to": "A BK CUT egyszer bezáródott indítás közben, ezért a következő frissítéséig szoftveresen rajzol: lassabb, de megnyílik. Ha most szeretnéd kipróbálni a videokártyát, kapcsold be a Rajzolás a GPU-n opciót a Beállítások > Általános részben."
+        },
+        "start.welcome": {
+          "from": "Üdvözöl a Concat",
+          "to": "Üdvözöl a BK CUT"
+        },
+        "studio.notAFont": {
+          "from": "A(z) {0} nem olyan betűtípus, amelyet a Concat be tud olvasni",
+          "to": "A(z) {0} nem olyan betűtípus, amelyet a BK CUT be tud olvasni"
+        },
+        "studio.projectOpenElsewhere": {
+          "from": "Ez a projekt egy másik Concatban van megnyitva ({0}. folyamat). Zárd be ott, aztán nyisd meg itt.",
+          "to": "Ez a projekt egy másik BK CUT-ban van megnyitva ({0}. folyamat). Zárd be ott, aztán nyisd meg itt."
+        },
+        "studio.removeBackgroundSkipped": {
+          "from": "A Concat bezáródott a háttér eltávolítása közben, ezért annak a klipnek a kivágása kimarad, és a projekt megnyílik. Kapcsold ki, majd be a kivágást az újrapróbáláshoz.",
+          "to": "A BK CUT bezáródott a háttér eltávolítása közben, ezért annak a klipnek a kivágása kimarad, és a projekt megnyílik. Kapcsold ki, majd be a kivágást az újrapróbáláshoz."
+        },
+        "studio.smartBrushSkipped": {
+          "from": "A Concat bezáródott, miközben az intelligens ecset egy vonást dolgozott fel, ezért az a vonás kimarad, és a projekt megnyílik. Vond vissza, és fesd meg újra az újrapróbáláshoz.",
+          "to": "A BK CUT bezáródott, miközben az intelligens ecset egy vonást dolgozott fel, ezért az a vonás kimarad, és a projekt megnyílik. Vond vissza, és fesd meg újra az újrapróbáláshoz."
+        },
+        "studio.stabilizeSkipped": {
+          "from": "A Concat bezáródott egy klip remegésének mérése közben, ezért a stabilizálása kimarad, és a projekt megnyílik. Kapcsold ki, majd be a Stabilizálást az újrapróbáláshoz.",
+          "to": "A BK CUT bezáródott egy klip remegésének mérése közben, ezért a stabilizálása kimarad, és a projekt megnyílik. Kapcsold ki, majd be a Stabilizálást az újrapróbáláshoz."
+        },
+        "studio.unreadKept": {
+          "from": "A projekt egy része itt nem jeleníthető meg: {0}. A Concat változatlanul megőrzi a fájlban. Ha a projekt egy újabb Concatból származik, frissíts, hogy lásd.",
+          "to": "A projekt egy része itt nem jeleníthető meg: {0}. A BK CUT változatlanul megőrzi a fájlban. Ha a projekt egy újabb BK CUT-ból származik, frissíts, hogy lásd."
+        },
+        "voiceover.permission": {
+          "from": "A Concatnak engedélyre van szüksége a mikrofon használatához. Engedélyezd, amikor rákérdez, majd nyomd meg az Újrapróbálás gombot.",
+          "to": "A BK CUT-nak engedélyre van szüksége a mikrofon használatához. Engedélyezd, amikor rákérdez, majd nyomd meg az Újrapróbálás gombot."
+        },
+        "voiceover.silent": {
+          "from": "Csak csend érkezik a Concathoz. Ha a rendszer nem engedi hozzá a mikrofont, engedélyezd a Concatot a rendszerbeállítások Adatvédelem és biztonság › Mikrofon részében.",
+          "to": "Csak csend érkezik a BK CUT-hoz. Ha a rendszer nem engedi hozzá a mikrofont, engedélyezd a BK CUT-ot a rendszerbeállítások Adatvédelem és biztonság › Mikrofon részében."
+        }
+      },
+      "removed": {
+        "start.chooseWhereProjectFolder": "Válaszd ki, hová kerüljön a projektmappa"
       }
     },
     "id": {
@@ -9223,14 +9806,6 @@
           "from": "Jump cut",
           "to": "Potongan lompat"
         },
-        "start.lastRunClosed": {
-          "from": "Concat menutup sendiri saat terakhir kali Anda memakainya. Lognya menunjukkan apa yang sedang dikerjakannya: bagikan kepada kami agar kami bisa mencari tahu sebabnya.",
-          "to": "BK CUT menutup sendiri saat terakhir kali Anda memakainya. Lognya menunjukkan apa yang sedang dikerjakannya: bagikan kepada kami agar kami bisa mencari tahu sebabnya."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat tertutup terakhir kali",
-          "to": "BK CUT tertutup terakhir kali"
-        },
         "start.newProjectNote": {
           "from": "Pilih bentuk dan laju bingkai",
           "to": "Mulai menyunting dalam draf tersimpan"
@@ -9246,10 +9821,6 @@
         "start.safeMode": {
           "from": "Concat tertutup saat dimulai terakhir kali, jadi sekarang menggambar secara perangkat lunak: lebih lambat, tetapi bisa terbuka. Untuk mencoba kartu grafis lagi, aktifkan Menggambar dengan GPU di Pengaturan > Umum.",
           "to": "BK CUT tertutup saat dimulai terakhir kali, jadi sekarang menggambar secara perangkat lunak: lebih lambat, tetapi bisa terbuka. Untuk mencoba kartu grafis lagi, aktifkan Menggambar dengan GPU di Pengaturan > Umum."
-        },
-        "start.safeModePhone": {
-          "from": "Concat pernah tertutup saat dimulai, jadi sampai pembaruan berikutnya ia menggambar dalam mode yang lebih lambat dan aman.",
-          "to": "BK CUT pernah tertutup saat dimulai, jadi sampai pembaruan berikutnya ia menggambar dalam mode yang lebih lambat dan aman."
         },
         "start.welcome": {
           "from": "Selamat datang di Concat",
@@ -10078,14 +10649,6 @@
           "from": "Jump cut",
           "to": "Taglio a salto"
         },
-        "start.lastRunClosed": {
-          "from": "Concat si è chiuso da solo l'ultima volta che l'hai usato. Il suo registro dice cosa stava facendo: condividilo con noi e scopriremo il perché.",
-          "to": "BK CUT si è chiuso da solo l'ultima volta che l'hai usato. Il suo registro dice cosa stava facendo: condividilo con noi e scopriremo il perché."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat si è chiuso l'ultima volta",
-          "to": "BK CUT si è chiuso l'ultima volta"
-        },
         "start.newProjectNote": {
           "from": "Scegli forma e frequenza fotogrammi",
           "to": "Inizia il montaggio in una bozza salvata"
@@ -10101,10 +10664,6 @@
         "start.safeMode": {
           "from": "L'ultima volta Concat si è chiuso durante l'avvio, quindi ora disegna via software: più lento, ma si apre. Per riprovare con la scheda grafica, attiva Disegna sulla GPU in Impostazioni > Generale.",
           "to": "L'ultima volta BK CUT si è chiuso durante l'avvio, quindi ora disegna via software: più lento, ma si apre. Per riprovare con la scheda grafica, attiva Disegna sulla GPU in Impostazioni > Generale."
-        },
-        "start.safeModePhone": {
-          "from": "Concat si è chiuso una volta durante l'avvio, quindi fino al prossimo aggiornamento disegna in una modalità più lenta e sicura.",
-          "to": "BK CUT si è chiuso una volta durante l'avvio, quindi fino al prossimo aggiornamento disegna in una modalità più lenta e sicura."
         },
         "start.welcome": {
           "from": "Ti diamo il benvenuto in Concat",
@@ -10857,14 +11416,6 @@
           "from": "Concat {0} をインストールしました。Concat を再起動します。",
           "to": "BK CUT {0} をインストールしました。BK CUT を再起動します。"
         },
-        "start.lastRunClosed": {
-          "from": "前回の使用中に Concat が自動的に終了しました。ログには終了前の動作が記録されています。共有していただければ原因を調べられます。",
-          "to": "前回の使用中に BK CUT が自動的に終了しました。ログには終了前の動作が記録されています。共有していただければ原因を調べられます。"
-        },
-        "start.lastRunClosedTitle": {
-          "from": "前回 Concat が終了しました",
-          "to": "前回 BK CUT が終了しました"
-        },
         "start.newProjectNote": {
           "from": "形とフレームレートを選択",
           "to": "保存可能な下書きで編集を開始"
@@ -10880,10 +11431,6 @@
         "start.safeMode": {
           "from": "前回 Concat が起動中に終了したため、現在はソフトウェアで描画しています。遅くなりますが、開くことはできます。グラフィックカードをもう一度試すには、設定 > 全般 で「GPU で描画」をオンにしてください。",
           "to": "前回 BK CUT が起動中に終了したため、現在はソフトウェアで描画しています。遅くなりますが、開くことはできます。グラフィックカードをもう一度試すには、設定 > 全般 で「GPU で描画」をオンにしてください。"
-        },
-        "start.safeModePhone": {
-          "from": "Concat が一度起動中に終了したため、次のアップデートまでは低速で安全なモードで描画します。",
-          "to": "BK CUT が一度起動中に終了したため、次のアップデートまでは低速で安全なモードで描画します。"
         },
         "start.welcome": {
           "from": "Concat へようこそ",
@@ -11676,14 +12223,6 @@
           "from": "Concat {0}이(가) 설치되었습니다. Concat을 다시 시작합니다.",
           "to": "BK CUT {0}이(가) 설치되었습니다. BK CUT을 다시 시작합니다."
         },
-        "start.lastRunClosed": {
-          "from": "지난번 사용 중에 Concat이 저절로 종료되었습니다. 로그에 그때 하던 작업이 기록되어 있습니다. 공유해 주시면 원인을 찾아보겠습니다.",
-          "to": "지난번 사용 중에 BK CUT이 저절로 종료되었습니다. 로그에 그때 하던 작업이 기록되어 있습니다. 공유해 주시면 원인을 찾아보겠습니다."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat이 지난번에 종료되었습니다",
-          "to": "BK CUT이 지난번에 종료되었습니다"
-        },
         "start.newProjectNote": {
           "from": "모양과 프레임 속도 선택",
           "to": "저장 가능한 초안에서 바로 편집 시작"
@@ -11699,10 +12238,6 @@
         "start.safeMode": {
           "from": "지난번 시작 중에 Concat이 닫혀서 지금은 소프트웨어로 그리고 있습니다. 느리지만 열립니다. 그래픽 카드를 다시 시도하려면 설정 > 일반에서 GPU로 그리기를 켜세요.",
           "to": "지난번 시작 중에 BK CUT이 닫혀서 지금은 소프트웨어로 그리고 있습니다. 느리지만 열립니다. 그래픽 카드를 다시 시도하려면 설정 > 일반에서 GPU로 그리기를 켜세요."
-        },
-        "start.safeModePhone": {
-          "from": "Concat이 시작하다가 한 번 닫혀서, 다음 업데이트까지 더 느리지만 안전한 모드로 그립니다.",
-          "to": "BK CUT이 시작하다가 한 번 닫혀서, 다음 업데이트까지 더 느리지만 안전한 모드로 그립니다."
         },
         "start.welcome": {
           "from": "Concat에 오신 것을 환영합니다",
@@ -12471,14 +13006,6 @@
           "from": "Jump cut",
           "to": "Sprongmontage"
         },
-        "start.lastRunClosed": {
-          "from": "Concat is de vorige keer uit zichzelf gesloten. Het logboek laat zien wat het deed: deel het met ons, dan zoeken we uit waarom.",
-          "to": "BK CUT is de vorige keer uit zichzelf gesloten. Het logboek laat zien wat het deed: deel het met ons, dan zoeken we uit waarom."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat sloot de vorige keer",
-          "to": "BK CUT sloot de vorige keer"
-        },
         "start.newProjectNote": {
           "from": "Kies een beeldverhouding en framesnelheid",
           "to": "Begin met bewerken in een opgeslagen concept"
@@ -12494,10 +13021,6 @@
         "start.safeMode": {
           "from": "Concat sloot vorige keer tijdens het opstarten, dus het tekent nu in software: trager, maar het opent. Zet Tekenen op de GPU aan in Instellingen > Algemeen om de videokaart opnieuw te proberen.",
           "to": "BK CUT sloot vorige keer tijdens het opstarten, dus het tekent nu in software: trager, maar het opent. Zet Tekenen op de GPU aan in Instellingen > Algemeen om de videokaart opnieuw te proberen."
-        },
-        "start.safeModePhone": {
-          "from": "Concat sloot een keer tijdens het opstarten, dus tot de volgende update tekent het in een tragere, veiligere modus.",
-          "to": "BK CUT sloot een keer tijdens het opstarten, dus tot de volgende update tekent het in een tragere, veiligere modus."
         },
         "start.welcome": {
           "from": "Welkom bij Concat",
@@ -13242,14 +13765,6 @@
           "from": "Jump cut",
           "to": "Cięcie skokowe"
         },
-        "start.lastRunClosed": {
-          "from": "Concat zamknął się sam podczas ostatniego użycia. Jego dziennik pokazuje, co robił: udostępnij go nam, a ustalimy dlaczego.",
-          "to": "BK CUT zamknął się sam podczas ostatniego użycia. Jego dziennik pokazuje, co robił: udostępnij go nam, a ustalimy dlaczego."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat zamknął się ostatnim razem",
-          "to": "BK CUT zamknął się ostatnim razem"
-        },
         "start.newProjectNote": {
           "from": "Wybierz format i liczbę klatek na sekundę",
           "to": "Rozpocznij edycję w zapisanym szkicu"
@@ -13265,10 +13780,6 @@
         "start.safeMode": {
           "from": "Concat zamknął się podczas ostatniego uruchamiania, więc teraz rysuje programowo: wolniej, ale się otwiera. Aby znów spróbować karty graficznej, włącz Rysuj na GPU w Ustawienia > Ogólne.",
           "to": "BK CUT zamknął się podczas ostatniego uruchamiania, więc teraz rysuje programowo: wolniej, ale się otwiera. Aby znów spróbować karty graficznej, włącz Rysuj na GPU w Ustawienia > Ogólne."
-        },
-        "start.safeModePhone": {
-          "from": "Concat raz zamknął się podczas uruchamiania, więc do następnej aktualizacji rysuje w wolniejszym, bezpieczniejszym trybie.",
-          "to": "BK CUT raz zamknął się podczas uruchamiania, więc do następnej aktualizacji rysuje w wolniejszym, bezpieczniejszym trybie."
         },
         "start.welcome": {
           "from": "Witaj w Concat",
@@ -14009,14 +14520,6 @@
           "from": "Jump cut",
           "to": "Corte descontínuo"
         },
-        "start.lastRunClosed": {
-          "from": "O Concat fechou sozinho da última vez que você o usou. O log mostra o que ele estava fazendo: compartilhe com a gente e descobriremos o motivo.",
-          "to": "O BK CUT fechou sozinho da última vez que você o usou. O log mostra o que ele estava fazendo: compartilhe com a gente e descobriremos o motivo."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "O Concat fechou da última vez",
-          "to": "O BK CUT fechou da última vez"
-        },
         "start.newProjectNote": {
           "from": "Escolha a forma e a taxa de quadros",
           "to": "Comece a editar em um rascunho salvo"
@@ -14032,10 +14535,6 @@
         "start.safeMode": {
           "from": "O Concat fechou durante a inicialização da última vez, então agora está desenhando por software: mais lento, mas abre. Para tentar a placa de vídeo de novo, ligue Desenhar na GPU em Configurações > Geral.",
           "to": "O BK CUT fechou durante a inicialização da última vez, então agora está desenhando por software: mais lento, mas abre. Para tentar a placa de vídeo de novo, ligue Desenhar na GPU em Configurações > Geral."
-        },
-        "start.safeModePhone": {
-          "from": "O Concat fechou uma vez ao iniciar, então até a próxima atualização ele desenha num modo mais lento e seguro.",
-          "to": "O BK CUT fechou uma vez ao iniciar, então até a próxima atualização ele desenha num modo mais lento e seguro."
         },
         "start.welcome": {
           "from": "Boas-vindas ao Concat",
@@ -14772,14 +15271,6 @@
           "from": "Concat {0} установлен. Concat сейчас перезапустится.",
           "to": "BK CUT {0} установлен. BK CUT сейчас перезапустится."
         },
-        "start.lastRunClosed": {
-          "from": "В прошлый раз Concat закрылся сам. В журнале записано, что он делал: поделитесь им с нами, и мы выясним причину.",
-          "to": "В прошлый раз BK CUT закрылся сам. В журнале записано, что он делал: поделитесь им с нами, и мы выясним причину."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat закрылся в прошлый раз",
-          "to": "BK CUT закрылся в прошлый раз"
-        },
         "start.newProjectNote": {
           "from": "Выберите форму и частоту кадров",
           "to": "Начните монтаж в сохранённом черновике"
@@ -14795,10 +15286,6 @@
         "start.safeMode": {
           "from": "В прошлый раз Concat закрылся при запуске, поэтому сейчас отрисовка идёт программно: медленнее, но программа открывается. Чтобы снова попробовать видеокарту, включите «Отрисовка на GPU» в Настройки > Общие.",
           "to": "В прошлый раз BK CUT закрылся при запуске, поэтому сейчас отрисовка идёт программно: медленнее, но программа открывается. Чтобы снова попробовать видеокарту, включите «Отрисовка на GPU» в Настройки > Общие."
-        },
-        "start.safeModePhone": {
-          "from": "Однажды Concat закрылся при запуске, поэтому до следующего обновления он рисует в более медленном и надёжном режиме.",
-          "to": "Однажды BK CUT закрылся при запуске, поэтому до следующего обновления он рисует в более медленном и надёжном режиме."
         },
         "start.welcome": {
           "from": "Добро пожаловать в Concat",
@@ -15531,14 +16018,6 @@
           "from": "ติดตั้ง Concat {0} แล้ว Concat จะเริ่มใหม่ตอนนี้",
           "to": "ติดตั้ง BK CUT {0} แล้ว BK CUT จะเริ่มใหม่ตอนนี้"
         },
-        "start.lastRunClosed": {
-          "from": "Concat ปิดตัวเองในครั้งล่าสุดที่คุณใช้ บันทึกของมันบอกว่ากำลังทำอะไรอยู่ แชร์ให้เรา แล้วเราจะหาสาเหตุให้",
-          "to": "BK CUT ปิดตัวเองในครั้งล่าสุดที่คุณใช้ บันทึกของมันบอกว่ากำลังทำอะไรอยู่ แชร์ให้เรา แล้วเราจะหาสาเหตุให้"
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat ปิดไปเมื่อครั้งก่อน",
-          "to": "BK CUT ปิดไปเมื่อครั้งก่อน"
-        },
         "start.newProjectNote": {
           "from": "เลือกสัดส่วนภาพและอัตราเฟรม",
           "to": "เริ่มตัดต่อในร่างที่บันทึกไว้"
@@ -15554,10 +16033,6 @@
         "start.safeMode": {
           "from": "ครั้งที่แล้ว Concat ปิดตัวระหว่างเริ่มทำงาน ตอนนี้จึงวาดด้วยซอฟต์แวร์ ช้ากว่า แต่เปิดได้ หากต้องการลองใช้การ์ดจออีกครั้ง ให้เปิด วาดด้วย GPU ใน การตั้งค่า > ทั่วไป",
           "to": "ครั้งที่แล้ว BK CUT ปิดตัวระหว่างเริ่มทำงาน ตอนนี้จึงวาดด้วยซอฟต์แวร์ ช้ากว่า แต่เปิดได้ หากต้องการลองใช้การ์ดจออีกครั้ง ให้เปิด วาดด้วย GPU ใน การตั้งค่า > ทั่วไป"
-        },
-        "start.safeModePhone": {
-          "from": "Concat เคยปิดตัวระหว่างเริ่มทำงานครั้งหนึ่ง จึงวาดในโหมดที่ช้ากว่าแต่ปลอดภัยกว่าจนถึงการอัปเดตครั้งถัดไป",
-          "to": "BK CUT เคยปิดตัวระหว่างเริ่มทำงานครั้งหนึ่ง จึงวาดในโหมดที่ช้ากว่าแต่ปลอดภัยกว่าจนถึงการอัปเดตครั้งถัดไป"
         },
         "start.welcome": {
           "from": "ยินดีต้อนรับสู่ Concat",
@@ -16366,14 +16841,6 @@
           "from": "Jump cut",
           "to": "Atlamalı kurgu"
         },
-        "start.lastRunClosed": {
-          "from": "Concat en son kullandığınızda kendiliğinden kapandı. Günlüğü ne yaptığını gösteriyor: bizimle paylaşın, nedenini bulalım.",
-          "to": "BK CUT en son kullandığınızda kendiliğinden kapandı. Günlüğü ne yaptığını gösteriyor: bizimle paylaşın, nedenini bulalım."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat geçen sefer kapandı",
-          "to": "BK CUT geçen sefer kapandı"
-        },
         "start.newProjectNote": {
           "from": "Bir biçim ve kare hızı seçin",
           "to": "Kayıtlı taslakta düzenlemeye başlayın"
@@ -16389,10 +16856,6 @@
         "start.safeMode": {
           "from": "Concat geçen sefer açılırken kapandı, bu yüzden şimdi yazılımla çiziyor: daha yavaş, ama açılıyor. Ekran kartını yeniden denemek için Ayarlar > Genel bölümünde GPU'da çiz seçeneğini açın.",
           "to": "BK CUT geçen sefer açılırken kapandı, bu yüzden şimdi yazılımla çiziyor: daha yavaş, ama açılıyor. Ekran kartını yeniden denemek için Ayarlar > Genel bölümünde GPU'da çiz seçeneğini açın."
-        },
-        "start.safeModePhone": {
-          "from": "Concat bir kez açılırken kapandı, bu yüzden bir sonraki güncellemeye kadar daha yavaş ve güvenli bir modda çiziyor.",
-          "to": "BK CUT bir kez açılırken kapandı, bu yüzden bir sonraki güncellemeye kadar daha yavaş ve güvenli bir modda çiziyor."
         },
         "start.welcome": {
           "from": "Concat'e hoş geldiniz",
@@ -17145,14 +17608,6 @@
           "from": "Concat {0} встановлено. Concat зараз перезапуститься.",
           "to": "BK CUT {0} встановлено. BK CUT зараз перезапуститься."
         },
-        "start.lastRunClosed": {
-          "from": "Минулого разу Concat закрився сам. У журналі записано, що він робив: поділіться ним із нами, і ми з'ясуємо причину.",
-          "to": "Минулого разу BK CUT закрився сам. У журналі записано, що він робив: поділіться ним із нами, і ми з'ясуємо причину."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat закрився минулого разу",
-          "to": "BK CUT закрився минулого разу"
-        },
         "start.newProjectNote": {
           "from": "Виберіть формат і частоту кадрів",
           "to": "Почніть монтаж у збереженій чернетці"
@@ -17168,10 +17623,6 @@
         "start.safeMode": {
           "from": "Минулого разу Concat закрився під час запуску, тож зараз малює програмно: повільніше, зате відкривається. Щоб знову спробувати відеокарту, увімкніть «Малювати на GPU» в Налаштування > Загальні.",
           "to": "Минулого разу BK CUT закрився під час запуску, тож зараз малює програмно: повільніше, зате відкривається. Щоб знову спробувати відеокарту, увімкніть «Малювати на GPU» в Налаштування > Загальні."
-        },
-        "start.safeModePhone": {
-          "from": "Одного разу Concat закрився під час запуску, тож до наступного оновлення він малює в повільнішому, надійнішому режимі.",
-          "to": "Одного разу BK CUT закрився під час запуску, тож до наступного оновлення він малює в повільнішому, надійнішому режимі."
         },
         "start.welcome": {
           "from": "Ласкаво просимо до Concat",
@@ -17904,14 +18355,6 @@
           "from": "Concat {0} انسٹال ہو گیا۔ Concat اب دوبارہ شروع ہو رہا ہے۔",
           "to": "BK CUT {0} انسٹال ہو گیا۔ BK CUT اب دوبارہ شروع ہو رہا ہے۔"
         },
-        "start.lastRunClosed": {
-          "from": "پچھلی بار استعمال کرتے وقت Concat خود بخود بند ہو گیا تھا۔ اس کا لاگ بتاتا ہے کہ وہ کیا کر رہا تھا: اسے ہمارے ساتھ شیئر کریں تاکہ ہم وجہ معلوم کر سکیں۔",
-          "to": "پچھلی بار استعمال کرتے وقت BK CUT خود بخود بند ہو گیا تھا۔ اس کا لاگ بتاتا ہے کہ وہ کیا کر رہا تھا: اسے ہمارے ساتھ شیئر کریں تاکہ ہم وجہ معلوم کر سکیں۔"
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat پچھلی بار بند ہو گیا تھا",
-          "to": "BK CUT پچھلی بار بند ہو گیا تھا"
-        },
         "start.newProjectNote": {
           "from": "شکل اور فریم ریٹ چنیں",
           "to": "محفوظ مسودے میں تدوین شروع کریں"
@@ -17927,10 +18370,6 @@
         "start.safeMode": {
           "from": "پچھلی بار Concat شروع ہوتے وقت بند ہو گیا تھا، اس لیے اب سافٹ ویئر میں ڈرا کر رہا ہے: سست، مگر کھل جاتا ہے۔ گرافکس کارڈ دوبارہ آزمانے کے لیے ترتیبات > عمومی میں GPU پر ڈرا کریں آن کریں۔",
           "to": "پچھلی بار BK CUT شروع ہوتے وقت بند ہو گیا تھا، اس لیے اب سافٹ ویئر میں ڈرا کر رہا ہے: سست، مگر کھل جاتا ہے۔ گرافکس کارڈ دوبارہ آزمانے کے لیے ترتیبات > عمومی میں GPU پر ڈرا کریں آن کریں۔"
-        },
-        "start.safeModePhone": {
-          "from": "Concat ایک بار شروع ہوتے ہوئے بند ہو گیا تھا، اس لیے اگلی اپڈیٹ تک یہ سست مگر محفوظ موڈ میں ڈرا کرتا ہے۔",
-          "to": "BK CUT ایک بار شروع ہوتے ہوئے بند ہو گیا تھا، اس لیے اگلی اپڈیٹ تک یہ سست مگر محفوظ موڈ میں ڈرا کرتا ہے۔"
         },
         "start.welcome": {
           "from": "Concat میں خوش آمدید",
@@ -18695,14 +19134,6 @@
           "from": "Montage",
           "to": "Dựng chuỗi cảnh"
         },
-        "start.lastRunClosed": {
-          "from": "Lần trước Concat tự đóng. Nhật ký cho biết nó đang làm gì: hãy chia sẻ với chúng tôi để chúng tôi tìm ra nguyên nhân.",
-          "to": "Lần trước BK CUT tự đóng. Nhật ký cho biết nó đang làm gì: hãy chia sẻ với chúng tôi để chúng tôi tìm ra nguyên nhân."
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Lần trước Concat đã đóng",
-          "to": "Lần trước BK CUT đã đóng"
-        },
         "start.newProjectNote": {
           "from": "Chọn tỷ lệ khung hình và tốc độ khung hình",
           "to": "Bắt đầu chỉnh sửa trong bản nháp có thể lưu"
@@ -18718,10 +19149,6 @@
         "start.safeMode": {
           "from": "Lần trước Concat bị đóng khi đang khởi động, nên giờ đang vẽ bằng phần mềm: chậm hơn, nhưng vẫn mở được. Để thử lại card đồ họa, hãy bật Vẽ bằng GPU trong Cài đặt > Chung.",
           "to": "Lần trước BK CUT bị đóng khi đang khởi động, nên giờ đang vẽ bằng phần mềm: chậm hơn, nhưng vẫn mở được. Để thử lại card đồ họa, hãy bật Vẽ bằng GPU trong Cài đặt > Chung."
-        },
-        "start.safeModePhone": {
-          "from": "Concat từng bị đóng khi đang khởi động, nên cho đến bản cập nhật tiếp theo nó vẽ ở chế độ chậm hơn nhưng an toàn hơn.",
-          "to": "BK CUT từng bị đóng khi đang khởi động, nên cho đến bản cập nhật tiếp theo nó vẽ ở chế độ chậm hơn nhưng an toàn hơn."
         },
         "start.welcome": {
           "from": "Chào mừng bạn đến với Concat",
@@ -19466,14 +19893,6 @@
           "from": "Concat {0} 已安装。Concat 现在将重新启动。",
           "to": "BK CUT {0} 已安装。BK CUT 现在将重新启动。"
         },
-        "start.lastRunClosed": {
-          "from": "你上次使用时，Concat 自行关闭了。日志记录了它当时在做什么：分享给我们，我们就能找出原因。",
-          "to": "你上次使用时，BK CUT 自行关闭了。日志记录了它当时在做什么：分享给我们，我们就能找出原因。"
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat 上次已关闭",
-          "to": "BK CUT 上次已关闭"
-        },
         "start.newProjectNote": {
           "from": "选择形状和帧率",
           "to": "直接进入可保存的草稿"
@@ -19489,10 +19908,6 @@
         "start.safeMode": {
           "from": "Concat 上次在启动时关闭，因此现在改用软件绘制：较慢，但能打开。要再次尝试使用显卡，请在“设置 > 通用”中打开“使用 GPU 绘制”。",
           "to": "BK CUT 上次在启动时关闭，因此现在改用软件绘制：较慢，但能打开。要再次尝试使用显卡，请在“设置 > 通用”中打开“使用 GPU 绘制”。"
-        },
-        "start.safeModePhone": {
-          "from": "Concat 曾在启动时关闭，因此在下次更新前改用较慢但更稳妥的方式绘制。",
-          "to": "BK CUT 曾在启动时关闭，因此在下次更新前改用较慢但更稳妥的方式绘制。"
         },
         "start.welcome": {
           "from": "欢迎使用 Concat",
@@ -20193,14 +20608,6 @@
           "from": "Concat {0} 已安裝。Concat 現在會重新啟動。",
           "to": "BK CUT {0} 已安裝。BK CUT 現在會重新啟動。"
         },
-        "start.lastRunClosed": {
-          "from": "你上次使用時，Concat 自行關閉了。記錄中寫著它當時在做什麼：分享給我們，我們就能找出原因。",
-          "to": "你上次使用時，BK CUT 自行關閉了。記錄中寫著它當時在做什麼：分享給我們，我們就能找出原因。"
-        },
-        "start.lastRunClosedTitle": {
-          "from": "Concat 上次已關閉",
-          "to": "BK CUT 上次已關閉"
-        },
         "start.newProjectNote": {
           "from": "選擇形狀和影格率",
           "to": "直接進入可儲存的草稿"
@@ -20216,10 +20623,6 @@
         "start.safeMode": {
           "from": "Concat 上次在啟動時關閉，因此現在改用軟體繪製：較慢，但能開啟。若要再次嘗試使用顯示卡，請在「設定 > 一般」中開啟「使用 GPU 繪製」。",
           "to": "BK CUT 上次在啟動時關閉，因此現在改用軟體繪製：較慢，但能開啟。若要再次嘗試使用顯示卡，請在「設定 > 一般」中開啟「使用 GPU 繪製」。"
-        },
-        "start.safeModePhone": {
-          "from": "Concat 曾在啟動時關閉，因此在下次更新前改用較慢但更穩妥的方式繪製。",
-          "to": "BK CUT 曾在啟動時關閉，因此在下次更新前改用較慢但更穩妥的方式繪製。"
         },
         "start.welcome": {
           "from": "歡迎使用 Concat",
@@ -20320,12 +20723,9 @@
     "settings.updateAvailable",
     "settings.versionInstalled",
     "sounds.offline",
-    "start.lastRunClosed",
-    "start.lastRunClosedTitle",
     "start.noGraphicsDriver",
     "start.notConcatProjectFolder",
     "start.safeMode",
-    "start.safeModePhone",
     "start.welcome",
     "studio.notAFont",
     "studio.projectOpenElsewhere",

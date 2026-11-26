@@ -27,6 +27,7 @@ pub mod pace;
 pub mod project;
 pub mod relink;
 pub mod script;
+pub mod server_edit;
 pub mod settings;
 pub mod sounds;
 pub mod speech;

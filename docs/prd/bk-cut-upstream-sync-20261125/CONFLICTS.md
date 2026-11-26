@@ -162,3 +162,8 @@ G0按执行单第6.1节获取目标、验证祖先、保存全树差异及初次
 | `src/crates/concat/ui/primitives/select.slint` | 内容 | 集成/模块 / T02/T20及影响专项 | 未处理；G1后重算，G2逐项关闭 |
 
 自动合并的路径仍需语义审查。历史候选内容保留，不作为现时冲突关闭证据。
+
+
+## Actual G2 resolution evidence
+
+See [G2-RESOLUTION.md](G2-RESOLUTION.md) and the local G2 evidence ledger. The actual 35-path merge has no unmerged index entries; this is conflict resolution, not the G2 acceptance gate.

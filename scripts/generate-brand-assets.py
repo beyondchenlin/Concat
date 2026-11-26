@@ -88,13 +88,13 @@ def expected_assets(source: Image.Image) -> dict[str, bytes]:
         source.resize((512, 512), Image.Resampling.LANCZOS)
     )
     for density, size in ANDROID_SIZES.items():
-        assets[f"src/crates/concat-android/res/mipmap-{density}/bk_cut_launcher.png"] = png_bytes(
+        assets[f"android-native/app/src/main/res/mipmap-{density}/bk_cut_launcher.png"] = png_bytes(
             icon(source, size)
         )
-        assets[f"src/crates/concat-android/res/mipmap-{density}/bk_cut_launcher_foreground.png"] = png_bytes(
+        assets[f"android-native/app/src/main/res/mipmap-{density}/bk_cut_launcher_foreground.png"] = png_bytes(
             adaptive_foreground(source, size)
         )
-    assets["src/crates/concat-android/res/mipmap-anydpi-v26/bk_cut_launcher.xml"] = (
+    assets["android-native/app/src/main/res/mipmap-anydpi-v26/bk_cut_launcher.xml"] = (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
         '    <background android:drawable="@android:color/white" />\n'

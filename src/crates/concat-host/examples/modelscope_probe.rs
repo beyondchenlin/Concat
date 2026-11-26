@@ -72,7 +72,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         expected_bytes,
         digest,
         &cancel,
-        "cancelled",
         &mut |received, total| {
             if received >= last + 8 * 1024 * 1024 || received == total {
                 eprintln!("{received} / {total}");

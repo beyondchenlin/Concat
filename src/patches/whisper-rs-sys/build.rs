@@ -9,6 +9,8 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 
+mod build_policy;
+
 fn main() {
     let target = env::var("TARGET").unwrap();
     // Link C++ standard library
@@ -101,6 +103,10 @@ fn main() {
     }
 
     println!("cargo:rerun-if-changed=wrapper.h");
+    // Concat: and when the sources it builds change. With wrapper.h alone,
+    // a patch to whisper.cpp's own build files (#862) was never compiled
+    // where the build folder was kept: locally, and from CI's cache.
+    println!("cargo:rerun-if-changed=whisper.cpp");
 
     // Concat: GGML_BACKEND_DL=ON in the environment builds whisper and ggml
     // as shared libraries and each CPU backend as a module ggml loads at run
@@ -118,6 +124,12 @@ fn main() {
             "ON" | "1" | "TRUE" | "YES"
         )
     });
+
+    println!("cargo:rustc-check-cfg=cfg(bkcut_whisper_backend_dl)");
+    if backend_dl {
+        println!("cargo:rustc-cfg=bkcut_whisper_backend_dl");
+    }
+    println!("cargo:rerun-if-changed=build_policy.rs");
 
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let whisper_root = out.join("whisper.cpp");
@@ -306,15 +318,54 @@ fn main() {
         config.define("CMAKE_BUILD_TYPE", "Release");
     }
 
-    // Allow passing any WHISPER or CMAKE compile flags
+    // Environment selectors such as CMAKE_GENERATOR_<target> choose the
+    // tool through cmake-rs. They must not become -D cache values.
     for (key, value) in env::vars() {
-        let is_whisper_flag =
-            key.starts_with("WHISPER_") && key != "WHISPER_DONT_GENERATE_BINDINGS";
-        let is_ggml_flag = key.starts_with("GGML_");
-        let is_cmake_flag = key.starts_with("CMAKE_");
-        if is_whisper_flag || is_ggml_flag || is_cmake_flag {
+        if build_policy::forward_define(&key, &value) {
+            println!("cargo:rerun-if-env-changed={key}");
             config.define(&key, &value);
         }
+    }
+
+    // Android is an explicit NDK cross-build, not the host compiler's
+    // platform guess. Use the NDK toolchain and the matching Cargo ABI.
+    if let Some(abi) = build_policy::android_abi(&target) {
+        let ndk = [
+            "ANDROID_NDK_HOME",
+            "ANDROID_NDK_ROOT",
+            "ANDROID_NDK",
+            "CMAKE_ANDROID_NDK",
+        ]
+        .into_iter()
+        .find_map(|key| {
+            println!("cargo:rerun-if-env-changed={key}");
+            env::var_os(key).filter(|v| !v.is_empty())
+        })
+        .map(PathBuf::from)
+        .expect("Android native speech build requires a selected NDK");
+        let toolchain = ndk.join("build/cmake/android.toolchain.cmake");
+        assert!(
+            toolchain.is_file(),
+            "invalid Android NDK toolchain: {}",
+            toolchain.display()
+        );
+        println!("cargo:rerun-if-env-changed=ANDROID_PLATFORM");
+        println!("cargo:rerun-if-env-changed=CMAKE_SYSTEM_VERSION");
+        let platform = env::var("ANDROID_PLATFORM")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                env::var("CMAKE_SYSTEM_VERSION")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .unwrap_or_else(|| "26".into());
+        let api = build_policy::android_api(&platform).expect("invalid Android platform level");
+        config
+            .define("CMAKE_TOOLCHAIN_FILE", toolchain)
+            .define("ANDROID_ABI", abi)
+            .define("ANDROID_PLATFORM", format!("android-{api}"))
+            .define("ANDROID_STL", "c++_shared");
     }
 
     if cfg!(not(feature = "openmp")) {
@@ -360,7 +411,10 @@ fn main() {
 fn link_shared(destination: &std::path::Path, out: &std::path::Path) {
     for dir in ["lib", "lib64", "bin"] {
         if destination.join(dir).is_dir() {
-            println!("cargo:rustc-link-search=native={}", destination.join(dir).display());
+            println!(
+                "cargo:rustc-link-search=native={}",
+                destination.join(dir).display()
+            );
         }
     }
     println!("cargo:rustc-link-lib=dylib=whisper");
@@ -407,7 +461,11 @@ fn copy_runtime(destination: &std::path::Path, out: &std::path::Path) {
                 _ => std::fs::copy(&from, &to).map(|_| ()),
             };
             if let Err(error) = copied {
-                panic!("could not copy {} to {}: {error}", from.display(), to.display());
+                panic!(
+                    "could not copy {} to {}: {error}",
+                    from.display(),
+                    to.display()
+                );
             }
         }
     }

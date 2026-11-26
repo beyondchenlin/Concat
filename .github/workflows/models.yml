@@ -104,6 +104,10 @@ jobs:
       # The mirror is one flat release: every file in the table is uploaded
       # under its own name, and `--clobber` means re-running after a fixed
       # row replaces the file rather than failing on it.
+      - name: Block intermediate release
+        if: inputs.publish
+        run: python3 scripts/bkcut-release-block.py
+
       - name: Publish
         if: inputs.publish
         env:
@@ -113,8 +117,8 @@ jobs:
           set -euo pipefail
           if ! gh release view "$RELEASE" >/dev/null 2>&1; then
             gh release create "$RELEASE" \
-              --title "Concat models ($RELEASE)" \
-              --notes "The models Concat downloads on demand, mirrored from the upstreams named in models/manifest.toml. Not an app release: see the tags beginning with v for those." \
+              --title "BK CUT models ($RELEASE)" \
+              --notes "The models BK CUT downloads on demand, mirrored from the upstreams named in models/manifest.toml. Not an app release: see the tags beginning with v for those." \
               --latest=false
           fi
           gh release upload "$RELEASE" mirror/* --clobber

@@ -1049,11 +1049,20 @@ test("original durable edit task resumes the same conversation after allow, refu
       command: { op: "addTextClip", trackId: "T3", start: 1, duration: 2, style: { content: "审批测试文字" } } };
     const f = fixture(resolve(directory, "session.sqlite3"), 1, api.nativeModelConfiguration(nativeConfiguration()), async (_lease, _permit, input, init) => {
       requests++;
-      if (requests === 1) return completionResponse([
-        { delta: { role: "assistant", tool_calls: [{ index: 0, id: "original-edit-call", type: "function", function: { name: "edit_apply_guarded", arguments: JSON.stringify(args) } }] } },
-        { finish: "tool_calls" },
-      ]);
       const body = JSON.parse(await new Request(input, init).text());
+      if (requests === 1) {
+        const system = JSON.stringify(body.messages.filter((m) => m.role === "system"));
+        assert.ok(system.includes("Native approval is part of the guarded tool invocation"));
+        assert.ok(system.includes("原生批准卡"));
+        assert.ok(system.includes("批准之前不会修改工程"));
+        assert.ok(system.includes("直接剪辑不要求先选择文案"));
+        assert.ok(system.includes("文字同意不替代原生批准票据"));
+        assert.ok(body.tools.some((tool) => tool.function?.name === "edit_apply_guarded"));
+        return completionResponse([
+          { delta: { role: "assistant", tool_calls: [{ index: 0, id: "original-edit-call", type: "function", function: { name: "edit_apply_guarded", arguments: JSON.stringify(args) } }] } },
+          { finish: "tool_calls" },
+        ]);
+      }
       assert.ok(body.messages.some((message) => message.role === "tool" && message.content === receipt), "the original model continuation receives the actual approval outcome");
       return completionResponse([{ delta: { role: "assistant", content: `原会话处理完成：${outcome}` } }, { finish: "stop" }]);
     }, {

@@ -30,6 +30,8 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
+use concat_core::Halt;
+
 use crate::dirs::AppDirs;
 use crate::models;
 
@@ -45,9 +47,6 @@ pub const FIRST_SWITCHABLE: Version = Version::new(0, 2, 13);
 /// covers years of releases at this pace.
 const RELEASES_URL: &str =
     "https://api.github.com/repos/beyondchenlin/Concat/releases?per_page=100";
-
-/// What a download that was stopped says.
-pub const CANCELLED: &str = "the download was cancelled";
 
 /// A release's number: `0.2.5`. A tag carries a `v` in front of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -173,8 +172,20 @@ fn github_message(value: &serde_json::Value) -> String {
         )
 }
 
+// Intermediate builds have no runtime override. Formal release acceptance
+// must explicitly replace this closed gate in a reviewed G6 change.
+fn require_update_permission() -> Result<(), String> {
+    Err("BK CUT isolated sync build: updates are disabled".to_owned())
+}
+
+/// Whether this intermediate build may offer automatic updates.
+pub fn updates_enabled() -> bool {
+    require_update_permission().is_ok()
+}
+
 /// Asks GitHub for the releases; see [`releases_from_json`].
 pub fn fetch_releases() -> Result<Vec<Release>, String> {
+    require_update_permission()?;
     releases_from_json(&get_text(RELEASES_URL)?)
 }
 
@@ -463,6 +474,7 @@ pub fn manifest_url(tag: &str) -> String {
 
 /// The package of `kind` for this machine in `release`, from its manifest.
 pub fn fetch_package(release: &Release, kind: PackageKind) -> Result<Package, String> {
+    require_update_permission()?;
     if release.tag != release.version.tag() || release.version < FIRST_SWITCHABLE {
         return Err("the requested BK CUT release tag is invalid".to_owned());
     }
@@ -494,19 +506,19 @@ pub fn folder(dirs: &AppDirs) -> PathBuf {
 }
 
 /// Fetches `package` into `folder` and checks it against its digest,
-/// reporting `(received, total)` bytes as it goes and stopping when
-/// `cancel` is set. One package at a time: whatever an earlier switch left
-/// in the folder goes first, but a partial of this same package stays and
-/// is resumed.
+/// reporting `(received, total)` bytes as it goes and ending with
+/// [`Halt::Cancelled`] when `cancel` is set. One package at a time:
+/// whatever an earlier switch left in the folder goes first, but a partial
+/// of this same package stays and is resumed.
 pub fn download_package(
     package: &Package,
     folder: &Path,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<PathBuf, String> {
-    // Recheck at the I/O boundary: Package is public and can be constructed
-    // without passing through the manifest reader.
+) -> Result<PathBuf, Halt> {
+    // Recheck public package values before any network or filesystem access.
     validate_product_package(package)?;
+    require_update_permission()?;
     std::fs::create_dir_all(folder)
         .map_err(|error| format!("could not create {}: {error}", folder.display()))?;
     let partial = folder.join(format!("{}.part", package.file));
@@ -518,17 +530,10 @@ pub fn download_package(
             }
         }
     }
-    models::download(
-        &package.url,
-        &partial,
-        package.bytes,
-        cancel,
-        CANCELLED,
-        progress,
-    )?;
+    models::download(&package.url, &partial, package.bytes, cancel, progress)?;
     if let Err(error) = models::verify(&partial, &package.sha256) {
         let _ = std::fs::remove_file(&partial);
-        return Err(error);
+        return Err(Halt::Failed(error));
     }
     std::fs::rename(&partial, &done)
         .map_err(|error| format!("could not write {}: {error}", done.display()))?;
@@ -551,6 +556,7 @@ pub enum Installed {
 /// Puts `package`, a file of `kind` already checked against its digest, in
 /// this build's place.
 pub fn install(package: &Path, kind: PackageKind) -> Result<Installed, String> {
+    require_update_permission()?;
     match kind {
         PackageKind::Setup => {
             Command::new(package)
@@ -1065,8 +1071,15 @@ mod tests {
         assert!(!path.exists());
         let error =
             download_package(&package, &path, &AtomicBool::new(false), &mut |_, _| {}).unwrap_err();
-        assert!(error.contains("invalid BK CUT file name"));
+        assert!(error.failure().is_some_and(|message| message.contains("invalid BK CUT file name")));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn isolated_sync_refuses_update_network_and_install() {
+        assert!(!updates_enabled());
+        assert!(fetch_releases().is_err());
+        assert!(install(Path::new("must-not-execute.exe"), PackageKind::Setup).is_err());
     }
 
     #[test]

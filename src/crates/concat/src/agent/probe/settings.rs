@@ -52,11 +52,17 @@ impl Drop for CreatedCredentials {
     }
 }
 
-fn draft() -> ModelChannelDraftData {
+fn fixture_endpoint(port: u16, scope: &str) -> String {
+    // The only network target permitted by this feature-gated probe is
+    // the loopback directory service owned by its test driver.
+    format!("http://127.0.0.1:{port}/{scope}/v1")
+}
+
+fn draft(port: u16) -> ModelChannelDraftData {
     ModelChannelDraftData {
         label: "本次隔离设置验证".into(),
         protocol: 2,
-        endpoint: "https://model-settings-probe.invalid/team-a/v1".into(),
+        endpoint: fixture_endpoint(port, "team-a").into(),
         model: "isolated-no-network-model".into(),
         timeout_seconds: "60".into(),
         max_output_tokens: "1024".into(),
@@ -98,44 +104,116 @@ fn no_calls() -> Result<(), String> {
     })
 }
 
+/// The composer selection belongs to the current project. It is not the
+/// default model in the application-wide configuration.
+fn await_composer_rows(count: usize) -> Result<(), String> {
+    wait_for("actual composer model choices", || {
+        on_ui(move |_, app| {
+            Ok(
+                (app.global::<crate::ui::AgentUi>().get_models().row_count() == count)
+                    .then_some(()),
+            )
+        })
+    })
+}
+fn choose_project_model(index: i32, id: &str, model: &str) -> Result<(), String> {
+    let expected = serde_json::to_string(&(id, model)).map_err(|error| error.to_string())?;
+    on_ui(move |_, app| {
+        app.global::<crate::ui::AgentUi>()
+            .invoke_model_chosen(index);
+        Ok(())
+    })?;
+    wait_for("actual project model selection", || {
+        let expected = expected.clone();
+        on_ui(move |shell, app| {
+            let studio = shell.studio.borrow();
+            let project = studio
+                .session
+                .as_ref()
+                .ok_or("model selection project closed")?
+                .project_identity();
+            let persisted = studio.prefs.agent_session_models.get(project);
+            Ok((persisted == Some(&expected)
+                && app.global::<crate::ui::AgentUi>().get_model_index() == index)
+                .then_some(()))
+        })
+    })
+}
+fn same_idle_owner(
+    runtime: &crate::embedded::EmbeddedRuntime,
+    bridge: &AgentBridge,
+    generation: u64,
+) -> Result<(), String> {
+    ensure(
+        !runtime.view().closed
+            && !runtime.view().task_running
+            && bridge.status()?.phase == Phase::Ready
+            && bridge.status()?.generation == generation,
+        "an idle model settings change unnecessarily retired the session",
+    )?;
+    no_calls()
+}
+
 fn actual_runtime() -> Result<(Arc<crate::embedded::EmbeddedRuntime>, Arc<AgentBridge>), String> {
-    on_ui(|shell, _| {
-        Ok((
-            shell
+    wait_for("actual settings runtime and native owner", || {
+        on_ui(|shell, _| {
+            Ok(shell
                 .embedded
                 .borrow()
                 .clone()
-                .ok_or("settings runtime absent")?,
-            shell
-                .agent
-                .borrow()
-                .clone()
-                .ok_or("settings owner absent")?,
-        ))
+                .filter(|runtime| !runtime.view().closed)
+                .zip(shell.agent.borrow().clone()))
+        })
     })
 }
 
-fn recovery(
+/// A clean isolated project automatically binds in the current product.
+/// Do not manufacture interrupted work just to make a settings test wait
+/// for an obsolete prompt. Recovery of real interrupted work has its own
+/// whole-process matrix. Check the actual ready owner and prohibit calls.
+fn ready_without_calls(
     runtime: &crate::embedded::EmbeddedRuntime,
     bridge: &AgentBridge,
+    project: &str,
 ) -> Result<(), String> {
-    wait_for("settings page recovery", || {
+    wait_for("settings page clean-project binding", || {
         let view = runtime.view();
         ensure(view.error.is_empty(), &view.error)?;
-        Ok((view.loaded && view.phase == "recovery" && view.snapshot.is_some()).then_some(()))
+        let Some(snapshot) = view.snapshot.as_ref() else {
+            return Ok(None);
+        };
+        ensure(
+            snapshot["projectPath"] == project,
+            "settings runtime bound another project",
+        )?;
+        ensure(!view.task_running, "settings started a model task")?;
+        ensure(
+            snapshot["hasInterruptedWork"] == false,
+            "fresh settings project has interrupted work",
+        )?;
+        Ok((view.loaded && view.phase == "ready").then_some(()))
     })?;
     ensure(
-        bridge.status()?.phase == Phase::RecoveryRequired,
-        "settings page automatically approved execution",
-    )
+        bridge.status()?.phase == Phase::Ready,
+        "settings clean-project binding did not become ready",
+    )?;
+    no_calls()
 }
 
 /// Operates the actual local password item and the actual Slint button callback.
 /// No production credential setter or test authorization route is added. The
 /// generated shared status and this report never receive the credential value.
-fn enter_and_submit_secret(secret: &Secret) -> Result<(), String> {
+fn enter_and_submit_secret(secret: &Secret, port: u16, scope: &'static str) -> Result<(), String> {
     let entered = secret.expose_secret().to_owned();
     on_ui(move |_, app| {
+        ensure(
+            app.global::<AgentSettingsUi>()
+                .get_draft()
+                .endpoint
+                .as_str()
+                == fixture_endpoint(port, scope),
+            "credential input is not bound to the isolated loopback fixture",
+        )?;
         let root = WindowInner::from_pub(app.window())
             .window_item_rc()
             .ok_or("native item tree absent")?;
@@ -178,13 +256,13 @@ fn enter_and_submit_secret(secret: &Secret) -> Result<(), String> {
                         .text()
                         .apply_pin(text.as_pin_ref())
                         .get()
-                        == "保存或替换系统凭据"
+                        == crate::i18n::t("modelSettings.saveLoad")
                 }) || item.downcast::<ComplexText>().is_some_and(|text| {
                     ComplexText::FIELD_OFFSETS
                         .text()
                         .apply_pin(text.as_pin_ref())
                         .get()
-                        == "保存或替换系统凭据"
+                        == crate::i18n::t("modelSettings.saveLoad")
                 });
                 if is_label {
                     let size = item.geometry().size;
@@ -314,8 +392,14 @@ fn run_steps(
     steps: &mut Vec<Value>,
     created: &mut CreatedCredentials,
 ) -> Result<(), String> {
+    let port = std::env::var("BK_CUT_TEST_MODEL_DIRECTORY_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|port| *port != 0)
+        .ok_or("missing isolated loopback model-directory fixture")?;
+    await_probe_project(&configuration.project)?;
     let (first_runtime, first_bridge) = actual_runtime()?;
-    recovery(&first_runtime, &first_bridge)?;
+    ready_without_calls(&first_runtime, &first_bridge, &configuration.project)?;
     idle()?;
     ensure(
         saved(configuration)?.channels().is_empty(),
@@ -327,7 +411,7 @@ fn run_steps(
         Ok(())
     })?;
     idle()?;
-    let initial = draft();
+    let initial = draft(port);
     let proposed = initial.clone();
     on_ui(move |_, app| {
         let ui = app.global::<AgentSettingsUi>();
@@ -341,10 +425,7 @@ fn run_steps(
         first.channels().len() == 1 && first.active().is_none(),
         "save implicitly selected a channel",
     )?;
-    ensure(
-        first_runtime.view().closed && first_bridge.status()?.phase == Phase::Released,
-        "configuration save completed without real platform destruction and owner release",
-    )?;
+    same_idle_owner(&first_runtime, &first_bridge, first_generation)?;
     let channel = &first.channels()[0];
     let id = channel.id.clone();
     let origin_a = channel
@@ -363,10 +444,10 @@ fn run_steps(
     created.scopes.push(scope_a);
     step(
         steps,
-        "native_save_readback_after_old_runtime_closed",
+        "native_save_readback_preserves_idle_runtime",
         json!({"configurationVersion":first.version(),
-        "channelId":id.as_str(),"oldGeneration":first_generation,"actualClosed":true,"ownerReleased":true,
-        "scope":"real final states plus production maintenance dependency; not an independent timestamp ordering trace"}),
+        "channelId":id.as_str(),"generation":first_generation,"idleRuntimePreserved":true,
+        "modelCalls":false}),
     );
 
     on_ui(|_, app| {
@@ -380,12 +461,18 @@ fn run_steps(
             ui.get_draft() == initial,
             "native form reload did not match the saved values",
         )?;
-        let composer = app.global::<crate::ui::AgentUi>();
-        ensure(
-            composer.get_models().row_count() == 1,
-            "composer model list missing saved channel",
-        )?;
-        composer.invoke_model_chosen(0);
+        Ok(())
+    })?;
+    await_composer_rows(1)?;
+    choose_project_model(0, id.as_str(), &channel.model)?;
+    ensure(
+        saved(configuration)?.active().is_none(),
+        "project choice changed application default",
+    )?;
+    // The separate settings action explicitly changes the default.
+    on_ui(|_, app| {
+        let ui = app.global::<AgentSettingsUi>();
+        ui.invoke_activate_requested(ui.get_draft());
         Ok(())
     })?;
     idle()?;
@@ -393,7 +480,7 @@ fn run_steps(
         saved(configuration)?
             .active()
             .is_some_and(|channel| channel.id == id),
-        "manual channel selection was not persisted",
+        "explicit default selection was not persisted",
     )?;
     no_calls()?;
     step(
@@ -409,11 +496,11 @@ fn run_steps(
         Ok(())
     })?;
     idle()?;
-    on_ui(|_, app| {
+    on_ui(move |_, app| {
         let ui = app.global::<AgentSettingsUi>();
-        let mut second = draft();
+        let mut second = draft(port);
         second.label = "隔离备用渠道".into();
-        second.endpoint = "https://model-settings-probe.invalid/secondary/v1".into();
+        second.endpoint = fixture_endpoint(port, "secondary").into();
         second.model = "isolated-secondary-model".into();
         ui.set_draft(second.clone());
         ui.invoke_save_requested(second);
@@ -424,28 +511,21 @@ fn run_steps(
         saved(configuration)?.channels().len() == 2,
         "second probe channel was not saved",
     )?;
-    let second_id = saved(configuration)?.channels()[1].id.clone();
-    on_ui(|_, app| {
-        app.global::<crate::ui::AgentUi>().invoke_model_chosen(1);
-        Ok(())
-    })?;
-    idle()?;
-    ensure(
-        saved(configuration)?
-            .active()
-            .is_some_and(|channel| channel.id == second_id),
-        "second channel switch failed",
-    )?;
-    on_ui(|_, app| {
-        app.global::<crate::ui::AgentUi>().invoke_model_chosen(0);
-        Ok(())
-    })?;
-    idle()?;
+    let second = saved(configuration)?.channels()[1].clone();
+    await_composer_rows(2)?;
+    choose_project_model(1, second.id.as_str(), &second.model)?;
     ensure(
         saved(configuration)?
             .active()
             .is_some_and(|channel| channel.id == id),
-        "return to first channel failed",
+        "project channel switch changed application default",
+    )?;
+    choose_project_model(0, id.as_str(), &channel.model)?;
+    ensure(
+        saved(configuration)?
+            .active()
+            .is_some_and(|channel| channel.id == id),
+        "return to first project channel changed default",
     )?;
     no_calls()?;
     on_ui(|_, app| {
@@ -489,7 +569,7 @@ fn run_steps(
     snapshot_evidence(configuration, steps, "settings-before-credential.png");
     let secret =
         Secret::new(crate::embedded::random_capability()?).map_err(|error| error.to_string())?;
-    enter_and_submit_secret(&secret)?;
+    enter_and_submit_secret(&secret, port, "team-a")?;
     idle()?;
     let stored = created
         .store
@@ -512,11 +592,17 @@ fn run_steps(
         !String::from_utf8_lossy(&bytes).contains(secret.expose_secret()),
         "ordinary configuration contains the credential",
     )?;
-    on_ui(|shell, app| {
-        ensure(
-            shell.agent_pane.borrow().readiness.credentials_ready,
-            "active credential status was not published from actual secure storage",
-        )?;
+    wait_for("actual selected credential readiness", || {
+        on_ui(|shell, _| {
+            Ok(shell
+                .agent_pane
+                .borrow()
+                .readiness
+                .credentials_ready
+                .then_some(()))
+        })
+    })?;
+    on_ui(|_, app| {
         app.global::<AgentSettingsUi>().invoke_close_requested();
         Ok(())
     })?;
@@ -540,15 +626,31 @@ fn run_steps(
         "reopenedPasswordEmpty":true,"interaction":"native item property plus actual button callback; not mouse or keyboard acceptance"}),
     );
 
+    // Reconnection is an explicit user operation, not a side effect of an
+    // idle settings save. Preserve the real closed/Released proof.
+    let stopping = Arc::clone(&first_runtime);
+    on_ui(move |_, _| {
+        stopping.stop();
+        Ok(())
+    })?;
+    wait_for(
+        "actual settings runtime release before explicit reconnect",
+        || {
+            Ok(
+                (first_runtime.view().closed && first_bridge.status()?.phase == Phase::Released)
+                    .then_some(()),
+            )
+        },
+    )?;
     on_ui(|_, _| crate::embedded::connect_from_ui())?;
     let (replacement, second_bridge) = actual_runtime()?;
-    recovery(&replacement, &second_bridge)?;
+    ready_without_calls(&replacement, &second_bridge, &configuration.project)?;
     ensure(
         second_bridge.status()?.generation > first_generation,
         "settings reconnect reused its retired generation",
     )?;
     std::thread::sleep(Duration::from_millis(500));
-    recovery(&replacement, &second_bridge)?;
+    ready_without_calls(&replacement, &second_bridge, &configuration.project)?;
     no_calls()?;
     let current = ui_view()?;
     ensure(
@@ -557,15 +659,15 @@ fn run_steps(
     )?;
     step(
         steps,
-        "explicit_reconnect_remains_in_recovery_without_network_authority",
+        "explicit_clean_project_reconnect_without_network_authority",
         json!({"generation":second_bridge.status()?.generation,
         "phase":replacement.view().phase,"originalProjectUnchanged":true}),
     );
 
-    on_ui(|_, app| {
+    on_ui(move |_, app| {
         let ui = app.global::<AgentSettingsUi>();
         let mut changed = ui.get_draft();
-        changed.endpoint = "https://model-settings-probe.invalid/team-b/v1".into();
+        changed.endpoint = fixture_endpoint(port, "team-b").into();
         ui.set_draft(changed.clone());
         ui.invoke_save_requested(changed);
         Ok(())
@@ -576,10 +678,12 @@ fn run_steps(
         changed.channels().len() == 1 && changed.channels()[0].id == id,
         "destination edit replaced the stable channel identity",
     )?;
+    let replacement_generation = second_bridge.status()?.generation;
     ensure(
-        replacement.view().closed && second_bridge.status()?.phase == Phase::Released,
-        "changed service destination left its previous runtime active",
+        replacement_generation > first_generation,
+        "reconnected owner generation regressed",
     )?;
+    same_idle_owner(&replacement, &second_bridge, replacement_generation)?;
     let origin_b = changed
         .channel(&id)
         .unwrap()
@@ -608,23 +712,20 @@ fn run_steps(
         "destination change modified the original credential",
     )?;
     created.scopes.push(scope_b);
-    on_ui(|shell, _| {
-        ensure(
-            !shell.agent_pane.borrow().readiness.credentials_ready,
-            "new destination displayed the old credential as ready",
-        )
+    wait_for("new destination publishes missing credential", || {
+        on_ui(|shell, _| Ok((!shell.agent_pane.borrow().readiness.credentials_ready).then_some(())))
     })?;
     no_calls()?;
     step(
         steps,
         "changed_base_path_has_distinct_actual_missing_credential",
         json!({"sameChannelId":true,"differentScope":true,
-        "originalCredentialStillPresent":true,"newCredentialMissing":true,"oldRuntimeClosed":true}),
+        "originalCredentialStillPresent":true,"newCredentialMissing":true,"idleRuntimePreserved":true}),
     );
 
     let second_secret =
         Secret::new(crate::embedded::random_capability()?).map_err(|error| error.to_string())?;
-    enter_and_submit_secret(&second_secret)?;
+    enter_and_submit_secret(&second_secret, port, "team-b")?;
     idle()?;
     let second_stored = created
         .store
@@ -657,10 +758,10 @@ fn run_steps(
             == CredentialStatus::Present,
         "native credential delete touched the other base path",
     )?;
-    on_ui(|_, app| {
+    on_ui(move |_, app| {
         let ui = app.global::<AgentSettingsUi>();
         let mut original = ui.get_draft();
-        original.endpoint = "https://model-settings-probe.invalid/team-a/v1".into();
+        original.endpoint = fixture_endpoint(port, "team-a").into();
         ui.set_draft(original.clone());
         ui.invoke_save_requested(original);
         Ok(())

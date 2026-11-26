@@ -84,12 +84,13 @@ on:
   workflow_dispatch:
 
 # Keyed by the calling workflow too, so a call from a release never shares
-# a group with a pull request's run. A pull request's run, or a push's, is
-# superseded by the next push; a release's, or one started by hand, runs
-# to the end.
+# a group with a pull request's run. A pull request's run is superseded by
+# the next push. A push's run is left to finish, so a busy day of pushes to
+# main still ends with a finished phone build: GitHub keeps one waiting run
+# per group and drops the older waiting ones, so at most two run in turn.
 concurrency:
   group: mobile-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -102,6 +103,12 @@ jobs:
     name: Android ${{ matrix.abi }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # The app is android-native/: Kotlin and Jetpack Compose over the engine
+    # (crates/concat-mobile) through UniFFI. Gradle's release APK, signed
+    # with the debug key Gradle makes, then over again with the repository's
+    # key on a release.
+    env:
+      APK: android-native/app/build/outputs/apk/release/app-release.apk
     # arm64 is the APK that ships. x86_64 is the same source built for CI's
     # emulators, which run x86_64 and could not start the arm64 one: the
     # launch check below installs it, and it never leaves the run.
@@ -111,9 +118,11 @@ jobs:
         include:
           - target: aarch64-linux-android
             abi: arm64
+            android_abi: arm64-v8a
             ship: true
           - target: x86_64-linux-android
             abi: x86_64
+            android_abi: x86_64
             ship: false
     steps:
       # The ref release.yml names, which is its tag: without one a run
@@ -142,7 +151,7 @@ jobs:
         uses: ./.github/actions/prepare-agent-runtime
       - uses: taiki-e/cache-cargo-install-action@9ee83daaa7b96a6fab930949ecf1122bba04a389 # v3.0.8
         with:
-          tool: cargo-apk
+          tool: cargo-ndk
 
       # The runner image carries the SDK and an NDK; the script finds the
       # newest NDK under the SDK on its own, and the build scripts of
@@ -178,21 +187,6 @@ jobs:
           workspaces: src
           key: ${{ matrix.target }}
 
-      # A release APK has to be signed, and cargo-apk signs it as it builds,
-      # so the build runs under a key made for the run. That key installs
-      # on a phone as any sideloaded app does, and there is nothing worth
-      # keeping in the environment the build scripts of several hundred
-      # crates run in.
-      - name: A key for the run
-        run: |
-          set -euo pipefail
-          keystore=$RUNNER_TEMP/run.keystore
-          keytool -genkeypair -v -keystore "$keystore" -storepass concat -keypass concat \
-            -alias concat -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Concat, O=Concat" >/dev/null 2>&1
-          echo "CARGO_APK_RELEASE_KEYSTORE=$keystore" >> "$GITHUB_ENV"
-          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=concat" >> "$GITHUB_ENV"
-
       # Linking the engine in one codegen unit comes close to the runner's
       # memory at its peak; with line tables it went over, swap or not, and
       # the runner itself was killed mid-build (f22453d8 to 3a10dc47). The
@@ -211,22 +205,39 @@ jobs:
           free -h
           df -h / "$dir"
 
-      # The build environment first, then the build under it. No line
-      # tables: with them the engine's link starved the runner off mid-build
-      # on both targets, swap or not (f22453d8 to 3a10dc47), and without
-      # them it never has. The library keeps its symbol table, and is kept
-      # as an artifact below, so the frames of a phone's hang or crash can
-      # be named by function from its offsets (scripts/symbolize-android.sh). The x86_64 build alone
-      # carries the `smoke` feature, which the emulators' export run
-      # drives; the one that ships never does.
+      # The engine and its Kotlin bindings (build-rust.sh), then the app. No
+      # line tables in the engine: with them its link starved the runner off
+      # mid-build on both targets, swap or not (f22453d8 to 3a10dc47), and
+      # without them it never has. The library keeps its symbol table, and
+      # is kept as an artifact below, so the frames of a phone's hang or
+      # crash can be named by function from its offsets
+      # (scripts/symbolize-android.sh). The x86_64 build alone is made with
+      # `smoke`, which the emulators' export run drives (Smoke.kt); the one
+      # that ships never is.
+      - name: Java 17
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      # Gradle's downloads (its own distribution, the plugins and every
+      # library) kept between runs. Without them each run asked Maven
+      # Central for all of it again, and on a busy day Maven answered 429
+      # (too many requests) and failed the build before any code of ours
+      # was compiled.
+      - name: Gradle's downloads (cached)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android-native/**/*.gradle.kts', 'android-native/gradle/**', 'android-native/gradle.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Build the APK
-        working-directory: src
-        env:
-          BK_CAT_REQUIRE_AGENT_ASSETS: "1"
         run: |
           set -o pipefail
-          eval "$(scripts/mobile-env.sh ${{ matrix.target }})"
-          cargo apk build --release -p concat-android --target ${{ matrix.target }} ${{ !matrix.ship && '--features smoke' || '' }} 2>&1 | tee build.log
+          {
+            android-native/build-rust.sh release ${{ matrix.target }}
+            cd android-native
+            ./gradlew --no-daemon assembleRelease -Pabis=${{ matrix.android_abi }} ${{ !matrix.ship && '-Psmoke=true' || '' }}
+          } 2>&1 | tee src/build.log
+          ls -l "$APK"
 
       # Exercise the same ownership implementation on the actual Android OS.
       # Only the existing x86_64 emulator branch builds this test executable.
@@ -284,7 +295,7 @@ jobs:
           fi
           sdk=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
           tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          apk=src/target/release/apk/BK-CUT.apk
+          apk=$APK
           "$tools/apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$alias" --key-pass env:KEY_PASSWORD "$apk" < /dev/null
           rm -f "$keystore"
@@ -304,10 +315,11 @@ jobs:
           set -euo pipefail
           eval "$(src/scripts/mobile-env.sh "$TARGET")"
           readelf=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -path '*/bin/llvm-readelf' | head -1)
-          built=src/target/$TARGET/release/libconcat_android.so
-          packed=$(find src/target/release/apk -path '*/lib/*/libconcat_android.so' | head -1)
+          built=src/target/$TARGET/release/libconcat_mobile.so
+          packed=$RUNNER_TEMP/packed-libconcat_mobile.so
+          unzip -p "$APK" 'lib/${{ matrix.android_abi }}/libconcat_mobile.so' > "$packed"
           if "$readelf" -S --wide "$packed" | grep -q '\.debug_'; then
-            echo "::error::the APK's libconcat_android.so carries debug sections; it would ship larger"
+            echo "::error::the APK's libconcat_mobile.so carries debug sections; it would ship larger"
             exit 1
           fi
           if ! "$readelf" -S --wide "$built" | grep -q '\.symtab'; then
@@ -324,7 +336,7 @@ jobs:
             exit 1
           fi
           mkdir symbols
-          cp "$built" "symbols/libconcat_android-$VERSION-$TARGET.so"
+          cp "$built" "symbols/libconcat_mobile-$VERSION-$TARGET.so"
           echo "BuildId $(id_of "$built")"
           ls -l symbols "$packed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -339,7 +351,7 @@ jobs:
       # and the build would not say so.
       - name: Every library is aligned for 16 KB pages
         if: matrix.ship
-        run: python3 scripts/ci/check-16k-pages.py src/target/release/apk/BK-CUT.apk
+        run: python3 scripts/ci/check-16k-pages.py "$APK"
 
       - name: Build log to the summary (failure only)
         if: failure()
@@ -361,7 +373,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir stage
-          cp src/target/release/apk/BK-CUT.apk "stage/BK CUT-$VERSION-android-${{ matrix.abi }}.apk"
+          cp "$APK" "stage/BK CUT-$VERSION-android-${{ matrix.abi }}.apk"
           ls -l stage
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -370,6 +382,18 @@ jobs:
           # named so it never is.
           name: ${{ matrix.ship && 'BK CUT-android-arm64' || 'smoke-apk-android-x86_64' }}
           path: stage/*
+          if-no-files-found: error
+
+      # The engine's library and Kotlin bindings, so the app can be worked
+      # on with Gradle alone on a machine too slow to build the engine for
+      # a phone (android-native/README.md). Not "Concat-*": never published.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.ship
+        with:
+          name: concat-native-android-arm64
+          path: |
+            android-native/app/src/main/jniLibs/arm64-v8a/*.so
+            android-native/app/src/main/java/uniffi/**
           if-no-files-found: error
 
   # The x86_64 APK the job above built from the same source, installed and

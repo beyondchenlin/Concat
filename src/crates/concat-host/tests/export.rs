@@ -51,8 +51,9 @@ use concat_project::model::{
 
 /// The sample rate every source and every export carries.
 const RATE: u32 = 48_000;
-/// The picture every source is: small, so a render is quick, and even on
-/// both sides for the encoder's chroma.
+/// The ordinary test picture: small, so a render is quick, and even on
+/// both sides for the encoder's chroma. Hardware decoder inputs use their
+/// own realistic dimensions below; the output canvas remains small.
 const WIDTH: u32 = 160;
 const HEIGHT: u32 = 90;
 
@@ -84,6 +85,16 @@ fn second_of_colour(rgb: [u8; 3]) -> Option<u32> {
 /// A silent picture of `seconds` at `rate`, each frame the colour of its
 /// source second.
 fn picture(path: &Path, rate: FrameRate, seconds: u32, codec: VideoCodec) {
+    picture_at_size(path, rate, seconds, codec, (WIDTH, HEIGHT));
+}
+
+fn picture_at_size(
+    path: &Path,
+    rate: FrameRate,
+    seconds: u32,
+    codec: VideoCodec,
+    (width, height): (u32, u32),
+) {
     let options = EncodeOptions {
         codec,
         preset: "ultrafast".to_owned(),
@@ -97,10 +108,10 @@ fn picture(path: &Path, rate: FrameRate, seconds: u32, codec: VideoCodec) {
         software_only: false,
     };
     let mut encoder =
-        Encoder::create(path, WIDTH, HEIGHT, rate, &options).expect("the linked FFmpeg encodes");
+        Encoder::create(path, width, height, rate, &options).expect("the linked FFmpeg encodes");
     let fps = rate.fps().as_f64();
     let frames = (f64::from(seconds) * fps).round() as u32;
-    let mut frame = Frame::black(WIDTH, HEIGHT);
+    let mut frame = Frame::black(width, height);
     for index in 0..frames {
         let second = (f64::from(index) / fps).floor() as u32;
         frame.fill(colour_of_second(second));
@@ -228,30 +239,30 @@ struct Sources {
 
 impl Sources {
     fn make(dir: &Path) -> Sources {
-        Sources::make_in(dir, VideoCodec::H264)
+        Sources::make_in(dir, VideoCodec::H264, (WIDTH, HEIGHT))
     }
 
     /// The same set with every picture in `codec`.
-    fn make_in(dir: &Path, codec: VideoCodec) -> Sources {
+    fn make_in(dir: &Path, codec: VideoCodec, size: (u32, u32)) -> Sources {
         let wav = dir.join("clock.wav");
         clock_wav(&wav, 6);
         let aac = dir.join("clock.m4a");
         clock_aac(&wav, &aac, 6);
 
         let peek_picture = dir.join("peek-picture.mp4");
-        picture(&peek_picture, FrameRate::SIXTY, 6, codec);
+        picture_at_size(&peek_picture, FrameRate::SIXTY, 6, codec, size);
         let peek = dir.join("peek.mp4");
         sound::mux(&peek_picture, &aac, &peek).expect("joins the screen recording");
 
         let cam_picture = dir.join("cam-picture.mp4");
-        picture(&cam_picture, FrameRate::THIRTY, 4, codec);
+        picture_at_size(&cam_picture, FrameRate::THIRTY, 4, codec, size);
         let cam_sound = dir.join("cam.m4a");
         clock_aac(&wav, &cam_sound, 4);
         let cam = dir.join("cam.mp4");
         sound::mux(&cam_picture, &cam_sound, &cam).expect("joins the camera clip");
 
         let silent = dir.join("silent.mp4");
-        picture(&silent, FrameRate::FILM, 3, codec);
+        picture_at_size(&silent, FrameRate::FILM, 3, codec, size);
 
         let still_path = dir.join("still.jpg");
         still(&still_path);
@@ -2261,13 +2272,16 @@ fn an_export_decodes_on_the_hardware_when_preferred() {
     let scratch = Scratch::new("hardware");
     // HEVC, not the H.264 the other scenarios use: 8-bit H.264 is the one
     // stream the preference leaves on the CPU, which decodes it faster
-    // (concat_media::hardware::hardware_wins). HEVC on the CPU is Kvazaar
-    // since x265 left the builds, which takes sizes in eights only, so on
-    // a machine with no chip for it this clip's 90 rows have no encoder.
+    // (concat_media::hardware::hardware_wins). Decoder capability is
+    // resolution-dependent as well as codec-dependent: tiny 160x90 HEVC
+    // streams may be valid in software but outside a real chip's supported
+    // decode configurations. Use an ordinary 720p source, aligned for the
+    // software encoder too. Keep the existing 160x90 output assertions.
+    const SOURCE_SIZE: (u32, u32) = (1280, 720);
     let can_encode = Encoder::create(
         scratch.path().join("can-encode.mp4"),
-        WIDTH,
-        HEIGHT,
+        SOURCE_SIZE.0,
+        SOURCE_SIZE.1,
         FrameRate::THIRTY,
         &EncodeOptions {
             codec: VideoCodec::Hevc,
@@ -2276,10 +2290,13 @@ fn an_export_decodes_on_the_hardware_when_preferred() {
         },
     );
     if let Err(error) = can_encode {
-        eprintln!("no HEVC encoder opens at {WIDTH}x{HEIGHT} here ({error}); skipped");
+        if std::env::var_os("CONCAT_REQUIRE_GPU").is_some() {
+            panic!("required HEVC fixture encoder unavailable: {error}");
+        }
+        eprintln!("no HEVC encoder opens at {SOURCE_SIZE:?} here ({error}); skipped");
         return;
     }
-    let sources = Sources::make_in(scratch.path(), VideoCodec::Hevc);
+    let sources = Sources::make_in(scratch.path(), VideoCodec::Hevc, SOURCE_SIZE);
 
     if let Some(device) = HwDevice::platform_default() {
         let probe = DecodeOptions {
@@ -2360,6 +2377,62 @@ fn an_export_decodes_on_the_hardware_when_preferred() {
         exported.expect_tone(5.5);
         exported.expect_quiet(4.5);
     }
+}
+
+/// A small, valid HEVC source can exceed a decoder's minimum dimensions.
+/// Request hardware explicitly and check the real frames against software;
+/// the reader must remain correct even when the hardware declines the stream.
+#[test]
+fn tiny_hevc_uses_safe_decode_fallback_when_needed() {
+    let scratch = Scratch::new("tiny-hevc");
+    let path = scratch.path().join("tiny-hevc.mp4");
+    std::fs::write(&path, include_bytes!("fixtures/hevc-small-160x90.mp4"))
+        .expect("writes the synthetic fixture");
+    let software = DecodeOptions {
+        hardware: concat_media::HwPolicy::Software,
+        ..DecodeOptions::default()
+    };
+    let requested = DecodeOptions {
+        hardware: HwDevice::platform_default()
+            .map(concat_media::HwPolicy::Device)
+            .unwrap_or(concat_media::HwPolicy::Software),
+        ..DecodeOptions::default()
+    };
+    let mut cpu = Decoder::open(&path, &software).expect("opens valid tiny HEVC");
+    let mut device = Decoder::open(&path, &requested).expect("opens requested path");
+    let mut count = 0;
+    while let Some(expected) = cpu.next_frame().expect("software decodes") {
+        let actual = device
+            .next_frame()
+            .expect("requested decode succeeds")
+            .expect("same number of pictures");
+        assert_eq!((actual.width(), actual.height()), (160, 90));
+        assert_eq!((expected.width(), expected.height()), (160, 90));
+        assert_eq!(
+            device.position(),
+            cpu.position(),
+            "same presentation instant"
+        );
+        assert_eq!(actual.pixels().len(), expected.pixels().len());
+        let difference = actual
+            .pixels()
+            .iter()
+            .zip(expected.pixels())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            difference <= 8,
+            "frame {count} differs by {difference} levels"
+        );
+        count += 1;
+    }
+    assert!(device.next_frame().expect("ends cleanly").is_none());
+    assert_eq!(count, 30, "every source picture decoded");
+    eprintln!(
+        "tiny HEVC: {count} frames; actual device {:?}",
+        device.hardware()
+    );
 }
 
 /// A sound layer over two seconds of the clock changes the export's sound
@@ -2639,7 +2712,11 @@ fn consolidation_after_pause_removal_preserves_picture_sound_and_undo() {
     let cancelled = AtomicBool::new(true);
     let cancelled_path = folder.join("cancelled.mp4");
     let request = plan.request(&before, Path::new(studio.session.path()), &cancelled_path);
-    assert!(export::run(&request, &cancelled, |_| {}).is_err());
+    assert_eq!(
+        export::run(&request, &cancelled, |_| {}),
+        Err(concat_core::Halt::Cancelled),
+        "a render told to stop ends as a cancel, not as a failure"
+    );
     assert!(
         !cancelled_path.exists(),
         "a cancelled render is never a completed source"
@@ -2845,3 +2922,6 @@ fn consolidation_keeps_the_global_frame_grid_at_fractional_starts() {
 
 #[path = "export/consolidate.rs"]
 mod consolidate;
+
+#[path = "export/resume.rs"]
+mod resume;

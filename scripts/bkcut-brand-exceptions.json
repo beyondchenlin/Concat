@@ -457,6 +457,24 @@
       "key": "settings.logLevelHint",
       "sha256": "045da59fb357d0eb586b113157cf8c03e752509f7c867b7d82308069b43aefb2",
       "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name."
+    },
+    {
+      "language": "hu",
+      "key": "settings.concatsMirror",
+      "sha256": "32dc75d26206ac75f1bdc15520b3462872f32b25dd34ee1cc943645f7a23e10e",
+      "reason": "Actual upstream model mirror attribution (jub0t/Concat); do not relabel its owner. Exact new locale value from fixed upstream target c0a87a23."
+    },
+    {
+      "language": "hu",
+      "key": "sounds.offline",
+      "sha256": "92f84c955256a87dda6286851e15f5a490c564005891a18448392ae6bad94caf",
+      "reason": "Actual upstream sound catalogue attribution (concatapp/assets); do not relabel its owner. Exact new locale value from fixed upstream target c0a87a23."
+    },
+    {
+      "language": "hu",
+      "key": "settings.logLevelHint",
+      "sha256": "7ccc7109684a5084c6171e29d89538ffd886cc5176adf6fb146bc34f6a0928f8",
+      "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name. Exact new locale value from fixed upstream target c0a87a23."
     }
   ],
   "requiredHistoricalMarkers": [
