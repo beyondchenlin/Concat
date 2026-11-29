@@ -722,11 +722,10 @@ export component ExportDialog inherits Rectangle {
 
                     Rectangle { horizontal-stretch: 1; }
 
-                    // Gone, not disabled, while a job is running: there is
-                    // no safe answer to pressing it, so it should not be
-                    // there to press. It points down, the way the sheet
-                    // leaves.
-                    if !root.running: VerticalLayout {
+                    // On desktop this hides the sheet while the captured
+                    // export keeps running. The Export button reopens its
+                    // progress. A running phone export keeps its sheet.
+                    if !root.running || !root.phone: VerticalLayout {
                         alignment: center;
                         Rectangle {
                             width: 32px;

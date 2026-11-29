@@ -21,7 +21,7 @@
   <Package Name="BK CUT"
            Manufacturer="Concat contributors"
            Version="$(var.Version)"
-           UpgradeCode="6C4D5D8E-9B2A-4F3B-8E1C-5A7D2B9F0C11"
+           UpgradeCode="AEDD80DC-6922-4484-AD43-3A8EF1D322B7"
            Scope="perMachine"
            Language="1033">
     <!-- Remove the prior product inside the installation transaction, before
@@ -34,7 +34,7 @@
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/beyondchenlin/Concat" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="BK-CAT" />
+      <Directory Id="INSTALLFOLDER" Name="BK CUT" />
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="ShortcutFolder" Name="BK CUT" />
