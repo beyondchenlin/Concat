@@ -1,5 +1,6 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -141,15 +142,21 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            // Signed with the debug key here; a release's APK is signed over
-            // again with the repository's key in CI (mobile.yml).
-            signingConfig = signingConfigs.getByName("debug")
+            // Candidate construction is separate from signing and distribution.
+            // Only the explicit production-candidate gate below admits this task.
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = null
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-performance.pro")
+            buildConfigField("boolean", "SMOKE", "false")
+            buildConfigField("boolean", "STARTUP_TRACE", "false")
         }
         // Performance verification only: same isolated identity/data/signature,
         // optimized non-debuggable bytecode, never a formal product release.
         create("performance") {
             initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
@@ -239,9 +246,94 @@ tasks.matching { it.name == "preDebugBuild" || it.name == "preDebugAndroidTestBu
     dependsOn(verifyIsolatedDebugIdentity)
 }
 
-// The intermediate identity must never produce a formal release APK.
+// This admits only an unsigned, immutable production candidate. The independent
+// scripts/bkcut-release-block.py gate still blocks signing and distribution until
+// the reviewed release conditions (including device validation) are satisfied.
+val verifyUnsignedProductionCandidate by tasks.registering {
+    group = "verification"
+    description = "Validate identity, immutable source and native provenance before an unsigned candidate"
+    doLast {
+        check(findProperty("bkcutUnsignedCandidate") == "true") {
+            "Release packaging is blocked; only an explicitly requested unsigned production candidate is admitted"
+        }
+        check(!isolatedIdentity && android.defaultConfig.applicationId == "com.beyondchenlin.bkcut") {
+            "An unsigned production candidate requires the production application identity"
+        }
+        check(!runtimeHostProbe && findProperty("smoke") != "true" && findProperty("startupTrace") != "true") {
+            "Production candidates cannot contain runtime probes, automatic edits or startup tracing"
+        }
+        check(android.buildTypes.getByName("release").signingConfig == null) {
+            "Production candidates must remain unsigned; signing uses the independent release gate"
+        }
+        check(project.properties.keys.none { it.startsWith("android.injected.signing.") }) {
+            "Production candidates reject injected signing properties; signing uses the independent release gate"
+        }
+        check(abis.isNotEmpty() && abis.distinct().size == abis.size &&
+            abis.all { it in setOf("arm64-v8a", "x86_64") }) {
+            "Production candidates require a reviewed 64-bit ABI inventory"
+        }
+        val candidate = findProperty("bkcutCandidateCommit") as String? ?: ""
+        check(candidate.matches(Regex("[0-9a-f]{40}"))) {
+            "bkcutCandidateCommit must name the full immutable source commit"
+        }
+        fun git(vararg arguments: String): String {
+            val command = listOf("git", "-C", rootProject.file("..").absolutePath) + arguments
+            val process = ProcessBuilder(command).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+            check(process.waitFor() == 0) { "Cannot validate the production candidate source" }
+            return output
+        }
+        check(git("rev-parse", "HEAD") == candidate &&
+            git("diff", "--name-only", "HEAD", "--").isEmpty() &&
+            git("ls-files", "--others", "--exclude-standard").isEmpty()) {
+            "The production candidate must be built from the named clean source commit"
+        }
+        val sourceTree = git("rev-parse", "HEAD^{tree}")
+        val receiptPath = findProperty("bkcutNativeReceipt") as String? ?: ""
+        check(receiptPath.isNotBlank()) { "A native build provenance receipt is required" }
+        val receipt = JsonSlurper().parse(rootProject.file(receiptPath), "UTF-8") as? Map<*, *>
+            ?: throw GradleException("Invalid native build provenance receipt")
+        check(receipt["schema"] == 1 && receipt["source_commit"] == candidate &&
+            receipt["source_tree"] == sourceTree && receipt["identity"] == "production") {
+            "Native provenance must bind the same source commit, tree and production identity"
+        }
+        val features = receipt["concat_mobile_features"] as? List<*>
+            ?: throw GradleException("Missing native feature inventory")
+        check(features.isEmpty()) { "Production native builds cannot enable instrumentation features" }
+        fun verifyFiles(section: String, expected: Set<java.io.File>) {
+            check(expected.isNotEmpty()) { "Missing $section for the production candidate" }
+            val recorded = receipt[section] as? Map<*, *>
+                ?: throw GradleException("Missing $section content hashes in native provenance")
+            val observed = expected.associateBy { it.relativeTo(projectDir).invariantSeparatorsPath }
+            check(recorded.keys == observed.keys) { "Native provenance has a different $section inventory" }
+            for ((path, source) in observed) {
+                val hash = MessageDigest.getInstance("SHA-256")
+                source.inputStream().use { input ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        hash.update(buffer, 0, count)
+                    }
+                }
+                val actual = hash.digest().joinToString("") { "%02x".format(it) }
+                check(recorded[path] == actual) { "Native provenance content mismatch: $path" }
+            }
+        }
+        val libraries = abis.flatMap { abi ->
+            val directory = file("src/main/jniLibs/$abi")
+            val found = directory.listFiles()?.filter { it.isFile && it.extension == "so" }.orEmpty()
+            check(found.map { it.name }.containsAll(listOf("libconcat_mobile.so", "libc++_shared.so", "libonnxruntime.so"))) {
+                "Production candidate is missing a required native library for $abi"
+            }
+            found
+        }.toSet()
+        verifyFiles("libraries", libraries)
+        verifyFiles("bindings", fileTree("src/main/java/uniffi") { include("**/*.kt") }.files)
+    }
+}
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    doFirst { throw GradleException("BK CUT sync candidate release packaging is blocked") }
+    dependsOn(verifyUnsignedProductionCandidate)
 }
 
 tasks.matching { it.name == "prePerformanceBuild" }.configureEach {
