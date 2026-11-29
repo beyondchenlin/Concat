@@ -18,6 +18,7 @@ BRAND = re.compile(r"(?i)(?<![A-Za-z0-9])(?:Concat|BK[- ]?CAT)(?![A-Za-z0-9])")
 LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
 IDENTITY = {
     "assets/windows/concat.iss", "assets/windows/concat.wxs",
+    "assets/windows/install-directory-guard.iss",
     "assets/linux/nfpm.yaml",
     "src/crates/concat/build.rs", "src/crates/concat-host/src/dirs.rs",
     "src/crates/concat-host/src/updates.rs", "src/crates/concat-agent/src/credentials.rs",

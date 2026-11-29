@@ -1,0 +1,1245 @@
+{
+  "schema": 1,
+  "purpose": "审计历史；不是活动豁免台账，也不关闭正式身份或发行门禁。",
+  "previousRegistrySource": {
+    "commit": "d3744a7190dd29da2bd1d04824f076b02d7398c2",
+    "tree": "1905f46f3658274ab720871c9d3b5791cd5db68f",
+    "path": "scripts/bkcut-brand-source-review.json",
+    "sha256": "d2d3442342e294faa50e2039f37f38f696f9026883ca153159ca8053547fb6db",
+    "sameRegistryAlsoReviewedAtCommit": "7c9d936eb20747e538cf0290a3bb0c61e0e32d76"
+  },
+  "currentSource": {
+    "commit": "d3744a7190dd29da2bd1d04824f076b02d7398c2",
+    "tree": "1905f46f3658274ab720871c9d3b5791cd5db68f"
+  },
+  "scopeChange": {
+    "addedIdentitySource": "assets/windows/install-directory-guard.iss",
+    "removedScopes": []
+  },
+  "archivedStaleContexts": [
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/lib.rs",
+        "contextSha256": "716f5f0a490039b9f17a8987a73d6bffcd56e65894bf73b6d6f94dfbdee50a9d",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Same-filesystem private temporary export sibling naming and matching cleanup contract.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "1667977cebc76719c9f03777d1be0416e71181b11dac50af9a76a4230f30376c",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/parts.rs",
+        "contextSha256": "6d0c85ac379120c540428b5f3bd3bc0c6aecab8c7bc8db74155dbd16d1c80e1a",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing resumable export private folder, digest salt and manifest format; changing would invalidate resumable jobs.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "c47be2f0e14aa2af745c28c77a5c938396d8c236a00f76b06db4fea3ffee3fad",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "b1a6b0b02d2fba01d86c40084badd55dba62e7ec7f7c4d128498be8dcc944417",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 232,
+            "contextSha256": "b1a6b0b02d2fba01d86c40084badd55dba62e7ec7f7c4d128498be8dcc944417"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/parts.rs",
+        "contextSha256": "cdfdd050442e73dc825d4b1f3e3087f4f207952f9985334f48e04afcbb5f6c67",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing resumable export private folder, digest salt and manifest format; changing would invalidate resumable jobs.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "c47be2f0e14aa2af745c28c77a5c938396d8c236a00f76b06db4fea3ffee3fad",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/parts.rs",
+        "contextSha256": "0989af1523d8448150024ffb9b2ce5543fdef8501aef4a5f0eedd3b16037c5a5",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing resumable export private folder, digest salt and manifest format; changing would invalidate resumable jobs.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "c47be2f0e14aa2af745c28c77a5c938396d8c236a00f76b06db4fea3ffee3fad",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/lib.rs",
+        "contextSha256": "171f756212691708acbe416b5fca043be28f5c7a455dbacce3965061a56fc2a5",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Same-filesystem private temporary export sibling naming and matching cleanup contract.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "1667977cebc76719c9f03777d1be0416e71181b11dac50af9a76a4230f30376c",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "c1b6b281ef62caefe71291f168fb3909334aa3c8326a3383f8e813d3859b992d",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 400,
+            "contextSha256": "c1b6b281ef62caefe71291f168fb3909334aa3c8326a3383f8e813d3859b992d"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/build.rs",
+        "contextSha256": "379dd7ec2eaaba75b63eb12b413c78ef13e956787b7ea089cc707ad5bb792248",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Internal generated asset filename, not display metadata.",
+        "phase": "G3 scoped exact workflow/identity-reference review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "2850779d1ab42b0b1f5fa169069d9af18c3c5018955f0a7722fa1e23464891d1",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-host/src/enhance.rs",
+        "contextSha256": "af71f25abb15c8b88ff2ee8c0dc7e6aac26a7e8c466dbccd3442e8caa182cedd",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Test-only legacy model lookup relative to HOME; local test runner redirects HOME. Actual model inference still requires separate fixture evidence.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "4386c1fd509ed6449935645969796105a4c5b715d2023f658a2d7c3b7f5ed7ec",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/native.rs",
+        "contextSha256": "25ce4a0ee47dd017c365b2148bdf3f78c9e29e3d5857eae4cb416780fb25cd27",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing compile-time acceptance probe feature identifier; not product display.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "ba038d6eced5c28929fc812ad2647caca6b4b8e5ef7dfa025fff9f5105a9c39a",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/embedded/mod.rs",
+        "contextSha256": "a1e5e4aba0fe5b5ac452d4dba095d1e91f0182acee52adddbc4165b375f124cd",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Internal thread or save lane diagnostic name, not displayed product identity.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "bc428eb98e401051e534106d3f10752225997bee5e56d48c71f7d1d775e56af6",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "5fa20bfd37d1fa4bc0d11e47e2d48d3c340157e823c192c7a483037d65afd109",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 266,
+            "contextSha256": "5fa20bfd37d1fa4bc0d11e47e2d48d3c340157e823c192c7a483037d65afd109"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/embedded/mod.rs",
+        "contextSha256": "0ac5060ff2af28c5ac4ee0e48365c78fe6dd058405af28fccbfab48bdaae6411",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "bc428eb98e401051e534106d3f10752225997bee5e56d48c71f7d1d775e56af6",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/embedded/mod.rs",
+        "contextSha256": "bb99ca8cc5aa1b37d187494692fcd2ffcda422c2653b9679a53fe12eaeec2086",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Exact existing storage, manifest, message-channel or protocol identifier; preserve historical projects and guarded runtime.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "bc428eb98e401051e534106d3f10752225997bee5e56d48c71f7d1d775e56af6",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/native.rs",
+        "contextSha256": "12e5dac2110234b1634902d1401cb6074d34346a812a6aece801f6ed7bbc6bf3",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "ba038d6eced5c28929fc812ad2647caca6b4b8e5ef7dfa025fff9f5105a9c39a",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "26b0a3e6a671439bea021a45165aea26e94c682b319490de5b8abd9acb6b5297",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 510,
+            "contextSha256": "26b0a3e6a671439bea021a45165aea26e94c682b319490de5b8abd9acb6b5297"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "f32704bda44f92ae530795b38b4de26742da906cbb0cfebb6b730d9c2720a3cb",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 360,
+            "contextSha256": "f32704bda44f92ae530795b38b4de26742da906cbb0cfebb6b730d9c2720a3cb"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/parts.rs",
+        "contextSha256": "da498d65903d2a159f5f3f91f935f632f62318639084e81c7bb39b370a76a0d7",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Test scratch-directory template for export parts.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "c47be2f0e14aa2af745c28c77a5c938396d8c236a00f76b06db4fea3ffee3fad",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/embedded/resources.rs",
+        "contextSha256": "aa8d1e5104713681c81623dc6e50121108f058a663905a576f6055b1be9f111c",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Exact existing storage, manifest, message-channel or protocol identifier; preserve historical projects and guarded runtime.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "6d987b2913127f30547e2162dbb7e429a9c6eac404f432f988148faeafa9fc31",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/runtime_resources.rs",
+            "line": 82,
+            "contextSha256": "aa8d1e5104713681c81623dc6e50121108f058a663905a576f6055b1be9f111c"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "d6de7d0e81f72808fa2387d3784ab02c23bc92bd6852512acd988efc25ba59ea",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 378,
+            "contextSha256": "d6de7d0e81f72808fa2387d3784ab02c23bc92bd6852512acd988efc25ba59ea"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-host/src/enhance.rs",
+        "contextSha256": "554771fb57d1d7e193f32017e1b0ad3ce6799360cee95fa4076f7f5177ddeda9",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Test-only legacy model lookup relative to HOME; local test runner redirects HOME. Actual model inference still requires separate fixture evidence.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "4386c1fd509ed6449935645969796105a4c5b715d2023f658a2d7c3b7f5ed7ec",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/lib.rs",
+        "contextSha256": "7037a64b7d288750bb7a5fd5193c78d69d564284367d1ccd30b9b2245fd23046",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Same-filesystem private temporary export sibling naming and matching cleanup contract.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "1667977cebc76719c9f03777d1be0416e71181b11dac50af9a76a4230f30376c",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "assets/windows/concat.wxs",
+        "contextSha256": "4b0da3aedd9cf9545fcec356a8ed98a10ba869e98b2f4959e22d1eec49ad2760",
+        "count": 1,
+        "status": "deferred_identity",
+        "reason": "Intermediate installer documentation and MSI install/registry identity; independent MSI identity, old-product coexistence and uninstall verified separately.",
+        "phase": "G3 exact intermediate identity disposition",
+        "requiredGate": "G3I"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "4718d2e096c9adb34f95c7a9ba9481dffee512782bdc5324d6cb6d75823fb54f",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": "原延期门禁完整保留在旧记录中；本次只归档失效源码键，不声称正式身份已验收。"
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "8e903b4435391bc5b405da7cb756540e99831042d10a51c6b7f8392292267b63",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 587,
+            "contextSha256": "8e903b4435391bc5b405da7cb756540e99831042d10a51c6b7f8392292267b63"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-vision/src/compact.rs",
+        "contextSha256": "e7ea710bea26513965a8ec4b065cb964bf975b346ce182dbde758b71d4bb58c5",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Test-only historical model lookup relative to isolated platform data roots; no product path migration or live model claim.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "8f8a53e765257ed7a92d2ee40e81c70d9fa5f9bb4e23d5273ca872fccf37a18a",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/embedded/mod.rs",
+        "contextSha256": "235eb2314796d32f280174c745266b9169ae667335f2791f24b6b9846d5d19a9",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Internal thread or save lane diagnostic name, not displayed product identity.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "bc428eb98e401051e534106d3f10752225997bee5e56d48c71f7d1d775e56af6",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "a91dfddc05e73abda1960f755320df64a1945a38dc61977d441bb7a9b714304d",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 604,
+            "contextSha256": "a91dfddc05e73abda1960f755320df64a1945a38dc61977d441bb7a9b714304d"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-render/src/upscale.rs",
+        "contextSha256": "085b9ee861269263d002e227c429a3c1325bce4146e1c6c8a853d1d11df1d342",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Test-only legacy model lookup; isolated HOME and explicit ignored benchmark. Not evidence of actual model inference.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "5acc4f0ea69cbf36fa54aaa4469fefa5386e57ee25d43498cb842b718b7515e0",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/probe.rs",
+        "contextSha256": "28b83f2e7f5f807265757580fb0c8dc59e6f0542fdd69942b46e3cd5074055e5",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Exact test-only directory suffix required by isolated root validation; never selects installed production data.",
+        "phase": "G3 expanded exact shared-source review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "03ef497d07c16cc2dc9b32da29795ecb3469f0d79d4b0ad6af2e83baf7091bc5",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "android-native/app/src/main/java/app/concat/editor/ui/settings/SettingsScreen.kt",
+        "contextSha256": "dd14dd6c3ac2083905f9ba623da5c58e3c068448ff46d1d3d8234dbe392a4f5e",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Engine version field access; visible label is Engine, not old product name.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "78613f9b2b63cede11550185f91f077eb83f419375f5c145254a2c215b31d025",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "5e38956665905843f0200094516942399b4737ceb704d5ad909636de0ccedbd7",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Rust internal crate or macro identifier; string literals contain no legacy brand.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/embedded/mod.rs",
+        "contextSha256": "d9a4596c5792820eabfd65b7c66856e1d6fafdd8216b34108175ab3fd8f17cba",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "bc428eb98e401051e534106d3f10752225997bee5e56d48c71f7d1d775e56af6",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "ec3bfe9d481e7858373522330abea249e740a0908c6ae128864fe34c62e74037",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 516,
+            "contextSha256": "ec3bfe9d481e7858373522330abea249e740a0908c6ae128864fe34c62e74037"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/lib.rs",
+        "contextSha256": "b05c1e597c68a4981aec919193bb16bde61b0e9dc4729e35096857de0ab90010",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Same-filesystem private temporary export sibling naming and matching cleanup contract.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "1667977cebc76719c9f03777d1be0416e71181b11dac50af9a76a4230f30376c",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "android-native/app/src/main/java/app/concat/editor/ui/EngineFailedScreen.kt",
+        "contextSha256": "4f6dc8b20b50529a256b30728fe0fddbb34a38b554a575403acbf16c7771bbb5",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Exact actual support repository URL; no legacy product display name.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "8a9286343e792127de3dc2da464c70cc75066d4ea96c5ee41809da3dc97b115c",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/embedded/mod.rs",
+        "contextSha256": "c7b8ce6de24e2b15b284dcdfe3d2dd516b29d073da05aab6f0681cd20afa7543",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "bc428eb98e401051e534106d3f10752225997bee5e56d48c71f7d1d775e56af6",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "94a0fffd845b98fd50cff607e6642d321c42b86219515698fe839afa574ecfce",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 287,
+            "contextSha256": "94a0fffd845b98fd50cff607e6642d321c42b86219515698fe839afa574ecfce"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-host/src/dirs.rs",
+        "contextSha256": "cd26b93d0d5db386c902a378d038e63dca5c6bed9ec49d0d7ad4350c866faa35",
+        "count": 1,
+        "status": "deferred_identity",
+        "reason": "Existing legacy data identities; locate() currently requires isolated marker. Review old-source ownership and migrate read-only before replacing formal identity.",
+        "phase": "G3 exact intermediate identity disposition",
+        "requiredGate": "G3I"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "7fd74c19bc308d227dae18202826d3134c05be9a639f940010147759a4bd9754",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": "原延期门禁完整保留在旧记录中；本次只归档失效源码键，不声称正式身份已验收。"
+    },
+    {
+      "previousEntry": {
+        "path": "android-native/app/src/main/java/app/concat/editor/MainActivity.kt",
+        "contextSha256": "78be42cbbaa9b5c857814b7bd9e716a0c8217d707ca0ad4dd8422164c3f1ad0c",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Internal application property access.",
+        "phase": "G3 exact Android internal namespace review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "03a8af4a47734454c96dd18e05387bf5801db2ad0ab37248ae00553b8a18ac1f",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tasks.rs",
+        "contextSha256": "44f6f43453677e232c022f8d8ed995aa5cae2a6169f4ae2edbd28949cfdc9ffc",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Exact existing storage, manifest, message-channel or protocol identifier; preserve historical projects and guarded runtime.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "0725c8696f39753521bfcfdd3bbee0d64d2fa96ffef6e18a06f8cd5aac485b19",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/embedded/mod.rs",
+        "contextSha256": "e32d10a318b433775dfc317888324f6806523d1341dcff7264508605fc676e74",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "bc428eb98e401051e534106d3f10752225997bee5e56d48c71f7d1d775e56af6",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-host/src/enhance.rs",
+        "contextSha256": "595a479f2a603cfa324c41bb0b9512ab0db34f9a99a2e52b461e96e997d30b46",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Test-only legacy model lookup relative to HOME; local test runner redirects HOME. Actual model inference still requires separate fixture evidence.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "4386c1fd509ed6449935645969796105a4c5b715d2023f658a2d7c3b7f5ed7ec",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "assets/windows/concat.iss",
+        "contextSha256": "1e48e48b65b7d566e7baa2878d19cabd6766369d97dbb77c760df7336cd99a8f",
+        "count": 1,
+        "status": "deferred_identity",
+        "reason": "Old default install directory retained only in intermediate source; new install path and verified old own-product upgrade path must be separated in G3I.",
+        "phase": "G3 exact intermediate identity disposition",
+        "requiredGate": "G3I"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "60b8bfa082959346f459f22b0ab024b62c08ec1f203f2321e9b9ae7aea0b6412",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": "原延期门禁完整保留在旧记录中；本次只归档失效源码键，不声称正式身份已验收。"
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/parts.rs",
+        "contextSha256": "fa0d8cc8c3076403de7d98a53e1bcad81a5d79cf97267d59f0f06e1038cda80d",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing resumable export private folder, digest salt and manifest format; changing would invalidate resumable jobs.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "c47be2f0e14aa2af745c28c77a5c938396d8c236a00f76b06db4fea3ffee3fad",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/parts.rs",
+        "contextSha256": "c958f1bff9bde3d8e783fc18dbcfbbf432f60c617fe56f45ccbaf98f384ca13e",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing resumable export private folder, digest salt and manifest format; changing would invalidate resumable jobs.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "c47be2f0e14aa2af745c28c77a5c938396d8c236a00f76b06db4fea3ffee3fad",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/embedded/mod.rs",
+        "contextSha256": "7db0b2a780b24d75d194c84b6d27c807d4df4ef552dc36b6cecd49fbaf81bfff",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "bc428eb98e401051e534106d3f10752225997bee5e56d48c71f7d1d775e56af6",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "38f6df35eccdcd7e7bed8e6198ae0c6cf18cd70ede9189ddfa09e403d547b972",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 296,
+            "contextSha256": "38f6df35eccdcd7e7bed8e6198ae0c6cf18cd70ede9189ddfa09e403d547b972"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "965c4c8e8c48470f7d4c656ac59a8a8d91946411bc144a42aa2bdc0a13b999e2",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 483,
+            "contextSha256": "965c4c8e8c48470f7d4c656ac59a8a8d91946411bc144a42aa2bdc0a13b999e2"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/native.rs",
+        "contextSha256": "1b7f4ccf67e368c1effac781311bb5e40382ce7f574fe25c21c98512d475e30c",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Exact existing storage, manifest, message-channel or protocol identifier; preserve historical projects and guarded runtime.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "ba038d6eced5c28929fc812ad2647caca6b4b8e5ef7dfa025fff9f5105a9c39a",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "android-native/app/src/native/java/app/concat/editor/engine/NativeEngineBridge.kt",
+        "contextSha256": "28bf647c789abffa09bd85de128d172e64f4cead3d0d59c89318b545ff2f1255",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Private relative data/log path within isolated test application, not a shared OS identity. Formal migration remains G4.",
+        "phase": "G3 scoped exact workflow/identity-reference review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "eb5ea3ebfad0b6614110c8c767f1e1cfea8aac4ba393a3dddf4424de54c90338",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "assets/windows/concat.wxs",
+        "contextSha256": "a28e8127dd4b23d5a4284fd3f2d5687b43fcf89fb387f76168607b12134fbcf4",
+        "count": 1,
+        "status": "deferred_identity",
+        "reason": "Intermediate installer documentation and MSI install/registry identity; independent MSI identity, old-product coexistence and uninstall verified separately.",
+        "phase": "G3 exact intermediate identity disposition",
+        "requiredGate": "G3I"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "4718d2e096c9adb34f95c7a9ba9481dffee512782bdc5324d6cb6d75823fb54f",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": "原延期门禁完整保留在旧记录中；本次只归档失效源码键，不声称正式身份已验收。"
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat-export/src/parts.rs",
+        "contextSha256": "916b932162dc6dfea950a32a126aeb87738916dbc711eb168b90ce762b86dca7",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing resumable export private folder, digest salt and manifest format; changing would invalidate resumable jobs.",
+        "phase": "G3 exact technical review batch 03"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "c47be2f0e14aa2af745c28c77a5c938396d8c236a00f76b06db4fea3ffee3fad",
+        "exactContextAtOtherPaths": [],
+        "destination": "当前源码中无相同精确摘要；不指定或推断新的语义去向。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tool_approval.rs",
+        "contextSha256": "46f0bd95e9698bf442e42f72f3e96d1876ea7e8242fb4c42e57d29ae3c38596d",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "disposition": "removed-from-active-registry-stale-exact-context",
+      "reason": "固定最终源码中已无此路径与整行摘要组合；保留原记录用于追溯，不把旧认可转授其他上下文。",
+      "currentDisposition": {
+        "sourcePathExists": true,
+        "sourceFileSha256": "9c30349ba9450ae20b8b8b523ac7aa2e6200c61959dc7945e85ae0361f4ce1bc",
+        "exactContextAtOtherPaths": [
+          {
+            "path": "src/crates/concat-agent/src/tool_approval.rs",
+            "line": 434,
+            "contextSha256": "46f0bd95e9698bf442e42f72f3e96d1876ea7e8242fb4c42e57d29ae3c38596d"
+          }
+        ],
+        "destination": "同摘要新路径列于上述清单；每个新路径在当前活动台账中独立审阅。"
+      },
+      "releaseGateClosedByThisArchive": false,
+      "deferredIdentityNote": null
+    }
+  ],
+  "revisedOccurrenceCounts": [
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent.rs",
+        "contextSha256": "d9f755df251321f41acffe7bf5528c1a1d444b7ac1ba5bd3b041918f93940369",
+        "count": 5,
+        "status": "approved_compat",
+        "reason": "Existing compile-time acceptance probe feature identifier; not product display.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "currentEntry": {
+        "path": "src/crates/concat/src/agent.rs",
+        "contextSha256": "d9f755df251321f41acffe7bf5528c1a1d444b7ac1ba5bd3b041918f93940369",
+        "count": 3,
+        "status": "approved_compat",
+        "reason": "原生验收探针的编译特征名称，正反条件将探针模块与普通程序行为分开；这是构建协议键，不是产品显示品牌。",
+        "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+      },
+      "currentLines": [
+        14,
+        18,
+        49
+      ],
+      "reason": "同文件同摘要仍存在，但共享源码重构后实际次数减少；按固定最终源码重新计数并完整保留旧记录。",
+      "releaseGateClosedByThisRevision": false
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/agent/tasks.rs",
+        "contextSha256": "02bdb23d15204b9bcadd4a43b8f11f14ae2be655a8be4f62e11b0a080deace91",
+        "count": 6,
+        "status": "approved_compat",
+        "reason": "Exact existing storage, manifest, message-channel or protocol identifier; preserve historical projects and guarded runtime.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "currentEntry": {
+        "path": "src/crates/concat/src/agent/tasks.rs",
+        "contextSha256": "02bdb23d15204b9bcadd4a43b8f11f14ae2be655a8be4f62e11b0a080deace91",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "既有代理会话、脚本、模型配置或组件资料的内部持久路径；迁移、备份、恢复和运行时读取必须保持同一结构，不作为产品显示名称，也不允许自动接管旧产品资料。",
+        "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+      },
+      "currentLines": [
+        631
+      ],
+      "reason": "同文件同摘要仍存在，但共享源码重构后实际次数减少；按固定最终源码重新计数并完整保留旧记录。",
+      "releaseGateClosedByThisRevision": false
+    },
+    {
+      "previousEntry": {
+        "path": "src/crates/concat/src/embedded/mod.rs",
+        "contextSha256": "0e0fbc868b3fb2a3fd4c38c5fda43d429ae6019cf281d40d39423b02ae5b1a59",
+        "count": 4,
+        "status": "approved_compat",
+        "reason": "Existing structured audit/log event prefix consumed by diagnostic and acceptance contracts; not UI branding.",
+        "phase": "G3 scoped exact internal/fixture review"
+      },
+      "currentEntry": {
+        "path": "src/crates/concat/src/embedded/mod.rs",
+        "contextSha256": "0e0fbc868b3fb2a3fd4c38c5fda43d429ae6019cf281d40d39423b02ae5b1a59",
+        "count": 1,
+        "status": "approved_compat",
+        "reason": "内部生命周期或审计日志的固定事件前缀及记录标签；它标识诊断记录，不充当窗口标题、安装名称或产品入口文案。",
+        "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+      },
+      "currentLines": [
+        1081
+      ],
+      "reason": "同文件同摘要仍存在，但共享源码重构后实际次数减少；按固定最终源码重新计数并完整保留旧记录。",
+      "releaseGateClosedByThisRevision": false
+    }
+  ],
+  "remainingDeferredIdentityRecordsPreservedExactly": 55,
+  "archivedDeferredRecords": 4,
+  "formalReleaseApproved": false
+}
