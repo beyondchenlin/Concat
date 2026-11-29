@@ -102,6 +102,7 @@ jobs:
     uses: ./.github/workflows/build-app.yml
     with:
       ref: ${{ needs.check.outputs.tag }}
+      require_windows_signing: true
     secrets: inherit
 
   # `sign` is the one thing that puts the repository's Android key into a

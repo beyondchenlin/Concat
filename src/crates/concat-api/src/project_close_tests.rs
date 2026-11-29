@@ -72,13 +72,23 @@ fn unblock(api: &mut Api, path: &str, original: &[u8]) {
     let manifest = Path::new(path).join("concat.json");
     std::fs::remove_dir(&manifest).expect("clears the block");
     let before = tracks_open(api, path);
-    assert!(refused(api.dispatch(Request::ProjectSave {
-        path: path.to_owned(),
-        name: None,
-    })), "never recreate a missing persisted identity");
-    assert!(!manifest.exists(), "refused save must not recreate manifest");
+    assert!(
+        refused(api.dispatch(Request::ProjectSave {
+            path: path.to_owned(),
+            name: None,
+        })),
+        "never recreate a missing persisted identity"
+    );
+    assert!(
+        !manifest.exists(),
+        "refused save must not recreate manifest"
+    );
     assert_eq!(tracks_open(api, path), before, "edit survives the refusal");
-    assert_eq!(api.open.holder(path), Some(Holder::Api), "lock remains held");
+    assert_eq!(
+        api.open.holder(path),
+        Some(Holder::Api),
+        "lock remains held"
+    );
     std::fs::write(&manifest, original).expect("restores original manifest");
     assert_eq!(std::fs::read(&manifest).expect("restored bytes"), original);
 }
@@ -165,10 +175,9 @@ fn a_close_without_saving_drops_the_edit_and_lets_the_folder_go() {
         save: false,
     }));
     assert_eq!(api.open.holder(&path), None);
-    assert!(
-        !Path::new(&path).join(lock::FILE).exists(),
-        "the lock file goes with the session"
-    );
+    assert!(Path::new(&path).join(lock::FILE).is_file());
+    lock::ProjectLock::ensure_unheld(Path::new(&path))
+        .expect("the session released its kernel lock");
     assert_eq!(
         std::fs::read(projects::manifest_path(Path::new(&path))).expect("reads"),
         on_disk,

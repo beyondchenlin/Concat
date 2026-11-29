@@ -638,6 +638,8 @@ impl ExportPane {
         let (num, den) = self.rate(studio);
         let titles = std::sync::Arc::clone(&studio.host.titles);
         let monitor = studio.host.monitor.clone();
+        #[cfg(not(target_os = "ios"))]
+        let source_dirs = studio.host.dirs.clone();
 
         studio.pause();
         self.phase = ExportPhase::Running;
@@ -697,7 +699,8 @@ impl ExportPane {
                         height,
                         num,
                         den,
-                    );
+                    )
+                    .with_dirs(&source_dirs);
                     // The monitor's idle decoders let go first, as below:
                     // the chip has few decoder sessions, and the helper's
                     // own decoders need them.

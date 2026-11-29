@@ -8,6 +8,10 @@ import app.concat.editor.api.ConcatApi
 import app.concat.editor.api.ModelInfo
 import app.concat.editor.api.ModelsInfo
 import app.concat.editor.api.errorMessage
+import app.concat.editor.engine.PhoneVoiceAccess
+import app.concat.editor.engine.PhoneVoiceLifecycle
+import app.concat.editor.settings.MobileLocale
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +31,7 @@ data class ModelsState(
     /** Running downloads, by model id. */
     val downloads: Map<String, ModelDownload> = emptyMap(),
     val error: String? = null,
+    val phoneVoice: PhoneVoiceLifecycle.Phase = PhoneVoiceLifecycle.Phase.NOT_REQUESTED,
 )
 
 /**
@@ -36,11 +41,23 @@ data class ModelsState(
  * captions sheet carries on when it closes and shows in Settings.
  */
 class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope) {
+    private val phoneVoice = api.engine as? PhoneVoiceAccess
+    private val refreshGeneration = AtomicLong()
     private val _state = MutableStateFlow(ModelsState())
     val state: StateFlow<ModelsState> = _state
 
     init {
         scope.launch { api.rawEvents.collect(::handle) }
+        phoneVoice?.let { phone ->
+            scope.launch {
+                phone.phoneVoiceState.collect { phase ->
+                    _state.update { it.copy(phoneVoice = phase) }
+                    // A sheet already on screen must see the newly ready voice.
+                    // This refresh never starts/retries initialization recursively.
+                    if (phase == PhoneVoiceLifecycle.Phase.READY) refreshModels()
+                }
+            }
+        }
     }
 
     private fun handle(event: JSONObject) {
@@ -53,20 +70,30 @@ class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope) 
                 _state.update { it.copy(downloads = it.downloads - id) }
                 refresh()
             }
-            "models.failed" -> _state.update { it.copy(downloads = it.downloads - id, error = event.errorMessage()) }
+            "models.failed" -> _state.update { it.copy(downloads = it.downloads - id, error = event.errorMessage(api.locale)) }
         }
     }
 
     fun refresh() {
+        phoneVoice?.preparePhoneVoice()
+        refreshModels()
+    }
+
+    private fun refreshModels() {
+        val generation = refreshGeneration.incrementAndGet()
         scope.launch {
             try {
                 val info = api.models()
-                _state.update { it.copy(info = info, loaded = true) }
+                _state.update {
+                    if (refreshGeneration.get() == generation) it.copy(info = info, loaded = true, error = null) else it
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.w(TAG, "models.list failed", error)
-                _state.update { it.copy(loaded = true, error = error.message) }
+                _state.update {
+                    if (refreshGeneration.get() == generation) it.copy(loaded = true, error = error.message) else it
+                }
             }
         }
     }
@@ -109,8 +136,9 @@ class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope) 
 }
 
 /** "142 MB". */
-fun sizeLabel(bytes: Long): String = when {
-    bytes <= 0 -> "built in"
+fun sizeLabel(bytes: Long, locale: MobileLocale): String = when {
+    bytes <= 0 -> locale.text("bkcut.mobile.builtIn")
     bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
     else -> "${(bytes / 1_000_000).coerceAtLeast(1)} MB"
 }
+

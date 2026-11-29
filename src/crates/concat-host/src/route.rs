@@ -31,7 +31,7 @@
 #[derive(Clone, Debug)]
 pub(crate) struct Route {
     pub(crate) proxy: ureq::Proxy,
-    /// "127.0.0.1:7890", or "socks5 127.0.0.1:1080".
+    /// A sanitized hostname or IP literal, with no credentials or URL suffix.
     pub(crate) shown: String,
 }
 
@@ -50,8 +50,11 @@ pub(crate) fn for_url(url: &str) -> Option<Route> {
             proxy,
             shown: shown(&chosen),
         }),
-        Err(error) => {
-            log::warn!("network: ignoring the proxy {}: {error}", shown(&chosen));
+        Err(_) => {
+            log::warn!(
+                "network: ignoring the proxy {}: invalid proxy address",
+                shown(&chosen)
+            );
             None
         }
     }
@@ -158,15 +161,12 @@ fn normalise(entry: &str, default: &str) -> Option<String> {
     (!rest.is_empty()).then(|| format!("{scheme}://{rest}"))
 }
 
-/// A proxy URL as a message names it: no password, and the scheme only
-/// when it is not plain HTTP.
+/// A proxy host for diagnostics, without user info, URL suffixes, or ports.
 fn shown(proxy: &str) -> String {
-    let (scheme, rest) = proxy.split_once("://").unwrap_or(("http", proxy));
-    let place = rest.rsplit_once('@').map_or(rest, |(_, place)| place);
-    if scheme == "http" {
-        place.to_owned()
+    if proxy.contains("://") {
+        crate::net::diagnostic_host(proxy)
     } else {
-        format!("{scheme} {place}")
+        crate::net::diagnostic_host(&format!("http://{proxy}"))
     }
 }
 
@@ -292,9 +292,11 @@ fn system(_url: &str, scheme: &str, host: &str) -> Option<String> {
     if settings.on("ProxyAutoConfigEnable") {
         log::debug!(
             "network: this Mac is set to a proxy script ({}), which BK CUT does not run",
-            settings
-                .value("ProxyAutoConfigURLString")
-                .unwrap_or_default()
+            crate::net::diagnostic_host(
+                settings
+                    .value("ProxyAutoConfigURLString")
+                    .unwrap_or_default()
+            )
         );
     }
     settings.pick(scheme, host)
@@ -442,7 +444,8 @@ mod windows {
             match run_script(url, &script) {
                 Some(answer) => return answer.and_then(|list| super::windows_pick(&list, scheme)),
                 None => log::debug!(
-                    "network: the proxy script {script} gave no answer; using the fixed settings"
+                    "network: the proxy script at {} gave no answer; using the fixed settings",
+                    crate::net::diagnostic_host(&script)
                 ),
             }
         }
@@ -663,11 +666,12 @@ mod tests {
 
     #[test]
     fn a_proxy_is_named_without_its_password() {
+        assert_eq!(shown("http://user:secret@proxy.corp:8080"), "proxy.corp");
+        assert_eq!(shown("socks5://127.0.0.1:1080"), "127.0.0.1");
         assert_eq!(
-            shown("http://user:secret@proxy.corp:8080"),
-            "proxy.corp:8080"
+            shown("https://user:secret@proxy.corp:8080/PRIVATE?token=SECRET#PRIVATE"),
+            "proxy.corp"
         );
-        assert_eq!(shown("socks5://127.0.0.1:1080"), "socks5 127.0.0.1:1080");
         assert_eq!(normalise("ftp://x:1", "http"), None);
         assert_eq!(
             normalise("https://p:3128", "http"),

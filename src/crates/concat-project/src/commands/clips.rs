@@ -217,6 +217,15 @@ pub(super) fn apply(
             look,
             cues,
         } => {
+            let mut cues: Vec<CaptionCue> = cues
+                .into_iter()
+                .filter(|cue| !cue.text.trim().is_empty())
+                .collect();
+            // No caption work must leave tracks, identifiers and undo history
+            // untouched. Decide this before creating or restyling a lane.
+            if cues.is_empty() {
+                return Ok(Outcome::default());
+            }
             let timeline = project.active_mut();
             let track_id = match track_id {
                 Some(id) => {
@@ -240,10 +249,6 @@ pub(super) fn apply(
                 .track(&track_id)
                 .and_then(|track| track.captions.clone())
                 .unwrap_or_default();
-            let mut cues: Vec<CaptionCue> = cues
-                .into_iter()
-                .filter(|cue| !cue.text.trim().is_empty())
-                .collect();
             cues.sort_by(|a, b| a.start.total_cmp(&b.start));
             let mut placed = 0;
             for (index, cue) in cues.iter().enumerate() {

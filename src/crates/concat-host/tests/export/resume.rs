@@ -82,7 +82,7 @@ fn an_export_that_stopped_is_taken_up_at_the_part_it_stopped_in() {
     let reference = Exported::read("whole", Path::new(&whole.output), (30, 1));
     assert_eq!(reference.frames.len(), 48, "the counting clip's 48 frames");
 
-    let folder = output.with_file_name(".Resumed.concat-parts");
+    let folder = output.with_file_name(".Resumed.mp4.concat-parts");
     match first_rendered(&in_parts(&request, Some(2))) {
         Err(Halt::Failed(why)) => assert!(why.contains("after 2 parts"), "{why}"),
         other => panic!("the export should have stopped after two parts: {other:?}"),
@@ -147,4 +147,66 @@ fn the_parts_of_another_edit_are_not_taken_up() {
         (0..48).map(Some).collect::<Vec<_>>(),
         "then every frame of the clip once"
     );
+}
+
+#[test]
+fn a_short_success_or_cancel_preserves_unowned_sibling_directories() {
+    let scratch = Scratch::new("resume-short-ownership");
+    let (_studio, request, output) = counted(&scratch, "Short");
+    let folders = [
+        output.with_file_name(".Short.concat-parts"),
+        output.with_file_name(".Short.mp4.concat-parts"),
+    ];
+    for folder in &folders {
+        std::fs::create_dir_all(folder.join("user-subdirectory")).unwrap();
+        std::fs::write(
+            folder.join("user-subdirectory/sentinel"),
+            b"preserve user bytes",
+        )
+        .unwrap();
+    }
+    export::run(&request, &AtomicBool::new(false), |_| {}).expect("the short whole export");
+    assert!(matches!(
+        export::run(&request, &AtomicBool::new(true), |_| {}),
+        Err(Halt::Cancelled)
+    ));
+    for folder in &folders {
+        assert_eq!(
+            std::fs::read(folder.join("user-subdirectory/sentinel")).unwrap(),
+            b"preserve user bytes"
+        );
+    }
+}
+
+#[test]
+fn a_replaced_valid_encoded_part_is_redrawn_without_overwriting_the_replacement() {
+    let scratch = Scratch::new("resume-replaced-valid-part");
+    let (_studio, request, output) = counted(&scratch, "Replaced");
+    assert!(matches!(
+        first_rendered(&in_parts(&request, Some(2))),
+        Err(Halt::Failed(_))
+    ));
+    let folder = output.with_file_name(".Replaced.mp4.concat-parts");
+    let mut parts: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "mp4"))
+        .collect();
+    parts.sort();
+    assert_eq!(parts.len(), 2);
+    let replacement = std::fs::read(&parts[1]).unwrap();
+    std::fs::write(&parts[0], &replacement).unwrap();
+    let first =
+        first_rendered(&in_parts(&request, None)).expect("the changed part is rendered again");
+    assert_eq!(
+        first, 0,
+        "the foreign first segment is not treated as completed work"
+    );
+    assert_eq!(
+        std::fs::read(&parts[0]).unwrap(),
+        replacement,
+        "the replaced name is preserved"
+    );
+    let file = Exported::read("replacement-corrected", &output, (30, 1));
+    assert_eq!(numbers(&file), (0..48).map(Some).collect::<Vec<_>>());
 }

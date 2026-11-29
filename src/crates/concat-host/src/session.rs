@@ -27,6 +27,39 @@ fn next_session_id() -> Result<u64, String> {
         .map_err(|_| "native session identity exhausted".to_owned())
 }
 
+/// Proof of an actual native document write. The private fields prevent a
+/// caller from fabricating success from a returned JSON reply or a UI label.
+pub struct WrittenProjectSave {
+    path: String,
+    project_id: String,
+    session: u64,
+    revision: u64,
+    document: serde_json::Value,
+}
+
+impl WrittenProjectSave {
+    /// Canonical path of the actual saved native project.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+    /// Persistent identity of that project's manifest.
+    pub fn project_id(&self) -> &str {
+        &self.project_id
+    }
+    /// The exact native editor session that wrote the document.
+    pub fn session(&self) -> u64 {
+        self.session
+    }
+    /// The captured revision actually written, not the current UI revision.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    /// Snapshot passed to the original ordered, durable save procedure.
+    pub fn document(&self) -> &serde_json::Value {
+        &self.document
+    }
+}
+
 /// One open project: its folder, its settings and its undo history.
 pub struct Session {
     /// Identity of this open, never reused within a native process.
@@ -50,6 +83,92 @@ pub struct Session {
     /// How much of the document this build could not read, held unchanged
     /// for every save to write back: what the window tells the person.
     unread: UnreadSummary,
+}
+
+/// A prepared selection, placed by the existing native editor before the
+/// project directory exists. The actual editor owns the initial undo record.
+pub struct PreparedInitialProject {
+    settings: DocumentSettings,
+    editor: Editor,
+    identity: String,
+    session_id: u64,
+    document: serde_json::Value,
+}
+
+impl PreparedInitialProject {
+    /// Probe results are staged through the same importer as desktop drafts.
+    /// Empty and failed transactions never reach disk.
+    pub fn prepare(
+        name: &str,
+        video: VideoSettings,
+        match_media: bool,
+        items: Vec<concat_project::commands::NewMedia>,
+    ) -> Result<Self, String> {
+        if !video.is_sane() || name.trim().is_empty() || items.is_empty() {
+            return Err("No valid initial media".into());
+        }
+        let (settings, project) = projects::drafts::initial_model(name, video, match_media);
+        let mut editor = Editor::from_project(project);
+        let outcome = editor
+            .import_media(items, true, &HashSet::new())
+            .map_err(|error| error.to_string())?;
+        if !outcome.applied || editor.project().active().clips.is_empty() {
+            return Err("No initial media could be placed".into());
+        }
+        let identity = crate::project_identity::new()?;
+        let session_id = next_session_id()?;
+        let mut document = editor.to_document(&settings);
+        document[crate::project_identity::FIELD] = identity.clone().into();
+        document[projects::drafts::DRAFT_FIELD]["retained"] = true.into();
+        Ok(Self {
+            settings,
+            editor,
+            identity,
+            session_id,
+            document,
+        })
+    }
+
+    /// Publish only a completely prepared document.
+    pub fn publish(&self, location: &str) -> Result<projects::ProjectInfo, String> {
+        projects::drafts::publish_document(
+            location,
+            &self.settings.name,
+            self.editor.project().active().video,
+            &self.document,
+        )
+    }
+
+    /// Adopt the exact published project while the native owner holds its
+    /// lock. No import replay: the original undo history is retained.
+    pub fn open(self, info: &projects::ProjectInfo) -> Result<Session, String> {
+        let expected =
+            serde_json::to_vec_pretty(&self.document).map_err(|error| error.to_string())?;
+        let (document, source) = projects::read_for_session(&info.path)?;
+        if document.is_none() || source.stored_bytes() != Some(expected.as_slice()) {
+            return Err("Initial project changed before opening".into());
+        }
+        if let Some(bytes) = source.stored_bytes()
+            && let Err(error) = projects::keep_opened_copy(&info.path, bytes)
+        {
+            log::warn!("project: keeping initial opened copy failed: {error}");
+        }
+        let unread = self.editor.project().unread_summary();
+        let save_authority = projects::SaveAuthority::opened(self.identity.clone(), source, true);
+        Ok(Session {
+            session_id: self.session_id,
+            project_identity: self.identity,
+            save_authority,
+            revision: 1,
+            path: info.path.clone(),
+            settings: self.settings,
+            draft_retained: true,
+            editor: self.editor,
+            upgraded: Vec::new(),
+            retired: Default::default(),
+            unread,
+        })
+    }
 }
 
 /// What every mutating call returns: the authoritative state plus history
@@ -507,14 +626,33 @@ impl Session {
 
     /// Writes the session's document to its project folder.
     pub fn save(&mut self, name: Option<&str>) -> Result<(), String> {
+        self.save_with_receipt(name).map(|_| ())
+    }
+
+    /// The original save path, retaining a receipt only for Written.
+    /// A superseded save remains a successful ordinary save, but must never
+    /// acknowledge that older revision to the embedded agent.
+    pub fn save_with_receipt(
+        &mut self,
+        name: Option<&str>,
+    ) -> Result<Option<WrittenProjectSave>, String> {
         let (path, document) = self.prepare_save(name)?;
-        projects::save_ordered_with_authority(
+        let result = projects::save_ordered_with_authority(
             &path,
             &document,
             projects::ticket(),
             &self.save_authority,
-        )
-        .map(|_| ())
+        )?;
+        Ok(match result {
+            projects::Saved::Written => Some(WrittenProjectSave {
+                path,
+                project_id: self.project_identity.clone(),
+                session: self.session_id,
+                revision: self.revision,
+                document,
+            }),
+            projects::Saved::Superseded => None,
+        })
     }
 
     /// Explicit keep/save or independently persisted writing/conversation work.

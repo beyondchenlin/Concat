@@ -116,15 +116,7 @@ impl PendingRegistry {
     }
 }
 
-/// Identity read from the native window for recovery, without opening a file
-/// or constructing another editable project.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CurrentProject {
-    pub project_id: String,
-    pub path: String,
-    pub session_id: u64,
-    pub revision: u64,
-}
+pub(crate) use concat_agent::editor_link::CurrentProject;
 
 /// The background protocol adapter to the one project open in the native UI.
 pub struct Live {

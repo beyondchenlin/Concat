@@ -377,28 +377,7 @@ pub fn tf(key: &str, args: &[&dyn Display]) -> String {
 /// literal braces, other placeholder spellings or user-controlled text; none
 /// of their contents may be interpreted by a later interpolation pass.
 fn fill(text: &str, args: &[&dyn Display]) -> String {
-    let values: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
-    let mut out = String::with_capacity(text.len());
-    let mut remaining = text;
-    while let Some(open) = remaining.find('{') {
-        out.push_str(&remaining[..open]);
-        let suffix = &remaining[open + 1..];
-        let digits = suffix.bytes().take_while(u8::is_ascii_digit).count();
-        let canonical = digits > 0 && (digits == 1 || !suffix.starts_with('0'));
-        let value = (canonical && suffix.as_bytes().get(digits) == Some(&b'}'))
-            .then(|| suffix[..digits].parse::<usize>().ok())
-            .flatten()
-            .and_then(|index| values.get(index));
-        if let Some(value) = value {
-            out.push_str(value);
-            remaining = &suffix[digits + 1..];
-        } else {
-            out.push('{');
-            remaining = suffix;
-        }
-    }
-    out.push_str(remaining);
-    out
+    concat_agent::localized::format_message(text, args)
 }
 
 /// A locale file's name for its language and its strings. `None` for a

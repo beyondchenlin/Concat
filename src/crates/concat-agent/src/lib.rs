@@ -33,24 +33,53 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
+mod atomic_publish;
 /// Non-secret native model channels, versioned independently of projects and sessions.
 pub mod configuration;
 /// Native project bindings for original Pi conversation identities, without messages or scheduling.
 pub mod conversations;
 /// Product-scoped platform secure credentials, never persisted in model metadata.
 pub mod credentials;
+/// Native-only adapter to an already-open editor window session.
+#[cfg(feature = "native-editor")]
+pub mod editor_link;
+/// The same journaled embedded editing boundary on desktop and phone.
+#[cfg(feature = "native-editor")]
+pub mod editor_protocol;
+/// Single-pass localization without interpreting user text as placeholders.
+pub mod localized;
+/// Shared native configuration mutations and secure credential transactions.
+pub mod model_settings;
 /// Bounded native model transport; credentials never enter the embedded page.
 pub mod network;
 /// Durable native edit intent, receipt, disk-save and notification states.
 pub mod operations;
+/// Explicit offline Windows profile migration; activation is a separate restart action.
+#[cfg(windows)]
+pub mod profile_migration;
+#[cfg(all(
+    feature = "profile-transfer",
+    any(windows, target_os = "android", target_os = "linux")
+))]
+pub mod profile_transfer;
+/// Native runtime platform lifecycle and callback contract.
+pub mod runtime_host;
+/// Capability-bound, platform-neutral runtime asset validation.
+pub mod runtime_resources;
 /// Persistent project-location admission for independent script versions.
 pub mod script_locations;
+/// Native manuscript workspace and immutable generation request admission.
+#[cfg(feature = "native-editor")]
+pub mod script_workspace;
 /// Independent project script versions and explicit cutting-plan input bindings.
 pub mod scripts;
 /// Original Pi session storage through a generation-fenced native SQLite port.
 pub mod sqlite;
+mod sqlite_path;
 /// Immutable native authorization metadata for original Pi submissions.
 pub mod task_snapshots;
+/// Native-only per-operation tool approval and single-use ticket state.
+pub mod tool_approval;
 /// Shared per-frame and queue byte limits for native runtime transports.
 pub mod transport;
 
@@ -302,6 +331,11 @@ struct Core {
     stop_requested: AtomicBool,
     published_phase: AtomicU8,
     published_operations: AtomicUsize,
+    #[cfg(all(
+        feature = "profile-transfer",
+        any(windows, target_os = "android", target_os = "linux")
+    ))]
+    _transfer_runtime: crate::profile_transfer::RuntimeLease,
 }
 
 impl Core {
@@ -415,6 +449,12 @@ impl SessionOwner {
     /// but is never removed, truncated, renamed, or overwritten. A partial or
     /// malformed journal refuses acquisition and requires explicit repair.
     pub fn acquire(storage_root: impl AsRef<Path>) -> Result<Self, Error> {
+        #[cfg(all(
+            feature = "profile-transfer",
+            any(windows, target_os = "android", target_os = "linux")
+        ))]
+        let transfer_runtime =
+            crate::profile_transfer::RuntimeLease::acquire().map_err(|_| Error::Busy)?;
         let storage_root = fs::canonicalize(storage_root)
             .map_err(|error| io_error("canonicalize session storage", error))?;
         if !storage_root.is_dir() {
@@ -493,6 +533,11 @@ impl SessionOwner {
                 stop_requested: AtomicBool::new(false),
                 published_phase: AtomicU8::new(Phase::RecoveryRequired as u8),
                 published_operations: AtomicUsize::new(0),
+                #[cfg(all(
+                    feature = "profile-transfer",
+                    any(windows, target_os = "android", target_os = "linux")
+                ))]
+                _transfer_runtime: transfer_runtime,
             }),
         })
     }

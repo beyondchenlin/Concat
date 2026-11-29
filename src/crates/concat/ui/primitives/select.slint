@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 
+import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { FocusRing } from "focus-ring.slint";
@@ -203,8 +204,9 @@ export component Select inherits Rectangle {
         // leading edge and the chevron at the trailing one, the way the words
         // it stands in for would have sat.
         if root.marked: HorizontalLayout {
+            layout-order: I18n.rtl ? -(1) : 0;
             horizontal-stretch: 1;
-            alignment: start;
+            alignment: I18n.rtl ? end : start;
 
             VerticalLayout {
                 alignment: center;
@@ -217,6 +219,7 @@ export component Select inherits Rectangle {
         }
 
         if !root.marked && root.pictured: VerticalLayout {
+            layout-order: I18n.rtl ? -(2) : 0;
             alignment: center;
             Avatar {
                 data: root.avatars[root.current];
@@ -225,6 +228,8 @@ export component Select inherits Rectangle {
         }
 
         if !root.marked: Text {
+            horizontal-alignment: I18n.rtl ? right : left;
+            layout-order: I18n.rtl ? -(3) : 0;
             horizontal-stretch: 1;
             text: root.label;
             color: root.current >= 0 ? (root.flat ? Theme.fg-muted : Theme.fg) : Theme.fg-dim;
@@ -234,6 +239,7 @@ export component Select inherits Rectangle {
         }
 
         VerticalLayout {
+            layout-order: I18n.rtl ? -(4) : 0;
             alignment: center;
             Icon { glyph: Glyph.chevron-down; size: 12px; tint: Theme.fg-muted; }
         }
@@ -253,11 +259,13 @@ export component Select inherits Rectangle {
         visible: false;
 
         for option in root.options: Text {
+            horizontal-alignment: I18n.rtl ? right : left;
             text: option;
             font-size: Theme.fs;
         }
         // The current option alone, for a `snug` trigger.
         shown := Text {
+            horizontal-alignment: I18n.rtl ? right : left;
             text: root.label;
             font-size: Theme.fs;
         }
@@ -291,10 +299,13 @@ export component Select inherits Rectangle {
         for option[index] in root.options: HorizontalLayout {
             spacing: root.detail-gap;
             Text {
+                horizontal-alignment: I18n.rtl ? right : left;
                 text: option;
                 font-size: Theme.fs;
             }
             if index < root.details.length && root.details[index] != "": Text {
+                horizontal-alignment: I18n.rtl ? right : left;
+                layout-order: I18n.rtl ? -(1) : 0;
                 text: root.details[index];
                 font-family: Theme.font-technical;
                 font-size: Theme.fs-sm;
@@ -340,7 +351,7 @@ export component Select inherits Rectangle {
         // Right edge on the trigger's right edge: a list wider than an
         // icon-sized trigger at a row's end grows back into the row, not
         // off the pane.
-        x: root.width - root.list-w;
+        x: I18n.rtl ? 0px : root.width - root.list-w;
         y: root.popup-above ? -root.list-h - 6px : root.height + 4px;
         width: root.list-w;
         height: root.list-h;
@@ -432,6 +443,7 @@ export component Select inherits Rectangle {
                         }
 
                         if index < root.avatars.length: VerticalLayout {
+                            layout-order: I18n.rtl ? -(1) : 0;
                             alignment: center;
                             Avatar {
                                 data: root.avatars[index];
@@ -441,6 +453,8 @@ export component Select inherits Rectangle {
                         }
 
                         if !root.stacked-details: Text {
+                            horizontal-alignment: I18n.rtl ? right : left;
+                            layout-order: I18n.rtl ? -(2) : 0;
                             horizontal-stretch: 1;
                             text: option;
                             color: root.off(index) ? Theme.fg-dim
@@ -452,10 +466,13 @@ export component Select inherits Rectangle {
 
                         // Makes the row's 6px gap up to detail-gap only for side-by-side details.
                         if !root.stacked-details && index < root.details.length && root.details[index] != "": Rectangle {
+                            layout-order: I18n.rtl ? -(3) : 0;
                             width: root.detail-gap - 12px;
                         }
 
                         if !root.stacked-details && index < root.details.length: Text {
+                            horizontal-alignment: I18n.rtl ? right : left;
+                            layout-order: I18n.rtl ? -(4) : 0;
                             text: root.details[index];
                             color: index == root.active && !root.off(index) ? Theme.on-accent : Theme.fg-dim;
                             font-family: Theme.font-technical;
@@ -464,10 +481,12 @@ export component Select inherits Rectangle {
                         }
 
                         if root.stacked-details: VerticalLayout {
+                            layout-order: I18n.rtl ? -(5) : 0;
                             horizontal-stretch: 1;
                             spacing: 2px;
                             alignment: center;
                             Text {
+                                horizontal-alignment: I18n.rtl ? right : left;
                                 text: option;
                                 color: root.off(index) ? Theme.fg-dim : Theme.fg;
                                 font-size: Theme.fs;
@@ -475,6 +494,7 @@ export component Select inherits Rectangle {
                                 overflow: elide;
                             }
                             if index < root.details.length: Text {
+                                horizontal-alignment: I18n.rtl ? right : left;
                                 text: root.details[index];
                                 color: root.off(index) ? Theme.fg-dim : Theme.fg-muted;
                                 font-size: Theme.fs-sm;
@@ -483,6 +503,7 @@ export component Select inherits Rectangle {
                         }
 
                         if index == root.current: VerticalLayout {
+                            layout-order: I18n.rtl ? -(6) : 0;
                             alignment: center;
                             Icon {
                                 glyph: Glyph.check;
@@ -510,7 +531,7 @@ export component Select inherits Rectangle {
             }
 
             ThinScrollbar {
-                x: parent.width - self.width - 1px;
+                x: I18n.rtl ? 1px : parent.width - self.width - 1px;
                 y: 1px;
                 height: parent.height - 2px;
                 viewport: root.list-h;

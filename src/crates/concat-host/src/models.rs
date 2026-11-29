@@ -480,15 +480,8 @@ fn fetch_sources(
 
 /// A source's hostname for diagnostic receipts, with credentials and any
 /// URL parameters omitted even when a custom source was supplied.
-fn source_host(url: &str) -> &str {
-    url.split_once("://")
-        .map_or("", |(_, rest)| rest)
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or_default()
-        .rsplit('@')
-        .next()
-        .unwrap_or_default()
+fn source_host(url: &str) -> String {
+    crate::net::diagnostic_host(url)
 }
 
 /// Installs the person's own copy of `file` as if it had been downloaded:
@@ -674,7 +667,7 @@ fn attempt(
         }
         Err(failure) => {
             return Err(Stopped::Missed(Missed {
-                message: format!("{url} did not answer: {failure}"),
+                message: format!("{} did not answer: {failure}", source_host(url)),
                 cause: Some(failure.cause),
                 proxy: failure.proxy,
             }));
@@ -710,7 +703,11 @@ fn attempt(
             return Err(Stopped::Cancelled);
         }
         let read = reader.read(&mut buffer).map_err(|error| Missed {
-            message: format!("{url} stopped partway: {error}"),
+            message: format!(
+                "{} stopped partway: {}",
+                source_host(url),
+                crate::net::classify_io(&error).describe()
+            ),
             cause: Some(crate::net::classify_io(&error)),
             proxy: None,
         })?;
@@ -730,7 +727,7 @@ fn attempt(
         .map_err(|error| local(format!("could not write {}: {error}", partial.display())))?;
     if received == 0 {
         return Err(Stopped::Missed(Missed {
-            message: format!("{url} came back empty"),
+            message: format!("{} came back empty", source_host(url)),
             cause: Some(Cause::Other),
             proxy: None,
         }));
@@ -970,6 +967,59 @@ mod tests {
     }
 
     #[test]
+    fn failed_model_downloads_hide_custom_url_secrets_for_status_empty_and_truncated_bodies() {
+        use std::io::{Read, Write};
+        for response in [
+            "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nshort",
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("local port");
+            let address = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = [0u8; 4096];
+                assert!(stream.read(&mut request).unwrap() > 0);
+                stream.write_all(response.as_bytes()).unwrap();
+            });
+            let url = format!(
+                "http://USERINFO_TOKEN:PASS_TOKEN@{address}/PATH_TOKEN?key=QUERY_TOKEN#FRAGMENT_TOKEN"
+            );
+            let folder = tempfile::tempdir().unwrap();
+            let cancel = AtomicBool::new(false);
+            let failed = download(
+                &url,
+                &folder.path().join("model.part"),
+                0,
+                &cancel,
+                &mut |_, _| {},
+            )
+            .expect_err("request must fail");
+            let message = failed.failure().expect("a failure, not a cancellation");
+            assert!(
+                message.contains("127.0.0.1"),
+                "the diagnostic keeps the host"
+            );
+            for secret in [
+                "USERINFO_TOKEN",
+                "PASS_TOKEN",
+                "PATH_TOKEN",
+                "QUERY_TOKEN",
+                "FRAGMENT_TOKEN",
+            ] {
+                assert!(
+                    !message.contains(secret),
+                    "a synthetic secret reached the model error"
+                );
+            }
+            server.join().expect("local server completed");
+        }
+    }
+
+    #[test]
     fn source_receipts_do_not_disclose_custom_url_credentials() {
         assert_eq!(
             source_host("https://user:secret@example.com/file?token=secret#more"),
@@ -1095,10 +1145,10 @@ mod tests {
             download(&url, &partial, 0, &cancel, &mut |_, _| {}).expect_err("nothing answers");
         assert!(!failed.is_cancelled(), "{failed}");
         assert!(
-            failed
-                .failure()
-                .is_some_and(|message| message.contains("cancelled")),
-            "the failure names the address, word and all: {failed}"
+            failed.failure().is_some_and(
+                |message| message.contains("127.0.0.1") && !message.contains("cancelled")
+            ),
+            "the failure retains its host and type while hiding its URL path: {failed}"
         );
         // The same dead address once the person has asked to stop: what it
         // gives up with is the stop that was asked for.

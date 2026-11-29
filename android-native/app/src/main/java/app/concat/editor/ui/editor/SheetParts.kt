@@ -32,6 +32,8 @@ import app.concat.editor.api.ModelInfo
 import app.concat.editor.models.ModelDownload
 import app.concat.editor.models.sizeLabel
 import app.concat.editor.ui.Palette
+import app.concat.editor.settings.modelBlurbText
+import app.concat.editor.settings.modelLabelText
 
 @Composable
 fun SheetTitle(text: String) = Text(text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
@@ -59,9 +61,10 @@ fun <T> ChoiceChips(options: List<T>, selected: T, label: (T) -> String, onSelec
  */
 @Composable
 fun ModelFacts(model: ModelInfo) {
-    model.blurb.ifBlank { null }?.let { Text(it, color = Palette.muted, fontSize = 11.sp) }
-    Text(sizeLabel(model.sizeBytes).replaceFirstChar { it.uppercase() }, color = Palette.muted, fontSize = 11.sp)
-    if (model.englishOnly) Text("English only", color = Palette.muted, fontSize = 11.sp)
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
+    locale.modelBlurbText(model.id, model.blurb).ifBlank { null }?.let { Text(it, color = Palette.muted, fontSize = 11.sp) }
+    Text(sizeLabel(model.sizeBytes, locale), color = Palette.muted, fontSize = 11.sp)
+    if (model.englishOnly) Text(locale.text("bkcut.mobile.englishOnly"), color = Palette.muted, fontSize = 11.sp)
 }
 
 @Composable
@@ -73,7 +76,7 @@ fun ModelPicker(
     onDownload: (ModelInfo) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (models.isEmpty()) SectionLabel("No models on offer.")
+        if (models.isEmpty()) SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.noModelsAvailable"))
         for (model in models) {
             val picked = model.id == selected
             val downloading = downloads[model.id]
@@ -86,17 +89,17 @@ fun ModelPicker(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(model.label, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(app.concat.editor.settings.LocalMobileLocale.current.modelLabelText(model.id, model.label), color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         ModelFacts(model)
                     }
                     Spacer(Modifier.width(8.dp))
                     when {
                         downloading != null -> Text(
-                            if (downloading.unpacking) "Unpacking" else "${(downloading.fraction * 100).toInt()}%",
+                            if (downloading.unpacking) app.concat.editor.settings.LocalMobileLocale.current.text("settings.unpacking") else "${(downloading.fraction * 100).toInt()}%",
                             color = Palette.accent,
                             fontSize = 12.sp,
                         )
-                        !model.downloaded -> OutlinedButton(onClick = { onDownload(model) }) { Text("Download") }
+                        !model.downloaded -> OutlinedButton(onClick = { onDownload(model) }) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("settings.download")) }
                         picked -> app.concat.editor.ui.components.ConcatIcon(app.concat.editor.ui.icons.ConcatIcons.Check, tint = Palette.accent, size = 20.dp)
                     }
                 }
@@ -111,13 +114,13 @@ fun ModelPicker(
 
 /** A job's progress: what it is doing and how far. */
 @Composable
-fun JobProgress(stage: String, fraction: Float) {
+fun JobProgress(stageText: String, fraction: Float) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (fraction > 0f) {
             LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
         } else {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        SectionLabel(if (fraction > 0f) "${stage.replaceFirstChar { it.uppercase() }} ${(fraction * 100).toInt()}%" else stage.replaceFirstChar { it.uppercase() })
+        SectionLabel(if (fraction > 0f) "$stageText ${(fraction * 100).toInt()}%" else stageText)
     }
 }

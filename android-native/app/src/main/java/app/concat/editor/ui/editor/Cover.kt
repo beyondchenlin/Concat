@@ -45,7 +45,7 @@ fun CoverPanel(
     onReset: () -> Unit,
     onClose: () -> Unit,
 ) {
-    ToolPanel("Cover", onClose = onClose, onConfirm = onClose) {
+    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.cover"), onClose = onClose, onConfirm = onClose) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(72.dp).clip(RoundedCornerShape(Radii.sm)).background(ConcatColors.raised),
@@ -53,16 +53,16 @@ fun CoverPanel(
             ) {
                 val image = remember(cover) { cover?.asImageBitmap() }
                 if (image != null) {
-                    Image(image, contentDescription = "The cover", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Image(image, contentDescription = app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.cover"), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
             }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                PanelLabel(if (named) "Shown on the project's card." else "A frame early in the edit, until you choose one.")
+                PanelLabel(if (named) app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.coverCardHelp") else app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.coverDefaultHelp"))
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    AccentButton("This frame", onFrame, icon = ConcatIcons.Frame)
-                    GhostButton("From photos", onPicture, icon = ConcatIcons.Image)
+                    AccentButton(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.coverThisFrame"), onFrame, icon = ConcatIcons.Frame)
+                    GhostButton(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.coverFromPhotos"), onPicture, icon = ConcatIcons.Image)
                 }
-                if (named) GhostButton("Use the edit's", onReset, icon = ConcatIcons.Reset)
+                if (named) GhostButton(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.coverUseEdit"), onReset, icon = ConcatIcons.Reset)
             }
         }
     }

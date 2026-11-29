@@ -59,6 +59,8 @@ concat-render.workspace = true
 serde = { version = "1", features = ["derive"] }
 schemars = { workspace = true, optional = true }
 serde_json.workspace = true
+# Durable native preference replacement and new manifest publication.
+tempfile = "3"
 
 # Engine-owned audio playback: cpal talks to the output device, memmap2 keeps
 # decoded PCM disk-backed instead of resident.
@@ -93,9 +95,6 @@ windows-sys = { version = "0.61", features = [
   # route.rs: the per-user proxy settings, and the proxy script they name.
   "Win32_Networking_WinHttp",
 ] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [lints]
 workspace = true

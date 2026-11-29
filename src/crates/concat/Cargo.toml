@@ -139,7 +139,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 
 [dependencies]
 concat-ui = { path = "../concat-ui" }
-concat-agent = { path = "../concat-agent" }
+concat-agent = { path = "../concat-agent", features = ["native-editor"] }
 # Component capabilities and locked browser resource integrity.
 getrandom = "0.3"
 sha2 = "0.10"

@@ -61,6 +61,10 @@ on:
         description: The ref to build, when it is not the one this runs on
         type: string
         default: ""
+      require_windows_signing:
+        description: Require a valid product signature on Windows release files
+        type: boolean
+        default: false
     secrets:
       APPLE_CERTIFICATE_P12:
         description: Base64 of a Developer ID Application .p12
@@ -1015,12 +1019,16 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          REQUIRE_WINDOWS_SIGNING: ${{ inputs.require_windows_signing }}
           CERT_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
           CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
           $ErrorActionPreference = "Stop"
           if (-not $env:CERT_PFX) {
-            Write-Host "No signing certificate: the build is unsigned."
+            if ($env:REQUIRE_WINDOWS_SIGNING -eq "true") {
+              throw "WINDOWS_CERTIFICATE_PFX is required for a Windows release; refusing unsigned files."
+            }
+            Write-Host "No signing certificate: this development build is unsigned."
             exit 0
           }
           $pfx = "$env:RUNNER_TEMP\cert.pfx"
@@ -1046,8 +1054,20 @@ jobs:
             & $signtool.FullName sign /sha1 $cert.Thumbprint /s My /fd SHA256 `
               /tr http://timestamp.digicert.com /td SHA256 /d "BK CUT" $file.FullName
             if ($LASTEXITCODE -ne 0) { throw "signtool failed on $($file.Name)" }
+            $signed = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($signed.Status -ne "Valid" -or $null -eq $signed.SignerCertificate -or
+                $signed.SignerCertificate.Thumbprint -ne $cert.Thumbprint) {
+              throw "Signature verification failed on $($file.Name)."
+            }
           }
-          Write-Host "Signed $(@($unsigned).Count) files."
+          if ($env:REQUIRE_WINDOWS_SIGNING -eq "true") {
+            $productSignature = Get-AuthenticodeSignature -LiteralPath (Join-Path $dir "concat.exe")
+            if ($productSignature.Status -ne "Valid" -or $null -eq $productSignature.SignerCertificate -or
+                $productSignature.SignerCertificate.Thumbprint -ne $cert.Thumbprint) {
+              throw "The Windows release executable does not have the configured product signature."
+            }
+          }
+          Write-Host "Signed and verified $(@($unsigned).Count) files."
 
       # The staged folder, launched before any installer is made of it:
       # every DLL it imports is in it or is Windows' own; `--version` and
@@ -1109,14 +1129,25 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          REQUIRE_WINDOWS_SIGNING: ${{ inputs.require_windows_signing }}
         run: |
           $ErrorActionPreference = "Stop"
           $name = "BK CUT-$env:VERSION-windows-${{ matrix.arch }}"
           function Sign($file) {
-            if (-not $env:SIGNING_THUMBPRINT) { return }
+            if (-not $env:SIGNING_THUMBPRINT) {
+              if ($env:REQUIRE_WINDOWS_SIGNING -eq "true") {
+                throw "The Windows release installer has no verified signing identity."
+              }
+              return
+            }
             & $env:SIGNTOOL sign /sha1 $env:SIGNING_THUMBPRINT /s My /fd SHA256 `
               /tr http://timestamp.digicert.com /td SHA256 /d "BK CUT" $file
             if ($LASTEXITCODE -ne 0) { throw "signtool failed on $file" }
+            $signed = Get-AuthenticodeSignature -LiteralPath $file
+            if ($signed.Status -ne "Valid" -or $null -eq $signed.SignerCertificate -or
+                $signed.SignerCertificate.Thumbprint -ne $env:SIGNING_THUMBPRINT) {
+              throw "Signature verification failed on $file."
+            }
           }
           # The installer, from that folder: Inno Setup, which the x64
           # image carries and the ARM image is given. See

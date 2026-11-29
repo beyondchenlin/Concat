@@ -30,8 +30,44 @@ mod render;
 pub use api::{ApiEvents, EditorApi};
 pub use preview::Preview;
 
+// The job logic is portable for real file regression tests. Only Android
+// exports the product bridge; no generic request gains an import route.
+#[cfg(any(target_os = "android", test))]
+mod project_imports;
+#[cfg(target_os = "android")]
+pub use project_imports::{
+    MobileImportBinding, MobileImportCancellation, MobileImportError, MobileImportInspection,
+    MobileImportJob, MobileImportOutcome, MobileImportRecovery, MobileImportReference,
+    MobileImportRequest, MobileProjectImports,
+};
+
+#[cfg(target_os = "android")]
+#[allow(dead_code)] // Native session core is not exported until mailbox/owner integration passes.
+mod agent;
+#[cfg(target_os = "android")]
+mod credentials;
+#[cfg(target_os = "android")]
+#[allow(dead_code)] // Native UI controller is integrated after the real mailbox probe.
+mod embedded;
+#[cfg(target_os = "android")]
+mod mobile_assistant;
+#[cfg(target_os = "android")]
+mod profile_credentials;
+#[cfg(target_os = "android")]
+mod profile_transfer;
+#[cfg(target_os = "android")]
+pub use mobile_assistant::MobileAssistant;
+#[cfg(target_os = "android")]
+mod model_settings;
+#[cfg(target_os = "android")]
+pub use model_settings::MobileModelSettings;
 #[cfg(target_os = "android")]
 mod jni;
+/// Native Android runtime platform, with no model or project authority.
+#[cfg(target_os = "android")]
+pub mod runtime_host;
+#[cfg(all(target_os = "android", feature = "runtime-host-probe"))]
+mod runtime_host_probe;
 
 uniffi::setup_scaffolding!();
 
@@ -51,6 +87,15 @@ impl From<String> for MobileError {
     fn from(reason: String) -> Self {
         MobileError::Failed { reason }
     }
+}
+
+/// One source selected by the native picker. The name is metadata, not a path.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct InitialMediaSource {
+    /// The app-owned copied file to probe and keep as the media source.
+    pub path: String,
+    /// The original provider display name, including its extension.
+    pub display_name: String,
 }
 
 /// One clip on the timeline, as the strip draws it.

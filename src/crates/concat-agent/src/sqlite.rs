@@ -34,6 +34,29 @@ pub const DATABASE_FILE_NAME: &str = "pi-session.sqlite3";
 /// Schema version in Pi 1.5.2 at the reviewed, pinned source commit.
 pub const PI_SCHEMA_VERSION: u32 = 2;
 
+/// Read the staged migration snapshot without creating an owner or granting work.
+#[cfg(any(windows, feature = "profile-transfer"))]
+pub(crate) fn inspect_migration_snapshot(root: &Path) -> Result<StorageInspection, SqliteError> {
+    let inspection = inspect_owned_storage(root)?;
+    if inspection.compatible {
+        let connection = crate::sqlite_path::open(
+            storage_path(root)?,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        for table in ["entries", "tasks", "submissions"] {
+            let mut statement =
+                connection.prepare(&format!("SELECT id,conversation_id,record FROM {table}"))?;
+            let mut rows = statement.query([])?;
+            while let Some(row) = rows.next()? {
+                checked_original_record(row)?;
+            }
+        }
+    }
+    Ok(inspection)
+}
+
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 const MAX_SQL_BYTES: usize = 1024 * 1024;
 const MAX_VALUE_BYTES: usize = 16 * 1024 * 1024;
@@ -679,7 +702,7 @@ fn open_connection(
     if options.allow_initialize_empty_store {
         flags |= OpenFlags::SQLITE_OPEN_CREATE;
     }
-    let mut connection = Connection::open_with_flags(path, flags)?;
+    let mut connection = crate::sqlite_path::open(path, flags)?;
     configure(&connection)?;
     // Existing metadata is untrusted too. Install both the authorizer and
     // execution bound before even the version probe can prepare a statement.
@@ -1032,7 +1055,7 @@ fn inspect_owned_storage(root: &Path) -> Result<StorageInspection, SqliteError> 
             counts: None,
         });
     }
-    let mut connection = Connection::open_with_flags(
+    let mut connection = crate::sqlite_path::open(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
@@ -1097,7 +1120,7 @@ pub fn inspect_interrupted_work(
         if !path.exists() {
             return Ok(InterruptedWork::default());
         }
-        let mut connection = Connection::open_with_flags(
+        let mut connection = crate::sqlite_path::open(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX
@@ -1172,7 +1195,7 @@ pub fn inspect_submission_invocations(
         if !path.exists() {
             return Ok(Vec::new());
         }
-        let mut connection = Connection::open_with_flags(
+        let mut connection = crate::sqlite_path::open(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX

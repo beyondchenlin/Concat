@@ -1071,7 +1071,11 @@ mod tests {
         assert!(!path.exists());
         let error =
             download_package(&package, &path, &AtomicBool::new(false), &mut |_, _| {}).unwrap_err();
-        assert!(error.failure().is_some_and(|message| message.contains("invalid BK CUT file name")));
+        assert!(
+            error
+                .failure()
+                .is_some_and(|message| message.contains("invalid BK CUT file name"))
+        );
         assert!(!path.exists());
     }
 

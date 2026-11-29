@@ -4,8 +4,23 @@
 package app.concat.editor.ui.projects
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.BitmapFactory
-import android.text.format.DateUtils
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.LinearProgressIndicator
+import app.concat.editor.engine.InitialProjectAccess
+import app.concat.editor.engine.InitialProjectMedia
+import app.concat.editor.settings.LocalMobileLocale
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+import app.concat.editor.settings.openedTimeText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -58,6 +73,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -95,7 +111,11 @@ data class ProjectsUi(
     val loading: Boolean = true,
     val message: String? = null,
     val fake: Boolean = false,
+    val importingMedia: Boolean = false,
+    val prepared: InitialImportResult? = null,
 )
+
+data class InitialImportResult(val path: String, val skipped: Int)
 
 /** The aspect choices for a new project, as frame sizes. */
 enum class Aspect(val label: String, val width: Int, val height: Int) {
@@ -153,6 +173,101 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         return ProjectCard(info, image, duration)
     }
 
+    /** Copy only user-selected content into the app's media store, preserving
+     * picker order. The native transaction probes before creating a project. */
+    fun createFromMedia(uris: List<Uri>, title: String) {
+        if (uris.isEmpty() || _ui.value.importingMedia || _ui.value.prepared != null) return
+        val locale = app.mobileLocales.state.value
+        val access = app.api.engine as? InitialProjectAccess
+        if (access == null || uris.size > 50) {
+            _ui.update { it.copy(message = locale.text("mobile.importLimit")) }
+            return
+        }
+        _ui.update { it.copy(importingMedia = true, message = null) }
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val copied = mutableListOf<InitialProjectMedia>()
+                    var copyFailures = 0
+                    var nativeStarted = false
+                    try {
+                        for (uri in uris) {
+                            coroutineContext.ensureActive()
+                            var target: File? = null
+                            try {
+                                val originalDisplay = app.contentResolver.query(
+                                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null,
+                                )?.use { if (it.moveToFirst()) it.getString(0) else null }
+                                val display = originalDisplay ?: locale.text("common.media")
+                                val safe = (originalDisplay ?: "media").replace(Regex("[^A-Za-z0-9_.-]"), "_").takeLast(120)
+                                val file = File.createTempFile("picked-", "-" + safe, app.mediaDir)
+                                target = file
+                                val input = app.contentResolver.openInputStream(uri) ?: error("Media unavailable")
+                                input.use { stream ->
+                                    file.outputStream().use { output ->
+                                        val buffer = ByteArray(1 shl 20)
+                                        while (true) {
+                                            coroutineContext.ensureActive()
+                                            val n = stream.read(buffer)
+                                            if (n < 0) break
+                                            output.write(buffer, 0, n)
+                                        }
+                                        output.fd.sync()
+                                    }
+                                }
+                                if (file.length() == 0L) error("Empty media")
+                                copied.add(InitialProjectMedia(file.absolutePath, display))
+                            } catch (cancel: CancellationException) {
+                                target?.delete()
+                                throw cancel
+                            } catch (_: Exception) {
+                                target?.delete()
+                                copyFailures++
+                            }
+                        }
+                        if (copied.isEmpty()) return@withContext null
+                        val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.ROOT).format(Date())
+                        val name = title + " " + stamp + "-" + UUID.randomUUID().toString().take(8)
+                        coroutineContext.ensureActive()
+                        nativeStarted = true
+                        val reply = JSONObject(access.createFromMedia(
+                            app.projectsDir.absolutePath, name, copied,
+                        ))
+                        val rejected = reply.getJSONArray("rejected")
+                        val indices = (0 until rejected.length()).map { rejected.getInt(it) }.toSet()
+                        check(indices.size == rejected.length() && indices.all { it in copied.indices })
+                        val path = if (reply.isNull("path")) null else reply.getString("path")
+                        if (path == null) check(indices.size == copied.size)
+                        indices.forEach { File(copied[it].path).delete() }
+                        if (path == null) null else InitialImportResult(path, copyFailures + indices.size)
+                    } finally {
+                        // An ambiguous native result may have published a
+                        // complete project. Never delete its copied media.
+                        if (!nativeStarted) copied.forEach { File(it.path).delete() }
+                    }
+                }
+                if (result == null) {
+                    _ui.update { it.copy(message = locale.text("mobile.importNoMedia")) }
+                } else {
+                    _ui.update { it.copy(prepared = result) }
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                _ui.update { it.copy(message = locale.text("mobile.importFailed")) }
+                reload()
+            } finally {
+                _ui.update { it.copy(importingMedia = false) }
+            }
+        }
+    }
+
+    fun takePrepared(result: InitialImportResult): String? {
+        if (_ui.value.prepared != result) return null
+        _ui.update { it.copy(prepared = null) }
+        return result.path
+    }
+
     fun create(name: String, aspect: Aspect, onOpen: (String) -> Unit) {
         viewModelScope.launch {
             try {
@@ -178,19 +293,14 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** The folder copied beside itself, then renamed as a project of its own. */
+    /** The native transaction publishes a complete, independently identified copy. */
     fun duplicate(project: ProjectInfo) {
         viewModelScope.launch {
             try {
-                val source = File(project.path)
-                val name = uniqueName("${project.name} copy")
-                val target = File(source.parentFile, name.replace(Regex("[^A-Za-z0-9 _.-]"), "_"))
-                withContext(Dispatchers.IO) { source.copyRecursively(target, overwrite = false) }
-                app.api.open(target.absolutePath)
-                app.api.rename(target.absolutePath, name)
-                app.api.close(target.absolutePath, save = false)
+                val name = uniqueName(app.mobileLocales.state.value.text("bkcut.mobile.projectCopyName", project.name))
+                app.api.duplicateProject(project.path, name)
             } catch (error: Exception) {
-                _ui.update { it.copy(message = error.message ?: "The copy did not work.") }
+                _ui.update { it.copy(message = error.message ?: app.mobileLocales.state.value.text("bkcut.mobile.projectCopyFailed")) }
             }
             reload()
         }
@@ -234,12 +344,123 @@ fun ProjectsScreen(
     model: ProjectsViewModel = viewModel(),
 ) {
     val ui by model.ui.collectAsStateWithLifecycle()
+    val locale = LocalMobileLocale.current
+    val importer = LocalContext.current.concat.legacyImports
+    val importState by importer.ui.collectAsStateWithLifecycle()
+    val pendingImports by importer.pending.collectAsStateWithLifecycle()
+    val importPicker by importer.picker.collectAsStateWithLifecycle()
+    // Save only opaque request associations, never source URIs or grants.
+    // These are restored before the launchers register their result callbacks.
+    var oldProjectTreeToken by rememberSaveable { mutableStateOf<String?>(null) }
+    var oldProjectFileToken by rememberSaveable { mutableStateOf<String?>(null) }
+    // These launchers stay registered in the same composition slots across
+    // rotation and across all importer phases.
+    val oldProjectFolder = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val token = oldProjectTreeToken
+        oldProjectTreeToken = null
+        importer.treeSelected(token, it.resultCode, it.data)
+    }
+    val oldProjectFile = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val token = oldProjectFileToken
+        oldProjectFileToken = null
+        importer.fileSelected(token, it.resultCode, it.data)
+    }
+    LaunchedEffect(importPicker, oldProjectTreeToken, oldProjectFileToken) {
+        val request = importPicker
+        if (request != null && oldProjectTreeToken == null && oldProjectFileToken == null &&
+            importer.takePickerRequest(request)) {
+            try {
+                if (request.reference == null) {
+                    oldProjectTreeToken = request.token
+                    oldProjectFolder.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    })
+                } else {
+                    oldProjectFileToken = request.token
+                    oldProjectFile.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    })
+                }
+            } catch (_: Exception) {
+                if (oldProjectTreeToken == request.token) oldProjectTreeToken = null
+                if (oldProjectFileToken == request.token) oldProjectFileToken = null
+                importer.pickerUnavailable(request.token)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { importer.discoverPending() }
+    val album = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+        model.createFromMedia(uris, locale.text("common.untitledProject"))
+    }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        model.createFromMedia(uris, locale.text("common.untitledProject"))
+    }
+    val prepared = ui.prepared
+    LaunchedEffect(prepared, ui.importingMedia) {
+        if (!ui.importingMedia && prepared != null && prepared.skipped == 0) {
+            model.takePrepared(prepared)?.let { onOpen(it, null) }
+        }
+    }
+    if (ui.importingMedia) {
+        BackHandler { }
+        Column(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding().padding(24.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(locale.text("import.title"), color = ConcatColors.fg, style = ConcatType.title)
+            Spacer(Modifier.height(16.dp))
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        return
+    }
+    if (prepared != null) {
+        BackHandler { }
+        Column(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding().padding(24.dp),
+            verticalArrangement = Arrangement.Center) {
+            Text(locale.text(if (prepared.skipped > 0) "mobile.importPartial" else "import.title",
+                prepared.skipped.toString()), color = ConcatColors.fg)
+            TextButton(onClick = { model.takePrepared(prepared)?.let { onOpen(it, null) } }) {
+                Text(locale.text("start.openProject"))
+            }
+        }
+        return
+    }
+    val activeImport = importState
+    if (activeImport != null) {
+        LegacyProjectImportScreen(
+            state = activeImport,
+            onBack = { importer.back(); model.reload() },
+            onCancel = importer::cancel,
+            onImport = importer::publish,
+            onChooseDependency = importer::requestFilePicker,
+            onCheckRecovery = importer::checkRecovery,
+            onCheckCurrent = importer::checkCurrent,
+            onChooseProjectAgain = importer::requestProjectPicker,
+            onOpen = { importer.takeCompletedPath()?.let { model.reload(); onOpen(it, null) } },
+        )
+        return
+    }
+    var templatesVisible by rememberSaveable { mutableStateOf(false) }
+    var templateEntry by rememberSaveable { mutableStateOf("") }
+    var templateSource by rememberSaveable { mutableStateOf<String?>(null) }
+    var templateSourceName by rememberSaveable { mutableStateOf("") }
+    if (templatesVisible) {
+        TemplatesScreen(
+            entryToken = templateEntry, sourcePath = templateSource, sourceName = templateSourceName,
+            onBack = { templatesVisible = false; model.reload() },
+            onOpen = { path -> templatesVisible = false; onOpen(path, null) },
+        )
+        return
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var creating by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<ProjectInfo?>(null) }
     var deleting by remember { mutableStateOf<ProjectInfo?>(null) }
     LaunchedEffect(Unit) { model.reload() }
+    app.concat.editor.startup.ReportHomeReady(
+        ready = !ui.loading && ui.message == null && !ui.importingMedia && ui.prepared == null,
+    )
     val shown = ui.projects.filter { query.isBlank() || it.info.name.contains(query.trim(), ignoreCase = true) }
 
     LazyVerticalGrid(
@@ -253,29 +474,53 @@ fun ProjectsScreen(
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("BK CUT", style = ConcatType.display, color = ConcatColors.fg, modifier = Modifier.weight(1f))
-                    IconAction(ConcatIcons.Settings, "Settings", onSettings)
+                    IconAction(ConcatIcons.Settings, app.concat.editor.settings.LocalMobileLocale.current.text("common.settings"), onSettings)
                 }
                 if (ui.fake) {
-                    Text("In-memory engine: built without the native library", style = ConcatType.caption, color = ConcatColors.fgDim)
+                    Text(locale.text("bkcut.mobile.fakeEngineWarning"), style = ConcatType.caption, color = ConcatColors.fgDim)
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { NewProjectCard { creating = "" } }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            NewProjectCard { album.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            TextButton(onClick = { files.launch(arrayOf("image/*", "video/*", "audio/*")) }) {
+                Text(locale.text("start.newFromFiles"))
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.fillMaxWidth()) {
+                TextButton(onClick = importer::requestProjectPicker) {
+                    Text(locale.text("bkcut.mobile.importOldProject"))
+                }
+                if (pendingImports.isNotEmpty()) {
+                    TextButton(onClick = importer::showPending) {
+                        Text(locale.text("bkcut.mobile.importOldProjectRecover"))
+                    }
+                }
+            }
+        }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                QuickAction(ConcatIcons.Rows, "Auto captions", Modifier.weight(1f)) { creating = "captions" }
-                QuickAction(ConcatIcons.Waveform, "Text to speech", Modifier.weight(1f)) { creating = "speech" }
-                QuickAction(ConcatIcons.Slot, "Templates", Modifier.weight(1f), note = "Soon", enabled = false) {}
+                QuickAction(ConcatIcons.Rows, locale.text("mediaPane.autoCaptions"), Modifier.weight(1f)) { creating = "captions" }
+                QuickAction(ConcatIcons.Waveform, locale.text("speech.textToSpeech"), Modifier.weight(1f)) { creating = "speech" }
+                QuickAction(ConcatIcons.Slot, locale.text("mediaPane.templates"), Modifier.weight(1f)) {
+                    templateSource = null
+                    templateSourceName = ""
+                    templateEntry = UUID.randomUUID().toString()
+                    templatesVisible = true
+                }
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.padding(top = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                Text("Projects", style = ConcatType.title, color = ConcatColors.fg)
+                Text(locale.text("bkcut.mobile.projects"), style = ConcatType.title, color = ConcatColors.fg)
                 if (ui.projects.isNotEmpty()) {
                     Text("  ${ui.projects.size}", style = ConcatType.label, color = ConcatColors.fgDim)
                 }
                 Spacer(Modifier.weight(1f))
-                IconAction(if (searching) ConcatIcons.Close else ConcatIcons.Search, if (searching) "Stop searching" else "Search", {
+                IconAction(if (searching) ConcatIcons.Close else ConcatIcons.Search, if (searching) locale.text("bkcut.mobile.stopSearching") else locale.text("start.searchProjects"), {
                     searching = !searching
                     if (!searching) query = ""
                 }, size = 20.dp)
@@ -287,7 +532,7 @@ fun ProjectsScreen(
         if (!ui.loading && shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    if (ui.projects.isEmpty()) "No projects yet. Start one above." else "Nothing matches \"$query\".",
+                    if (ui.projects.isEmpty()) locale.text("bkcut.mobile.noProjectsYet") else locale.text("start.noMatches", query),
                     style = ConcatType.body,
                     color = ConcatColors.fgMuted,
                     modifier = Modifier.padding(vertical = Spacing.xl),
@@ -300,6 +545,12 @@ fun ProjectsScreen(
                 onOpen = { onOpen(card.info.path, null) },
                 onRename = { renaming = card.info },
                 onDuplicate = { model.duplicate(card.info) },
+                onSaveTemplate = {
+                    templateSource = card.info.path
+                    templateSourceName = card.info.name
+                    templateEntry = UUID.randomUUID().toString()
+                    templatesVisible = true
+                },
                 onDelete = { deleting = card.info },
             )
         }
@@ -315,7 +566,7 @@ fun ProjectsScreen(
         )
     }
     renaming?.let { project ->
-        NameDialog("Rename project", project.name, "Rename", onDismiss = { renaming = null }) {
+        NameDialog(locale.text("bkcut.mobile.renameProject"), project.name, locale.text("bkcut.mobile.rename"), onDismiss = { renaming = null }) {
             model.rename(project, it)
             renaming = null
         }
@@ -324,22 +575,22 @@ fun ProjectsScreen(
         AlertDialog(
             onDismissRequest = { deleting = null },
             containerColor = ConcatColors.launchRaised,
-            title = { Text("Delete \"${project.name}\"?", style = ConcatType.title) },
-            text = { Text("The project and its folder go for good. Media picked from the phone stays on the phone.", style = ConcatType.body, color = ConcatColors.fgMuted) },
+            title = { Text(locale.text("bkcut.mobile.deleteNamedProject", project.name), style = ConcatType.title) },
+            text = { Text(locale.text("bkcut.mobile.deleteProjectHelp"), style = ConcatType.body, color = ConcatColors.fgMuted) },
             confirmButton = {
                 TextButton(onClick = {
                     model.delete(project)
                     deleting = null
-                }) { Text("Delete", color = ConcatColors.danger) }
+                }) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.delete"), color = ConcatColors.danger) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.cancel")) } },
         )
     }
     ui.message?.let { message ->
         AlertDialog(
             onDismissRequest = model::dismissMessage,
             containerColor = ConcatColors.launchRaised,
-            confirmButton = { TextButton(onClick = model::dismissMessage) { Text("OK") } },
+            confirmButton = { TextButton(onClick = model::dismissMessage) { Text(locale.text("bkcut.mobile.ok")) } },
             text = { Text(message) },
         )
     }
@@ -351,7 +602,7 @@ private fun NewProjectCard(onClick: () -> Unit) {
         Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(Radii.xl))
             .background(Brush.linearGradient(listOf(Color(0xFF2A3A10), ConcatColors.launchRaised, ConcatColors.launchPanel)))
             .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.xl))
-            .clickable(onClickLabel = "New project", onClick = onClick),
+            .clickable(onClickLabel = app.concat.editor.settings.LocalMobileLocale.current.text("start.newProject"), onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(horizontal = Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
@@ -360,9 +611,9 @@ private fun NewProjectCard(onClick: () -> Unit) {
             }
             Spacer(Modifier.width(Spacing.lg))
             Column {
-                Text("New project", style = ConcatType.title.copy(fontSize = ConcatType.title.fontSize * 1.15f), color = ConcatColors.fg)
+                Text(app.concat.editor.settings.LocalMobileLocale.current.text("start.newProject"), style = ConcatType.title.copy(fontSize = ConcatType.title.fontSize * 1.15f), color = ConcatColors.fg)
                 Spacer(Modifier.height(2.dp))
-                Text("Video, photos and sound, cut on the phone", style = ConcatType.label, color = ConcatColors.fgMuted)
+                Text(app.concat.editor.settings.LocalMobileLocale.current.text("start.filesNote"), style = ConcatType.label, color = ConcatColors.fgMuted)
             }
         }
     }
@@ -405,7 +656,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
                 ConcatIcon(ConcatIcons.Search, tint = ConcatColors.fgDim, size = 18.dp)
                 Spacer(Modifier.width(Spacing.sm))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("Search projects", style = ConcatType.body, color = ConcatColors.fgDim)
+                    if (query.isEmpty()) Text(app.concat.editor.settings.LocalMobileLocale.current.text("start.searchProjects"), style = ConcatType.body, color = ConcatColors.fgDim)
                     field()
                 }
             }
@@ -415,7 +666,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveTemplate: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val project = card.info
@@ -426,7 +677,7 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 menu = true
             },
-            onLongClickLabel = "More",
+            onLongClickLabel = app.concat.editor.settings.LocalMobileLocale.current.text("phone.more"),
         ),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.92f).clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.launchPanel)) {
@@ -456,17 +707,21 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                     .clip(RoundedCornerShape(Radii.xs)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 5.dp, vertical = 2.dp),
             )
             Box(Modifier.align(Alignment.TopEnd)) {
-                IconAction(ConcatIcons.More, "More", { menu = true }, tint = Color.White, size = 18.dp, box = 36.dp)
+                IconAction(ConcatIcons.More, app.concat.editor.settings.LocalMobileLocale.current.text("phone.more"), { menu = true }, tint = Color.White, size = 18.dp, box = 36.dp)
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ConcatColors.launchRaised) {
-                    DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 18.dp) }, onClick = {
+                    DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.rename")) }, leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 18.dp) }, onClick = {
                         menu = false
                         onRename()
                     })
-                    DropdownMenuItem(text = { Text("Duplicate") }, leadingIcon = { ConcatIcon(ConcatIcons.Copy, size = 18.dp) }, onClick = {
+                    DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("phone.duplicate")) }, leadingIcon = { ConcatIcon(ConcatIcons.Copy, size = 18.dp) }, onClick = {
                         menu = false
                         onDuplicate()
                     })
-                    DropdownMenuItem(text = { Text("Delete", color = ConcatColors.danger) }, leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) }, onClick = {
+                    DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("studio.saveAsTemplate")) }, leadingIcon = { ConcatIcon(ConcatIcons.Slot, size = 18.dp) }, onClick = {
+                        menu = false
+                        onSaveTemplate()
+                    })
+                    DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.delete"), color = ConcatColors.danger) }, leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) }, onClick = {
                         menu = false
                         onDelete()
                     })
@@ -476,29 +731,23 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
         Spacer(Modifier.height(6.dp))
         Text(project.name, style = ConcatType.label.copy(fontSize = ConcatType.body.fontSize), color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp))
-        Text(openedLabel(project.openedAt), style = ConcatType.caption, color = ConcatColors.fgDim, modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp))
+        Text(app.concat.editor.settings.LocalMobileLocale.current.openedTimeText(project.openedAt), style = ConcatType.caption, color = ConcatColors.fgDim, modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp))
     }
-}
-
-/** When it was last opened: recents give milliseconds (the in-memory engine) or seconds (the engine). */
-private fun openedLabel(openedAt: Long): String {
-    if (openedAt <= 0) return ""
-    val ms = if (openedAt < 100_000_000_000L) openedAt * 1000 else openedAt
-    return DateUtils.getRelativeTimeSpanString(ms, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 }
 
 @Composable
 private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Aspect) -> Unit) {
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
     // A name of its own by default: a second "Untitled" would be refused as a folder that exists.
-    var name by remember { mutableStateOf("Project " + SimpleDateFormat("MMM d HH.mm", Locale.getDefault()).format(Date())) }
+    var name by remember { mutableStateOf(locale.text("bkcut.mobile.projectNameAt", SimpleDateFormat("MMM d HH.mm", Locale.forLanguageTag(locale.code)).format(Date()))) }
     var aspect by remember { mutableStateOf(Aspect.Portrait) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ConcatColors.launchRaised,
-        title = { Text("New project", style = ConcatType.title) },
+        title = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("start.newProject"), style = ConcatType.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Name") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.name")) })
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     for (option in Aspect.entries) {
                         ChoiceChip(option.label, selected = aspect == option, onClick = { aspect = option })
@@ -507,8 +756,8 @@ private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Aspect) -
                 Text("30 fps", style = ConcatType.caption, color = ConcatColors.fgDim)
             }
         },
-        confirmButton = { TextButton(onClick = { onCreate(name.ifBlank { "Untitled" }, aspect) }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onCreate(name.ifBlank { locale.text("common.untitledProject") }, aspect) }) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("start.create")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.cancel")) } },
     )
 }
 
@@ -521,6 +770,7 @@ private fun NameDialog(title: String, current: String, action: String, onDismiss
         title = { Text(title, style = ConcatType.title) },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
         confirmButton = { TextButton(onClick = { onDone(name) }, enabled = name.isNotBlank()) { Text(action) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.cancel")) } },
     )
 }
+

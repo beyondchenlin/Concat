@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the engine for the Android app and generates its Kotlin bindings:
 #
-#   android-native/build-rust.sh [release|debug] [aarch64-linux-android|x86_64-linux-android]
+#   android-native/build-rust.sh [release|debug] [aarch64-linux-android|x86_64-linux-android] [isolated|production]
 #
 # libconcat_mobile.so goes into app/src/main/jniLibs/<abi> beside the
 # runtime libraries the engine links (libc++_shared, ONNX Runtime), and
@@ -14,6 +14,12 @@
 set -euo pipefail
 
 profile=${1:-release}
+case $profile in release|debug) ;; *) echo "invalid build profile" >&2; exit 2 ;; esac
+identity=${3:-isolated}
+case $identity in
+  isolated|production) ;;
+  *) echo "identity must be isolated or production" >&2; exit 2 ;;
+esac
 # The phones' arm64 unless told otherwise; x86_64 is for the emulators CI
 # smoke-tests on.
 target=${2:-aarch64-linux-android}
@@ -39,7 +45,7 @@ flags=()
 [ "$profile" = release ] && flags+=(--release)
 cd "$workspace"
 started=$(date +%s)
-cargo ndk -t "$abi" --platform 26 build --locked "${flags[@]}" -p concat-mobile
+BK_CUT_BUILD_IDENTITY="$identity" cargo ndk -t "$abi" --platform 26 build --locked "${flags[@]}" -p concat-mobile
 echo "cargo ndk took $(( $(date +%s) - started ))s"
 
 so=$CARGO_TARGET_DIR/$target/$profile/libconcat_mobile.so

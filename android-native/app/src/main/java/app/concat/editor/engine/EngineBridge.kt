@@ -5,7 +5,9 @@ package app.concat.editor.engine
 
 import android.content.Context
 import android.view.Surface
+import app.concat.editor.concat
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The editor as the app holds it: the API's one JSON call, its events, and
@@ -13,9 +15,9 @@ import kotlinx.coroutines.flow.SharedFlow
  * retained as an in-memory test reference, and `NativeEngineBridge`
  * (src/native/java) over the UniFFI `EditorApi`.
  *
- * Every method but [events] may block; call them off the main thread,
- * except [PreviewBridge.attachSurface] and [PreviewBridge.detachSurface],
- * which belong to the SurfaceHolder callbacks that must wait for them.
+ * Every method but [events] may block; call them off the main thread.
+ * Surface attachment is coalesced on the preview surface worker. The
+ * SurfaceHolder destruction callback must wait for that worker's detach fence.
  */
 interface EngineBridge {
     /** True for the in-memory stand-in. */
@@ -29,6 +31,25 @@ interface EngineBridge {
 
     /** The picture and sound of an open project. */
     fun preview(projectPath: String): PreviewBridge
+}
+
+/** Optional phone speech is requested by the model/reading UI, not editor startup. */
+interface PhoneVoiceAccess {
+    val phoneVoiceState: StateFlow<PhoneVoiceLifecycle.Phase>
+    fun preparePhoneVoice()
+}
+
+/** Product-owned native operations, not generic model-accessible requests. */
+interface ProductPreferencesAccess {
+    fun downloadSettings(): String
+    fun saveDownloadSettings(revision: String, source: String, base: String): String
+}
+/** One selected source: the owned storage path and its original display name.
+ * The display name is metadata only, never a path to read or write. */
+data class InitialProjectMedia(val path: String, val displayName: String)
+
+interface InitialProjectAccess {
+    fun createFromMedia(location: String, name: String, files: List<InitialProjectMedia>): String
 }
 
 /** One project's picture and sound. */
@@ -74,7 +95,8 @@ object EngineFactory {
             return bridge
         } catch (error: Throwable) {
             val cause = (error as? java.lang.reflect.InvocationTargetException)?.targetException ?: error
-            throw EngineUnavailable("BK CUT native engine unavailable", cause)
+            throw EngineUnavailable(context.concat.mobileLocales.state.value.text("bkcut.mobile.engineUnavailable"), cause)
         }
     }
 }
+

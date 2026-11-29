@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Button, DialogSection } from "../primitives/modal.slint";
+import { Glyph } from "../icons.slint";
+import { Select } from "../primitives/select.slint";
+
+export struct ProfileCandidate { id: string, label: string, config: string, data: string, path: string }
+
+export global ProfileMigrationUi {
+    in-out property <bool> supported;
+    in-out property <int> epoch;
+    in-out property <[ProfileCandidate]> candidates;
+    in-out property <[string]> candidate-labels;
+    in-out property <int> candidate-index: -1;
+    in-out property <bool> busy;
+    in-out property <bool> include-history: true;
+    in-out property <bool> include-models: true;
+    in-out property <bool> authorized;
+    in-out property <bool> restart-pending;
+    in-out property <bool> can-rollback;
+    in-out property <string> config-source;
+    in-out property <string> data-source;
+    in-out property <string> message;
+    in-out property <string> error;
+    in-out property <string> retained-path;
+    in-out property <string> pending-profile;
+    callback choose-config();
+    callback choose-data();
+    callback begin();
+    callback cancel();
+    callback rollback();
+    callback activate-pending();
+    callback candidate-chosen(index: int);
+}
+
+export component ProfileMigrationSection inherits VerticalLayout {
+    DialogSection {
+        ruled: false;
+        title: I18n.t("bkcut.migration.title");
+        hint: I18n.t("bkcut.migration.hint");
+        collapsible: true;
+        open: false;
+        if ProfileMigrationUi.candidates.length > 0: VerticalLayout {
+            Text { horizontal-alignment: I18n.rtl ? right : left; text: I18n.t("bkcut.migration.pending"); color: Theme.fg-muted; font-size: Theme.fs-sm; wrap: word-wrap; }
+            Select {
+                options: ProfileMigrationUi.candidate-labels;
+                current: ProfileMigrationUi.candidate-index;
+                enabled: !ProfileMigrationUi.busy;
+                changed(index) => { ProfileMigrationUi.candidate-chosen(index); }
+            }
+        }
+        Button {
+            label: I18n.t("bkcut.migration.chooseConfig");
+            glyph: Glyph.folder;
+            block: true;
+            enabled: !ProfileMigrationUi.busy;
+            clicked => { ProfileMigrationUi.choose-config(); }
+        }
+        if ProfileMigrationUi.config-source != "": Text {
+            text: ProfileMigrationUi.config-source;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: char-wrap;
+        }
+        Button {
+            label: I18n.t("bkcut.migration.chooseData");
+            glyph: Glyph.folder;
+            block: true;
+            enabled: !ProfileMigrationUi.busy;
+            clicked => { ProfileMigrationUi.choose-data(); }
+        }
+        if ProfileMigrationUi.data-source != "": Text {
+            text: ProfileMigrationUi.data-source;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: char-wrap;
+        }
+        DialogSection {
+            ruled: false;
+            title: I18n.t("bkcut.migration.history");
+            switchable: !ProfileMigrationUi.busy;
+            on: ProfileMigrationUi.include-history;
+            open: false;
+            switched(value) => { ProfileMigrationUi.include-history = value; }
+        }
+        DialogSection {
+            ruled: false;
+            title: I18n.t("bkcut.migration.models");
+            switchable: !ProfileMigrationUi.busy;
+            on: ProfileMigrationUi.include-models;
+            open: false;
+            switched(value) => { ProfileMigrationUi.include-models = value; }
+        }
+        DialogSection {
+            ruled: false;
+            title: I18n.t("bkcut.migration.authorize");
+            hint: I18n.t("bkcut.migration.authorizeHint");
+            switchable: !ProfileMigrationUi.busy;
+            on: ProfileMigrationUi.authorized;
+            open: false;
+            switched(value) => { ProfileMigrationUi.authorized = value; }
+        }
+        Button {
+            label: I18n.t("bkcut.migration.begin");
+            glyph: Glyph.import;
+            block: true;
+            enabled: !ProfileMigrationUi.busy && !ProfileMigrationUi.restart-pending
+                && ProfileMigrationUi.authorized
+                && ProfileMigrationUi.config-source != "" && ProfileMigrationUi.data-source != "";
+            clicked => { ProfileMigrationUi.begin(); }
+        }
+        if ProfileMigrationUi.busy: Button {
+            label: I18n.t("common.cancel");
+            clicked => { ProfileMigrationUi.cancel(); }
+        }
+        if ProfileMigrationUi.pending-profile != "": Button {
+            label: I18n.t("bkcut.migration.activatePending");
+            enabled: !ProfileMigrationUi.busy;
+            block: true;
+            clicked => { ProfileMigrationUi.activate-pending(); }
+        }
+        if ProfileMigrationUi.can-rollback: Button {
+            label: I18n.t("bkcut.migration.rollback");
+            enabled: !ProfileMigrationUi.busy;
+            block: true;
+            clicked => { ProfileMigrationUi.rollback(); }
+        }
+        if ProfileMigrationUi.message != "": Text {
+            horizontal-alignment: I18n.rtl ? right : left;
+            text: ProfileMigrationUi.message;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+        if ProfileMigrationUi.error != "": Text {
+            horizontal-alignment: I18n.rtl ? right : left;
+            text: ProfileMigrationUi.error;
+            color: Theme.danger;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+        if ProfileMigrationUi.retained-path != "": Text {
+            text: ProfileMigrationUi.retained-path;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: char-wrap;
+        }
+    }
+}

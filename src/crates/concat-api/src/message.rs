@@ -69,6 +69,16 @@ pub enum Request {
         #[serde(default)]
         video: Option<VideoSettings>,
     },
+    /// Copies a closed project's complete saved folder beside itself with a
+    /// new persistent identity. Returns the published project without opening
+    /// either folder. Refuses an existing destination or a changing source.
+    #[serde(rename = "project.duplicate")]
+    ProjectDuplicate {
+        /// The source project folder, which is read without modification.
+        path: String,
+        /// The copy's name; its sibling folder is named after it.
+        name: String,
+    },
     /// Opens a project folder. Opening one already open returns its state
     /// as it stands, edits and all.
     #[serde(rename = "project.open")]
@@ -206,6 +216,10 @@ pub enum Request {
         path: String,
         /// The template's name.
         name: String,
+        /// Media IDs to expose as replaceable slots in the template copy.
+        /// Absent preserves the existing placeholder flags.
+        #[serde(default)]
+        slots: Option<Vec<String>>,
     },
 
     /// Renders an open project's active timeline to a file, exactly as
@@ -556,6 +570,8 @@ pub enum Reply {
     View(Box<EditorView>),
     /// [`Request::ProjectList`].
     Projects(Vec<ProjectInfo>),
+    /// [`Request::ProjectDuplicate`].
+    Project(ProjectInfo),
     /// [`Request::ProjectDocument`].
     Document(Value),
     /// [`Request::MediaProbe`].

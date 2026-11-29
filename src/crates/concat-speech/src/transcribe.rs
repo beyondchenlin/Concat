@@ -1634,8 +1634,7 @@ mod tests {
             let mirror = models::mirror(&file);
             assert!(mirror.contains(models::RELEASE));
             assert!(mirror.ends_with(&file));
-            let fallback =
-                models::hf_mirror(&upstream).expect("known Hugging Face fallback");
+            let fallback = models::hf_mirror(&upstream).expect("known Hugging Face fallback");
             assert_eq!(
                 models::sources(&file, &upstream),
                 vec![primary, mirror, upstream, fallback],

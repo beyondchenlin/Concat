@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +51,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +60,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -91,6 +95,8 @@ import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.ProjectView
 import app.concat.editor.concat
+import app.concat.editor.engine.AssistantAccess
+import app.concat.editor.settings.LocalMobileLocale
 import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.IconAction
@@ -168,6 +174,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var renaming by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }
+    var assistantOpen by remember { mutableStateOf(false) }
+    val locale = LocalMobileLocale.current
+    val assistant = (application.concat.api.engine as? AssistantAccess)?.assistant
 
     // Pause when the app is covered; save when it is no longer seen.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -184,6 +193,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
     BackHandler {
         when {
+            assistantOpen -> Unit // The in-window assistant handles its own guarded close.
             inlineEdit != null -> inlineEdit = null
             fullscreen -> fullscreen = false
             panel != null -> panel = null
@@ -216,6 +226,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val view = ui.view
     val coverImage = remember(ui.cover) { ui.cover?.asImageBitmap() }
     val selected = view?.clip(ui.selected)
+    if (assistantOpen && assistant != null && view != null) {
+        AssistantPanel(assistant, path, view.media, locale, onNativeEdit = model::refreshFromAssistant,
+            onClosed = { assistantOpen = false })
+        return
+    }
     val mainTrackId = view?.let { v -> v.tracks.getOrNull(mainTrackIndex(v))?.id }
 
     // A clip's panels go when the clip does.
@@ -236,6 +251,16 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 onClose = { model.close(onClosed) },
                 onRename = { renaming = true },
                 onExport = { exporting = true },
+                assistantLabel = locale.text("agent.assistant"),
+                canAssist = view != null && assistant != null,
+                onAssistant = {
+                    model.pause()
+                    exporting = false
+                    renaming = false
+                    catalogueShelf = null
+                    inlineEdit = null
+                    assistantOpen = true
+                },
             )
 
             // The preview, letterboxed on the page.
@@ -248,90 +273,99 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     val roomW = maxWidth - 24.dp
                     val roomH = maxHeight
                     val (w, h) = if (roomW / roomH > aspect) Pair(roomH * aspect, roomH) else Pair(roomW, roomW / aspect)
-                    Box(Modifier.size(w, h).background(Color.Black)) {
-                        PreviewSurface(model, Modifier.fillMaxSize())
-                        if (ui.previewSlower) SlowerPreviewNote(Modifier.align(Alignment.BottomCenter))
-                        PreviewOverlay(
-                            view = view,
-                            position = ui.position,
-                            selected = if (inlineEdit != null) null else ui.selected,
-                            mainTrackId = mainTrackId,
-                            bounds = ui.bounds,
-                            onSelect = {
-                                model.select(it)
-                                if (it != null) menu = Menu.Root
-                            },
-                            onCommit = { id, p -> model.setTransform(id, p.scale, p.offsetX, p.offsetY, p.rotation) },
-                            onEditText = {
-                                model.pause()
-                                inlineEdit = it
-                            },
-                        )
-                        inlineEdit?.let { id ->
-                            view.clip(id)?.let { clip ->
-                                InlineTextEditor(clip, w, h, onDone = { content ->
-                                    val style = clip.text
-                                    model.saveText(
-                                        clip.id, content,
-                                        style?.optDouble("fontSize", 0.07) ?: 0.07,
-                                        style?.optString("color", "#ffffff") ?: "#ffffff",
-                                    )
-                                    inlineEdit = null
-                                })
+                    // Preview transforms stay in the native image coordinate system.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Box(Modifier.size(w, h).background(Color.Black)) {
+                            PreviewSurface(model, Modifier.fillMaxSize())
+                            if (ui.previewSlower) SlowerPreviewNote(Modifier.align(Alignment.BottomCenter))
+                            PreviewOverlay(
+                                view = view,
+                                position = ui.position,
+                                selected = if (inlineEdit != null) null else ui.selected,
+                                mainTrackId = mainTrackId,
+                                bounds = ui.bounds,
+                                onSelect = {
+                                    model.select(it)
+                                    if (it != null) menu = Menu.Root
+                                },
+                                onCommit = { id, p -> model.setTransform(id, p.scale, p.offsetX, p.offsetY, p.rotation) },
+                                onEditText = {
+                                    model.pause()
+                                    inlineEdit = it
+                                },
+                            )
+                            inlineEdit?.let { id ->
+                                view.clip(id)?.let { clip ->
+                                    InlineTextEditor(clip, w, h, onDone = { content ->
+                                        val style = clip.text
+                                        model.saveText(
+                                            clip.id, content,
+                                            style?.optDouble("fontSize", 0.07) ?: 0.07,
+                                            style?.optString("color", "#ffffff") ?: "#ffffff",
+                                        )
+                                        inlineEdit = null
+                                    })
+                                }
                             }
                         }
                     }
                 }
             }
 
-            Transport(
-                position = ui.position,
-                duration = view?.duration ?: 0.0,
-                playing = ui.playing,
-                canUndo = view?.canUndo == true,
-                canRedo = view?.canRedo == true,
-                keyframe = selected?.takeIf { it.placeable }?.let { clip ->
-                    val at = ((ui.position - clip.start) / clip.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
-                    clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
-                },
-                fullscreen = fullscreen,
-                onPlay = model::togglePlay,
-                onUndo = model::undo,
-                onRedo = model::redo,
-                onKeyframe = model::toggleKeyframe,
-                onFullscreen = { fullscreen = !fullscreen },
-            )
+            // Playback and timecodes keep chronological left-to-right order.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Transport(
+                    position = ui.position,
+                    duration = view?.duration ?: 0.0,
+                    playing = ui.playing,
+                    canUndo = view?.canUndo == true,
+                    canRedo = view?.canRedo == true,
+                    keyframe = selected?.takeIf { it.placeable }?.let { clip ->
+                        val at = ((ui.position - clip.start) / clip.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
+                        clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
+                    },
+                    fullscreen = fullscreen,
+                    onPlay = model::togglePlay,
+                    onUndo = model::undo,
+                    onRedo = model::redo,
+                    onKeyframe = model::toggleKeyframe,
+                    onFullscreen = { fullscreen = !fullscreen },
+                )
+            }
 
             if (!fullscreen) {
                 // Clipped, so a panel sliding up never draws over the toolbar.
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     val room = maxHeight
                     if (view != null) {
-                        Timeline(
-                            view = view,
-                            projectPath = path,
-                            media = application.concat.media,
-                            position = ui.position,
-                            selected = ui.selected,
-                            onScrub = model::scrubTo,
-                            onSelect = {
-                                model.select(it)
-                                if (it != null) menu = Menu.Root
-                            },
-                            onMove = model::move,
-                            onTrim = model::trim,
-                            onAddMedia = ::addMedia,
-                            onTransition = { next ->
-                                model.select(next)
-                                panel = Panel.Transitions
-                            },
-                            onMuteTrack = model::setTrackSoundMuted,
-                            onCover = {
-                                model.select(null)
-                                panel = Panel.Cover
-                            },
-                            cover = coverImage,
-                        )
+                        // Timeline drawing and hit testing share increasing time from left to right.
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Timeline(
+                                view = view,
+                                projectPath = path,
+                                media = application.concat.media,
+                                position = ui.position,
+                                selected = ui.selected,
+                                onScrub = model::scrubTo,
+                                onSelect = {
+                                    model.select(it)
+                                    if (it != null) menu = Menu.Root
+                                },
+                                onMove = model::move,
+                                onTrim = model::trim,
+                                onAddMedia = ::addMedia,
+                                onTransition = { next ->
+                                    model.select(next)
+                                    panel = Panel.Transitions
+                                },
+                                onMuteTrack = model::setTrackSoundMuted,
+                                onCover = {
+                                    model.select(null)
+                                    panel = Panel.Cover
+                                },
+                                cover = coverImage,
+                            )
+                        }
                     }
                     PanelSlot(visible = panel != null, modifier = Modifier.align(Alignment.BottomCenter)) {
                         Box(Modifier.fillMaxWidth().heightIn(max = room)) {
@@ -341,9 +375,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Volume -> selected?.let { VolumePanel(it, model::setVolume, model::toggleMute, close) }
                                 Panel.Opacity -> selected?.let { OpacityPanel(it, model::setOpacity, close) }
                                 Panel.Fade -> selected?.let { FadePanel(it, model::setFades, close) }
-                                Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook("Crop", patch) }, close) }
-                                Panel.Mask -> selected?.let { MaskPanel(it, { patch -> model.setLook("Mask", patch) }, close) }
-                                Panel.Animation -> selected?.let { AnimationPanel(it, { patch -> model.setLook("Animation", patch) }, close) }
+                                Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook(locale.text("clipInspector.crop"), patch) }, close) }
+                                Panel.Mask -> selected?.let { MaskPanel(it, { patch -> model.setLook(locale.text("mask.title"), patch) }, close) }
+                                Panel.Animation -> selected?.let { AnimationPanel(it, { patch -> model.setLook(locale.text("motion.animate"), patch) }, close) }
                                 Panel.TextNew -> TextPanel(null, { c, s, col, wt -> model.saveText(null, c, s, col, wt) }, close)
                                 Panel.TextEdit -> selected?.let { clip ->
                                     TextPanel(
@@ -375,7 +409,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     onReset = model::resetCover,
                                     onClose = close,
                                 )
-                                Panel.Stickers -> StickersPanel(ui.stickers, { card -> model.addSticker(card, stickerName(card)) }, close)
+                                Panel.Stickers -> StickersPanel(ui.stickers, { card -> model.addSticker(card, stickerName(card, locale)) }, close)
                                 Panel.Captions -> CaptionsSheet(captions, model, preferClip = selected?.id, onDismiss = close)
                                 Panel.Speech -> SpeechSheet(speech, model, onDismiss = close)
                                 Panel.Voiceover -> VoiceoverSheet(voiceover, model, onDismiss = close)
@@ -391,6 +425,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         menu = menu,
                         mainTrackId = mainTrackId,
                         panel = panel,
+                        locale = locale,
                         actions = ToolActions(
                             openPanel = { panel = if (panel == it) null else it },
                             setMenu = { menu = it },
@@ -476,19 +511,22 @@ private fun TopBar(
     onClose: () -> Unit,
     onRename: () -> Unit,
     onExport: () -> Unit,
+    assistantLabel: String,
+    canAssist: Boolean,
+    onAssistant: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().height(Dimens.topBar).padding(horizontal = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconAction(ConcatIcons.Close, "Save and close", onClose)
-        Box(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = "Rename", onClick = onRename), contentAlignment = Alignment.Center) {
+        IconAction(ConcatIcons.Close, app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.saveAndClose"), onClose)
+        Box(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.rename"), onClick = onRename), contentAlignment = Alignment.Center) {
             Text(name, style = ConcatType.heading, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = Spacing.sm))
         }
         if (resolution.isNotEmpty()) {
             Box(
                 Modifier.height(28.dp).clip(RoundedCornerShape(Radii.sm)).border(1.dp, ConcatColors.lineStrong, RoundedCornerShape(Radii.sm))
-                    .clickable(onClickLabel = "Export settings", onClick = onExport).padding(horizontal = 8.dp),
+                    .clickable(onClickLabel = app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.exportSettings"), onClick = onExport).padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -497,8 +535,15 @@ private fun TopBar(
                 }
             }
         }
+        if (canAssist) {
+            Box(Modifier.height(32.dp).clickable(onClickLabel = assistantLabel, onClick = onAssistant)
+                .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                Text(assistantLabel, color = ConcatColors.accent, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 76.dp))
+            }
+        }
         Spacer(Modifier.width(Spacing.sm))
-        AccentButton("Export", onExport, enabled = canExport, height = 32.dp, modifier = Modifier.padding(end = Spacing.xs))
+        AccentButton(app.concat.editor.settings.LocalMobileLocale.current.text("common.export"), onExport, enabled = canExport, height = 32.dp, modifier = Modifier.padding(end = Spacing.xs))
     }
 }
 
@@ -529,21 +574,21 @@ private fun Transport(
             style = ConcatType.timecode,
             modifier = Modifier.weight(1f),
         )
-        IconAction(if (playing) ConcatIcons.Pause else ConcatIcons.Play, if (playing) "Pause" else "Play", onPlay, enabled = duration > 0, size = 24.dp, box = 44.dp)
+        IconAction(if (playing) ConcatIcons.Pause else ConcatIcons.Play, if (playing) app.concat.editor.settings.LocalMobileLocale.current.text("previewPane.pause") else app.concat.editor.settings.LocalMobileLocale.current.text("previewPane.play"), onPlay, enabled = duration > 0, size = 24.dp, box = 44.dp)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (keyframe != null) {
                 IconAction(
                     if (keyframe) ConcatIcons.KeyframeFilled else ConcatIcons.Keyframe,
-                    "Keyframe",
+                    app.concat.editor.settings.LocalMobileLocale.current.text("common.keyframes"),
                     onKeyframe,
                     tint = if (keyframe) ConcatColors.accent else ConcatColors.fg,
                     size = 18.dp,
                     box = 36.dp,
                 )
             }
-            IconAction(ConcatIcons.Undo, "Undo", onUndo, enabled = canUndo, size = 20.dp, box = 36.dp)
-            IconAction(ConcatIcons.Redo, "Redo", onRedo, enabled = canRedo, size = 20.dp, box = 36.dp)
-            IconAction(ConcatIcons.Maximize, if (fullscreen) "Leave full screen" else "Full screen", onFullscreen, size = 18.dp, box = 36.dp,
+            IconAction(ConcatIcons.Undo, app.concat.editor.settings.LocalMobileLocale.current.text("phone.undo"), onUndo, enabled = canUndo, size = 20.dp, box = 36.dp)
+            IconAction(ConcatIcons.Redo, app.concat.editor.settings.LocalMobileLocale.current.text("phone.redo"), onRedo, enabled = canRedo, size = 20.dp, box = 36.dp)
+            IconAction(ConcatIcons.Maximize, if (fullscreen) app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.leaveFullScreen") else app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.fullScreen"), onFullscreen, size = 18.dp, box = 36.dp,
                 tint = if (fullscreen) ConcatColors.accent else ConcatColors.fg)
         }
     }
@@ -565,13 +610,56 @@ private fun Toolbar(tools: List<Tool>, key: String) {
                     if (i == 0 && tool.label.isEmpty()) {
                         // The way back: a narrow chevron and a rule after it.
                         Box(
-                            Modifier.width(44.dp).fillMaxHeight().clip(RoundedCornerShape(Radii.md)).clickable(onClickLabel = "Back", onClick = tool.onClick),
+                            Modifier.width(44.dp).fillMaxHeight().clip(RoundedCornerShape(Radii.md)).clickable(onClickLabel = app.concat.editor.settings.LocalMobileLocale.current.text("phone.back"), onClick = tool.onClick),
                             contentAlignment = Alignment.Center,
-                        ) { ConcatIcon(tool.icon, size = 22.dp, label = "Back") }
+                        ) {
+                            val backIcon = if (LocalLayoutDirection.current == LayoutDirection.Rtl) ConcatIcons.ChevronRight else tool.icon
+                            ConcatIcon(backIcon, size = 22.dp, label = app.concat.editor.settings.LocalMobileLocale.current.text("phone.back"))
+                        }
                         Box(Modifier.width(1.dp).height(32.dp).background(ConcatColors.lineStrong))
                         Spacer(Modifier.width(Spacing.xs))
                     } else {
-                        ToolButton(tool.icon, tool.label, tool.onClick, active = tool.active, enabled = tool.enabled)
+                        val label = when (tool.label) {
+                            "Edit" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.edit")
+                            "Audio" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.audio")
+                            "Text" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.text")
+                            "Stickers" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.stickers")
+                            "Effects" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.effects")
+                            "Filters" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.filters")
+                            "Captions" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.captions")
+                            "Transitions" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.transitions")
+                            "Background" -> app.concat.editor.settings.LocalMobileLocale.current.text("configPane.background")
+                            "Adjust" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.adjust")
+                            "Media" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.media")
+                            "Voiceover" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.voiceover")
+                            "Text to speech" -> app.concat.editor.settings.LocalMobileLocale.current.text("speech.textToSpeech")
+                            "Auto captions" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.autoCaptions")
+                            "Split" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.split")
+                            "Speed" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.speed")
+                            "Volume" -> app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.volumeLevel")
+                            "Delete" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.delete")
+                            "Duplicate" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.duplicate")
+                            "Opacity" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.opacity")
+                            "Animation" -> app.concat.editor.settings.LocalMobileLocale.current.text("motion.animate")
+                            "Crop" -> app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.crop")
+                            "Mask" -> app.concat.editor.settings.LocalMobileLocale.current.text("mask.title")
+                            "Reverse" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.reverse")
+                            "Replace" -> app.concat.editor.settings.LocalMobileLocale.current.text("export.replace")
+                            "Overlay" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.overlay")
+                            "Aspect" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.aspectRatio")
+                            "Sounds" -> app.concat.editor.settings.LocalMobileLocale.current.text("sounds.sounds")
+                            "Add text" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.addText")
+                            "Change" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.change")
+                            "Fade" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.fade")
+                            "Flip" -> app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.flipHorizontal")
+                            "Freeze" -> app.concat.editor.settings.LocalMobileLocale.current.text("timelinePane.freeze")
+                            "Unmute" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.unmute")
+                            "Mute" -> app.concat.editor.settings.LocalMobileLocale.current.text("studio.mute")
+                            "Reset" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.reset")
+                            "Transition" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.transitions")
+                            else -> tool.label
+                        }
+                        ToolButton(tool.icon, label, tool.onClick, active = tool.active, enabled = tool.enabled)
                     }
                 }
             }
@@ -597,7 +685,7 @@ private class ToolActions(
 )
 
 /** The toolbar for what is selected (or the menu open when nothing is): only what the engine does. */
-private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: Panel?, actions: ToolActions): List<Tool> {
+private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: Panel?, locale: app.concat.editor.settings.MobileLocale, actions: ToolActions): List<Tool> {
     val a = actions
     val m = a.model
     fun open(which: Panel) = { a.openPanel(which) }
@@ -677,7 +765,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
             val running = a.reversing
             when {
                 running?.first == selected.id ->
-                    add(Tool(ConcatIcons.Reverse, "Reversing ${(running.second * 100).toInt()}%", active = true, onClick = m::cancelReverse))
+                    add(Tool(ConcatIcons.Reverse, locale.text("bkcut.mobile.reversingProgress", (running.second * 100).toInt().toString()), active = true, onClick = m::cancelReverse))
                 else -> add(Tool(ConcatIcons.Reverse, "Reverse", enabled = running == null, onClick = m::reverse))
             }
         }
@@ -714,9 +802,9 @@ private fun InlineTextEditor(clip: Clip, frameWidth: Dp, frameHeight: Dp, onDone
         )
         Box(
             Modifier.align(Alignment.TopEnd).padding(Spacing.sm).size(34.dp).clip(CircleShape).background(ConcatColors.accent)
-                .clickable(onClickLabel = "Done") { onDone(content) },
+                .clickable(onClickLabel = app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.done")) { onDone(content) },
             contentAlignment = Alignment.Center,
-        ) { ConcatIcon(ConcatIcons.Check, tint = ConcatColors.onAccent, size = 20.dp, label = "Done") }
+        ) { ConcatIcon(ConcatIcons.Check, tint = ConcatColors.onAccent, size = 20.dp, label = app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.done")) }
     }
 }
 
@@ -726,10 +814,10 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onRename: (Stri
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ConcatColors.launchRaised,
-        title = { Text("Rename project", style = ConcatType.title) },
+        title = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.renameProject"), style = ConcatType.title) },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
-        confirmButton = { TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text("Rename") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.rename")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.cancel")) } },
     )
 }
 
@@ -740,7 +828,7 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onRename: (Stri
 @Composable
 private fun SlowerPreviewNote(modifier: Modifier) {
     Text(
-        "Preview runs in a slower mode on this phone. Exports are not affected.",
+        app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.slowPreviewHelp"),
         modifier = modifier
             .padding(6.dp)
             .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))

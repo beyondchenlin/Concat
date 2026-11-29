@@ -70,32 +70,35 @@ fun CropPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
     // Each side may take what its opposite leaves, less a tenth of the picture.
     fun room(opposite: Float) = 0f..(0.9f - opposite).coerceAtLeast(0f)
     ToolPanel(
-        "Crop",
+        app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.crop"),
         onClose = onClose,
         onConfirm = onClose,
         actions = {
-            ChoiceChip("Reset", false, onClick = {
+            ChoiceChip(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.reset"), false, onClick = {
                 left = 0f; top = 0f; right = 0f; bottom = 0f
                 send()
             })
         },
     ) {
-        ValueSlider("Left", left, room(right), ::percent, onChange = { left = it }, onDone = ::send)
-        ValueSlider("Right", right, room(left), ::percent, onChange = { right = it }, onDone = ::send)
-        ValueSlider("Top", top, room(bottom), ::percent, onChange = { top = it }, onDone = ::send)
-        ValueSlider("Bottom", bottom, room(top), ::percent, onChange = { bottom = it }, onDone = ::send)
+        ValueSlider(app.concat.editor.settings.LocalMobileLocale.current.text("common.left"), left, room(right), ::percent, onChange = { left = it }, onDone = ::send)
+        ValueSlider(app.concat.editor.settings.LocalMobileLocale.current.text("common.right"), right, room(left), ::percent, onChange = { right = it }, onDone = ::send)
+        ValueSlider(app.concat.editor.settings.LocalMobileLocale.current.text("common.top"), top, room(bottom), ::percent, onChange = { top = it }, onDone = ::send)
+        ValueSlider(app.concat.editor.settings.LocalMobileLocale.current.text("common.bottom"), bottom, room(top), ::percent, onChange = { bottom = it }, onDone = ::send)
     }
 }
 
 /** The shapes a mask is drawn from, by the document's names; null is no mask. */
 private val MASK_SHAPES = listOf(null, "linear", "mirror", "circle", "rectangle", "heart", "star")
 
-private fun shapeLabel(shape: String?) = when (shape) {
-    null -> "None"
-    "linear" -> "Line"
-    "mirror" -> "Band"
-    "rectangle" -> "Box"
-    else -> shape.replaceFirstChar { it.uppercase() }
+private fun shapeLabel(shape: String?, locale: app.concat.editor.settings.MobileLocale) = when (shape) {
+    null -> locale.text("common.none")
+    "linear" -> locale.text("mask.linear")
+    "mirror" -> locale.text("mask.mirror")
+    "rectangle" -> locale.text("mask.rectangle")
+    "circle" -> locale.text("mask.circle")
+    "heart" -> locale.text("mask.heart")
+    "star" -> locale.text("mask.star")
+    else -> shape
 }
 
 /**
@@ -106,6 +109,7 @@ private fun shapeLabel(shape: String?) = when (shape) {
  */
 @Composable
 fun MaskPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
     val first = clip.masks.firstOrNull()
     var shape by remember(clip.id) { mutableStateOf(first?.optJSONObject("source")?.optString("shape")?.ifEmpty { null }) }
     var feather by remember(clip.id) { mutableFloatStateOf(first.number("feather", 0.0).toFloat()) }
@@ -126,16 +130,16 @@ fun MaskPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
         rest.forEach { masks.put(it) }
         onApply(JSONObject().put("masks", masks))
     }
-    ToolPanel("Mask", onClose = onClose, onConfirm = onClose) {
-        Chips(MASK_SHAPES, shape, ::shapeLabel) {
+    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("mask.title"), onClose = onClose, onConfirm = onClose) {
+        Chips(MASK_SHAPES, shape, { shapeLabel(it, locale) }) {
             shape = it
             send()
         }
         if (shape != null) {
-            ValueSlider("Feather", feather, 0f..1f, { "${(it * 100).toInt()}%" }, onChange = { feather = it }, onDone = ::send)
+            ValueSlider(app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.feather"), feather, 0f..1f, { "${(it * 100).toInt()}%" }, onChange = { feather = it }, onDone = ::send)
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                ChoiceChip("Keep inside", !invert, onClick = { invert = false; send() })
-                ChoiceChip("Keep outside", invert, onClick = { invert = true; send() })
+                ChoiceChip(locale.text("bkcut.mobile.maskKeepInside"), !invert, onClick = { invert = false; send() })
+                ChoiceChip(locale.text("bkcut.mobile.maskKeepOutside"), invert, onClick = { invert = true; send() })
             }
         }
     }
@@ -147,7 +151,32 @@ private enum class Phase(val field: String, val title: String) { Enter("in", "In
 private val ENTRANCES = listOf("fade", "slide-left", "slide-right", "slide-up", "slide-down", "zoom-in", "zoom-out", "pop", "drop", "rise", "spin", "flip", "swing", "squash")
 private val LOOPS = listOf("pulse", "heartbeat", "float", "wiggle", "sway", "jitter", "spin", "flicker", "breathe")
 
-private fun moveLabel(kind: String?) = kind?.replace('-', ' ')?.replaceFirstChar { it.uppercase() } ?: "None"
+private fun moveLabel(kind: String?, locale: app.concat.editor.settings.MobileLocale): String = when (kind) {
+    null -> locale.text("common.none")
+    "fade" -> locale.text("motion.fade")
+    "slide-left" -> locale.text("motion.slideLeft")
+    "slide-right" -> locale.text("motion.slideRight")
+    "slide-up" -> locale.text("motion.slideUp")
+    "slide-down" -> locale.text("motion.slideDown")
+    "zoom-in" -> locale.text("motion.zoomIn")
+    "zoom-out" -> locale.text("motion.zoomOut")
+    "pop" -> locale.text("motion.pop")
+    "drop" -> locale.text("motion.drop")
+    "rise" -> locale.text("motion.rise")
+    "spin" -> locale.text("motion.spin")
+    "flip" -> locale.text("motion.flip")
+    "swing" -> locale.text("motion.swing")
+    "squash" -> locale.text("motion.squash")
+    "pulse" -> locale.text("motion.pulse")
+    "heartbeat" -> locale.text("motion.heartbeat")
+    "float" -> locale.text("motion.float")
+    "wiggle" -> locale.text("motion.wiggle")
+    "sway" -> locale.text("motion.sway")
+    "jitter" -> locale.text("motion.jitter")
+    "flicker" -> locale.text("motion.flicker")
+    "breathe" -> locale.text("motion.breathe")
+    else -> kind
+}
 
 /**
  * How the clip comes on, goes off, and moves all along (`motion`): a move
@@ -156,6 +185,7 @@ private fun moveLabel(kind: String?) = kind?.replace('-', ' ')?.replaceFirstChar
  */
 @Composable
 fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
     var phase by remember(clip.id) { mutableStateOf(Phase.Enter) }
     // Per phase: the move's name (null for none) and its seconds.
     val motion = clip.motion
@@ -181,24 +211,24 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
     }
     // An entrance and an exit share the clip; each may take up to half of it.
     val most = if (phase == Phase.Loop) 4f else (clip.duration / 2).coerceIn(0.1, 3.0).toFloat()
-    ToolPanel("Animation", onClose = onClose, onConfirm = onClose) {
+    ToolPanel(locale.text("motion.animate"), onClose = onClose, onConfirm = onClose) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             for (each in Phase.entries) {
-                ChoiceChip(each.title + if (kinds[each] != null) " •" else "", phase == each, onClick = {
+                ChoiceChip(when (each) { Phase.Enter -> locale.text("motion.in"); Phase.Exit -> locale.text("motion.out"); Phase.Loop -> locale.text("motion.loop") } + if (kinds[each] != null) " •" else "", phase == each, onClick = {
                     phase = each
                     shown = kinds[each]
                     length = seconds.getValue(each)
                 })
             }
         }
-        PanelLabel(if (phase == Phase.Loop) "All along" else if (phase == Phase.Enter) "As it comes on" else "As it goes off")
-        Chips(listOf<String?>(null) + if (phase == Phase.Loop) LOOPS else ENTRANCES, shown, ::moveLabel) {
+        PanelLabel(if (phase == Phase.Loop) locale.text("bkcut.mobile.animationThroughout") else if (phase == Phase.Enter) locale.text("bkcut.mobile.animationEntering") else locale.text("bkcut.mobile.animationLeaving"))
+        Chips(listOf<String?>(null) + if (phase == Phase.Loop) LOOPS else ENTRANCES, shown, { moveLabel(it, locale) }) {
             shown = it
             send()
         }
         if (shown != null) {
             ValueSlider(
-                if (phase == Phase.Loop) "One lap" else "Length",
+                if (phase == Phase.Loop) locale.text("motion.lap") else locale.text("motion.length"),
                 length.coerceAtMost(most),
                 0.1f..most,
                 { "%.1fs".format(it) },

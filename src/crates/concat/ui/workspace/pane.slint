@@ -97,6 +97,8 @@ export component PaneScroll inherits Rectangle {
     /// A parent viewport can own scrolling when this content is fully
     /// expanded. Disable only this input handler, never its child controls.
     in property <bool> scroll-enabled: true;
+    /// Opt in for language-directed settings; editor timeline panes keep their geometry.
+    in property <bool> rtl: false;
     /// A finger drags the column as well: a press that no control took -
     /// on a label, a note, a heading, the air between rows - scrolls. Not
     /// a Flickable, which would take the drag off a control as well; a
@@ -155,7 +157,7 @@ export component PaneScroll inherits Rectangle {
     // scroll down — so it is flipped on the way in and back on the way out.
     ThinScrollbar {
         visible: root.scroll-enabled;
-        x: parent.width - self.width - 1px;
+        x: root.rtl ? 1px : parent.width - self.width - 1px;
         y: 0;
         height: root.height;
         viewport: root.height;

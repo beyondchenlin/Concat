@@ -4866,6 +4866,60 @@ mod tests {
         );
     }
 
+    fn assert_empty_caption_batch_is_unchanged(
+        cues: Vec<crate::model::CaptionCue>,
+        use_existing_track: bool,
+    ) {
+        let mut editor = Editor::new();
+        let track_id = use_existing_track.then(|| {
+            let track = &editor.project().active().tracks[0];
+            assert!(track.captions.is_none());
+            track.id.clone()
+        });
+        let before = editor.project().clone();
+        let outcome = editor
+            .apply(Command::PlaceCaptions {
+                track_id,
+                look: crate::model::CaptionLook {
+                    offset_y: 0.25,
+                    ..Default::default()
+                },
+                cues,
+            })
+            .expect("an empty caption batch is tolerated");
+        assert!(!outcome.applied);
+        assert_eq!(
+            editor.project(),
+            &before,
+            "a no-op preserves the entire project"
+        );
+        assert!(outcome.created_id.is_none(), "no caption lane was created");
+        assert!(!editor.can_undo(), "a no-op cannot create an undo step");
+        assert!(!editor.undo());
+    }
+
+    #[test]
+    fn empty_caption_batch_does_not_create_a_track() {
+        assert_empty_caption_batch_is_unchanged(Vec::new(), false);
+    }
+
+    #[test]
+    fn blank_caption_batch_does_not_create_a_track() {
+        assert_empty_caption_batch_is_unchanged(
+            vec![crate::model::CaptionCue {
+                start: 0.0,
+                duration: 1.0,
+                text: " \t\r\n".to_owned(),
+            }],
+            false,
+        );
+    }
+
+    #[test]
+    fn empty_caption_batch_preserves_an_existing_non_caption_track() {
+        assert_empty_caption_batch_is_unchanged(Vec::new(), true);
+    }
+
     #[test]
     fn a_tolerated_no_op_records_no_undo_entry() {
         // The applied flag replaced a deep state compare; if a missing-id

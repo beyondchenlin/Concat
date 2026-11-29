@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 
+import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 
 // Tooltips.
@@ -189,7 +190,7 @@ export component TooltipLayer inherits Rectangle {
             // Centred on one line, as a label; ranged left once it wraps,
             // as a paragraph.
             horizontal-alignment: wrapped.preferred-height > measure.preferred-height * 1.5
-                ? left : center;
+                ? (I18n.rtl ? right : left) : center;
             vertical-alignment: center;
         }
     }

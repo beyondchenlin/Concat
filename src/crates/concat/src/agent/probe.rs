@@ -57,9 +57,13 @@ pub(super) fn isolated_probe_dirs(
     output: &std::path::Path,
     fresh: bool,
 ) -> Result<AppDirs, String> {
+    ensure(
+        AppDirs::is_isolated_build(),
+        "the native probe cannot open production product data",
+    )?;
     let expected = output
         .join("bkcut-sync-test-data")
-        .join("app.concat.editor");
+        .join(AppDirs::data_identifier());
     let dirs = AppDirs::locate()?;
     ensure(
         dirs.config == dirs.data && dirs.data == expected,

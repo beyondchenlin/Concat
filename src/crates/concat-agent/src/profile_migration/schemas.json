@@ -1,0 +1,627 @@
+{
+  "piCommit": "d36266e06669c6991a7c9509d1da04d18d30378d",
+  "piVersion": "1.5.2",
+  "piMigrations": [
+    {
+      "version": 1,
+      "statements": [
+        "CREATE TABLE durable_metadata (\n\t\t\tsingleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n\t\t\tnext_id TEXT NOT NULL,\n\t\t\tnext_seq INTEGER NOT NULL\n\t\t) STRICT",
+        "INSERT INTO durable_metadata (singleton, next_id, next_seq) VALUES (1, '2', 1)",
+        "CREATE TABLE record_ids (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\trecord_type TEXT NOT NULL CHECK (record_type IN ('conversation', 'entry', 'task', 'submission', 'document'))\n\t\t) STRICT",
+        "CREATE TABLE conversations (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\towner_conversation_id INTEGER,\n\t\t\towner_task_id INTEGER,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+        "CREATE INDEX conversations_by_owner_conversation ON conversations (owner_conversation_id, id)",
+        "CREATE INDEX conversations_by_owner_task ON conversations (owner_task_id, id)",
+        "CREATE TABLE entries (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\thead INTEGER,\n\t\t\tcommit_seq INTEGER NOT NULL,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+        "CREATE INDEX entries_by_conversation ON entries (conversation_id, id DESC)",
+        "CREATE INDEX entry_heads_by_conversation ON entries (conversation_id, id DESC) WHERE head IS NOT NULL",
+        "CREATE TABLE tasks (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\tkind TEXT NOT NULL,\n\t\t\tstatus TEXT NOT NULL CHECK (status IN ('pending', 'running', 'waiting', 'completing', 'terminal')),\n\t\t\tabort_requested INTEGER NOT NULL CHECK (abort_requested IN (0, 1)),\n\t\t\tbackground INTEGER NOT NULL CHECK (background IN (0, 1)),\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+        "CREATE INDEX tasks_by_status ON tasks (status, id)",
+        "CREATE INDEX tasks_by_conversation ON tasks (conversation_id, id)",
+        "CREATE INDEX tasks_by_kind ON tasks (kind, id)",
+        "CREATE INDEX tasks_by_abort_requested ON tasks (abort_requested, id)",
+        "CREATE INDEX tasks_by_background ON tasks (background, id)",
+        "CREATE TABLE submissions (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\trequest_id TEXT,\n\t\t\tstatus TEXT NOT NULL CHECK (status IN ('queued', 'placed', 'done', 'unanswered')),\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+        "CREATE INDEX submissions_by_request ON submissions (conversation_id, request_id)",
+        "CREATE INDEX submissions_by_conversation ON submissions (conversation_id, id)",
+        "CREATE INDEX submissions_by_status ON submissions (status, id)",
+        "CREATE TABLE documents (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tkind TEXT NOT NULL,\n\t\t\tfamily INTEGER NOT NULL CHECK (family IN (0, 1)),\n\t\t\tkey_value TEXT NOT NULL,\n\t\t\tscope_kind TEXT NOT NULL CHECK (scope_kind IN ('session', 'conversation', 'task')),\n\t\t\towner_id INTEGER NOT NULL,\n\t\t\tcreated_at INTEGER NOT NULL,\n\t\t\tretired_at INTEGER,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+        "CREATE INDEX documents_by_address\n\t\t\tON documents (kind, scope_kind, owner_id, family, key_value, created_at DESC, retired_at)",
+        "CREATE INDEX documents_by_scope ON documents (scope_kind, owner_id, id)",
+        "CREATE INDEX documents_by_scope_kind ON documents (scope_kind, owner_id, kind, id)",
+        "CREATE TABLE document_revisions (\n\t\t\tdocument_id INTEGER NOT NULL,\n\t\t\tseq INTEGER NOT NULL,\n\t\t\tkind TEXT NOT NULL CHECK (kind IN ('base', 'delta')),\n\t\t\tversion INTEGER NOT NULL,\n\t\t\tcontent TEXT NOT NULL CHECK (json_valid(content)),\n\t\t\tPRIMARY KEY (document_id, seq)\n\t\t) STRICT",
+        "CREATE INDEX document_revisions_by_kind ON document_revisions (document_id, kind, seq DESC)"
+      ]
+    },
+    {
+      "version": 2,
+      "statements": [
+        "CREATE TABLE tasks_v2 (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\tkind TEXT NOT NULL,\n\t\t\tstatus TEXT NOT NULL CHECK (status IN ('pending', 'running', 'waiting', 'sleeping', 'completing', 'terminal')),\n\t\t\tabort_requested INTEGER NOT NULL CHECK (abort_requested IN (0, 1)),\n\t\t\tbackground INTEGER NOT NULL CHECK (background IN (0, 1)),\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+        "INSERT INTO tasks_v2 (id, conversation_id, kind, status, abort_requested, background, record)\n\t\t\tSELECT id, conversation_id, kind, status, abort_requested, background, record FROM tasks",
+        "DROP TABLE tasks",
+        "ALTER TABLE tasks_v2 RENAME TO tasks",
+        "CREATE INDEX tasks_by_status ON tasks (status, id)",
+        "CREATE INDEX tasks_by_conversation ON tasks (conversation_id, id)",
+        "CREATE INDEX tasks_by_kind ON tasks (kind, id)",
+        "CREATE INDEX tasks_by_abort_requested ON tasks (abort_requested, id)",
+        "CREATE INDEX tasks_by_background ON tasks (background, id)"
+      ]
+    }
+  ],
+  "schemas": {
+    "pi1": [
+      {
+        "name": "conversations_by_owner_conversation",
+        "kind": "index",
+        "table": "conversations",
+        "sql": "CREATE INDEX conversations_by_owner_conversation ON conversations (owner_conversation_id, id)"
+      },
+      {
+        "name": "conversations_by_owner_task",
+        "kind": "index",
+        "table": "conversations",
+        "sql": "CREATE INDEX conversations_by_owner_task ON conversations (owner_task_id, id)"
+      },
+      {
+        "name": "document_revisions_by_kind",
+        "kind": "index",
+        "table": "document_revisions",
+        "sql": "CREATE INDEX document_revisions_by_kind ON document_revisions (document_id, kind, seq DESC)"
+      },
+      {
+        "name": "documents_by_address",
+        "kind": "index",
+        "table": "documents",
+        "sql": "CREATE INDEX documents_by_address\n\t\t\tON documents (kind, scope_kind, owner_id, family, key_value, created_at DESC, retired_at)"
+      },
+      {
+        "name": "documents_by_scope",
+        "kind": "index",
+        "table": "documents",
+        "sql": "CREATE INDEX documents_by_scope ON documents (scope_kind, owner_id, id)"
+      },
+      {
+        "name": "documents_by_scope_kind",
+        "kind": "index",
+        "table": "documents",
+        "sql": "CREATE INDEX documents_by_scope_kind ON documents (scope_kind, owner_id, kind, id)"
+      },
+      {
+        "name": "entries_by_conversation",
+        "kind": "index",
+        "table": "entries",
+        "sql": "CREATE INDEX entries_by_conversation ON entries (conversation_id, id DESC)"
+      },
+      {
+        "name": "entry_heads_by_conversation",
+        "kind": "index",
+        "table": "entries",
+        "sql": "CREATE INDEX entry_heads_by_conversation ON entries (conversation_id, id DESC) WHERE head IS NOT NULL"
+      },
+      {
+        "name": "sqlite_autoindex_document_revisions_1",
+        "kind": "index",
+        "table": "document_revisions",
+        "sql": null
+      },
+      {
+        "name": "submissions_by_conversation",
+        "kind": "index",
+        "table": "submissions",
+        "sql": "CREATE INDEX submissions_by_conversation ON submissions (conversation_id, id)"
+      },
+      {
+        "name": "submissions_by_request",
+        "kind": "index",
+        "table": "submissions",
+        "sql": "CREATE INDEX submissions_by_request ON submissions (conversation_id, request_id)"
+      },
+      {
+        "name": "submissions_by_status",
+        "kind": "index",
+        "table": "submissions",
+        "sql": "CREATE INDEX submissions_by_status ON submissions (status, id)"
+      },
+      {
+        "name": "tasks_by_abort_requested",
+        "kind": "index",
+        "table": "tasks",
+        "sql": "CREATE INDEX tasks_by_abort_requested ON tasks (abort_requested, id)"
+      },
+      {
+        "name": "tasks_by_background",
+        "kind": "index",
+        "table": "tasks",
+        "sql": "CREATE INDEX tasks_by_background ON tasks (background, id)"
+      },
+      {
+        "name": "tasks_by_conversation",
+        "kind": "index",
+        "table": "tasks",
+        "sql": "CREATE INDEX tasks_by_conversation ON tasks (conversation_id, id)"
+      },
+      {
+        "name": "tasks_by_kind",
+        "kind": "index",
+        "table": "tasks",
+        "sql": "CREATE INDEX tasks_by_kind ON tasks (kind, id)"
+      },
+      {
+        "name": "tasks_by_status",
+        "kind": "index",
+        "table": "tasks",
+        "sql": "CREATE INDEX tasks_by_status ON tasks (status, id)"
+      },
+      {
+        "name": "conversations",
+        "kind": "table",
+        "table": "conversations",
+        "sql": "CREATE TABLE conversations (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\towner_conversation_id INTEGER,\n\t\t\towner_task_id INTEGER,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT"
+      },
+      {
+        "name": "document_revisions",
+        "kind": "table",
+        "table": "document_revisions",
+        "sql": "CREATE TABLE document_revisions (\n\t\t\tdocument_id INTEGER NOT NULL,\n\t\t\tseq INTEGER NOT NULL,\n\t\t\tkind TEXT NOT NULL CHECK (kind IN ('base', 'delta')),\n\t\t\tversion INTEGER NOT NULL,\n\t\t\tcontent TEXT NOT NULL CHECK (json_valid(content)),\n\t\t\tPRIMARY KEY (document_id, seq)\n\t\t) STRICT"
+      },
+      {
+        "name": "documents",
+        "kind": "table",
+        "table": "documents",
+        "sql": "CREATE TABLE documents (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tkind TEXT NOT NULL,\n\t\t\tfamily INTEGER NOT NULL CHECK (family IN (0, 1)),\n\t\t\tkey_value TEXT NOT NULL,\n\t\t\tscope_kind TEXT NOT NULL CHECK (scope_kind IN ('session', 'conversation', 'task')),\n\t\t\towner_id INTEGER NOT NULL,\n\t\t\tcreated_at INTEGER NOT NULL,\n\t\t\tretired_at INTEGER,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT"
+      },
+      {
+        "name": "durable_metadata",
+        "kind": "table",
+        "table": "durable_metadata",
+        "sql": "CREATE TABLE durable_metadata (\n\t\t\tsingleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n\t\t\tnext_id TEXT NOT NULL,\n\t\t\tnext_seq INTEGER NOT NULL\n\t\t) STRICT"
+      },
+      {
+        "name": "durable_schema",
+        "kind": "table",
+        "table": "durable_schema",
+        "sql": "CREATE TABLE durable_schema (\n\t\t\tsingleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n\t\t\tversion INTEGER NOT NULL CHECK (version >= 0)\n\t\t) STRICT"
+      },
+      {
+        "name": "entries",
+        "kind": "table",
+        "table": "entries",
+        "sql": "CREATE TABLE entries (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\thead INTEGER,\n\t\t\tcommit_seq INTEGER NOT NULL,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT"
+      },
+      {
+        "name": "record_ids",
+        "kind": "table",
+        "table": "record_ids",
+        "sql": "CREATE TABLE record_ids (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\trecord_type TEXT NOT NULL CHECK (record_type IN ('conversation', 'entry', 'task', 'submission', 'document'))\n\t\t) STRICT"
+      },
+      {
+        "name": "submissions",
+        "kind": "table",
+        "table": "submissions",
+        "sql": "CREATE TABLE submissions (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\trequest_id TEXT,\n\t\t\tstatus TEXT NOT NULL CHECK (status IN ('queued', 'placed', 'done', 'unanswered')),\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT"
+      },
+      {
+        "name": "tasks",
+        "kind": "table",
+        "table": "tasks",
+        "sql": "CREATE TABLE tasks (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\tkind TEXT NOT NULL,\n\t\t\tstatus TEXT NOT NULL CHECK (status IN ('pending', 'running', 'waiting', 'completing', 'terminal')),\n\t\t\tabort_requested INTEGER NOT NULL CHECK (abort_requested IN (0, 1)),\n\t\t\tbackground INTEGER NOT NULL CHECK (background IN (0, 1)),\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT"
+      }
+    ],
+    "pi2": [
+      {
+        "name": "conversations_by_owner_conversation",
+        "kind": "index",
+        "table": "conversations",
+        "sql": "CREATE INDEX conversations_by_owner_conversation ON conversations (owner_conversation_id, id)"
+      },
+      {
+        "name": "conversations_by_owner_task",
+        "kind": "index",
+        "table": "conversations",
+        "sql": "CREATE INDEX conversations_by_owner_task ON conversations (owner_task_id, id)"
+      },
+      {
+        "name": "document_revisions_by_kind",
+        "kind": "index",
+        "table": "document_revisions",
+        "sql": "CREATE INDEX document_revisions_by_kind ON document_revisions (document_id, kind, seq DESC)"
+      },
+      {
+        "name": "documents_by_address",
+        "kind": "index",
+        "table": "documents",
+        "sql": "CREATE INDEX documents_by_address\n\t\t\tON documents (kind, scope_kind, owner_id, family, key_value, created_at DESC, retired_at)"
+      },
+      {
+        "name": "documents_by_scope",
+        "kind": "index",
+        "table": "documents",
+        "sql": "CREATE INDEX documents_by_scope ON documents (scope_kind, owner_id, id)"
+      },
+      {
+        "name": "documents_by_scope_kind",
+        "kind": "index",
+        "table": "documents",
+        "sql": "CREATE INDEX documents_by_scope_kind ON documents (scope_kind, owner_id, kind, id)"
+      },
+      {
+        "name": "entries_by_conversation",
+        "kind": "index",
+        "table": "entries",
+        "sql": "CREATE INDEX entries_by_conversation ON entries (conversation_id, id DESC)"
+      },
+      {
+        "name": "entry_heads_by_conversation",
+        "kind": "index",
+        "table": "entries",
+        "sql": "CREATE INDEX entry_heads_by_conversation ON entries (conversation_id, id DESC) WHERE head IS NOT NULL"
+      },
+      {
+        "name": "sqlite_autoindex_document_revisions_1",
+        "kind": "index",
+        "table": "document_revisions",
+        "sql": null
+      },
+      {
+        "name": "submissions_by_conversation",
+        "kind": "index",
+        "table": "submissions",
+        "sql": "CREATE INDEX submissions_by_conversation ON submissions (conversation_id, id)"
+      },
+      {
+        "name": "submissions_by_request",
+        "kind": "index",
+        "table": "submissions",
+        "sql": "CREATE INDEX submissions_by_request ON submissions (conversation_id, request_id)"
+      },
+      {
+        "name": "submissions_by_status",
+        "kind": "index",
+        "table": "submissions",
+        "sql": "CREATE INDEX submissions_by_status ON submissions (status, id)"
+      },
+      {
+        "name": "tasks_by_abort_requested",
+        "kind": "index",
+        "table": "tasks",
+        "sql": "CREATE INDEX tasks_by_abort_requested ON tasks (abort_requested, id)"
+      },
+      {
+        "name": "tasks_by_background",
+        "kind": "index",
+        "table": "tasks",
+        "sql": "CREATE INDEX tasks_by_background ON tasks (background, id)"
+      },
+      {
+        "name": "tasks_by_conversation",
+        "kind": "index",
+        "table": "tasks",
+        "sql": "CREATE INDEX tasks_by_conversation ON tasks (conversation_id, id)"
+      },
+      {
+        "name": "tasks_by_kind",
+        "kind": "index",
+        "table": "tasks",
+        "sql": "CREATE INDEX tasks_by_kind ON tasks (kind, id)"
+      },
+      {
+        "name": "tasks_by_status",
+        "kind": "index",
+        "table": "tasks",
+        "sql": "CREATE INDEX tasks_by_status ON tasks (status, id)"
+      },
+      {
+        "name": "conversations",
+        "kind": "table",
+        "table": "conversations",
+        "sql": "CREATE TABLE conversations (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\towner_conversation_id INTEGER,\n\t\t\towner_task_id INTEGER,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT"
+      },
+      {
+        "name": "document_revisions",
+        "kind": "table",
+        "table": "document_revisions",
+        "sql": "CREATE TABLE document_revisions (\n\t\t\tdocument_id INTEGER NOT NULL,\n\t\t\tseq INTEGER NOT NULL,\n\t\t\tkind TEXT NOT NULL CHECK (kind IN ('base', 'delta')),\n\t\t\tversion INTEGER NOT NULL,\n\t\t\tcontent TEXT NOT NULL CHECK (json_valid(content)),\n\t\t\tPRIMARY KEY (document_id, seq)\n\t\t) STRICT"
+      },
+      {
+        "name": "documents",
+        "kind": "table",
+        "table": "documents",
+        "sql": "CREATE TABLE documents (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tkind TEXT NOT NULL,\n\t\t\tfamily INTEGER NOT NULL CHECK (family IN (0, 1)),\n\t\t\tkey_value TEXT NOT NULL,\n\t\t\tscope_kind TEXT NOT NULL CHECK (scope_kind IN ('session', 'conversation', 'task')),\n\t\t\towner_id INTEGER NOT NULL,\n\t\t\tcreated_at INTEGER NOT NULL,\n\t\t\tretired_at INTEGER,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT"
+      },
+      {
+        "name": "durable_metadata",
+        "kind": "table",
+        "table": "durable_metadata",
+        "sql": "CREATE TABLE durable_metadata (\n\t\t\tsingleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n\t\t\tnext_id TEXT NOT NULL,\n\t\t\tnext_seq INTEGER NOT NULL\n\t\t) STRICT"
+      },
+      {
+        "name": "durable_schema",
+        "kind": "table",
+        "table": "durable_schema",
+        "sql": "CREATE TABLE durable_schema (\n\t\t\tsingleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n\t\t\tversion INTEGER NOT NULL CHECK (version >= 0)\n\t\t) STRICT"
+      },
+      {
+        "name": "entries",
+        "kind": "table",
+        "table": "entries",
+        "sql": "CREATE TABLE entries (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\thead INTEGER,\n\t\t\tcommit_seq INTEGER NOT NULL,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT"
+      },
+      {
+        "name": "record_ids",
+        "kind": "table",
+        "table": "record_ids",
+        "sql": "CREATE TABLE record_ids (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\trecord_type TEXT NOT NULL CHECK (record_type IN ('conversation', 'entry', 'task', 'submission', 'document'))\n\t\t) STRICT"
+      },
+      {
+        "name": "submissions",
+        "kind": "table",
+        "table": "submissions",
+        "sql": "CREATE TABLE submissions (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\trequest_id TEXT,\n\t\t\tstatus TEXT NOT NULL CHECK (status IN ('queued', 'placed', 'done', 'unanswered')),\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT"
+      },
+      {
+        "name": "tasks",
+        "kind": "table",
+        "table": "tasks",
+        "sql": "CREATE TABLE \"tasks\" (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\tkind TEXT NOT NULL,\n\t\t\tstatus TEXT NOT NULL CHECK (status IN ('pending', 'running', 'waiting', 'sleeping', 'completing', 'terminal')),\n\t\t\tabort_requested INTEGER NOT NULL CHECK (abort_requested IN (0, 1)),\n\t\t\tbackground INTEGER NOT NULL CHECK (background IN (0, 1)),\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT"
+      }
+    ],
+    "operations0": [
+      {
+        "name": "sqlite_autoindex_operations_1",
+        "kind": "index",
+        "table": "operations",
+        "sql": null
+      },
+      {
+        "name": "operations",
+        "kind": "table",
+        "table": "operations",
+        "sql": "CREATE TABLE operations (\n           id INTEGER PRIMARY KEY AUTOINCREMENT,\n           conversation TEXT NOT NULL, task TEXT NOT NULL, call TEXT NOT NULL,\n           request TEXT NOT NULL, project TEXT NOT NULL,\n           session TEXT NOT NULL, expected_revision TEXT NOT NULL,\n           receipt TEXT, result_session TEXT, result_revision TEXT,\n           saved TEXT, notified INTEGER NOT NULL DEFAULT 0 CHECK (notified IN (0,1)),\n           UNIQUE (conversation,task,call),\n           CHECK (saved IS NULL OR receipt IS NOT NULL),\n           CHECK (notified=0 OR saved IS NOT NULL)\n         )"
+      },
+      {
+        "name": "sqlite_sequence",
+        "kind": "table",
+        "table": "sqlite_sequence",
+        "sql": "CREATE TABLE sqlite_sequence(name,seq)"
+      }
+    ],
+    "operations1": [
+      {
+        "name": "sqlite_autoindex_operations_1",
+        "kind": "index",
+        "table": "operations",
+        "sql": null
+      },
+      {
+        "name": "sqlite_autoindex_saved_documents_1",
+        "kind": "index",
+        "table": "saved_documents",
+        "sql": null
+      },
+      {
+        "name": "operations",
+        "kind": "table",
+        "table": "operations",
+        "sql": "CREATE TABLE operations (\n           id INTEGER PRIMARY KEY AUTOINCREMENT,\n           conversation TEXT NOT NULL, task TEXT NOT NULL, call TEXT NOT NULL,\n           request TEXT NOT NULL, project TEXT NOT NULL,\n           session TEXT NOT NULL, expected_revision TEXT NOT NULL,\n           receipt TEXT, result_session TEXT, result_revision TEXT,\n           saved TEXT, notified INTEGER NOT NULL DEFAULT 0 CHECK (notified IN (0,1)),\n           UNIQUE (conversation,task,call),\n           CHECK (saved IS NULL OR receipt IS NOT NULL),\n           CHECK (notified=0 OR saved IS NOT NULL)\n         )"
+      },
+      {
+        "name": "saved_documents",
+        "kind": "table",
+        "table": "saved_documents",
+        "sql": "CREATE TABLE saved_documents (\n           project TEXT NOT NULL, generation TEXT NOT NULL,\n           session TEXT NOT NULL, revision TEXT NOT NULL,\n           evidence TEXT NOT NULL, document TEXT NOT NULL, candidates TEXT NOT NULL,\n           PRIMARY KEY(project,generation,session,revision)\n         )"
+      },
+      {
+        "name": "sqlite_sequence",
+        "kind": "table",
+        "table": "sqlite_sequence",
+        "sql": "CREATE TABLE sqlite_sequence(name,seq)"
+      }
+    ],
+    "operations2": [
+      {
+        "name": "sqlite_autoindex_operations_1",
+        "kind": "index",
+        "table": "operations",
+        "sql": null
+      },
+      {
+        "name": "operation_reviews",
+        "kind": "table",
+        "table": "operation_reviews",
+        "sql": "CREATE TABLE operation_reviews (\n           operation_id INTEGER PRIMARY KEY, generation TEXT NOT NULL,\n           fact_fingerprint TEXT NOT NULL, review_fingerprint TEXT NOT NULL,\n           facts TEXT NOT NULL\n         )"
+      },
+      {
+        "name": "operations",
+        "kind": "table",
+        "table": "operations",
+        "sql": "CREATE TABLE operations (\n           id INTEGER PRIMARY KEY AUTOINCREMENT,\n           conversation TEXT NOT NULL, task TEXT NOT NULL, call TEXT NOT NULL,\n           request TEXT NOT NULL, project TEXT NOT NULL,\n           session TEXT NOT NULL, expected_revision TEXT NOT NULL,\n           receipt TEXT, result_session TEXT, result_revision TEXT,\n           saved TEXT, notified INTEGER NOT NULL DEFAULT 0 CHECK (notified IN (0,1)),\n           UNIQUE (conversation,task,call),\n           CHECK (saved IS NULL OR receipt IS NOT NULL),\n           CHECK (notified=0 OR saved IS NOT NULL)\n         )"
+      },
+      {
+        "name": "sqlite_sequence",
+        "kind": "table",
+        "table": "sqlite_sequence",
+        "sql": "CREATE TABLE sqlite_sequence(name,seq)"
+      }
+    ],
+    "operations3": [
+      {
+        "name": "sqlite_autoindex_operations_1",
+        "kind": "index",
+        "table": "operations",
+        "sql": null
+      },
+      {
+        "name": "sqlite_autoindex_saved_documents_1",
+        "kind": "index",
+        "table": "saved_documents",
+        "sql": null
+      },
+      {
+        "name": "operation_reviews",
+        "kind": "table",
+        "table": "operation_reviews",
+        "sql": "CREATE TABLE operation_reviews (\n           operation_id INTEGER PRIMARY KEY, generation TEXT NOT NULL,\n           fact_fingerprint TEXT NOT NULL, review_fingerprint TEXT NOT NULL,\n           facts TEXT NOT NULL\n         )"
+      },
+      {
+        "name": "operations",
+        "kind": "table",
+        "table": "operations",
+        "sql": "CREATE TABLE operations (\n           id INTEGER PRIMARY KEY AUTOINCREMENT,\n           conversation TEXT NOT NULL, task TEXT NOT NULL, call TEXT NOT NULL,\n           request TEXT NOT NULL, project TEXT NOT NULL,\n           session TEXT NOT NULL, expected_revision TEXT NOT NULL,\n           receipt TEXT, result_session TEXT, result_revision TEXT,\n           saved TEXT, notified INTEGER NOT NULL DEFAULT 0 CHECK (notified IN (0,1)),\n           UNIQUE (conversation,task,call),\n           CHECK (saved IS NULL OR receipt IS NOT NULL),\n           CHECK (notified=0 OR saved IS NOT NULL)\n         )"
+      },
+      {
+        "name": "saved_documents",
+        "kind": "table",
+        "table": "saved_documents",
+        "sql": "CREATE TABLE saved_documents (\n           project TEXT NOT NULL, generation TEXT NOT NULL,\n           session TEXT NOT NULL, revision TEXT NOT NULL,\n           evidence TEXT NOT NULL, document TEXT NOT NULL, candidates TEXT NOT NULL,\n           PRIMARY KEY(project,generation,session,revision)\n         )"
+      },
+      {
+        "name": "sqlite_sequence",
+        "kind": "table",
+        "table": "sqlite_sequence",
+        "sql": "CREATE TABLE sqlite_sequence(name,seq)"
+      }
+    ],
+    "bindings": [
+      {
+        "name": "conversation_bindings_target",
+        "kind": "index",
+        "table": "conversation_bindings",
+        "sql": "CREATE INDEX conversation_bindings_target ON conversation_bindings(project_id, mode, sequence)"
+      },
+      {
+        "name": "sqlite_autoindex_conversation_bindings_1",
+        "kind": "index",
+        "table": "conversation_bindings",
+        "sql": null
+      },
+      {
+        "name": "conversation_bindings",
+        "kind": "table",
+        "table": "conversation_bindings",
+        "sql": "CREATE TABLE conversation_bindings (\n        sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n        conversation_id INTEGER UNIQUE NOT NULL CHECK (conversation_id >= 0 AND conversation_id <= 9007199254740991),\n        project_id TEXT NOT NULL,\n        mode TEXT NOT NULL CHECK (mode IN ('chat','script','edit'))\n    )"
+      },
+      {
+        "name": "sqlite_sequence",
+        "kind": "table",
+        "table": "sqlite_sequence",
+        "sql": "CREATE TABLE sqlite_sequence(name,seq)"
+      },
+      {
+        "name": "immutable_conversation_bindings_delete",
+        "kind": "trigger",
+        "table": "conversation_bindings",
+        "sql": "CREATE TRIGGER immutable_conversation_bindings_delete BEFORE DELETE ON conversation_bindings\n        BEGIN SELECT RAISE(ABORT, 'conversation bindings are immutable'); END"
+      },
+      {
+        "name": "immutable_conversation_bindings_update",
+        "kind": "trigger",
+        "table": "conversation_bindings",
+        "sql": "CREATE TRIGGER immutable_conversation_bindings_update BEFORE UPDATE ON conversation_bindings\n        BEGIN SELECT RAISE(ABORT, 'conversation bindings are immutable'); END"
+      }
+    ],
+    "scripts": [
+      {
+        "name": "sqlite_autoindex_script_candidates_1",
+        "kind": "index",
+        "table": "script_candidates",
+        "sql": null
+      },
+      {
+        "name": "sqlite_autoindex_script_documents_1",
+        "kind": "index",
+        "table": "script_documents",
+        "sql": null
+      },
+      {
+        "name": "sqlite_autoindex_script_documents_2",
+        "kind": "index",
+        "table": "script_documents",
+        "sql": null
+      },
+      {
+        "name": "sqlite_autoindex_script_versions_1",
+        "kind": "index",
+        "table": "script_versions",
+        "sql": null
+      },
+      {
+        "name": "script_candidates",
+        "kind": "table",
+        "table": "script_candidates",
+        "sql": "CREATE TABLE script_candidates (\n        candidate_id TEXT PRIMARY KEY NOT NULL,\n        document_id TEXT NOT NULL REFERENCES script_documents(document_id),\n        base_revision INTEGER NOT NULL CHECK (base_revision > 0),\n        edit_revision INTEGER NOT NULL CHECK (edit_revision >= 0),\n        source_sha256 TEXT NOT NULL CHECK (length(source_sha256) = 64),\n        content TEXT NOT NULL,\n        sha256 TEXT NOT NULL CHECK (length(sha256) = 64)\n    )"
+      },
+      {
+        "name": "script_documents",
+        "kind": "table",
+        "table": "script_documents",
+        "sql": "CREATE TABLE script_documents (\n        project_id TEXT PRIMARY KEY NOT NULL,\n        document_id TEXT UNIQUE NOT NULL,\n        revision INTEGER NOT NULL CHECK (revision > 0),\n        head_version INTEGER NOT NULL CHECK (head_version > 0),\n        selected_version INTEGER,\n        FOREIGN KEY(document_id, selected_version)\n            REFERENCES script_versions(document_id, version) DEFERRABLE INITIALLY DEFERRED\n    )"
+      },
+      {
+        "name": "script_versions",
+        "kind": "table",
+        "table": "script_versions",
+        "sql": "CREATE TABLE script_versions (\n        document_id TEXT NOT NULL REFERENCES script_documents(document_id),\n        version INTEGER NOT NULL CHECK (version > 0),\n        content TEXT NOT NULL,\n        sha256 TEXT NOT NULL CHECK (length(sha256) = 64),\n        candidate_id TEXT REFERENCES script_candidates(candidate_id),\n        PRIMARY KEY(document_id, version)\n    )"
+      },
+      {
+        "name": "immutable_script_candidates_delete",
+        "kind": "trigger",
+        "table": "script_candidates",
+        "sql": "CREATE TRIGGER immutable_script_candidates_delete BEFORE DELETE ON script_candidates\n        BEGIN SELECT RAISE(ABORT, 'script candidates are immutable'); END"
+      },
+      {
+        "name": "immutable_script_candidates_update",
+        "kind": "trigger",
+        "table": "script_candidates",
+        "sql": "CREATE TRIGGER immutable_script_candidates_update BEFORE UPDATE ON script_candidates\n        BEGIN SELECT RAISE(ABORT, 'script candidates are immutable'); END"
+      },
+      {
+        "name": "immutable_script_versions_delete",
+        "kind": "trigger",
+        "table": "script_versions",
+        "sql": "CREATE TRIGGER immutable_script_versions_delete BEFORE DELETE ON script_versions\n        BEGIN SELECT RAISE(ABORT, 'script versions are immutable'); END"
+      },
+      {
+        "name": "immutable_script_versions_update",
+        "kind": "trigger",
+        "table": "script_versions",
+        "sql": "CREATE TRIGGER immutable_script_versions_update BEFORE UPDATE ON script_versions\n        BEGIN SELECT RAISE(ABORT, 'script versions are immutable'); END"
+      }
+    ]
+  },
+  "nativeStatements": {
+    "operations": "CREATE TABLE IF NOT EXISTS operations (\n           id INTEGER PRIMARY KEY AUTOINCREMENT,\n           conversation TEXT NOT NULL, task TEXT NOT NULL, call TEXT NOT NULL,\n           request TEXT NOT NULL, project TEXT NOT NULL,\n           session TEXT NOT NULL, expected_revision TEXT NOT NULL,\n           receipt TEXT, result_session TEXT, result_revision TEXT,\n           saved TEXT, notified INTEGER NOT NULL DEFAULT 0 CHECK (notified IN (0,1)),\n           UNIQUE (conversation,task,call),\n           CHECK (saved IS NULL OR receipt IS NOT NULL),\n           CHECK (notified=0 OR saved IS NOT NULL)\n         )",
+    "saved_documents": "CREATE TABLE IF NOT EXISTS saved_documents (\n           project TEXT NOT NULL, generation TEXT NOT NULL,\n           session TEXT NOT NULL, revision TEXT NOT NULL,\n           evidence TEXT NOT NULL, document TEXT NOT NULL, candidates TEXT NOT NULL,\n           PRIMARY KEY(project,generation,session,revision)\n         )",
+    "operation_reviews": "CREATE TABLE IF NOT EXISTS operation_reviews (\n           operation_id INTEGER PRIMARY KEY, generation TEXT NOT NULL,\n           fact_fingerprint TEXT NOT NULL, review_fingerprint TEXT NOT NULL,\n           facts TEXT NOT NULL\n         )",
+    "bindings": [
+      "CREATE TABLE conversation_bindings (\n        sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n        conversation_id INTEGER UNIQUE NOT NULL CHECK (conversation_id >= 0 AND conversation_id <= 9007199254740991),\n        project_id TEXT NOT NULL,\n        mode TEXT NOT NULL CHECK (mode IN ('chat','script','edit'))\n    )",
+      "CREATE INDEX conversation_bindings_target ON conversation_bindings(project_id, mode, sequence)",
+      "CREATE TRIGGER immutable_conversation_bindings_update BEFORE UPDATE ON conversation_bindings\n        BEGIN SELECT RAISE(ABORT, 'conversation bindings are immutable'); END",
+      "CREATE TRIGGER immutable_conversation_bindings_delete BEFORE DELETE ON conversation_bindings\n        BEGIN SELECT RAISE(ABORT, 'conversation bindings are immutable'); END"
+    ],
+    "scripts": [
+      "CREATE TABLE script_documents (\n        project_id TEXT PRIMARY KEY NOT NULL,\n        document_id TEXT UNIQUE NOT NULL,\n        revision INTEGER NOT NULL CHECK (revision > 0),\n        head_version INTEGER NOT NULL CHECK (head_version > 0),\n        selected_version INTEGER,\n        FOREIGN KEY(document_id, selected_version)\n            REFERENCES script_versions(document_id, version) DEFERRABLE INITIALLY DEFERRED\n    )",
+      "CREATE TABLE script_versions (\n        document_id TEXT NOT NULL REFERENCES script_documents(document_id),\n        version INTEGER NOT NULL CHECK (version > 0),\n        content TEXT NOT NULL,\n        sha256 TEXT NOT NULL CHECK (length(sha256) = 64),\n        candidate_id TEXT REFERENCES script_candidates(candidate_id),\n        PRIMARY KEY(document_id, version)\n    )",
+      "CREATE TABLE script_candidates (\n        candidate_id TEXT PRIMARY KEY NOT NULL,\n        document_id TEXT NOT NULL REFERENCES script_documents(document_id),\n        base_revision INTEGER NOT NULL CHECK (base_revision > 0),\n        edit_revision INTEGER NOT NULL CHECK (edit_revision >= 0),\n        source_sha256 TEXT NOT NULL CHECK (length(source_sha256) = 64),\n        content TEXT NOT NULL,\n        sha256 TEXT NOT NULL CHECK (length(sha256) = 64)\n    )",
+      "CREATE TRIGGER immutable_script_versions_update BEFORE UPDATE ON script_versions\n        BEGIN SELECT RAISE(ABORT, 'script versions are immutable'); END",
+      "CREATE TRIGGER immutable_script_versions_delete BEFORE DELETE ON script_versions\n        BEGIN SELECT RAISE(ABORT, 'script versions are immutable'); END",
+      "CREATE TRIGGER immutable_script_candidates_update BEFORE UPDATE ON script_candidates\n        BEGIN SELECT RAISE(ABORT, 'script candidates are immutable'); END",
+      "CREATE TRIGGER immutable_script_candidates_delete BEFORE DELETE ON script_candidates\n        BEGIN SELECT RAISE(ABORT, 'script candidates are immutable'); END"
+    ]
+  },
+  "origins": {
+    "operationsLegacy": "9d3e438a",
+    "operationsCurrentSha256": "29450e5aeac30133b197de654d65390612c37a9f6c3529bf0aaf347fd3624c23",
+    "bindings": {
+      "unchangedSince": "f11cbe5b",
+      "applicationId": 1112228674,
+      "userVersion": 1,
+      "sourceSha256": "b6e77f4e525d61f496ee89df6e015c4bfc6c87a11eeb3c3b691dc330f6fb5290"
+    },
+    "scripts": {
+      "unchangedSince": "98d1c3be",
+      "applicationId": 1112228691,
+      "userVersion": 1,
+      "sourceSha256": "a22b60cb74c06840f20432ccdbadccde5018b9e40d7bc0e0ee12cdd56eb05d6d"
+    }
+  },
+  "piSchemaTable": "CREATE TABLE durable_schema (\n\t\t\tsingleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n\t\t\tversion INTEGER NOT NULL CHECK (version >= 0)\n\t\t) STRICT"
+}

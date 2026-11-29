@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.concat.editor.concat
 import androidx.compose.ui.Modifier
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -22,6 +26,8 @@ import app.concat.editor.ui.theme.Spacing
  */
 @Composable
 fun EngineFailedScreen(failure: Throwable) {
+    // This screen is also used before the main composition locale is installed.
+    val locale by LocalContext.current.concat.mobileLocales.state.collectAsStateWithLifecycle()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -30,15 +36,14 @@ fun EngineFailedScreen(failure: Throwable) {
             .padding(Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        Text("BK CUT can't start", style = ConcatType.display, color = ConcatColors.fg)
+        Text(locale.text("bkcut.mobile.appCannotStart"), style = ConcatType.display, color = ConcatColors.fg)
         Text(
             failure.message ?: failure.javaClass.simpleName,
             style = ConcatType.body,
             color = ConcatColors.fgMuted,
         )
         Text(
-            "The isolated BK CUT test app has no usable engine. Existing product data was not migrated. " +
-                "Report the test build and your phone model to github.com/beyondchenlin/Concat/issues.",
+            locale.text("bkcut.mobile.isolatedEngineFailureHelp", "github.com/beyondchenlin/Concat/issues"),
             style = ConcatType.body,
             color = ConcatColors.fgMuted,
         )

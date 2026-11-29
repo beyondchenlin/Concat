@@ -22,6 +22,9 @@
 // Host services for editing the current project through the embedded agent.
 pub mod agent_media;
 pub mod project_identity;
+pub mod project_import;
+#[cfg(test)]
+mod project_import_tests;
 
 pub mod awake;
 pub mod brush;
@@ -43,10 +46,17 @@ pub mod logs;
 pub mod machine;
 pub mod media;
 pub mod memory;
+/// Explicit Windows selected-payload copy with source preservation.
+#[cfg(windows)]
+pub mod migration_copy;
 pub mod models;
 pub mod net;
 pub mod playback;
 pub mod preview;
+/// Shared future-project defaults and the native download preference file.
+pub mod product_preferences;
+/// Restart-only profile selection and non-destructive rollback.
+pub mod profile_activation;
 #[cfg(test)]
 mod project_save_tests;
 pub mod projects;

@@ -20,6 +20,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.concat.editor.MainActivity
 import app.concat.editor.concat
+import app.concat.editor.settings.exportStageText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,6 +36,7 @@ import kotlinx.coroutines.launch
  * `mediaProcessing` on API 35, `dataSync` before it.
  */
 class ExportService : Service() {
+    private val locale get() = concat.mobileLocales.state.value
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watching: Job? = null
 
@@ -48,14 +50,14 @@ class ExportService : Service() {
         }
         channel()
         val running = exports.state.value as? ExportState.Running
-        startInForeground(progress(running?.title ?: "Export", running?.stage ?: "starting", running?.fraction ?: 0f))
+        startInForeground(progress(running?.title ?: locale.text("common.export"), running?.stage ?: "starting", running?.fraction ?: 0f))
         if (watching == null) {
             watching = scope.launch {
                 exports.state.collect { state ->
                     when (state) {
                         is ExportState.Running -> notify(progress(state.title, state.stage, state.fraction))
-                        is ExportState.Done -> end(finished(state.title, state.note ?: "Saved to Movies/BK CUT"))
-                        is ExportState.Failed -> end(finished(state.title, if (state.cancelled) "Cancelled" else state.message))
+                        is ExportState.Done -> end(finished(state.title, state.note ?: locale.text("bkcut.mobile.savedToFolder", "Movies/BK CUT")))
+                        is ExportState.Failed -> end(finished(state.title, if (state.cancelled) locale.text("bkcut.mobile.exportCancelled") else state.message))
                         ExportState.Idle -> end(null)
                     }
                 }
@@ -113,13 +115,13 @@ class ExportService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("Exporting $title")
-            .setContentText("${(fraction * 100).toInt()}% - $stage")
+            .setContentTitle(locale.text("bkcut.mobile.exportingProject", title))
+            .setContentText("${(fraction * 100).toInt()}% - ${locale.exportStageText(stage)}")
             .setProgress(1000, (fraction * 1000).toInt(), fraction <= 0f)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openApp())
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancel)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, locale.text("common.cancel"), cancel)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
@@ -136,7 +138,7 @@ class ExportService : Service() {
     private fun channel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "Exports", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CHANNEL, locale.text("bkcut.mobile.exports"), NotificationManager.IMPORTANCE_LOW),
             )
         }
     }

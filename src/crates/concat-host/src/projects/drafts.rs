@@ -187,6 +187,18 @@ pub fn create_draft(
         return Err("invalid new-project defaults".into());
     }
     let identity = crate::project_identity::new()?;
+    let (settings, project) = initial_model(name, video, match_media);
+    let mut document = concat_project::to_document(&settings, &project);
+    document[crate::project_identity::FIELD] = identity.into();
+    publish_document(location, name, video, &document)
+}
+
+/// Initial project metadata shared by both new-project paths.
+pub(crate) fn initial_model(
+    name: &str,
+    video: VideoSettings,
+    match_media: bool,
+) -> (concat_project::DocumentSettings, Project) {
     let mut project = Project::with_video(video);
     concat_project::initial_format::initialize(&mut project, match_media);
     project.extra.insert(
@@ -203,26 +215,41 @@ pub fn create_draft(
         rate_den: video.rate_den,
         canvas: video.canvas,
     };
-    let mut document = concat_project::to_document(&settings, &project);
-    document[crate::project_identity::FIELD] = identity.into();
-    let bytes = serde_json::to_vec_pretty(&document).map_err(|error| error.to_string())?;
+    (settings, project)
+}
+
+/// Write a complete new manifest; never adopt an existing folder.
+pub(crate) fn publish_document(
+    location: &str,
+    name: &str,
+    video: VideoSettings,
+    document: &serde_json::Value,
+) -> Result<ProjectInfo, String> {
+    if !video.is_sane() || location.trim().is_empty() {
+        return Err("invalid new-project defaults".into());
+    }
+    let bytes = serde_json::to_vec_pretty(document).map_err(|error| error.to_string())?;
     let parent = Path::new(location);
     std::fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
     let root = parent.join(folder_name(name));
     // Never take an existing folder, even if it does not yet have a manifest.
     std::fs::create_dir(&root).map_err(|error| format!("{}: {error}", root.display()))?;
     let manifest = root.join(MANIFEST);
-    let saved = (|| {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&manifest)?;
-        file.write_all(&bytes)?;
-        file.sync_all()
+    let saved = (|| -> std::io::Result<()> {
+        let mut staging = tempfile::Builder::new()
+            .prefix(".bkcut-new-")
+            .tempfile_in(&root)?;
+        staging.write_all(&bytes)?;
+        staging.as_file().sync_all()?;
+        let published = staging.persist_noclobber(&manifest).map_err(|e| e.error)?;
+        published.sync_all()?;
+        #[cfg(unix)]
+        std::fs::File::open(&root)?.sync_all()?;
+        Ok(())
     })();
     if let Err(error) = saved {
-        // This function created these two paths; no recursive cleanup.
-        let _ = std::fs::remove_file(&manifest);
+        // Never remove a manifest that may already have been published, or
+        // adopt an unexpected file. Only remove an empty directory we created.
         let _ = std::fs::remove_dir(&root);
         return Err(format!("{}: {error}", manifest.display()));
     }

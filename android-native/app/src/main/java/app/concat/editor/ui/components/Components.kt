@@ -214,7 +214,7 @@ fun ToolPanel(
             Modifier.fillMaxWidth().height(44.dp).padding(horizontal = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconAction(ConcatIcons.Close, "Close", onClose, size = 20.dp)
+            IconAction(ConcatIcons.Close, app.concat.editor.settings.LocalMobileLocale.current.text("voiceover.close"), onClose, size = 20.dp)
             Text(
                 title,
                 style = ConcatType.heading,
@@ -227,9 +227,9 @@ fun ToolPanel(
             if (onConfirm != null) {
                 Box(
                     Modifier.padding(end = Spacing.xs).size(34.dp).clip(CircleShape).background(ConcatColors.accent)
-                        .clickable(role = Role.Button, onClickLabel = "Done", onClick = onConfirm),
+                        .clickable(role = Role.Button, onClickLabel = app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.done"), onClick = onConfirm),
                     contentAlignment = Alignment.Center,
-                ) { ConcatIcon(ConcatIcons.Check, tint = ConcatColors.onAccent, size = 20.dp, label = "Done") }
+                ) { ConcatIcon(ConcatIcons.Check, tint = ConcatColors.onAccent, size = 20.dp, label = app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.done")) }
             }
         }
         // Weighted, so a body taller than the room left scrolls (or clips)

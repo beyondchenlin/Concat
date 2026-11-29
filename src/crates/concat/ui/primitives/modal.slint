@@ -241,6 +241,8 @@ export component Modal inherits Rectangle {
                     }
 
                     Text {
+                        horizontal-alignment: I18n.rtl ? right : left;
+                        layout-order: I18n.rtl ? -(1) : 0;
                         text: root.title;
                         color: Theme.fg;
                         font-size: Theme.fs-lg;
@@ -383,6 +385,8 @@ export component Sheet inherits Rectangle {
                     }
 
                     Text {
+                        horizontal-alignment: I18n.rtl ? right : left;
+                        layout-order: I18n.rtl ? -(1) : 0;
                         text: root.title;
                         color: Theme.fg;
                         font-size: Theme.fs-lg;
@@ -470,8 +474,9 @@ export component Button inherits Rectangle {
         : Theme.fg;
 
     HorizontalLayout {
-        alignment: root.align-left ? start : center;
-        padding-left: root.align-left ? 10px : 0px;
+        alignment: root.align-left ? (I18n.rtl ? end : start) : center;
+        padding-left: root.align-left && !I18n.rtl ? 10px : 0px;
+        padding-right: root.align-left && I18n.rtl ? 10px : 0px;
         spacing: root.gap;
 
         if root.glyph != Glyph.none: VerticalLayout {
@@ -484,6 +489,8 @@ export component Button inherits Rectangle {
         }
 
         text := Text {
+            horizontal-alignment: I18n.rtl ? right : left;
+            layout-order: I18n.rtl ? -(1) : 0;
             text: root.square ? "" : root.label;
             color: root.ink;
             font-size: root.large ? Theme.fs-lg : Theme.fs;
@@ -581,6 +588,7 @@ export component CopyChip inherits Rectangle {
     }
 
     Text {
+        horizontal-alignment: I18n.rtl ? right : left;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         text: root.done ? I18n.t("modal.copied") : I18n.t("common.copy");
@@ -618,6 +626,8 @@ export component CopyChip inherits Rectangle {
 // waiting on a report would not; the sheen never moves the fill.
 export component Progress inherits Rectangle {
     in property <float> value;
+    /// Reading direction is opt-in; media progress keeps its physical time direction.
+    in property <bool> rtl: false;
     /// Where the step under way leaves the bar; `value` when the job does
     /// not say.
     in property <float> ceiling: root.value;
@@ -658,7 +668,7 @@ export component Progress inherits Rectangle {
     clip: true;
 
     Rectangle {
-        x: 0;
+        x: root.rtl ? parent.width - self.width : 0px;
         y: 0;
         // Never thinner than it is tall once it has begun, so its end is
         // round from the first step.
@@ -672,7 +682,8 @@ export component Progress inherits Rectangle {
         if root.live && !root.done: Rectangle {
             property <float> phase: Math.mod(animation-tick() / 1ms, 1800) / 1800;
             width: Math.max(48px, root.width / 4);
-            x: (parent.width + self.width) * self.phase - self.width;
+            x: root.rtl ? parent.width - (parent.width + self.width) * self.phase
+                : (parent.width + self.width) * self.phase - self.width;
             background: @linear-gradient(90deg, #ffffff00 0%, #ffffff59 50%, #ffffff00 100%);
         }
     }
@@ -759,13 +770,15 @@ export component DialogSection inherits VerticalLayout {
             if root.collapsible: VerticalLayout {
                 alignment: center;
                 Icon {
-                    glyph: root.open ? Glyph.chevron-down : Glyph.chevron-right;
+                    glyph: root.open ? Glyph.chevron-down : (I18n.rtl ? Glyph.chevron-left : Glyph.chevron-right);
                     size: 13px;
                     tint: Theme.fg-dim;
                 }
             }
 
             Text {
+                horizontal-alignment: I18n.rtl ? right : left;
+                layout-order: I18n.rtl ? -(1) : 0;
                 text: root.title;
                 color: Theme.fg;
                 font-size: Theme.fs-lg;
@@ -774,6 +787,7 @@ export component DialogSection inherits VerticalLayout {
             }
 
             if root.hint != "": Rectangle {
+                layout-order: I18n.rtl ? -(2) : 0;
                 width: 18px;
 
                 Icon {
@@ -792,9 +806,11 @@ export component DialogSection inherits VerticalLayout {
                 }
             }
 
-            Rectangle { horizontal-stretch: 1; }
+            Rectangle { layout-order: I18n.rtl ? -(3) : 0; horizontal-stretch: 1; }
 
             if root.collapsible && !root.open && root.summary != "": Text {
+                horizontal-alignment: I18n.rtl ? right : left;
+                layout-order: I18n.rtl ? -(4) : 0;
                 text: root.summary;
                 color: Theme.fg-dim;
                 font-family: Theme.font-technical;
@@ -804,6 +820,7 @@ export component DialogSection inherits VerticalLayout {
             }
 
             if root.choices.length > 0: VerticalLayout {
+                layout-order: I18n.rtl ? -(5) : 0;
                 alignment: center;
 
                 Select {
@@ -818,6 +835,7 @@ export component DialogSection inherits VerticalLayout {
             // The same switch as the inspector's, drawn from `on`
             // rather than holding a checked state of its own.
             if root.switchable: VerticalLayout {
+                layout-order: I18n.rtl ? -(6) : 0;
                 alignment: center;
 
                 Rectangle {
@@ -829,7 +847,7 @@ export component DialogSection inherits VerticalLayout {
                     animate background { duration: 120ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
 
                     Rectangle {
-                        x: root.on ? parent.width - self.width - 2px : 2px;
+                        x: (root.on != I18n.rtl) ? parent.width - self.width - 2px : 2px;
                         y: (parent.height - self.height) / 2;
                         width: 13px;
                         height: 13px;
@@ -882,6 +900,7 @@ export component DialogRow inherits HorizontalLayout {
     spacing: 10px;
 
     if root.label != "": Text {
+        horizontal-alignment: I18n.rtl ? right : left;
         width: 78px;
         text: root.label;
         color: Theme.fg-muted;
@@ -891,6 +910,7 @@ export component DialogRow inherits HorizontalLayout {
     }
 
     HorizontalLayout {
+        layout-order: I18n.rtl ? -(1) : 0;
         spacing: 6px;
         @children
     }
@@ -981,6 +1001,7 @@ export component Field inherits Rectangle {
         clip: true;
 
         input := TextInput {
+            horizontal-alignment: I18n.rtl && !root.technical && !root.secret ? right : left;
             // Where the text would sit to keep the caret in view; clamped
             // below so a short text stays put and a long one never leaves
             // empty field after its end.
@@ -1023,9 +1044,11 @@ export component Field inherits Rectangle {
     }
 
     if root.draft == "" && !input.has-focus: Text {
+        horizontal-alignment: I18n.rtl && !root.technical && !root.secret ? right : left;
         x: 10px;
         y: (parent.height - self.height) / 2;
         height: self.preferred-height;
+        width: parent.width - 20px;
         text: root.placeholder;
         color: Theme.fg-dim;
         font-size: Theme.fs;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 
+import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { FocusRing } from "focus-ring.slint";
@@ -50,6 +51,8 @@ export component SegmentedControl inherits Rectangle {
     /// Every segment wears a mark: the control is only as wide as the
     /// marks need, not the row - icons say it in less room than words.
     property <bool> marks-only: root.options.length > 0 && root.icons.length >= root.options.length;
+    // Spatial alignment icons retain their physical meaning; only word choices follow reading order.
+    property <bool> rtl: I18n.rtl && !root.marks-only;
     property <length> marks-w: root.options.length * 36px + 2 * root.inset;
 
     height: Theme.h;
@@ -79,11 +82,11 @@ export component SegmentedControl inherits Rectangle {
             root.ring = false;
         }
         key-pressed(event) => {
-            if (event.text == Key.RightArrow || event.text == Key.DownArrow) {
+            if (event.text == (root.rtl ? Key.LeftArrow : Key.RightArrow) || event.text == Key.DownArrow) {
                 root.select(Math.mod(root.current + 1, root.options.length));
                 return EventResult.accept;
             }
-            if (event.text == Key.LeftArrow || event.text == Key.UpArrow) {
+            if (event.text == (root.rtl ? Key.RightArrow : Key.LeftArrow) || event.text == Key.UpArrow) {
                 root.select(Math.mod(root.current - 1 + root.options.length, root.options.length));
                 return EventResult.accept;
             }
@@ -93,7 +96,7 @@ export component SegmentedControl inherits Rectangle {
 
     thumb := Rectangle {
         visible: root.lit;
-        x: root.inset + root.current * root.seg-w;
+        x: root.inset + (root.rtl ? root.options.length - 1 - root.current : root.current) * root.seg-w;
         y: root.inset;
         width: root.seg-w;
         height: root.height - 2 * root.inset;
@@ -106,7 +109,7 @@ export component SegmentedControl inherits Rectangle {
     }
 
     for option[index] in root.options: Rectangle {
-        x: root.inset + index * root.seg-w;
+        x: root.inset + (root.rtl ? root.options.length - 1 - index : index) * root.seg-w;
         y: root.inset;
         width: root.seg-w;
         height: root.height - 2 * root.inset;
@@ -114,7 +117,7 @@ export component SegmentedControl inherits Rectangle {
         // A hairline between two segments, in the body's look; none
         // beside the one chosen, whose outline is its edge.
         if index > 0 && !root.tabs: Rectangle {
-            x: 0;
+            x: root.rtl ? parent.width - self.width : 0px;
             y: 6px;
             width: 1px;
             height: parent.height - 12px;

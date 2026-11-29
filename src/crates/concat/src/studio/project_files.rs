@@ -96,6 +96,9 @@ impl Studio {
             .claim(&info.path, concat_api::Holder::Window)
         {
             Ok(()) => {}
+            Err(concat_api::Refusal::Unavailable(why)) => {
+                return Err(why);
+            }
             Err(concat_api::Refusal::Here(_)) => {
                 return Err(t("studio.projectOpenThroughRemote"));
             }

@@ -13,6 +13,10 @@ description = "Spike: the engine behind a native phone shell (Kotlin + Compose),
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# Internal platform instrumentation only. Never enabled for distribution.
+runtime-host-probe = []
+
 [dependencies]
 concat-api.workspace = true
 concat-core.workspace = true
@@ -25,17 +29,26 @@ uniffi = "=0.32.2"
 thiserror.workspace = true
 log = "0.4"
 serde_json.workspace = true
+# The product-owned import journal is also exercised by real desktop file tests.
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
 wgpu.workspace = true
 pollster.workspace = true
 raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15"
+# Preserve the reviewed original credential-store ABI and shared policy.
+concat-agent = { path = "../concat-agent", features = ["native-editor", "profile-transfer"] }
+concat-mcp.workspace = true
+jni = "0.22"
+zeroize = "1"
 # The Surface's ANativeWindow, and its CPU lock for the fallback path.
 ndk = { version = "0.9", default-features = false, features = ["nativewindow", "rwh_06"] }
 # cpal's AAudio host reads the JavaVM and the app's Context through this.
 ndk-context = "0.1"
 jni-sys = "0.3"
+libc = "0.2"
 ndk-sys = { version = "0.6", features = ["nativewindow"] }
 
 [lints]

@@ -607,7 +607,9 @@ fn the_lock_file_says_who_holds_the_folder_and_goes_with_it() {
     assert_eq!(lines[1], "api");
     assert!(lines[2].parse::<u128>().expect("milliseconds") > 0);
     drop(held);
-    assert!(!scratch.path().join(lock::FILE).exists());
+    assert!(scratch.path().join(lock::FILE).is_file());
+    ProjectLock::ensure_unheld(scratch.path()).expect("the kernel lock is released");
+    let _again = ProjectLock::acquire(scratch.path(), "window").expect("reclaimable");
 }
 
 #[test]

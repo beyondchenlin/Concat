@@ -63,6 +63,13 @@ import app.concat.editor.api.ClipKind
 import app.concat.editor.api.PackageInfo
 import app.concat.editor.api.ParamInfo
 import app.concat.editor.concat
+import app.concat.editor.settings.CatalogueCategoryId
+import app.concat.editor.settings.catalogueCategory
+import app.concat.editor.settings.catalogueDescription
+import app.concat.editor.settings.catalogueMatches
+import app.concat.editor.settings.catalogueName
+import app.concat.editor.settings.catalogueOptionLabel
+import app.concat.editor.settings.catalogueParameterLabel
 import app.concat.editor.ui.Palette
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -89,7 +96,7 @@ class CatalogueViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _ui.update { it.copy(loaded = true, error = error.message ?: "The catalogue would not load.") }
+                _ui.update { it.copy(loaded = true, error = error.message ?: api.locale.text("bkcut.mobile.catalogueLoadFailed")) }
             }
         }
     }
@@ -98,7 +105,13 @@ class CatalogueViewModel(application: Application) : AndroidViewModel(applicatio
 }
 
 /** Which packages a sheet shows, and what it is called. */
-enum class Shelf(val title: String) { Effects("Effects"), Filters("Filters"), Transitions("Transitions") }
+enum class Shelf { Effects, Filters, Transitions }
+
+fun Shelf.title(locale: app.concat.editor.settings.MobileLocale): String = when (this) {
+    Shelf.Effects -> locale.text("common.effects")
+    Shelf.Filters -> locale.text("mediaPane.filters")
+    Shelf.Transitions -> locale.text("mediaPane.transitions")
+}
 
 /** The package kinds a shelf offers for [clip]. */
 fun Shelf.kinds(clip: Clip?): List<String> = when (this) {
@@ -120,28 +133,31 @@ fun Shelf.kinds(clip: Clip?): List<String> = when (this) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorViewModel, adjustFirst: Boolean, onDismiss: () -> Unit) {
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
     val state by catalogue.ui.collectAsStateWithLifecycle()
     val editorUi by editor.ui.collectAsStateWithLifecycle()
     val clip = editorUi.view?.clip(editorUi.selected)
     val kinds = shelf.kinds(clip)
     var tab by remember { mutableStateOf(if (adjustFirst) 1 else 0) }
     var query by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf<String?>(null) }
+    var category by remember { mutableStateOf<CatalogueCategoryId?>(null) }
     LaunchedEffect(Unit) { catalogue.load() }
 
     val offered = state.packages.filter { it.kind in kinds }
     val shown = offered.filter { pkg ->
-        (category == null || pkg.category == category) &&
-            (query.isBlank() || listOf(pkg.name, pkg.category, pkg.description).any { it.contains(query.trim(), ignoreCase = true) })
+        (category == null || locale.catalogueCategory(pkg).id == category) &&
+            locale.catalogueMatches(pkg, query)
     }
-    val categories = offered.map { it.category }.distinct().sorted()
+    val categories = offered.map { locale.catalogueCategory(it) }.distinctBy { it.id }
+        .sortedWith(compareBy({ it.id.source }, { it.id.reviewed }))
+    val categoryLabels = categories.associate { it.id to it.text }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SheetTitle(shelf.title)
+            SheetTitle(shelf.title(locale))
             TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Browse") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Adjust") }, enabled = clip != null)
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("export.browse")) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.adjust")) }, enabled = clip != null)
             }
             if (tab == 0) {
                 OutlinedTextField(
@@ -150,28 +166,34 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     leadingIcon = { Icon(ConcatIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                    placeholder = { Text("Search ${shelf.title.lowercase()}") },
+                    placeholder = { Text(locale.text("bkcut.mobile.searchCategory", shelf.title(locale))) },
                 )
-                ChoiceChips(listOf<String?>(null) + categories, category, { it ?: "All" }) { category = it }
+                ChoiceChips(
+                    listOf<CatalogueCategoryId?>(null) + categories.map { it.id },
+                    category,
+                    { it?.let { id -> categoryLabels[id] ?: id.source } ?: locale.text("common.all") },
+                ) { category = it }
                 when {
-                    !state.loaded -> SectionLabel("Loading...")
+                    !state.loaded -> SectionLabel(locale.text("mobile.loading"))
                     state.error != null -> SectionLabel(state.error ?: "")
-                    shown.isEmpty() -> SectionLabel("Nothing matches.")
+                    shown.isEmpty() -> SectionLabel(locale.text("bkcut.mobile.nothingMatches"))
                 }
-                if (shelf != Shelf.Transitions && clip == null) SectionLabel("Select a clip to apply one.")
+                if (shelf != Shelf.Transitions && clip == null) SectionLabel(locale.text("bkcut.mobile.selectClipToApply"))
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(92.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    for ((group, packages) in shown.groupBy { it.category }.toSortedMap()) {
+                    val groups = shown.groupBy { locale.catalogueCategory(it).id }.entries
+                        .sortedWith(compareBy({ it.key.source }, { it.key.reviewed }))
+                    for ((group, packages) in groups) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "header-$group") {
-                            Text(group, color = Palette.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                            Text(categoryLabels[group] ?: group.source, color = Palette.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                         }
                         items(packages, key = { it.id }) { pkg ->
                             PackageTile(pkg, enabled = clip != null || shelf == Shelf.Transitions) {
-                                editor.applyPackage(pkg.kind, pkg.id, pkg.name)
+                                editor.applyPackage(pkg.kind, pkg.id, pkg.name, displayName = locale.catalogueName(pkg))
                                 if (pkg.params.any { it.sliderable }) tab = 1
                             }
                         }
@@ -187,6 +209,7 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
 
 @Composable
 private fun PackageTile(pkg: PackageInfo, enabled: Boolean, onClick: () -> Unit) {
+    val name = app.concat.editor.settings.LocalMobileLocale.current.catalogueName(pkg)
     val hue = (pkg.id.hashCode() and 0xff) * 360f / 256f
     Column(
         Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = enabled, onClick = onClick).padding(4.dp),
@@ -197,10 +220,10 @@ private fun PackageTile(pkg: PackageInfo, enabled: Boolean, onClick: () -> Unit)
                 .background(Color.hsv(hue, 0.45f, if (enabled) 0.55f else 0.3f)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(pkg.name.take(2), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(name.take(2), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(4.dp))
-        Text(pkg.name, color = Palette.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(name, color = Palette.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
@@ -208,7 +231,7 @@ private fun PackageTile(pkg: PackageInfo, enabled: Boolean, onClick: () -> Unit)
 @Composable
 private fun AdjustChain(clip: Clip?, kinds: List<String>, catalogue: CatalogueViewModel, editor: EditorViewModel) {
     if (clip == null) {
-        SectionLabel("Select a clip to adjust what is on it.")
+        SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.selectClipToAdjust"))
         return
     }
     // (field, index in that chain, link): indices are the chain's own, as updateClip replaces it whole.
@@ -225,7 +248,7 @@ private fun AdjustChain(clip: Clip?, kinds: List<String>, catalogue: CatalogueVi
         }
     }.reversed()
     if (links.isEmpty()) {
-        SectionLabel("Nothing applied yet: pick one under Browse.")
+        SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.browseToApply"))
         return
     }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -237,6 +260,7 @@ private fun AdjustChain(clip: Clip?, kinds: List<String>, catalogue: CatalogueVi
 
 @Composable
 private fun LinkCard(clip: Clip, field: String, index: Int, link: AppliedEffect, pkg: PackageInfo?, editor: EditorViewModel, removable: Boolean) {
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
     // The sheet's own copy of the knobs, so a drag is not pulled back by replies still on their way.
     val values = remember(clip.id, field, index, link.id) {
         mutableStateMapOf<String, Double>().apply { putAll(link.params) }
@@ -254,17 +278,17 @@ private fun LinkCard(clip: Clip, field: String, index: Int, link: AppliedEffect,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(pkg?.name ?: link.id, color = Palette.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(pkg?.let { locale.catalogueName(it) } ?: link.id, color = Palette.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Switch(checked = enabled, onCheckedChange = {
                 enabled = it
                 send()
             })
-            if (removable) TextButton(onClick = { editor.removeLink(clip.id, field, index) }) { Text("Remove") }
+            if (removable) TextButton(onClick = { editor.removeLink(clip.id, field, index) }) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.remove")) }
         }
         val params = pkg?.params?.filter { it.sliderable }.orEmpty()
-        if (params.isEmpty()) SectionLabel(pkg?.description?.ifBlank { null } ?: "Nothing to adjust.")
+        if (params.isEmpty()) SectionLabel(pkg?.let { locale.catalogueDescription(it) }?.ifBlank { null } ?: locale.text("bkcut.mobile.nothingToAdjust"))
         for (param in params) {
-            ParamControl(param, values[param.key] ?: param.default) {
+            ParamControl(pkg, param, values[param.key] ?: param.default) {
                 values[param.key] = it
                 send()
             }
@@ -274,17 +298,19 @@ private fun LinkCard(clip: Clip, field: String, index: Int, link: AppliedEffect,
 
 /** One knob: a slider for a number, a switch for a flag, chips for a choice. */
 @Composable
-private fun ParamControl(param: ParamInfo, value: Double, onChange: (Double) -> Unit) {
+private fun ParamControl(pkg: PackageInfo?, param: ParamInfo, value: Double, onChange: (Double) -> Unit) {
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
+    val label = locale.catalogueParameterLabel(pkg, param)
     when (param.type) {
         "bool" -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(param.label, color = Palette.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text(label, color = Palette.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Switch(checked = value != 0.0, onCheckedChange = { onChange(if (it) 1.0 else 0.0) })
         }
         "enum" -> Column {
-            SectionLabel(param.label)
+            SectionLabel(label)
             val options = param.values.indices.toList()
             val current = param.values.indexOfFirst { it == value }.coerceAtLeast(0)
-            ChoiceChips(options, current, { param.labels.getOrNull(it) ?: param.values[it].toString() }) { onChange(param.values[it]) }
+            ChoiceChips(options, current, { locale.catalogueOptionLabel(pkg, param, it) }) { onChange(param.values[it]) }
         }
         else -> Column {
             val low = param.min.toFloat()
@@ -292,7 +318,7 @@ private fun ParamControl(param: ParamInfo, value: Double, onChange: (Double) -> 
             val step = if (param.type == "int") param.step.coerceAtLeast(1.0) else param.step
             val steps = if (step > 0) (((high - low) / step).roundToInt() - 1).coerceIn(0, 200) else 0
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(param.label, color = Palette.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(label, color = Palette.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 val shown = if (param.type == "int" || step >= 1) "%.0f".format(value) else "%.2f".format(value)
                 Text("$shown${param.unit}", color = Palette.accent, fontSize = 12.sp)
             }

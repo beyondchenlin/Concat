@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.concat.editor.ui.editor
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.concat.editor.engine.AssistantBridge
+import app.concat.editor.settings.MobileLocale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal fun JSONArray?.assistantObjects(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+internal fun JSONObject?.assistantString(key: String): String =
+    if (this == null || isNull(key)) "" else optString(key)
+
+private val knownError = Regex("""(?:agent|permission|script|runtime|modelSettings|catalogue)\.[A-Za-z0-9]+""")
+internal fun assistantError(value: String): String =
+    knownError.find(value)?.value ?: "agent.errorUnexpected"
+
+internal data class SendIntent(
+    val text: String,
+    val edit: Boolean,
+    val writing: Boolean,
+    val rewrite: Boolean,
+    val modelId: String,
+    val version: ULong,
+    val label: String,
+    val model: String,
+    val references: List<String>,
+    val draftEpoch: Long,
+)
+
+internal data class WritingInspection(val title: String, val text: String, val version: ULong?, val candidate: String?)
+
+internal class AssistantPanelModel(
+    private val bridge: AssistantBridge,
+    private val path: String,
+    private val locale: MobileLocale,
+    private val scope: CoroutineScope,
+    private val onNativeEdit: () -> Unit,
+) {
+    private val actions = Mutex()
+    private val refreshes = Mutex()
+    var runtime by mutableStateOf(JSONObject().put("phase", "disconnected").put("closed", true))
+        private set
+    var models by mutableStateOf(JSONObject())
+        private set
+    var modelId by mutableStateOf("")
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf("")
+        private set
+    var writingError by mutableStateOf("")
+        private set
+    var input by mutableStateOf("")
+        private set
+    var references by mutableStateOf(emptyList<String>())
+        private set
+    private var inputEpoch = 0L
+    private var pendingInput: Pair<String, SendIntent>? = null
+
+    var manuscript by mutableStateOf(JSONObject())
+        private set
+    var text by mutableStateOf("")
+        private set
+    var history by mutableStateOf(JSONObject())
+        private set
+    var inspection by mutableStateOf<WritingInspection?>(null)
+    var pendingWrites by mutableStateOf(0)
+        private set
+    var syncFailed by mutableStateOf(false)
+        private set
+    private var editEpoch = 0L
+    private var writingRevision = ""
+    private var pendingWritingRefresh = false
+    private var editorChange = 0L
+    private var boundSession = ""
+    var writingOpen by mutableStateOf(false)
+        private set
+
+    val phase: String get() = runtime.optString("phase", "disconnected")
+    val running: Boolean get() = runtime.optBoolean("taskRunning") || runtime.optBoolean("writingPending")
+    val ready: Boolean get() = phase == "ready" && !runtime.optBoolean("closed")
+    val dirty: Boolean get() = syncFailed || manuscript.optBoolean("dirty") || text != manuscript.optString("text")
+    val canWrite: Boolean get() = !busy && !running && pendingWrites == 0 && !syncFailed
+    val availableModels: List<JSONObject> get() = models.optJSONArray("channels").assistantObjects()
+    val selectedModel: JSONObject? get() = availableModels.firstOrNull { it.optString("id") == modelId }
+    val canSend: Boolean get() = ready && !busy && !running && pendingInput == null && pendingWrites == 0
+        && !syncFailed && selectedModel != null
+
+    fun typeInput(value: String) {
+        if (value.toByteArray(Charsets.UTF_8).size > 256 * 1024) return
+        input = value; inputEpoch++
+    }
+    fun changeReferences(value: List<String>) { references = value.distinct().take(50); inputEpoch++ }
+    private suspend fun nativeModels() {
+        val next = withContext(Dispatchers.IO) { JSONObject(bridge.models()) }
+        models = next
+        if (availableModels.none { it.optString("id") == modelId }) {
+            modelId = next.assistantString("default").takeIf { id -> availableModels.any { it.optString("id") == id } }
+                ?: availableModels.firstOrNull()?.optString("id").orEmpty()
+        }
+    }
+    private suspend fun readWriting(force: Boolean = false) {
+        val next = withContext(Dispatchers.IO) { JSONObject(bridge.manuscript()) }
+        if (pendingWrites == 0 && (!syncFailed || force)) {
+            manuscript = next
+            text = next.optString("text")
+            if (force) syncFailed = false
+        }
+        history = withContext(Dispatchers.IO) { JSONObject(bridge.history()) }
+    }
+
+    /** Snapshot is read only after a real event or an explicit user action.
+     * It never asks the provider for status. */
+    suspend fun refresh() = refreshes.withLock {
+        val next = withContext(Dispatchers.IO) { JSONObject(bridge.snapshot()) }
+        val currentSession = next.assistantString("sessionId")
+        if (next.assistantString("path").let { it.isNotEmpty() && it != path }) return@withLock
+        if (currentSession != boundSession) {
+            boundSession = currentSession
+            editorChange = 0L
+            writingRevision = ""
+            pendingWritingRefresh = false
+        }
+        runtime = next
+        val accepted = next.assistantString("acceptedId")
+        pendingInput?.let { (id, intent) ->
+            if (accepted == id) {
+                if (!intent.writing && inputEpoch == intent.draftEpoch) {
+                    input = ""; references = emptyList(); inputEpoch++
+                }
+                pendingInput = null
+            } else if (!next.optBoolean("taskRunning") && !next.optBoolean("waitingForReady")) {
+                // No native admission receipt: keep all of the submitted draft.
+                pendingInput = null
+            }
+        }
+        val change = next.assistantString("editorChange").toLongOrNull() ?: 0L
+        if (change > editorChange) { editorChange = change; onNativeEdit() }
+        if (change < editorChange) editorChange = change
+        val writing = next.assistantString("writingRevision")
+        if (writing != writingRevision && writing.isNotEmpty()) {
+            writingRevision = writing
+            val issue = next.assistantString("writingError")
+            writingError = if (issue.isBlank()) "" else assistantError(issue)
+            pendingWritingRefresh = true
+        }
+        if (pendingWritingRefresh && writingOpen && pendingWrites == 0 && !syncFailed) {
+            readWriting()
+            pendingWritingRefresh = false
+        }
+    }
+
+    private fun perform(action: suspend () -> Unit) {
+        if (busy || pendingWrites != 0) return
+        busy = true; error = ""
+        scope.launch {
+            try {
+                actions.withLock { action() }
+                refresh()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                error = assistantError(e.message.orEmpty())
+                try { refresh() } catch (_: Exception) { }
+            } finally { busy = false }
+        }
+    }
+
+    fun connect() = perform {
+        withContext(Dispatchers.IO) {
+            // The current upstream phone timeline has no lock toggles.
+            // Native bind validates the real session even for an empty set.
+            bridge.connect(path, locale.code, locale.nativeWords(), emptyList())
+        }
+        nativeModels()
+        val draft = withContext(Dispatchers.IO) { JSONObject(bridge.manuscript()) }
+        if (pendingWrites == 0 && !syncFailed) {
+            manuscript = draft
+            text = draft.optString("text")
+        }
+        if (writingOpen) readWriting()
+    }
+
+    fun openWriting() {
+        if (busy || pendingWrites > 0) return
+        writingOpen = true
+        perform { readWriting() }
+    }
+    fun leaveWriting() { writingOpen = false }
+
+    fun prepareSend(edit: Boolean, writing: Boolean = false, instruction: String = "", rewrite: Boolean = false): SendIntent? {
+        if (!canSend) return null
+        val selected = selectedModel ?: return null
+        val version = models.assistantString("version").toULongOrNull() ?: return null
+        val body = if (writing) instruction else input
+        if (body.isBlank()) return null
+        return SendIntent(body, edit, writing, rewrite, selected.optString("id"), version,
+            selected.optString("label"), selected.optString("model"), if (writing) emptyList() else references, inputEpoch)
+    }
+    fun send(intent: SendIntent) = perform {
+        if (!ready || running || pendingInput != null || syncFailed) return@perform
+        val id = withContext(Dispatchers.IO) {
+            if (intent.writing) bridge.generate(intent.text, intent.rewrite, intent.modelId, intent.version)
+            else bridge.send(intent.text, intent.edit, intent.modelId, intent.version, intent.references)
+        }
+        pendingInput = id to intent
+    }
+    fun decide(id: String, approved: Boolean) = perform {
+        withContext(Dispatchers.IO) { bridge.decideTool(id, approved) }
+    }
+    fun permission(mode: Int) = perform { withContext(Dispatchers.IO) { bridge.setToolMode(mode) } }
+    fun recover(id: String, decision: String) = perform {
+        withContext(Dispatchers.IO) { bridge.confirmRecovery(id, decision) }
+    }
+    fun inspectRecovery() = perform { withContext(Dispatchers.IO) { bridge.inspectRecovery() } }
+
+    /** Stop may interrupt a native request even while a different UI action
+     * is blocked. Do not wait on the user-action mutex before revoking. */
+    fun stop(after: (() -> Unit)? = null) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { bridge.stop() }
+                refresh()
+                after?.invoke()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = assistantError(e.message.orEmpty()) }
+        }
+    }
+
+    /** Every native typing event is serialized. If any cannot be recorded,
+     * keep the text and fail closed rather than accept a stale candidate. */
+    fun typeManuscript(value: String) {
+        if (busy || syncFailed || value.toByteArray(Charsets.UTF_8).size > 16 * 1024 * 1024) return
+        text = value
+        val epoch = ++editEpoch
+        pendingWrites++
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val next = actions.withLock {
+                    withContext(Dispatchers.IO) { JSONObject(bridge.editManuscript(value)) }
+                }
+                if (epoch == editEpoch) manuscript = next
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                syncFailed = true
+                error = assistantError(e.message.orEmpty())
+                withContext(Dispatchers.IO) { bridge.stop() }
+            } finally {
+                pendingWrites--
+                if (pendingWrites == 0 && pendingWritingRefresh && !syncFailed) {
+                    try { refresh() }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { error = assistantError(e.message.orEmpty()) }
+                }
+            }
+        }
+    }
+    private suspend fun applyWriting(value: String) {
+        manuscript = JSONObject(value); text = manuscript.optString("text"); syncFailed = false
+        history = withContext(Dispatchers.IO) { JSONObject(bridge.history()) }
+    }
+    fun saveWriting() = perform { applyWriting(withContext(Dispatchers.IO) { bridge.saveManuscript() }) }
+    fun selectVersion(version: ULong) = perform {
+        applyWriting(withContext(Dispatchers.IO) { bridge.selectVersion(version) }); inspection = null
+    }
+    fun acceptCandidate(id: String) = perform {
+        applyWriting(withContext(Dispatchers.IO) { bridge.acceptCandidate(id) }); inspection = null
+    }
+    fun discardWriting(after: (() -> Unit)? = null) = perform {
+        // No destructive fallback: the user explicitly chose to discard.
+        applyWriting(withContext(Dispatchers.IO) { bridge.reloadManuscript(true) })
+        after?.invoke()
+    }
+    fun reloadWriting() = perform {
+        applyWriting(withContext(Dispatchers.IO) { bridge.reloadManuscript(false) })
+    }
+    fun inspectVersion(version: ULong, title: String) = perform {
+        inspection = WritingInspection(title, withContext(Dispatchers.IO) { bridge.versionText(version) }, version, null)
+    }
+    fun inspectCandidate(id: String, title: String) = perform {
+        inspection = WritingInspection(title, withContext(Dispatchers.IO) { bridge.candidateText(id) }, null, id)
+    }
+
+    suspend fun observe() {
+        bridge.changes.collect {
+            try { refresh() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = assistantError(e.message.orEmpty()) }
+        }
+    }
+}

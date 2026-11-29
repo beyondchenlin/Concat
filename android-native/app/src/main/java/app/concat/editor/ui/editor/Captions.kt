@@ -42,6 +42,9 @@ import app.concat.editor.api.JobTracker
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
+import app.concat.editor.settings.captionStageText
+import app.concat.editor.settings.captionPlacementText
+import app.concat.editor.settings.clipKindText
 import app.concat.editor.ui.Palette
 import app.concat.editor.ui.components.ToolPanel
 import app.concat.editor.ui.theme.ConcatColors
@@ -54,10 +57,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** The languages offered; null is "find it by ear". */
-val CAPTION_LANGUAGES: List<Pair<String?, String>> = listOf(
-    null to "Auto", "en" to "English", "es" to "Spanish", "fr" to "French", "de" to "German",
-    "pt" to "Portuguese", "it" to "Italian", "nl" to "Dutch", "ar" to "Arabic", "hi" to "Hindi",
-    "ur" to "Urdu", "tr" to "Turkish", "ru" to "Russian", "ja" to "Japanese", "ko" to "Korean", "zh" to "Chinese",
+val CAPTION_LANGUAGES: List<String?> = listOf(
+    null, "en", "es", "fr", "de", "pt", "it", "nl", "ar", "hi", "ur", "tr", "ru", "ja", "ko", "zh",
 )
 
 enum class CaptionsStep { Setup, Hearing, Review }
@@ -101,13 +102,13 @@ class CaptionsViewModel(application: Application, private val path: String) : An
                     it.copy(
                         step = if (segments.isEmpty()) CaptionsStep.Setup else CaptionsStep.Review,
                         segments = segments,
-                        error = if (segments.isEmpty()) "Nothing was said in that clip." else null,
+                        error = if (segments.isEmpty()) api.locale.text("captions.nothingSaidClip") else null,
                     )
                 }
             }
             "captions.failed" -> {
                 tracker.stop()
-                _ui.update { it.copy(step = CaptionsStep.Setup, error = if (event.wasCancelled()) null else event.errorMessage()) }
+                _ui.update { it.copy(step = CaptionsStep.Setup, error = if (event.wasCancelled()) null else event.errorMessage(api.locale)) }
             }
         }
     }
@@ -132,7 +133,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
                 throw error
             } catch (error: Exception) {
                 tracker.stop()
-                _ui.update { it.copy(step = CaptionsStep.Setup, error = error.message ?: "Captions did not start.") }
+                _ui.update { it.copy(step = CaptionsStep.Setup, error = error.message ?: api.locale.text("bkcut.mobile.captionsStartFailed")) }
             }
         }
     }
@@ -166,7 +167,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         val clip = now.clipId ?: return
         val segments = now.segments.filter { it.text.isNotBlank() }
         if (segments.isEmpty()) return
-        editor.edit("Captions") { api.captionsPlace(path, clip, segments, now.placement, now.size) }
+        editor.edit(api.locale.text("phone.captions")) { api.captionsPlace(path, clip, segments, now.placement, now.size) }
         _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList()) }
         done()
     }
@@ -175,6 +176,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferClip: String?, onDismiss: () -> Unit) {
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
     val ui by captions.ui.collectAsStateWithLifecycle()
     val editorUi by editor.ui.collectAsStateWithLifecycle()
     val store = editor.models
@@ -193,7 +195,7 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
         }
     }
 
-    ToolPanel("Auto captions", onClose = onDismiss, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.autoCaptions"), onClose = onDismiss, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -205,40 +207,41 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (sound.isEmpty()) {
-                        SectionLabel("Add a video or a sound with speech in it first.")
+                        SectionLabel(locale.text("bkcut.mobile.captionsNeedSpeech"))
                     } else {
-                        SectionLabel("Clip")
+                        SectionLabel(locale.text("bkcut.mobile.clip"))
                         ChoiceChips(sound.map { it.id }, ui.clipId ?: "", { id ->
                             val clip = sound.first { it.id == id }
-                            "${clip.name.ifBlank { clip.kind.name }.take(18)} at ${timecode(clip.start, view?.fps ?: 30.0)}"
+                            locale.text("bkcut.mobile.clipAtTime", clip.name.ifBlank { locale.clipKindText(clip.kind.name) }.take(18), timecode(clip.start, view?.fps ?: 30.0))
                         }, captions::chooseClip)
                     }
-                    SectionLabel("Speech model")
+                    SectionLabel(locale.text("bkcut.mobile.speechModel"))
                     ModelPicker(models.info.transcribers, ui.model, models.downloads, { captions.chooseModel(it.id) }, store::download)
                     val englishOnly = models.info.transcribers.firstOrNull { it.id == ui.model }?.englishOnly == true
                     if (!englishOnly) {
-                        SectionLabel("Language")
-                        ChoiceChips(CAPTION_LANGUAGES, CAPTION_LANGUAGES.first { it.first == ui.language }, { it.second }) {
-                            captions.chooseLanguage(it.first)
-                        }
+                        SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("captions.language"))
+                        ChoiceChips(CAPTION_LANGUAGES, ui.language, { code ->
+                            if (code == null) locale.text("common.auto")
+                            else java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.forLanguageTag(locale.code))
+                        }, captions::chooseLanguage)
                     }
-                    SectionLabel("Placement")
-                    ChoiceChips(listOf("top", "middle", "bottom"), ui.placement, { it.replaceFirstChar(Char::uppercase) }, captions::choosePlacement)
-                    SectionLabel("Size")
-                    ChoiceChips(listOf("small", "medium", "large"), ui.size, { it.replaceFirstChar(Char::uppercase) }, captions::chooseSize)
+                    SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("captions.placement"))
+                    ChoiceChips(listOf("top", "middle", "bottom"), ui.placement, { locale.captionPlacementText(it) }, captions::choosePlacement)
+                    SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("common.size"))
+                    ChoiceChips(listOf("small", "medium", "large"), ui.size, { when (it) { "small" -> locale.text("common.small"); "medium" -> locale.text("common.medium"); else -> locale.text("common.large") } }, captions::chooseSize)
                     Button(
                         onClick = captions::transcribe,
                         enabled = ui.clipId != null && models.info.transcribers.any { it.id == ui.model && it.downloaded },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Transcribe") }
+                    ) { Text(locale.text("captions.transcribeClipVoice")) }
                 }
                 CaptionsStep.Hearing -> {
-                    JobProgress(ui.stage, ui.fraction)
-                    SectionLabel("It carries on if you close this panel.")
-                    OutlinedButton(onClick = captions::cancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+                    JobProgress(locale.captionStageText(ui.stage), ui.fraction)
+                    SectionLabel(locale.text("bkcut.mobile.continuesAfterPanelClose"))
+                    OutlinedButton(onClick = captions::cancel, modifier = Modifier.fillMaxWidth()) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.cancel")) }
                 }
                 CaptionsStep.Review -> {
-                    SectionLabel("${ui.segments.size} lines heard. Correct any before placing them.")
+                    SectionLabel(locale.text("bkcut.mobile.captionsDetected", ui.segments.size.toString()))
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(ui.segments) { index, segment ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -259,12 +262,12 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = captions::discard, modifier = Modifier.weight(1f)) { Text("Discard") }
+                        OutlinedButton(onClick = captions::discard, modifier = Modifier.weight(1f)) { Text(locale.text("bkcut.mobile.discard")) }
                         Button(
                             onClick = { captions.place(editor, onDismiss) },
                             enabled = ui.segments.any { it.text.isNotBlank() },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Place") }
+                        ) { Text(locale.text("captions.addCaptions")) }
                     }
                 }
             }

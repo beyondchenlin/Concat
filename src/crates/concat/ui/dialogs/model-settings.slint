@@ -69,6 +69,7 @@ export global AgentSettingsUi {
     callback cancel-requested();
 }
 component Caption inherits Text {
+    horizontal-alignment: I18n.rtl ? right : left;
     color: Theme.fg; font-size: Theme.fs; wrap: word-wrap;
 }
 // A single quiet group surface, using the existing theme and shared controls.
@@ -98,6 +99,8 @@ component ResultLine inherits HorizontalLayout {
         tint: root.result == 1 ? Theme.green : Theme.danger;
     }
     Text {
+        horizontal-alignment: I18n.rtl ? right : left;
+        layout-order: I18n.rtl ? -(1) : 0;
         text: root.label;
         color: root.result == 1 ? Theme.green : root.result == 2 ? Theme.danger : Theme.fg-muted;
         font-size: Theme.fs-sm;
@@ -115,6 +118,7 @@ export component AgentSettingsContent inherits VerticalLayout {
     spacing: 12px;
 
     Text {
+        horizontal-alignment: I18n.rtl ? right : left;
         text: I18n.t1("modelSettings.applicationDefault", AgentSettingsUi.active-name);
         color: Theme.fg-muted; font-size: Theme.fs-sm; wrap: word-wrap;
     }
@@ -202,8 +206,8 @@ export component AgentSettingsContent inherits VerticalLayout {
         if AgentSettingsUi.has-saved-channel: SettingsGroup {
             HorizontalLayout {
                 spacing: 6px;
-                Text { text: I18n.t("modelSettings.models"); color: Theme.fg; font-size: Theme.fs; font-weight: Theme.weight-title; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                Button { enabled: !AgentSettingsUi.busy; label: I18n.t("modelSettings.refreshModels"); ghost: true; elide-label: true;
+                Text { horizontal-alignment: I18n.rtl ? right : left; text: I18n.t("modelSettings.models"); color: Theme.fg; font-size: Theme.fs; font-weight: Theme.weight-title; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Button { layout-order: I18n.rtl ? -(1) : 0; enabled: !AgentSettingsUi.busy; label: I18n.t("modelSettings.refreshModels"); ghost: true; elide-label: true;
                     clicked => { AgentSettingsUi.refresh-models-requested(AgentSettingsUi.draft); } }
             }
             Caption { text: AgentSettingsUi.catalogue-summary; color: Theme.fg-muted; font-size: Theme.fs-sm; }
@@ -233,7 +237,7 @@ export component AgentSettingsContent inherits VerticalLayout {
                 spacing: 6px;
                 Button { enabled: !AgentSettingsUi.busy; label: I18n.t("modelSettings.verifyInference"); block: true; elide-label: true;
                     clicked => { AgentSettingsUi.verify-requested(AgentSettingsUi.draft, false); } }
-                Button { enabled: !AgentSettingsUi.busy; label: I18n.t("modelSettings.verifyTools"); block: true; elide-label: true;
+                Button { layout-order: I18n.rtl ? -(1) : 0; enabled: !AgentSettingsUi.busy; label: I18n.t("modelSettings.verifyTools"); block: true; elide-label: true;
                     clicked => { AgentSettingsUi.verify-requested(AgentSettingsUi.draft, true); } }
             }
             ResultLine {

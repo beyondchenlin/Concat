@@ -18,7 +18,10 @@
 //! means is defined in exactly one place - `concat-project` - and the editor
 //! never opens on a slot with a dead path.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Component, Path, PathBuf},
+};
 
 use concat_project::{Command, DocumentSettings, Editor};
 use serde::{Deserialize, Serialize};
@@ -95,13 +98,33 @@ pub fn save(
     project_path: &str,
     name: &str,
 ) -> Result<TemplateInfo, String> {
-    let root = templates_dir(config).join(projects::folder_name(name));
-    if root.join(MANIFEST).exists() {
-        return Err(format!("a template named {name:?} already exists"));
-    }
+    save_with_slots(config, document, settings, project_path, name, None)
+}
+
+/// Saves a template from a document snapshot. An explicit slot selection only
+/// changes this snapshot; the source project and its undo history stay intact.
+pub fn save_with_slots(
+    config: &Path,
+    document: &Value,
+    settings: &DocumentSettings,
+    project_path: &str,
+    name: &str,
+    slots: Option<&[String]>,
+) -> Result<TemplateInfo, String> {
+    let library = templates_dir(config);
+    let destination = library.join(projects::folder_name(name));
+    std::fs::create_dir_all(&library)
+        .map_err(|error| format!("could not create the template library: {error}"))?;
+    // Work only in a fresh owned directory. Failed copies never leave a
+    // half-template in the library or modify an existing same-named bundle.
+    let stage = tempfile::Builder::new()
+        .prefix(".bkcut-template-")
+        .tempdir_in(&library)
+        .map_err(|error| format!("could not prepare the template: {error}"))?;
+    let root = stage.path();
     let assets = root.join(ASSETS);
-    std::fs::create_dir_all(&assets)
-        .map_err(|error| format!("could not create {}: {error}", assets.display()))?;
+    std::fs::create_dir(&assets)
+        .map_err(|error| format!("could not prepare template assets: {error}"))?;
 
     // Typed through the engine's reader and writer, not hand-edited JSON:
     // the manifest is written by the same code path every save uses, and a
@@ -109,6 +132,19 @@ pub fn save(
     let Some(mut project) = concat_project::from_document(document) else {
         return Err("the open project is not a document this build can read".to_owned());
     };
+    if let Some(slots) = slots {
+        let selected: HashSet<&str> = slots.iter().map(String::as_str).collect();
+        if selected.len() != slots.len()
+            || selected
+                .iter()
+                .any(|id| !project.media.iter().any(|item| item.id == *id))
+        {
+            return Err("template slots must name distinct existing media".to_owned());
+        }
+        for item in &mut project.media {
+            item.placeholder = selected.contains(item.id.as_str());
+        }
+    }
     // A reusable design does not carry the original project's script identity.
     project.extra.remove(crate::project_identity::FIELD);
 
@@ -140,7 +176,13 @@ pub fn save(
         let _ = std::fs::write(root.join(POSTER), bytes);
     }
 
-    read_info(&root)
+    // Validate before publication; a failed read cannot turn a published
+    // bundle into an error with an ambiguous result.
+    let mut info = read_info(root)?;
+    publish_directory(root, &destination)
+        .map_err(|error| format!("could not publish the template: {error}"))?;
+    info.path = destination.to_string_lossy().into_owned();
+    Ok(info)
 }
 
 /// Copies one source file into `assets/` and returns its bundle-relative
@@ -175,6 +217,12 @@ pub fn list(config: &Path) -> Vec<TemplateInfo> {
     };
     let mut templates: Vec<TemplateInfo> = entries
         .filter_map(|entry| entry.ok())
+        .filter(|entry| {
+            !entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".bkcut-template-")
+        })
         .filter_map(|entry| read_info(&entry.path()).ok())
         .collect();
     templates.sort_by(|left, right| left.name.cmp(&right.name));
@@ -189,6 +237,13 @@ fn read_info(root: &Path) -> Result<TemplateInfo, String> {
     let document: Value = serde_json::from_slice(&bytes)
         .map_err(|error| format!("{} is not a template: {error}", manifest.display()))?;
 
+    info_from_document(root, &document)
+}
+
+fn info_from_document(root: &Path, document: &Value) -> Result<TemplateInfo, String> {
+    if concat_project::from_document(document).is_none() {
+        return Err("the template is not a readable project document".to_owned());
+    }
     let video = document
         .get("video")
         .ok_or("the template names no output format")?;
@@ -219,7 +274,7 @@ fn read_info(root: &Path) -> Result<TemplateInfo, String> {
         height: dimension("height")?,
         rate_num: rate("rateNum")?,
         rate_den: rate("rateDen")?,
-        slots: slots_of(&document),
+        slots: slots_of(document),
         has_poster: root.join(POSTER).exists(),
     })
 }
@@ -285,52 +340,36 @@ pub fn instantiate(
         .map_err(|error| format!("could not read {}: {error}", manifest.display()))?;
     let mut document: Value = serde_json::from_slice(&bytes)
         .map_err(|error| format!("{} is not a template: {error}", manifest.display()))?;
-    let info = read_info(&bundle)?;
-
-    let unfilled: Vec<&SlotInfo> = info
-        .slots
-        .iter()
-        .filter(|slot| !fills.iter().any(|fill| fill.media_id == slot.media_id))
-        .collect();
-    if !unfilled.is_empty() {
-        return Err(format!("{} slot(s) still need a clip", unfilled.len()));
+    let info = info_from_document(&bundle, &document)?;
+    let requested: HashSet<String> = fills.iter().map(|fill| fill.media_id.clone()).collect();
+    if requested.len() != fills.len()
+        || requested.len() != info.slots.len()
+        || info
+            .slots
+            .iter()
+            .any(|slot| !requested.contains(slot.media_id.as_str()))
+    {
+        return Err("every template slot must be filled exactly once".to_owned());
     }
-
-    let project = projects::create(
-        location,
-        name,
-        info.width,
-        info.height,
-        info.rate_num,
-        info.rate_den,
-        [0, 0, 0, 255],
-    )?;
-    let root = PathBuf::from(&project.path);
-    let identity = crate::project_identity::read_persisted(&root)?
-        .ok_or("the newly created project has no persistent identity")?;
-    // Also handle a bundle produced by an older build that kept this metadata.
-    if let Some(object) = document.as_object_mut() {
-        object.remove(crate::project_identity::FIELD);
-    }
-
-    // The bundle's assets move into the project so it stands alone; the
-    // document's relative paths become project-local absolute ones.
-    copy_assets(&bundle.join(ASSETS), &root.join(ASSETS))?;
-    document["name"] = Value::String(project.name.clone());
-    for section in ["media", "fonts"] {
-        if let Some(items) = document.get_mut(section).and_then(Value::as_array_mut) {
-            for item in items {
-                let Some(path) = item.get("path").and_then(Value::as_str) else {
-                    continue;
-                };
-                if let Some(relative) = path.strip_prefix(&format!("{ASSETS}/")) {
-                    let absolute = root.join(ASSETS).join(relative);
-                    item["path"] = Value::String(absolute.to_string_lossy().into_owned());
-                }
-            }
+    for fill in &fills {
+        let slot = info
+            .slots
+            .iter()
+            .find(|slot| slot.media_id == fill.media_id)
+            .ok_or("an unknown template slot was supplied")?;
+        if slot.kind != fill.item.kind {
+            return Err(format!(
+                "the selected media does not match slot {:?}",
+                slot.name
+            ));
         }
     }
 
+    // Fill and validate the in-memory document before creating any project.
+    // Imported templates do not carry the source project's identity.
+    if let Some(object) = document.as_object_mut() {
+        object.remove(crate::project_identity::FIELD);
+    }
     let mut editor = Editor::from_document(&document)
         .ok_or("this template holds a document this build cannot read")?;
     // A template saved before an effect was retired opens the way a
@@ -351,6 +390,26 @@ pub fn instantiate(
             .map_err(|error| format!("could not fill the template: {error}"))?;
     }
 
+    let parent = Path::new(location);
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("could not prepare the project location: {error}"))?;
+    let destination = parent.join(projects::folder_name(name));
+    let stage = tempfile::Builder::new()
+        .prefix(".bkcut-template-project-")
+        .tempdir_in(parent)
+        .map_err(|error| format!("could not prepare the project: {error}"))?;
+    let mut project = projects::create(
+        &stage.path().to_string_lossy(),
+        name,
+        info.width,
+        info.height,
+        info.rate_num,
+        info.rate_den,
+        editor.project().active().video.canvas,
+    )?;
+    let root = PathBuf::from(&project.path);
+    let identity = crate::project_identity::read_persisted(&root)?
+        .ok_or("the newly created project has no persistent identity")?;
     let settings = DocumentSettings {
         name: project.name.clone(),
         width: info.width,
@@ -361,33 +420,182 @@ pub fn instantiate(
     };
     let mut document = editor.to_document(&settings);
     document[crate::project_identity::FIELD] = identity.into();
+    // Copy only referenced design assets. Reject traversal, absolute paths,
+    // symlinks and junctions rather than copying unrelated files from a bundle.
+    let fill_ids = requested;
+    for section in ["media", "fonts"] {
+        if let Some(items) = document.get_mut(section).and_then(Value::as_array_mut) {
+            for item in items {
+                if section == "media"
+                    && item
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| fill_ids.contains(id))
+                {
+                    continue; // selected files were probed by the API
+                }
+                let path = item
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .ok_or("a template asset has no file")?;
+                let relative = checked_bundle_asset(&bundle, path)?;
+                let target = root.join(&relative);
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|error| format!("could not prepare bundled assets: {error}"))?;
+                }
+                std::fs::copy(bundle.join(&relative), &target)
+                    .map_err(|error| format!("could not copy a template asset: {error}"))?;
+                item["path"] =
+                    Value::String(destination.join(relative).to_string_lossy().into_owned());
+            }
+        }
+    }
     projects::save(&project.path, &document)?;
-
-    // After the save, so the cached poster reads as fresh.
-    if bundle.join(POSTER).is_file() {
+    if regular_file(&bundle.join(POSTER)).is_ok() {
         let cache = root.join("cache");
         let _ = std::fs::create_dir_all(&cache);
         let _ = std::fs::copy(bundle.join(POSTER), cache.join("preview.jpg"));
     }
-
+    publish_directory(&root, &destination)
+        .map_err(|error| format!("could not publish the project: {error}"))?;
+    project.path = destination.to_string_lossy().into_owned();
     Ok(project)
 }
 
-fn copy_assets(from: &Path, to: &Path) -> Result<(), String> {
-    let Ok(entries) = std::fs::read_dir(from) else {
-        return Ok(()); // a template with no bundled assets
-    };
-    std::fs::create_dir_all(to)
-        .map_err(|error| format!("could not create {}: {error}", to.display()))?;
-    for entry in entries.filter_map(|entry| entry.ok()) {
-        let source = entry.path();
-        if source.is_file() {
-            let destination = to.join(entry.file_name());
-            std::fs::copy(&source, &destination)
-                .map_err(|error| format!("could not copy {}: {error}", source.display()))?;
-        }
+fn regular_file(path: &Path) -> Result<(), String> {
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| format!("could not read a template asset: {error}"))?;
+    if !metadata.is_file() || is_link(&metadata) {
+        return Err("template assets must be ordinary files".to_owned());
     }
     Ok(())
+}
+
+fn is_link(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+fn checked_bundle_asset(bundle: &Path, path: &str) -> Result<PathBuf, String> {
+    let relative = Path::new(path);
+    let mut components = relative.components();
+    if components.next() != Some(Component::Normal(ASSETS.as_ref()))
+        || !components
+            .clone()
+            .all(|part| matches!(part, Component::Normal(_)))
+        || components.clone().next().is_none()
+    {
+        return Err("template asset paths must stay inside assets/".to_owned());
+    }
+    let mut current = bundle.join(ASSETS);
+    let parent = std::fs::symlink_metadata(&current)
+        .map_err(|error| format!("could not read template assets: {error}"))?;
+    if !parent.is_dir() || is_link(&parent) {
+        return Err("template asset directories cannot be links".to_owned());
+    }
+    let pieces: Vec<_> = components.collect();
+    for (index, part) in pieces.iter().enumerate() {
+        current.push(part.as_os_str());
+        if index + 1 == pieces.len() {
+            regular_file(&current)?;
+        } else {
+            let metadata = std::fs::symlink_metadata(&current)
+                .map_err(|error| format!("could not read a template asset directory: {error}"))?;
+            if !metadata.is_dir() || is_link(&metadata) {
+                return Err("template asset directories cannot be links".to_owned());
+            }
+        }
+    }
+    Ok(relative.to_owned())
+}
+
+/// Atomic no-replace publication. A competing existing directory, even an
+/// empty one, is never replaced or removed. Unsupported kernels fail closed.
+pub(crate) fn publish_directory(source: &Path, destination: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let source: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+        let destination: Vec<u16> = destination
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        // SAFETY: both paths are NUL-terminated and live for the call. No
+        // REPLACE_EXISTING flag is set, so an existing target is untouched.
+        let moved = unsafe {
+            windows_sys::Win32::Storage::FileSystem::MoveFileExW(
+                source.as_ptr(),
+                destination.as_ptr(),
+                windows_sys::Win32::Storage::FileSystem::MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if moved != 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let source = CString::new(source.as_os_str().as_bytes())
+            .map_err(|_| std::io::ErrorKind::InvalidInput)?;
+        let destination = CString::new(destination.as_os_str().as_bytes())
+            .map_err(|_| std::io::ErrorKind::InvalidInput)?;
+        // SAFETY: valid C strings outlive the syscall. RENAME_NOREPLACE is
+        // enforced by the filesystem, not by a racy pre-existence check.
+        let moved = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                source.as_ptr(),
+                libc::AT_FDCWD,
+                destination.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        if moved == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let source = CString::new(source.as_os_str().as_bytes())
+            .map_err(|_| std::io::ErrorKind::InvalidInput)?;
+        let destination = CString::new(destination.as_os_str().as_bytes())
+            .map_err(|_| std::io::ErrorKind::InvalidInput)?;
+        // SAFETY: valid C strings outlive this exclusive directory rename.
+        let moved =
+            unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) };
+        if moved == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios"
+    )))]
+    {
+        let _ = (source, destination);
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// Removes one template bundle for good.
@@ -646,5 +854,254 @@ mod tests {
         assert_eq!(c1["sourceStart"], 0.0);
 
         let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    fn test_bundle(root: &Path, document: &Value) -> PathBuf {
+        let bundle = root.join("bundle");
+        std::fs::create_dir_all(&bundle).unwrap();
+        std::fs::write(bundle.join(MANIFEST), serde_json::to_vec(document).unwrap()).unwrap();
+        bundle
+    }
+
+    fn test_settings() -> DocumentSettings {
+        DocumentSettings {
+            name: "Original".to_owned(),
+            width: 1920,
+            height: 1080,
+            rate_num: 30,
+            rate_den: 1,
+            canvas: [0, 0, 0, 255],
+        }
+    }
+
+    #[test]
+    fn slot_selection_only_changes_the_saved_template_copy() {
+        let scratch = tempfile::tempdir().unwrap();
+        let source = scratch.path().join("original");
+        std::fs::create_dir(&source).unwrap();
+        let source_file = source.join("media.mp4");
+        std::fs::write(&source_file, b"original media remains").unwrap();
+        let mut document = template_document();
+        for item in document["media"].as_array_mut().unwrap() {
+            item["placeholder"] = false.into();
+            item["path"] = source_file.to_string_lossy().as_ref().into();
+        }
+        let original = serde_json::to_vec(&document).unwrap();
+        let info = save_with_slots(
+            &scratch.path().join("config"),
+            &document,
+            &test_settings(),
+            &source.to_string_lossy(),
+            "Reusable",
+            Some(&["m1".to_owned()]),
+        )
+        .unwrap();
+        assert_eq!(info.slots.len(), 1);
+        assert_eq!(info.slots[0].media_id, "m1");
+        assert_eq!(serde_json::to_vec(&document).unwrap(), original);
+        assert_eq!(
+            std::fs::read(&source_file).unwrap(),
+            b"original media remains"
+        );
+        let saved: Value =
+            serde_json::from_slice(&std::fs::read(Path::new(&info.path).join(MANIFEST)).unwrap())
+                .unwrap();
+        assert_eq!(saved["media"][0]["path"], "");
+        assert!(
+            saved["media"][1]["path"]
+                .as_str()
+                .unwrap()
+                .starts_with("assets/")
+        );
+    }
+
+    #[test]
+    fn invalid_slot_selection_cannot_publish_a_template() {
+        let scratch = tempfile::tempdir().unwrap();
+        let config = scratch.path().join("config");
+        for slots in [
+            vec!["m1".to_owned(), "m1".to_owned()],
+            vec!["missing".to_owned()],
+        ] {
+            assert!(
+                save_with_slots(
+                    &config,
+                    &template_document(),
+                    &test_settings(),
+                    &scratch.path().to_string_lossy(),
+                    "Invalid",
+                    Some(&slots)
+                )
+                .is_err()
+            );
+            assert_eq!(
+                std::fs::read_dir(templates_dir(&config)).unwrap().count(),
+                0
+            );
+        }
+    }
+
+    #[test]
+    fn failed_asset_copy_leaves_no_partial_template() {
+        let scratch = tempfile::tempdir().unwrap();
+        let config = scratch.path().join("config");
+        let mut document = template_document();
+        document["media"][0]["placeholder"] = false.into();
+        document["media"][0]["path"] = scratch
+            .path()
+            .join("missing.mp4")
+            .to_string_lossy()
+            .as_ref()
+            .into();
+        assert!(
+            save(
+                &config,
+                &document,
+                &test_settings(),
+                &scratch.path().to_string_lossy(),
+                "Broken"
+            )
+            .is_err()
+        );
+        assert_eq!(
+            std::fs::read_dir(templates_dir(&config)).unwrap().count(),
+            0
+        );
+    }
+
+    #[test]
+    fn duplicate_unknown_missing_or_wrong_kind_fills_make_no_project() {
+        let scratch = tempfile::tempdir().unwrap();
+        let bundle = test_bundle(scratch.path(), &template_document());
+        let location = scratch.path().join("projects");
+        std::fs::create_dir(&location).unwrap();
+        let mut wrong_kind = fill("m1", "/media/a.wav", 9.0);
+        wrong_kind.item.kind = MediaKind::Audio;
+        let cases = [
+            vec![fill("m1", "/media/a.mp4", 9.0)],
+            vec![
+                fill("m1", "/media/a.mp4", 9.0),
+                fill("m1", "/media/b.mp4", 9.0),
+            ],
+            vec![
+                fill("m1", "/media/a.mp4", 9.0),
+                fill("unknown", "/media/b.mp4", 9.0),
+            ],
+            vec![wrong_kind, fill("m2", "/media/b.mp4", 9.0)],
+        ];
+        for fills in cases {
+            assert!(
+                instantiate(
+                    &bundle.to_string_lossy(),
+                    &location.to_string_lossy(),
+                    "Failed",
+                    fills
+                )
+                .is_err()
+            );
+            assert_eq!(std::fs::read_dir(&location).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn missing_or_escaping_bundled_assets_leave_no_project() {
+        let scratch = tempfile::tempdir().unwrap();
+        let mut document = template_document();
+        document["media"][1]["placeholder"] = false.into();
+        let location = scratch.path().join("projects");
+        std::fs::create_dir(&location).unwrap();
+        for path in [
+            "assets/missing.mp4",
+            "assets/../outside.mp4",
+            "/outside.mp4",
+        ] {
+            document["media"][1]["path"] = path.into();
+            let bundle = test_bundle(scratch.path(), &document);
+            assert!(
+                instantiate(
+                    &bundle.to_string_lossy(),
+                    &location.to_string_lossy(),
+                    "Failed",
+                    vec![fill("m1", "/media/a.mp4", 9.0)]
+                )
+                .is_err()
+            );
+            assert_eq!(std::fs::read_dir(&location).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn publication_preserves_an_existing_empty_directory() {
+        let scratch = tempfile::tempdir().unwrap();
+        let source = scratch.path().join("prepared");
+        let target = scratch.path().join("existing");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(source.join("new"), b"new contents").unwrap();
+        assert!(publish_directory(&source, &target).is_err());
+        assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+        assert_eq!(std::fs::read(source.join("new")).unwrap(), b"new contents");
+    }
+
+    #[test]
+    fn colliding_project_keeps_its_contents_and_discards_only_staging() {
+        let scratch = tempfile::tempdir().unwrap();
+        let bundle = test_bundle(scratch.path(), &template_document());
+        let location = scratch.path().join("projects");
+        let target = location.join("Existing");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("keep"), b"user contents").unwrap();
+        assert!(
+            instantiate(
+                &bundle.to_string_lossy(),
+                &location.to_string_lossy(),
+                "Existing",
+                vec![
+                    fill("m1", "/media/a.mp4", 9.0),
+                    fill("m2", "/media/b.mp4", 9.0)
+                ]
+            )
+            .is_err()
+        );
+        assert_eq!(
+            std::fs::read(target.join("keep")).unwrap(),
+            b"user contents"
+        );
+        assert_eq!(std::fs::read_dir(&location).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&target).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn concurrent_publication_has_one_winner_without_overwriting() {
+        let scratch = tempfile::tempdir().unwrap();
+        let target = scratch.path().join("published");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let mut workers = Vec::new();
+        for name in ["one", "two"] {
+            let source = scratch.path().join(name);
+            std::fs::create_dir(&source).unwrap();
+            std::fs::write(source.join("owner"), name.as_bytes()).unwrap();
+            let target = target.clone();
+            let barrier = barrier.clone();
+            workers.push(std::thread::spawn(move || {
+                barrier.wait();
+                (name, publish_directory(&source, &target).is_ok())
+            }));
+        }
+        let results: Vec<_> = workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .collect();
+        assert_eq!(results.iter().filter(|(_, won)| *won).count(), 1);
+        let winner = results.iter().find(|(_, won)| *won).unwrap().0;
+        let loser = results.iter().find(|(_, won)| !*won).unwrap().0;
+        assert_eq!(
+            std::fs::read(target.join("owner")).unwrap(),
+            winner.as_bytes()
+        );
+        assert_eq!(
+            std::fs::read(scratch.path().join(loser).join("owner")).unwrap(),
+            loser.as_bytes()
+        );
     }
 }

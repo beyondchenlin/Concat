@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.concat.editor.settings
+
+// Map stable built-in identifiers only; unknown and user-provided text stays unchanged.
+
+fun MobileLocale.captionStageText(stage: String): String = when (stage) {
+    "starting" -> this.text("export.preparing")
+    "reading" -> this.text("captions.readingTheSound")
+    "loading" -> this.text("captions.loadingTheModel")
+    "hearing" -> this.text("captions.transcribing")
+    else -> stage
+}
+
+fun MobileLocale.speechStageText(stage: String): String = when (stage) {
+    "starting" -> this.text("export.preparing")
+    "loading" -> this.text("speech.loadingTheModel")
+    "reading" -> this.text("speech.generatingVoice")
+    else -> stage
+}
+
+fun MobileLocale.exportStageText(stage: String): String = when (stage) {
+    "starting" -> this.text("export.preparing")
+    "rendering" -> this.text("export.renderingVideo")
+    "rendering in software" -> this.text("export.renderingInSoftware")
+    "mixing audio" -> this.text("export.mixingAudio")
+    "muxing" -> this.text("export.finalisingFile")
+    "cutout" -> this.text("clipInspector.removeBackground")
+    "stabilize" -> this.text("clipInspector.stabilize")
+    else -> stage
+}
+
+fun MobileLocale.modelBlurbText(id: String, fallback: String): String = when (id) {
+    "tiny.en" -> this.text("settings.transcriberTinyEnglishHint")
+    "tiny" -> this.text("settings.transcriberTinyMultilingualHint")
+    "base.en" -> this.text("settings.transcriberBaseEnglishHint")
+    "base" -> this.text("settings.transcriberBaseMultilingualHint")
+    "small.en" -> this.text("settings.transcriberSmallEnglishHint")
+    "small" -> this.text("settings.transcriberSmallMultilingualHint")
+    "chatterbox-turbo-q8" -> this.text("settings.voiceStudioHint")
+    "system-voice" -> this.text("settings.voiceSystemHint")
+    else -> fallback
+}
+
+fun MobileLocale.modelLabelText(id: String, fallback: String): String = when (id) {
+    "tiny.en" -> this.text("settings.transcriberEnglishModel", "Tiny")
+    "tiny" -> this.text("settings.transcriberMultilingualModel", "Tiny")
+    "base.en" -> this.text("settings.transcriberEnglishModel", "Base")
+    "base" -> this.text("settings.transcriberMultilingualModel", "Base")
+    "small.en" -> this.text("settings.transcriberEnglishModel", "Small")
+    "small" -> this.text("settings.transcriberMultilingualModel", "Small")
+    "chatterbox-turbo-q8" -> this.text("settings.voiceStudioModel")
+    "system-voice" -> this.text("settings.voiceSystemModel")
+    else -> fallback
+}
+
+fun MobileLocale.captionPlacementText(value: String): String = when (value) {
+    "top" -> this.text("common.top")
+    "middle" -> this.text("captions.centre")
+    "bottom" -> this.text("common.bottom")
+    else -> value
+}
+
+fun MobileLocale.clipKindText(value: String): String = when (value) {
+    "Video" -> this.text("common.video")
+    "Audio" -> this.text("common.audio")
+    "Image" -> this.text("clipInspector.still")
+    "Text" -> this.text("common.text")
+    "Shape" -> this.text("shapePanel.shape")
+    "Layer" -> this.text("common.layer")
+    "Transition" -> this.text("clipInspector.transition")
+    else -> value
+}

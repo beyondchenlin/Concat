@@ -24,7 +24,9 @@
            UpgradeCode="6C4D5D8E-9B2A-4F3B-8E1C-5A7D2B9F0C11"
            Scope="perMachine"
            Language="1033">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of BK CUT is already installed." />
+    <!-- Remove the prior product inside the installation transaction, before
+         installing changed paths; failure can restore the prior installation. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of BK CUT is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="bk-cut-app.ico" SourceFile="$(var.Root)\assets\icons\bk-cut-app.ico" />
@@ -32,7 +34,7 @@
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/beyondchenlin/Concat" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="Concat" />
+      <Directory Id="INSTALLFOLDER" Name="BK-CAT" />
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="ShortcutFolder" Name="BK CUT" />
@@ -48,7 +50,7 @@
       <Files Include="$(var.Stage)\**" />
     </ComponentGroup>
 
-    <Component Id="StartMenu" Directory="ShortcutFolder" Guid="2F0B7C51-6E4D-4A1B-9C3E-8D5F1A2B3C44">
+    <Component Id="StartMenu" Directory="ShortcutFolder" Guid="70C8DD65-41CD-537F-A397-B80F11C8CA35">
       <Shortcut Id="StartMenuShortcut"
                 Name="BK CUT"
                 Description="Video editor"
@@ -66,7 +68,7 @@
                 WorkingDirectory="INSTALLFOLDER"
                 Icon="bk-cut-app.ico" />
       <RemoveFolder Id="RemoveShortcutFolder" On="uninstall" />
-      <RegistryValue Root="HKCU" Key="Software\Concat" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      <RegistryValue Root="HKCU" Key="Software\BK-CAT" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
     </Component>
   </Package>
 </Wix>

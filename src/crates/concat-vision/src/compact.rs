@@ -450,35 +450,13 @@ mod tests {
         assert!(CompactNet::read(&[]).is_err());
     }
 
-    /// Where the app keeps the model on this machine, if it has it: under
-    /// the app's identifier, or the one before it on a machine whose app
-    /// has not started since the rename.
+    /// An explicitly selected test fixture; never probe installed user data.
     pub(crate) fn fetched_model() -> Option<std::path::PathBuf> {
-        let bases: Vec<std::path::PathBuf> = if cfg!(target_os = "macos") {
-            std::env::var_os("HOME")
-                .map(|home| std::path::PathBuf::from(home).join("Library/Application Support"))
-                .into_iter()
-                .collect()
-        } else if cfg!(windows) {
-            std::env::var_os("LOCALAPPDATA")
-                .map(std::path::PathBuf::from)
-                .into_iter()
-                .collect()
-        } else {
-            std::env::var_os("HOME")
-                .map(|home| std::path::PathBuf::from(home).join(".local/share"))
-                .into_iter()
-                .collect()
-        };
-        bases
-            .iter()
-            .flat_map(|base| {
-                ["app.concat.editor", "org.standalones.concat"].map(|id| {
-                    base.join(id)
-                        .join("cutout-models")
-                        .join("realesr-general-x4v3.onnx")
-                })
-            })
-            .find(|file| file.is_file())
+        let data = std::path::PathBuf::from(std::env::var_os("BK_CUT_TEST_MODEL_DATA_DIR")?);
+        if !data.is_absolute() {
+            return None;
+        }
+        let file = data.join("cutout-models/realesr-general-x4v3.onnx");
+        file.is_file().then_some(file)
     }
 }

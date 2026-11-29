@@ -696,18 +696,12 @@ mod tests {
     #[test]
     #[ignore = "a benchmark, and it needs the fetched model"]
     fn upscale_speed() {
-        let Some(home) = std::env::var_os("HOME") else {
-            return;
-        };
-        let support = std::path::Path::new(&home).join("Library/Application Support");
-        let Some(bytes) = ["app.concat.editor", "org.standalones.concat"]
-            .iter()
-            .map(|id| {
-                support
-                    .join(id)
-                    .join("cutout-models/realesr-general-x4v3.onnx")
+        let Some(bytes) = std::env::var_os("BK_CUT_TEST_MODEL_DATA_DIR")
+            .map(std::path::PathBuf::from)
+            .filter(|root| root.is_absolute())
+            .and_then(|root| {
+                std::fs::read(root.join("cutout-models/realesr-general-x4v3.onnx")).ok()
             })
-            .find_map(|file| std::fs::read(file).ok())
         else {
             eprintln!("no Enhance model on this machine");
             return;

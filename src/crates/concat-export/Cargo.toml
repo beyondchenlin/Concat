@@ -21,9 +21,18 @@ concat-effects.workspace = true
 # frame before it is placed. Reading only; the host finds them.
 concat-vision.workspace = true
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+tempfile = "3"
 log = "0.4"
 # The export's one line at its end: how it went and where its time went.
 concat-log.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The pinned standard library does not implement Android file locks.
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [lints]
 workspace = true

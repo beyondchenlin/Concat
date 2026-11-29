@@ -9,17 +9,41 @@
 
 use jni_sys::{JNIEnv, jclass, jlong, jobject, jstring};
 
-/// `ConcatNative.init(context, files)`: the log - a file in the app's
+/// `ConcatNative.initForIdentity(context, files, applicationId)`: the log - a file in the app's
 /// folder, which Settings shares, and logcat - and the JavaVM and Context
 /// for ndk-context. `files` is the app's private files folder. Once per
 /// process; later calls do nothing.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_app_concat_editor_ConcatNative_init(
+pub unsafe extern "system" fn Java_app_concat_editor_ConcatNative_initForIdentity(
     env: *mut JNIEnv,
     _class: jclass,
     context: jobject,
     files: jstring,
+    application_id: jstring,
 ) {
+    // Validate before ONCE: even the first native log must use the selected
+    // product identity, and a later call cannot bypass the same check.
+    let supplied_identity = unsafe { string_of(env, application_id) };
+    if supplied_identity.as_deref() != Some(concat_host::AppDirs::android_application_id()) {
+        unsafe {
+            let functions = &**env;
+            let exception = functions.FindClass.expect("FindClass")(
+                env,
+                b"java/lang/IllegalStateException\0".as_ptr().cast(),
+            );
+            if !exception.is_null() {
+                functions.ThrowNew.expect("ThrowNew")(
+                    env,
+                    exception,
+                    b"BK CUT native and application identities do not match\0"
+                        .as_ptr()
+                        .cast(),
+                );
+                functions.DeleteLocalRef.expect("DeleteLocalRef")(env, exception);
+            }
+        }
+        return;
+    }
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         // SAFETY: env is the calling thread's JNIEnv, valid for this call,
@@ -37,13 +61,21 @@ pub unsafe extern "system" fn Java_app_concat_editor_ConcatNative_init(
             }
             let global = functions.NewGlobalRef.expect("NewGlobalRef")(env, context);
             ndk_context::initialize_android_context(vm.cast(), global.cast());
+            // The vault is independent of ordinary editing. Failure leaves
+            // shared credential access unavailable (no plaintext fallback).
+            if crate::credentials::install(vm.cast(), context.cast()).is_err() {
+                log::warn!("product secure credential adapter unavailable");
+            }
+            if crate::runtime_host::install(vm.cast(), context.cast()).is_err() {
+                log::warn!("product runtime host unavailable");
+            }
         }
         log::info!("BK CUT {} starting", env!("CARGO_PKG_VERSION"));
     });
 }
 
 /// The log, as the desktop and the Slint app before this one kept it: a
-/// file under the app's data folder - `files/app.concat.editor/logs`, the
+/// file under the app's data folder - `files/<selected product data identifier>/logs`, the
 /// folder the engine's settings and models are in - with every line also
 /// in logcat, and panics and native crashes written into it.
 fn open_log(files: Option<&str>) {
@@ -110,4 +142,17 @@ pub unsafe extern "system" fn Java_app_concat_editor_ConcatNative_windowFromSurf
     // SAFETY: env and surface are this call's own arguments.
     let window = unsafe { ndk_sys::ANativeWindow_fromSurface(env.cast(), surface.cast()) };
     window as jlong
+}
+
+/// The observer may be installed only after native class registration succeeds.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_concat_editor_ConcatNative_runtimeHostAvailable(
+    _env: *mut JNIEnv,
+    _class: jclass,
+) -> jni_sys::jboolean {
+    if crate::runtime_host::available() {
+        1
+    } else {
+        0
+    }
 }

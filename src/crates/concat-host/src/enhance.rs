@@ -705,23 +705,22 @@ impl vision::WindowRunner for GpuWindows {
 mod tests {
     use super::*;
 
+    /// Test models are opt-in fixtures, never discovered in a real profile.
+    fn explicit_enhance_test_data() -> Option<PathBuf> {
+        let data = PathBuf::from(std::env::var_os("BK_CUT_TEST_MODEL_DATA_DIR")?);
+        (data.is_absolute()
+            && data
+                .join("cutout-models/realesr-general-x4v3.onnx")
+                .is_file())
+        .then_some(data)
+    }
+
     /// A span of a file enhanced on its own: the copy is the span long, its
     /// picture starts at the span's start, and its sound is there beside
     /// it. Needs the fetched model and ffmpeg on the path.
     #[test]
     fn a_span_is_enhanced_on_its_own() {
-        let Some(data) = ["app.concat.editor", "org.standalones.concat"]
-            .iter()
-            .filter_map(|id| {
-                let p = PathBuf::from(std::env::var_os("HOME")?)
-                    .join("Library/Application Support")
-                    .join(id);
-                p.join("cutout-models/realesr-general-x4v3.onnx")
-                    .is_file()
-                    .then_some(p)
-            })
-            .next()
-        else {
+        let Some(data) = explicit_enhance_test_data() else {
             eprintln!("no Enhance model here; skipped");
             return;
         };
@@ -820,18 +819,7 @@ mod tests {
         if !made.is_ok_and(|s| s.success()) {
             return;
         }
-        let data = ["app.concat.editor", "org.standalones.concat"]
-            .iter()
-            .filter_map(|id| {
-                let p = PathBuf::from(std::env::var_os("HOME")?)
-                    .join("Library/Application Support")
-                    .join(id);
-                p.join("cutout-models/realesr-general-x4v3.onnx")
-                    .is_file()
-                    .then_some(p)
-            })
-            .next()
-            .expect("the model");
+        let data = explicit_enhance_test_data().expect("the model");
         let enhancers = Enhancers::new(&data);
         let target = dir.join("out.mp4");
         let _ = std::fs::remove_file(&target);
@@ -855,17 +843,8 @@ mod tests {
     /// GPU working in half floats. Needs the fetched model and a GPU.
     #[test]
     fn the_gpu_enhances_as_onnx_runtime_does() {
-        let Some(file) = ["app.concat.editor", "org.standalones.concat"]
-            .iter()
-            .filter_map(|id| {
-                let home = std::env::var_os("HOME")?;
-                let file = PathBuf::from(home)
-                    .join("Library/Application Support")
-                    .join(id)
-                    .join("cutout-models/realesr-general-x4v3.onnx");
-                file.is_file().then_some(file)
-            })
-            .next()
+        let Some(file) = explicit_enhance_test_data()
+            .map(|data| data.join("cutout-models/realesr-general-x4v3.onnx"))
         else {
             eprintln!("no Enhance model here; skipped");
             return;

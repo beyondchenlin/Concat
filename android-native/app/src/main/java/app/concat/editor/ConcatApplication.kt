@@ -11,7 +11,11 @@ import app.concat.editor.engine.EngineFactory
 import app.concat.editor.export.ExportManager
 import app.concat.editor.media.MediaCache
 import app.concat.editor.models.ModelStore
+import app.concat.editor.settings.MobileLocaleStore
+import app.concat.editor.ui.projects.LegacyProjectImportController
 import java.io.File
+import app.concat.editor.profile.ProfileTransferManager
+import app.concat.editor.profile.ProfileStartupResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,14 +25,19 @@ class ConcatApplication : Application() {
     /** Work that belongs to the process, not to a screen: an export, a save on the way out. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    val profileTransfers by lazy { ProfileTransferManager(this) }
+    suspend fun prepareProfileStartup(): ProfileStartupResult = profileTransfers.prepareStartup()
+
     private val engine: Result<EngineBridge> by lazy { runCatching { EngineFactory.create(this) } }
 
     /** Why the engine could not start, or null. A release build shows this and nothing else. */
     val engineFailure: Throwable? get() = engine.exceptionOrNull()
 
-    val api: ConcatApi by lazy { ConcatApi(engine.getOrThrow()) }
+    val mobileLocales by lazy { MobileLocaleStore(this) }
+    val api: ConcatApi by lazy { ConcatApi(engine.getOrThrow(), mobileLocales) }
     val exports: ExportManager by lazy { ExportManager(this, api, scope) }
     val models: ModelStore by lazy { ModelStore(api, scope) }
+    internal val legacyImports by lazy { LegacyProjectImportController(this) }
     /** The timeline's filmstrips and waveforms, cached in memory. */
     val media: MediaCache by lazy { MediaCache(api, scope) }
 

@@ -194,6 +194,7 @@ component PlainInput inherits Rectangle {
     in property <length> size: Theme.fs-input;
     in property <string> face: Theme.font;
     in property <bool> enabled: true;
+    in property <bool> technical: false;
 
     callback edited(text: string);
     callback accepted();
@@ -231,6 +232,7 @@ component PlainInput inherits Rectangle {
     }
 
     input := TextInput {
+        horizontal-alignment: I18n.rtl && !root.technical ? right : left;
         x: 0;
         y: (parent.height - self.height) / 2;
         width: parent.width;
@@ -253,6 +255,7 @@ component PlainInput inherits Rectangle {
     }
 
     if root.draft == "": Text {
+        horizontal-alignment: I18n.rtl ? right : left;
         x: 0;
         y: (parent.height - self.height) / 2;
         width: parent.width;
@@ -280,6 +283,7 @@ component LinkButton inherits Rectangle {
     animate opacity { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
 
     text := Text {
+        horizontal-alignment: I18n.rtl ? right : left;
         x: 0;
         y: (parent.height - self.height) / 2;
         text: root.label;
@@ -351,6 +355,8 @@ component Chip inherits Rectangle {
         // own preferred width, and a row whose chips resize as you step
         // along it is a row that shudders.
         caption := Text {
+            horizontal-alignment: I18n.rtl ? right : left;
+            layout-order: I18n.rtl ? -(1) : 0;
             text: root.label;
             color: root.selected || root.lit ? Theme.fg : Theme.fg-muted;
             font-size: Theme.fs-lg;
@@ -424,11 +430,11 @@ component ChipRow inherits Rectangle {
             root.ring = false;
         }
         key-pressed(event) => {
-            if (event.text == Key.RightArrow || event.text == Key.DownArrow) {
+            if (event.text == (I18n.rtl ? Key.LeftArrow : Key.RightArrow) || event.text == Key.DownArrow) {
                 root.select(Math.mod(root.current + 1, root.count));
                 return EventResult.accept;
             }
-            if (event.text == Key.LeftArrow || event.text == Key.UpArrow) {
+            if (event.text == (I18n.rtl ? Key.RightArrow : Key.LeftArrow) || event.text == Key.UpArrow) {
                 root.select(Math.mod(root.current - 1 + root.count, root.count));
                 return EventResult.accept;
             }
@@ -437,10 +443,12 @@ component ChipRow inherits Rectangle {
     }
 
     if root.per-row == 0: HorizontalLayout {
-        alignment: root.block ? LayoutAlignment.stretch : LayoutAlignment.start;
+        alignment: root.block ? LayoutAlignment.stretch
+            : (I18n.rtl ? LayoutAlignment.end : LayoutAlignment.start);
         spacing: root.gap;
 
         for option[index] in root.options: Chip {
+            layout-order: I18n.rtl ? -(index) : 0;
             label: option.label;
             ratio: option.ratio;
             selected: index == root.current;
@@ -454,6 +462,7 @@ component ChipRow inherits Rectangle {
         }
 
         if root.extra != "": Chip {
+            layout-order: I18n.rtl ? -(root.options.length) : 0;
             label: root.extra;
             selected: root.current == root.options.length;
             enabled: root.enabled;
@@ -470,7 +479,7 @@ component ChipRow inherits Rectangle {
     // layout has no wrap. Every cell the same width, the last row shorter.
     if root.per-row > 0: Rectangle {
         for option[index] in root.options: Chip {
-            x: Math.mod(index, root.per-row) * (root.cell-w + root.gap);
+            x: (I18n.rtl ? root.per-row - 1 - Math.mod(index, root.per-row) : Math.mod(index, root.per-row)) * (root.cell-w + root.gap);
             y: Math.floor(index / root.per-row) * (root.chip-h + root.gap);
             width: root.cell-w;
             label: option.label;
@@ -485,7 +494,7 @@ component ChipRow inherits Rectangle {
         }
 
         if root.extra != "": Chip {
-            x: Math.mod(root.options.length, root.per-row) * (root.cell-w + root.gap);
+            x: (I18n.rtl ? root.per-row - 1 - Math.mod(root.options.length, root.per-row) : Math.mod(root.options.length, root.per-row)) * (root.cell-w + root.gap);
             y: Math.floor(root.options.length / root.per-row) * (root.chip-h + root.gap);
             width: root.cell-w;
             label: root.extra;
@@ -517,13 +526,15 @@ component FormRow inherits Rectangle {
     /// The label column. Wide enough for the longest of them at 10px with
     /// its tracking, which is what keeps every value on one x.
     property <length> label-w: 84px;
-    property <length> body-x: root.stacked ? 0px : root.label-w + 20px;
+    property <length> label-space: root.stacked ? 0px : root.label-w + 20px;
+    property <length> body-x: I18n.rtl ? 0px : root.label-space;
     property <length> body-y: root.stacked ? 30px : 18px;
 
     height: root.body-y + body.preferred-height + 18px;
 
     Text {
-        x: 0;
+        horizontal-alignment: I18n.rtl ? right : left;
+        x: I18n.rtl && !root.stacked ? root.width - root.label-w : 0px;
         // Against the first line of the body rather than the top of the
         // row: a ten-pixel label hung from the same y as a thirty-pixel
         // chip reads as a footnote to the row above it.
@@ -539,7 +550,7 @@ component FormRow inherits Rectangle {
     body := VerticalLayout {
         x: root.body-x;
         y: root.body-y;
-        width: root.width - root.body-x;
+        width: root.width - root.label-space;
         height: self.preferred-height;
         spacing: 10px;
 
@@ -606,6 +617,8 @@ component PillButton inherits Rectangle {
         }
 
         caption := Text {
+            horizontal-alignment: I18n.rtl ? right : left;
+            layout-order: I18n.rtl ? -(1) : 0;
             text: root.label;
             color: root.ink;
             font-size: Theme.fs-xl;
@@ -780,11 +793,13 @@ component CreateTile inherits Pressable {
         }
 
         VerticalLayout {
+            layout-order: I18n.rtl ? -(1) : 0;
             alignment: center;
             horizontal-stretch: 1;
             spacing: 3px;
 
             Text {
+                horizontal-alignment: I18n.rtl ? right : left;
                 text: root.title;
                 color: root.ink;
                 font-size: 16px;
@@ -793,6 +808,7 @@ component CreateTile inherits Pressable {
             }
 
             Text {
+                horizontal-alignment: I18n.rtl ? right : left;
                 text: root.note;
                 color: root.primary ? root.ink.with-alpha(0.72) : Theme.fg-dim;
                 font-size: Theme.fs;
@@ -822,6 +838,8 @@ component FrameFact inherits HorizontalLayout {
     }
 
     Text {
+        horizontal-alignment: I18n.rtl ? right : left;
+        layout-order: I18n.rtl ? -(1) : 0;
         text: root.frame;
         color: Theme.fg-dim;
         font-family: Theme.font-technical;
@@ -954,7 +972,7 @@ component PosterCard inherits Pressable {
 
         // The running time, where every video site puts it.
         if root.project.length != "": Rectangle {
-            x: parent.width - self.width - 8px;
+            x: I18n.rtl ? 8px : parent.width - self.width - 8px;
             y: parent.height - self.height - 8px;
             width: length-text.preferred-width + 12px;
             height: 20px;
@@ -973,7 +991,7 @@ component PosterCard inherits Pressable {
         }
 
         if root.actions: HorizontalLayout {
-            x: parent.width - self.preferred-width - 8px;
+            x: I18n.rtl ? 8px : parent.width - self.preferred-width - 8px;
             y: 8px;
             height: 28px;
             width: self.preferred-width;
@@ -986,6 +1004,7 @@ component PosterCard inherits Pressable {
             }
 
             PosterAction {
+                layout-order: I18n.rtl ? -(1) : 0;
                 glyph: Glyph.close;
                 label: I18n.t("start.removeFromList");
                 clicked => { root.forgotten(); }
@@ -1001,6 +1020,7 @@ component PosterCard inherits Pressable {
         spacing: 3px;
 
         Text {
+            horizontal-alignment: I18n.rtl ? right : left;
             text: root.project.name;
             color: root.project.missing ? Theme.fg-muted : Theme.fg;
             font-size: Theme.fs-xl;
@@ -1014,6 +1034,7 @@ component PosterCard inherits Pressable {
             // Where it was, for one that has gone: the one thing worth
             // knowing about a folder that is not there.
             Text {
+                horizontal-alignment: I18n.rtl ? right : left;
                 horizontal-stretch: 1;
                 text: root.project.missing ? root.project.path : root.project.when;
                 color: Theme.fg-dim;
@@ -1022,6 +1043,7 @@ component PosterCard inherits Pressable {
             }
 
             if !root.project.missing: FrameFact {
+                layout-order: I18n.rtl ? -(1) : 0;
                 frame: root.project.frame;
                 ratio: root.project.ratio;
             }
@@ -1063,7 +1085,8 @@ component ProjectsGrid inherits Rectangle {
     height: Math.max(0px, root.rows * (root.card-h + root.gap) - root.gap);
 
     for project[index] in root.recents: PosterCard {
-        x: Math.mod(index, root.cols) * (root.card-w + root.gap) - root.bleed;
+        x: (I18n.rtl ? root.cols - 1 - Math.mod(index, root.cols) : Math.mod(index, root.cols))
+            * (root.card-w + root.gap) - root.bleed;
         y: Math.floor(index / root.cols) * (root.card-h + root.gap);
         width: root.card-w;
         height: root.card-h;
@@ -1123,7 +1146,7 @@ component ProjectRow inherits Pressable {
             }
 
             if root.project.length != "" && !root.project.missing: Rectangle {
-                x: parent.width - self.width - 4px;
+                x: I18n.rtl ? 4px : parent.width - self.width - 4px;
                 y: parent.height - self.height - 4px;
                 width: row-length.preferred-width + 8px;
                 height: 16px;
@@ -1142,11 +1165,13 @@ component ProjectRow inherits Pressable {
         }
 
         VerticalLayout {
+            layout-order: I18n.rtl ? -(1) : 0;
             alignment: center;
             horizontal-stretch: 1;
             spacing: 3px;
 
             Text {
+                horizontal-alignment: I18n.rtl ? right : left;
                 text: root.project.name;
                 color: root.project.missing ? Theme.fg-muted : Theme.fg;
                 font-size: Theme.fs-xl;
@@ -1158,6 +1183,7 @@ component ProjectRow inherits Pressable {
                 spacing: 8px;
 
                 Text {
+                    horizontal-alignment: I18n.rtl ? right : left;
                     horizontal-stretch: 1;
                     text: root.project.missing ? I18n.t("start.folderNotFound")
                         : root.project.when;
@@ -1167,6 +1193,7 @@ component ProjectRow inherits Pressable {
                 }
 
                 if !root.project.missing: FrameFact {
+                    layout-order: I18n.rtl ? -(1) : 0;
                     frame: root.project.frame;
                     ratio: root.project.ratio;
                 }
@@ -1176,6 +1203,7 @@ component ProjectRow inherits Pressable {
         // A thumb's target, though the cross is small: the whole square
         // at the row's end takes the press.
         Rectangle {
+            layout-order: I18n.rtl ? -(2) : 0;
             width: 44px;
 
             Icon {
@@ -1231,7 +1259,7 @@ component SearchField inherits Rectangle {
     }
 
     Icon {
-        x: 12px;
+        x: I18n.rtl ? parent.width - self.width - 12px : 12px;
         y: (parent.height - self.height) / 2;
         glyph: Glyph.search;
         size: 14px;
@@ -1239,7 +1267,8 @@ component SearchField inherits Rectangle {
     }
 
     input := TextInput {
-        x: 34px;
+        horizontal-alignment: I18n.rtl ? right : left;
+        x: I18n.rtl ? 32px : 34px;
         y: (parent.height - self.height) / 2;
         width: parent.width - 34px - 32px;
         height: self.preferred-height;
@@ -1254,7 +1283,8 @@ component SearchField inherits Rectangle {
     }
 
     if root.draft == "": Text {
-        x: 34px;
+        horizontal-alignment: I18n.rtl ? right : left;
+        x: I18n.rtl ? 12px : 34px;
         y: (parent.height - self.height) / 2;
         width: parent.width - 34px - 12px;
         text: root.placeholder;
@@ -1264,7 +1294,7 @@ component SearchField inherits Rectangle {
     }
 
     if root.draft != "": Rectangle {
-        x: parent.width - self.width - 6px;
+        x: I18n.rtl ? 6px : parent.width - self.width - 6px;
         y: (parent.height - self.height) / 2;
         width: 24px;
         height: 24px;
@@ -1320,7 +1350,7 @@ component SideButton inherits Pressable {
     animate background { duration: 120ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
 
     HorizontalLayout {
-        alignment: center;
+        alignment: stretch;
         padding-left: 12px;
         padding-right: 12px;
         spacing: 9px;
@@ -1336,6 +1366,9 @@ component SideButton inherits Pressable {
         }
 
         Text {
+            layout-order: I18n.rtl ? -(1) : 0;
+            horizontal-stretch: 1;
+            horizontal-alignment: center;
             text: root.title;
             color: root.ink;
             font-size: Theme.fs-xl;
@@ -1374,6 +1407,8 @@ component SideLink inherits Pressable {
         }
 
         Text {
+            horizontal-alignment: I18n.rtl ? right : left;
+            layout-order: I18n.rtl ? -(1) : 0;
             horizontal-stretch: 1;
             text: root.item.title;
             color: root.lit ? Theme.fg : Theme.fg-muted;
@@ -1383,6 +1418,7 @@ component SideLink inherits Pressable {
         }
 
         if root.item.external: VerticalLayout {
+            layout-order: I18n.rtl ? -(2) : 0;
             alignment: center;
             Icon {
                 glyph: Glyph.arrow-up-right;
@@ -1403,10 +1439,11 @@ component TextLink inherits Pressable {
     height: 22px;
 
     HorizontalLayout {
-        alignment: start;
+        alignment: I18n.rtl ? end : start;
         spacing: 3px;
 
         link-text := Text {
+            horizontal-alignment: I18n.rtl ? right : left;
             text: root.text;
             color: root.lit ? Theme.fg : Theme.fg-muted;
             font-size: Theme.fs-sm;
@@ -1414,6 +1451,7 @@ component TextLink inherits Pressable {
         }
 
         VerticalLayout {
+            layout-order: I18n.rtl ? -(1) : 0;
             alignment: center;
             Icon {
                 glyph: Glyph.arrow-up-right;
@@ -1463,7 +1501,7 @@ component SortSwitch inherits Rectangle {
     }
 
     Rectangle {
-        x: 3px + (root.current == 1 ? root.seg-w : 0px);
+        x: 3px + ((I18n.rtl ? root.current == 0 : root.current == 1) ? root.seg-w : 0px);
         y: 3px;
         width: root.seg-w;
         height: parent.height - 6px;
@@ -1474,7 +1512,7 @@ component SortSwitch inherits Rectangle {
     }
 
     one := Text {
-        x: 3px;
+        x: I18n.rtl ? 3px + root.seg-w : 3px;
         y: 0;
         width: root.seg-w;
         height: parent.height;
@@ -1489,7 +1527,7 @@ component SortSwitch inherits Rectangle {
     }
 
     two := Text {
-        x: 3px + root.seg-w;
+        x: I18n.rtl ? 3px : 3px + root.seg-w;
         y: 0;
         width: root.seg-w;
         height: parent.height;
@@ -1504,7 +1542,7 @@ component SortSwitch inherits Rectangle {
     }
 
     touch-one := TouchArea {
-        x: 0;
+        x: I18n.rtl ? 3px + root.seg-w : 0px;
         width: 3px + root.seg-w;
         mouse-cursor: pointer;
         clicked => {
@@ -1514,7 +1552,7 @@ component SortSwitch inherits Rectangle {
     }
 
     touch-two := TouchArea {
-        x: 3px + root.seg-w;
+        x: I18n.rtl ? 0px : 3px + root.seg-w;
         width: root.seg-w + 3px;
         mouse-cursor: pointer;
         clicked => {
@@ -1534,6 +1572,7 @@ component SortSwitch inherits Rectangle {
 // page's plain ink. On the wide page it is the projects' heading, the way
 // a music player's "Good evening" is the heading of what you played last.
 component Greeting inherits Text {
+    horizontal-alignment: I18n.rtl ? right : left;
     in property <bool> returning;
 
     text: root.returning ? I18n.t("start.welcomeBack") : I18n.t("start.welcome");
@@ -1555,6 +1594,7 @@ component SectionHead inherits HorizontalLayout {
     VerticalLayout {
         alignment: center;
         Text {
+            horizontal-alignment: I18n.rtl ? right : left;
             text: root.text;
             color: Theme.fg;
             font-size: 17px;
@@ -1563,6 +1603,7 @@ component SectionHead inherits HorizontalLayout {
     }
 
     if root.count != "": VerticalLayout {
+        layout-order: I18n.rtl ? -(1) : 0;
         alignment: center;
         Rectangle {
             width: count-text.preferred-width + 14px;
@@ -1581,7 +1622,7 @@ component SectionHead inherits HorizontalLayout {
         }
     }
 
-    Rectangle { horizontal-stretch: 1; }
+    Rectangle { layout-order: I18n.rtl ? -(2) : 0; horizontal-stretch: 1; }
 
     @children
 }
@@ -1716,6 +1757,7 @@ component NewsCard inherits Pressable {
         spacing: 10px;
 
         Text {
+            horizontal-alignment: I18n.rtl ? right : left;
             text: root.title;
             color: #ffffff;
             font-size: root.small ? 19px : root.compact ? 24px : 31px;
@@ -1729,6 +1771,7 @@ component NewsCard inherits Pressable {
         HorizontalLayout {
             spacing: 6px;
             Text {
+                horizontal-alignment: I18n.rtl ? right : left;
                 text: root.note;
                 color: #ffffff;
                 opacity: 0.9;
@@ -1738,6 +1781,7 @@ component NewsCard inherits Pressable {
                 horizontal-stretch: 1;
             }
             VerticalLayout {
+                layout-order: I18n.rtl ? -(1) : 0;
                 alignment: end;
                 Icon {
                     glyph: Glyph.arrow-up-right;
@@ -1799,7 +1843,7 @@ component WideHome inherits Rectangle {
 
     // ── the sidebar ──────────────────────────────────────────────────
     side := Rectangle {
-        x: root.gutter;
+        x: I18n.rtl ? root.width - root.gutter - root.side-w : root.gutter;
         y: root.top;
         width: root.side-w;
         height: root.panel-h;
@@ -1863,9 +1907,9 @@ component WideHome inherits Rectangle {
 
     // ── the projects ─────────────────────────────────────────────────
     main := Rectangle {
-        x: side.x + side.width + root.gutter;
+        x: I18n.rtl ? root.gutter : root.side-w + 2 * root.gutter;
         y: root.top;
-        width: root.width - self.x - root.gutter;
+        width: root.width - root.side-w - 3 * root.gutter;
         height: root.panel-h;
         border-radius: 18px;
         background: Theme.launch-panel;
@@ -1896,13 +1940,13 @@ component WideHome inherits Rectangle {
                     spacing: 10px;
 
                     Greeting {
+                        horizontal-stretch: 1;
                         returning: root.recents-total > 0;
                         font-size: root.greeting-size;
                     }
 
-                    Rectangle { horizontal-stretch: 1; }
-
                     if root.searchable: VerticalLayout {
+                        layout-order: I18n.rtl ? -(1) : 0;
                         alignment: center;
                         SortSwitch {
                             first: I18n.t("start.sortRecent");
@@ -1913,6 +1957,7 @@ component WideHome inherits Rectangle {
                     }
 
                     if root.searchable: VerticalLayout {
+                        layout-order: I18n.rtl ? -(2) : 0;
                         alignment: center;
                         SearchField {
                             width: Math.min(300px, main.width * 0.3);
@@ -1931,7 +1976,7 @@ component WideHome inherits Rectangle {
                     spacing: 14px;
 
                     HorizontalLayout {
-                        alignment: start;
+                        alignment: I18n.rtl ? end : start;
                         Greeting {
                             returning: root.recents-total > 0;
                             font-size: root.greeting-size;
@@ -1952,6 +1997,7 @@ component WideHome inherits Rectangle {
                         }
 
                         SortSwitch {
+                            layout-order: I18n.rtl ? -(1) : 0;
                             first: I18n.t("start.sortRecent");
                             second: I18n.t("start.sortName");
                             current: root.sort;
@@ -1964,6 +2010,7 @@ component WideHome inherits Rectangle {
                 if root.recents-total == 0: VerticalLayout {
                     padding-top: 6px;
                     Text {
+                        horizontal-alignment: I18n.rtl ? right : left;
                         text: I18n.t("start.welcomeNote");
                         color: Theme.fg-muted;
                         font-size: Theme.fs-xl;
@@ -1976,6 +2023,7 @@ component WideHome inherits Rectangle {
                 if root.recents-total == 0: EmptyProjects { }
 
                 if root.recents-total > 0 && root.recents.length == 0: Text {
+                    horizontal-alignment: I18n.rtl ? right : left;
                     text: I18n.t1("start.noMatches", root.query);
                     color: Theme.fg-muted;
                     font-size: Theme.fs-lg;
@@ -1994,7 +2042,7 @@ component WideHome inherits Rectangle {
         }
 
         if flick.interactive: ThinScrollbar {
-            x: parent.width - self.width - 3px;
+            x: I18n.rtl ? 3px : parent.width - self.width - 3px;
             y: 0;
             height: parent.height;
             viewport: parent.height;
@@ -2054,6 +2102,7 @@ component NarrowHome inherits Rectangle {
                 spacing: 8px;
 
                 Text {
+                    horizontal-alignment: I18n.rtl ? right : left;
                     horizontal-stretch: 1;
                     text: root.recents-total == 0
                         ? I18n.t("start.welcome")
@@ -2067,6 +2116,7 @@ component NarrowHome inherits Rectangle {
                 }
 
                 if !root.phone: VerticalLayout {
+                    layout-order: I18n.rtl ? -(1) : 0;
                     alignment: center;
                     BarAction {
                         glyph: Glyph.folder;
@@ -2077,6 +2127,7 @@ component NarrowHome inherits Rectangle {
                 }
 
                 if root.capcut && !root.phone: VerticalLayout {
+                    layout-order: I18n.rtl ? -(2) : 0;
                     alignment: center;
                     BarAction {
                         glyph: Glyph.import;
@@ -2087,6 +2138,7 @@ component NarrowHome inherits Rectangle {
                 }
 
                 VerticalLayout {
+                    layout-order: I18n.rtl ? -(3) : 0;
                     alignment: center;
                     BarAction {
                         glyph: Glyph.settings;
@@ -2100,6 +2152,7 @@ component NarrowHome inherits Rectangle {
             Rectangle { height: 6px; }
 
             Text {
+                horizontal-alignment: I18n.rtl ? right : left;
                 text: root.recents-total == 0
                     ? I18n.t("start.welcomeNote")
                     : I18n.t("start.welcomeBackNote");
@@ -2155,6 +2208,7 @@ component NarrowHome inherits Rectangle {
             if root.recents-total == 0: EmptyProjects { }
 
             if root.recents-total > 0 && root.recents.length == 0: Text {
+                horizontal-alignment: I18n.rtl ? right : left;
                 text: I18n.t1("start.noMatches", root.query);
                 color: Theme.fg-muted;
                 font-size: Theme.fs-lg;
@@ -2364,6 +2418,7 @@ export component NewProjectDialog inherits Modal {
         // What the form is for, before the form: the one line a person
         // should read before choosing.
         Text {
+            horizontal-alignment: I18n.rtl ? right : left;
             text: I18n.t("start.settingsApplyWholeEdit");
             color: Theme.fg-muted;
             font-size: Theme.fs;
@@ -2387,6 +2442,8 @@ export component NewProjectDialog inherits Modal {
             }
 
             Text {
+                horizontal-alignment: I18n.rtl ? right : left;
+                layout-order: I18n.rtl ? -(1) : 0;
                 horizontal-stretch: 1;
                 text: root.data.dropped == 1
                     ? I18n.t("start.droppedOneFile")
@@ -2426,12 +2483,14 @@ export component NewProjectDialog inherits Modal {
                     placeholder: I18n.t("start.chooseAFolder");
                     size: Theme.fs;
                     face: Theme.font-technical;
+                    technical: true;
                     enabled: !root.data.busy;
                     edited(text) => { root.location-edited(text); }
                     accepted => { root.create(); }
                 }
 
                 VerticalLayout {
+                    layout-order: I18n.rtl ? -(1) : 0;
                     alignment: center;
                     horizontal-stretch: 0;
                     LinkButton {
@@ -2478,6 +2537,7 @@ export component NewProjectDialog inherits Modal {
                 // described: the one thing on this sheet that shows what
                 // the numbers mean.
                 if !root.narrow: VerticalLayout {
+                    layout-order: I18n.rtl ? -(1) : 0;
                     alignment: center;
                     horizontal-stretch: 0;
                     FrameShape {
@@ -2514,6 +2574,7 @@ export component NewProjectDialog inherits Modal {
                     }
 
                     VerticalLayout {
+                        layout-order: I18n.rtl ? -(1) : 0;
                         alignment: center;
                         horizontal-stretch: 0;
                         Text {
@@ -2529,7 +2590,7 @@ export component NewProjectDialog inherits Modal {
                 // within 16 to 8192, which Rust rounds a typed number to.
                 if root.data.size == root.sizes.length: HorizontalLayout {
                     spacing: 8px;
-                    alignment: start;
+                    alignment: I18n.rtl ? end : start;
 
                     NumberField {
                         width: 96px;
@@ -2543,6 +2604,7 @@ export component NewProjectDialog inherits Modal {
                     }
 
                     Text {
+                        horizontal-alignment: I18n.rtl ? right : left;
                         text: "×";
                         color: Theme.fg-dim;
                         vertical-alignment: center;
@@ -2583,9 +2645,10 @@ export component NewProjectDialog inherits Modal {
                         changed(index) => { root.rate-changed(index); }
                     }
 
-                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle { layout-order: I18n.rtl ? -(1) : 0; horizontal-stretch: 1; }
 
                     VerticalLayout {
+                        layout-order: I18n.rtl ? -(2) : 0;
                         alignment: center;
                         horizontal-stretch: 0;
                         Text {
@@ -2600,7 +2663,7 @@ export component NewProjectDialog inherits Modal {
                 // The typed rate, from 1 to 240. The readout above says the
                 // fraction it is kept as: 23.976 is 24000/1001.
                 if root.data.rate == root.rates.length: HorizontalLayout {
-                    alignment: start;
+                    alignment: I18n.rtl ? end : start;
 
                     NumberField {
                         width: 112px;
@@ -2662,6 +2725,8 @@ export component NewProjectDialog inherits Modal {
                     }
 
                     Text {
+                        horizontal-alignment: I18n.rtl ? right : left;
+                        layout-order: I18n.rtl ? -(1) : 0;
                         horizontal-stretch: 1;
                         text: root.data.error;
                         color: Theme.danger;
@@ -2670,6 +2735,7 @@ export component NewProjectDialog inherits Modal {
                     }
 
                     VerticalLayout {
+                        layout-order: I18n.rtl ? -(2) : 0;
                         alignment: start;
                         CopyChip {
                             text: root.data.error;
@@ -2677,6 +2743,7 @@ export component NewProjectDialog inherits Modal {
                     }
 
                     VerticalLayout {
+                        layout-order: I18n.rtl ? -(3) : 0;
                         alignment: start;
                         Rectangle {
                             width: 22px;
@@ -2720,9 +2787,11 @@ export component NewProjectDialog inherits Modal {
             }
 
             VerticalLayout {
+                layout-order: I18n.rtl ? -(1) : 0;
                 alignment: center;
                 horizontal-stretch: 1;
                 Text {
+                    horizontal-alignment: I18n.rtl ? right : left;
                     text: I18n.t("start.projectFolderCreatedNow");
                     color: Theme.fg-muted;
                     font-size: Theme.fs-prose;

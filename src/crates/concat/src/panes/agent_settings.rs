@@ -19,6 +19,7 @@ use concat_agent::configuration::{
 use concat_agent::credentials::{
     CredentialError, CredentialScope, CredentialStatus, CredentialStore, Secret, platform_store,
 };
+use concat_agent::model_settings::credential_error;
 use concat_agent::network::catalogue::{
     CatalogueError, ConfigurationCancellation, now_seconds, refresh_directory, verify_model,
 };
@@ -72,23 +73,6 @@ pub(crate) fn configuration_store(dirs: &AppDirs) -> ConfigurationStore {
 }
 fn config_error(error: ConfigurationError) -> String {
     error.code().to_owned()
-}
-fn credential_error(error: CredentialError) -> String {
-    match error {
-        CredentialError::InvalidScope => "modelSettings.credentialInvalidScope",
-        CredentialError::InvalidSecret => "modelSettings.credentialInvalidSecret",
-        CredentialError::Unsupported => "modelSettings.credentialUnsupported",
-        CredentialError::Unavailable => "modelSettings.credentialUnavailable",
-        CredentialError::Corrupt => "modelSettings.credentialCorrupt",
-    }
-    .to_owned()
-}
-fn scope(channel: &ModelChannel) -> Result<CredentialScope, String> {
-    CredentialScope::new(
-        channel.id.as_str(),
-        &channel.service_origin().map_err(config_error)?,
-    )
-    .map_err(credential_error)
 }
 fn timeout_from_ui(value: &str) -> Result<u32, String> {
     let invalid = || "modelSettings.invalidTimeout".to_owned();
@@ -843,32 +827,6 @@ enum Mutation {
     WriteCredential(Secret),
     DeleteCredential,
 }
-fn write_credential(
-    store: &ConfigurationStore,
-    expected: &ConfigurationSnapshot,
-    id: &ChannelId,
-    credentials: &dyn CredentialStore,
-    secret: &Secret,
-) -> Result<ConfigurationSnapshot, String> {
-    let (next, result) = store
-        .credential_transaction(expected, id, |channel| {
-            let bound = scope(channel)?;
-            credentials
-                .write(&bound, secret)
-                .map_err(credential_error)?;
-            let read = credentials
-                .read(&bound)
-                .map_err(credential_error)?
-                .ok_or_else(|| "modelSettings.credentialReadback".to_owned())?;
-            if read.expose_secret() != secret.expose_secret() {
-                return Err("modelSettings.credentialReadback".to_owned());
-            }
-            Ok(())
-        })
-        .map_err(config_error)?;
-    result?;
-    Ok(next)
-}
 fn apply_mutation(
     store: &ConfigurationStore,
     expected: &ConfigurationSnapshot,
@@ -876,118 +834,28 @@ fn apply_mutation(
     mutation: Mutation,
     credentials: Result<Arc<dyn CredentialStore>, CredentialError>,
 ) -> Result<(ConfigurationSnapshot, Option<ChannelId>, String), String> {
-    store.assert_current(expected).map_err(config_error)?;
-    match mutation {
-        Mutation::Save(draft) => {
-            let next = store
-                .save_channel(expected, selected, draft)
-                .map_err(config_error)?;
-            let selected = selected
-                .cloned()
-                .or_else(|| next.channels().last().map(|c| c.id.clone()));
-            Ok((
-                next,
-                selected,
-                "modelSettings.configurationSaved".to_owned(),
-            ))
-        }
+    use concat_agent::model_settings::SettingsMutation as Shared;
+    let mutation = match mutation {
+        Mutation::Save(draft) => Shared::Save(draft),
         Mutation::SaveConnection {
             draft,
             provider,
             region,
             secret,
             ..
-        } => {
-            let mut next = store
-                .save_connection(expected, selected, draft, &provider, &region)
-                .map_err(config_error)?;
-            let id = selected
-                .cloned()
-                .or_else(|| next.channels().last().map(|c| c.id.clone()))
-                .ok_or_else(|| "modelSettings.missingChannel".to_owned())?;
-            if let Some(secret) = secret {
-                let credentials = credentials.as_deref().map_err(|e| credential_error(*e))?;
-                next = write_credential(store, &next, &id, credentials, &secret)?;
-            }
-            Ok((
-                next,
-                Some(id),
-                "modelSettings.configurationSaved".to_owned(),
-            ))
-        }
-        Mutation::SelectModel(model) => {
-            let id = selected.ok_or_else(|| "modelSettings.saveFirst".to_owned())?;
-            let next = store
-                .select_model(expected, id, &model)
-                .map_err(config_error)?;
-            Ok((
-                next,
-                Some(id.clone()),
-                "modelSettings.defaultSaved".to_owned(),
-            ))
-        }
-        Mutation::ContextOverride(model, capacity) => {
-            let id = selected.ok_or_else(|| "modelSettings.saveFirst".to_owned())?;
-            let next = store
-                .set_context_override(expected, id, &model, capacity)
-                .map_err(config_error)?;
-            Ok((
-                next,
-                Some(id.clone()),
-                "modelSettings.capacitySaved".to_owned(),
-            ))
-        }
-        Mutation::Delete => {
-            let credentials = credentials.as_deref().map_err(|e| credential_error(*e))?;
-            let id = selected.ok_or_else(|| "modelSettings.saveFirst".to_owned())?;
-            let (next, result) = store
-                .delete_with_credential(expected, id, |channel| {
-                    let bound = scope(channel)?;
-                    credentials.delete(&bound).map_err(credential_error)?;
-                    if credentials.status(&bound).map_err(credential_error)?
-                        != CredentialStatus::Missing
-                    {
-                        return Err("modelSettings.credentialStillPresent".to_owned());
-                    }
-                    Ok(())
-                })
-                .map_err(config_error)?;
-            result?;
-            Ok((next, None, "modelSettings.connectionDeleted".to_owned()))
-        }
-        Mutation::WriteCredential(secret) => {
-            let credentials = credentials.as_deref().map_err(|e| credential_error(*e))?;
-            let id = selected.ok_or_else(|| "modelSettings.saveFirst".to_owned())?;
-            let next = write_credential(store, expected, id, credentials, &secret)?;
-            Ok((
-                next,
-                Some(id.clone()),
-                "modelSettings.credentialSaved".to_owned(),
-            ))
-        }
-        Mutation::DeleteCredential => {
-            let credentials = credentials.as_deref().map_err(|e| credential_error(*e))?;
-            let id = selected.ok_or_else(|| "modelSettings.saveFirst".to_owned())?;
-            let (next, result) = store
-                .credential_transaction(expected, id, |channel| {
-                    let bound = scope(channel)?;
-                    credentials.delete(&bound).map_err(credential_error)?;
-                    if credentials.status(&bound).map_err(credential_error)?
-                        != CredentialStatus::Missing
-                    {
-                        return Err("modelSettings.credentialStillPresent".to_owned());
-                    }
-                    Ok(())
-                })
-                .map_err(config_error)?;
-            result?;
-            Ok((
-                next,
-                Some(id.clone()),
-                "modelSettings.credentialDeleted".to_owned(),
-            ))
-        }
-    }
+        } => Shared::SaveConnection {
+            draft,
+            provider,
+            region,
+            secret,
+        },
+        Mutation::SelectModel(model) => Shared::SelectModel(model),
+        Mutation::ContextOverride(model, capacity) => Shared::ContextOverride(model, capacity),
+        Mutation::Delete => Shared::Delete,
+        Mutation::WriteCredential(secret) => Shared::WriteCredential(secret),
+        Mutation::DeleteCredential => Shared::DeleteCredential,
+    };
+    concat_agent::model_settings::apply_mutation(store, expected, selected, mutation, credentials)
 }
 /// Only changing the connection captured by an executing task retires its host.
 fn maintenance_owner(

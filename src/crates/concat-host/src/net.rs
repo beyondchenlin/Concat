@@ -70,7 +70,7 @@ pub enum Cause {
     Timeout,
     /// The server answered, with an error status.
     Status(u16),
-    /// Anything else, which the message says in full.
+    /// Anything else; underlying transport text is not safe to display.
     Other,
 }
 
@@ -126,7 +126,6 @@ impl Cause {
 
 /// A request that got no answer: ureq's error, the class it falls in, and
 /// the proxy it went through, if one.
-#[derive(Debug)]
 pub struct Failure {
     /// What ureq said; a status is the server's response, whole.
     pub error: ureq::Error,
@@ -138,12 +137,74 @@ pub struct Failure {
 
 impl std::fmt::Display for Failure {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(out, "{}", self.error)?;
+        out.write_str(&self.cause.describe())?;
         if let Some(proxy) = &self.proxy {
-            write!(out, " (through the proxy {proxy})")?;
+            write!(out, " (through the proxy {})", diagnostic_proxy(proxy))?;
         }
         Ok(())
     }
+}
+
+// Debug output follows the same rule as user-visible errors: ureq may
+// retain an entire credential-bearing request URL inside its error object.
+impl std::fmt::Debug for Failure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("Failure")
+            .field("cause", &self.cause)
+            .field("proxy", &self.proxy.as_deref().map(diagnostic_proxy))
+            .finish()
+    }
+}
+
+fn diagnostic_proxy(proxy: &str) -> String {
+    if proxy.contains("://") {
+        diagnostic_host(proxy)
+    } else {
+        diagnostic_host(&format!("http://{proxy}"))
+    }
+}
+
+/// A host-only diagnostic label. No user info, path, query, fragment, port,
+/// percent escapes, whitespace, or control characters enter a log or reply.
+/// Malformed addresses get a fixed label rather than their original text.
+pub(crate) fn diagnostic_host(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return "unknown host".to_owned();
+    };
+    if !matches!(
+        scheme.to_ascii_lowercase().as_str(),
+        "http" | "https" | "socks" | "socks4" | "socks4a" | "socks5" | "socks5h"
+    ) {
+        return "unknown host".to_owned();
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    if let Some(bracketed) = host_port.strip_prefix('[') {
+        if let Some((host, suffix)) = bracketed.split_once(']') {
+            if (suffix.is_empty()
+                || suffix
+                    .strip_prefix(':')
+                    .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
+                && let Ok(address) = host.parse::<std::net::Ipv6Addr>()
+            {
+                return format!("[{address}]");
+            }
+        }
+        return "unknown host".to_owned();
+    }
+    let (host, port) = host_port
+        .split_once(':')
+        .map_or((host_port, None), |(h, p)| (h, Some(p)));
+    if host.is_empty()
+        || host.len() > 253
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+        || port.is_some_and(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return "unknown host".to_owned();
+    }
+    host.to_ascii_lowercase()
 }
 
 /// A GET of `url`, made ready by `prepare` (headers, a range), and sent:
@@ -176,13 +237,20 @@ pub fn get(
     let Some(route) = crate::route::for_url(url) else {
         return send(None);
     };
-    log::debug!("network: {url} through the proxy {}", route.shown);
+    log::debug!(
+        "network: {} through the proxy {}",
+        diagnostic_host(url),
+        route.shown
+    );
     let proxied = match send(Some(&route)) {
         Ok(response) => return Ok(response),
         Err(failure) if matches!(failure.error, ureq::Error::Status(..)) => return Err(failure),
         Err(failure) => failure,
     };
-    log::info!("network: {url} failed through the proxy, trying directly: {proxied}");
+    log::info!(
+        "network: {} failed through the proxy, trying directly: {proxied}",
+        diagnostic_host(url)
+    );
     match send(None) {
         Ok(response) => Ok(response),
         Err(direct) if direct.cause.weight() > proxied.cause.weight() => Err(direct),
@@ -331,6 +399,61 @@ mod tests {
     /// An I/O error as ureq hands it back from a connection.
     fn transport(error: std::io::Error) -> ureq::Error {
         ureq::Error::from(error)
+    }
+
+    #[test]
+    fn network_diagnostics_never_render_transport_or_proxy_secrets() {
+        let secret = "https://USERINFO_TOKEN:PASS_TOKEN@source.example/PATH_TOKEN?key=QUERY_TOKEN#FRAGMENT_TOKEN";
+        let failure = Failure {
+            error: transport(std::io::Error::other(format!(
+                "request failed for {secret}"
+            ))),
+            cause: Cause::Status(503),
+            proxy: Some(
+                "https://PROXY_USER:PROXY_PASS@proxy.example/PROXY_PATH?key=PROXY_QUERY".to_owned(),
+            ),
+        };
+        let shown = format!("{failure} {failure:?}");
+        assert!(shown.contains("503"));
+        assert!(shown.contains("proxy.example"));
+        for secret in [
+            "USERINFO_TOKEN",
+            "PASS_TOKEN",
+            "PATH_TOKEN",
+            "QUERY_TOKEN",
+            "FRAGMENT_TOKEN",
+            "PROXY_USER",
+            "PROXY_PASS",
+            "PROXY_PATH",
+            "PROXY_QUERY",
+        ] {
+            assert!(
+                !shown.contains(secret),
+                "a synthetic secret reached diagnostic output"
+            );
+        }
+    }
+
+    #[test]
+    fn diagnostic_hosts_are_restricted_to_hostnames_and_ip_literals() {
+        assert_eq!(
+            diagnostic_host("https://user:pass@EXAMPLE.com:443/private?key=token#fragment"),
+            "example.com"
+        );
+        assert_eq!(
+            diagnostic_host("https://[::1]:443/private?key=token"),
+            "[::1]"
+        );
+        for invalid in [
+            "TOKEN",
+            "https://bad\nTOKEN/private",
+            "https://host:TOKEN/path",
+            "https://%54OKEN/path",
+            "https://[bad]/path",
+            "file://TOKEN/path",
+        ] {
+            assert_eq!(diagnostic_host(invalid), "unknown host");
+        }
     }
 
     #[test]

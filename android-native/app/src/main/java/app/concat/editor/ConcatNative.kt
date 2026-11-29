@@ -17,7 +17,22 @@ object ConcatNative {
      * The log - a file in [files], which Settings shares, and logcat - and
      * the JavaVM + Context that cpal's AAudio host reads.
      */
-    @JvmStatic external fun init(context: Context, files: String)
+    @JvmStatic fun init(context: Context, files: String) {
+        check(context.packageName == BuildConfig.APPLICATION_ID) {
+            "BK CUT application identity does not match this build"
+        }
+        check(files == context.filesDir.absolutePath) {
+            "BK CUT requires this application's private files directory"
+        }
+        // A distinct JNI name rejects an old or mismatched prebuilt library
+        // before native logging, environment setup, or data-directory access.
+        initForIdentity(context, files, context.packageName)
+    }
+
+    @JvmStatic private external fun initForIdentity(context: Context, files: String, applicationId: String)
+
+    /** Native runtime callbacks registered; does not launch the agent. */
+    @JvmStatic external fun runtimeHostAvailable(): Boolean
 
     /** The Surface's ANativeWindow with one reference acquired; 0 for none. */
     @JvmStatic external fun windowFromSurface(surface: Surface): Long

@@ -332,13 +332,17 @@ pub struct ScriptStore {
     connection: Mutex<Connection>,
     path: PathBuf,
     read_only: bool,
+    #[cfg(all(
+        feature = "profile-transfer",
+        any(windows, target_os = "android", target_os = "linux")
+    ))]
+    _transfer_runtime: Option<crate::profile_transfer::RuntimeLease>,
 }
 
 impl ScriptStore {
     /// Open or create the fixed database inside a trusted app-owned directory.
     /// Existing incompatible/empty files are refused, never initialized or migrated.
     pub fn open(root: &Path) -> Result<Self, ScriptError> {
-        fs::create_dir_all(root)?;
         Self::open_inner(root, false)
     }
 
@@ -347,7 +351,53 @@ impl ScriptStore {
         Self::open_inner(root, true)
     }
 
+    #[cfg(not(all(
+        feature = "profile-transfer",
+        any(windows, target_os = "android", target_os = "linux")
+    )))]
     fn open_inner(root: &Path, read_only: bool) -> Result<Self, ScriptError> {
+        Self::open_impl(root, read_only)
+    }
+
+    #[cfg(all(
+        feature = "profile-transfer",
+        any(windows, target_os = "android", target_os = "linux")
+    ))]
+    fn open_inner(root: &Path, read_only: bool) -> Result<Self, ScriptError> {
+        let lease = crate::profile_transfer::RuntimeLease::acquire().map_err(|_| {
+            ScriptError::Io(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "profile transfer is in progress",
+            ))
+        })?;
+        Self::open_impl(root, read_only, Some(lease))
+    }
+
+    /// Private inert-stage inspection requires the process-wide offline lease.
+    /// It never returns a runtime connection or grants document edit authority.
+    #[cfg(all(
+        feature = "profile-transfer",
+        any(windows, target_os = "android", target_os = "linux")
+    ))]
+    pub(crate) fn inspect_transfer_snapshot(
+        root: &Path,
+        _offline: &crate::profile_transfer::OfflineLease,
+    ) -> Result<(), ScriptError> {
+        Self::open_impl(root, true, None).map(|_| ())
+    }
+
+    fn open_impl(
+        root: &Path,
+        read_only: bool,
+        #[cfg(all(
+            feature = "profile-transfer",
+            any(windows, target_os = "android", target_os = "linux")
+        ))]
+        transfer_runtime: Option<crate::profile_transfer::RuntimeLease>,
+    ) -> Result<Self, ScriptError> {
+        if !read_only {
+            fs::create_dir_all(root)?;
+        }
         let root_metadata = fs::symlink_metadata(root)?;
         if !root_metadata.is_dir() || root_metadata.file_type().is_symlink() {
             return Err(ScriptError::InvalidStorage);
@@ -363,8 +413,7 @@ impl ScriptStore {
         } else {
             OpenFlags::SQLITE_OPEN_READ_WRITE
         };
-        let connection =
-            Connection::open_with_flags(&path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        let connection = crate::sqlite_path::open(&path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         connection.busy_timeout(Duration::from_millis(250))?;
         connection.pragma_update(None, "foreign_keys", true)?;
         connection.pragma_update(None, "trusted_schema", false)?;
@@ -377,6 +426,11 @@ impl ScriptStore {
             connection: Mutex::new(connection),
             path,
             read_only,
+            #[cfg(all(
+                feature = "profile-transfer",
+                any(windows, target_os = "android", target_os = "linux")
+            ))]
+            _transfer_runtime: transfer_runtime,
         })
     }
 
@@ -766,7 +820,7 @@ impl PreparedDatabase {
     fn publish(&self, destination: &Path) -> Result<(), ScriptError> {
         // Publish one complete same-volume file without replacing another
         // attempt's winner or an unknown existing database.
-        match publish_new_file(&self.path, destination) {
+        match crate::atomic_publish::publish_new_file(&self.path, destination) {
             Ok(()) => {
                 OpenOptions::new()
                     .read(true)
@@ -780,43 +834,6 @@ impl PreparedDatabase {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
             Err(error) => Err(error.into()),
         }
-    }
-}
-
-#[cfg(not(target_os = "android"))]
-fn publish_new_file(source: &Path, destination: &Path) -> io::Result<()> {
-    fs::hard_link(source, destination)
-}
-
-#[cfg(target_os = "android")]
-fn publish_new_file(source: &Path, destination: &Path) -> io::Result<()> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-
-    // Android SELinux can deny hard links even in app-private storage.
-    // The syscall avoids a dependency on the API-30 bionic wrapper while
-    // retaining atomic no-replace semantics. Unsupported kernels fail closed.
-    let source = CString::new(source.as_os_str().as_bytes())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "source path contains NUL"))?;
-    let destination = CString::new(destination.as_os_str().as_bytes()).map_err(|_| {
-        io::Error::new(io::ErrorKind::InvalidInput, "destination path contains NUL")
-    })?;
-    // SAFETY: both C strings are valid and live until the syscall returns;
-    // AT_FDCWD is ignored for absolute paths and the flags require no replace.
-    let result = unsafe {
-        libc::syscall(
-            libc::SYS_renameat2,
-            libc::AT_FDCWD,
-            source.as_ptr(),
-            libc::AT_FDCWD,
-            destination.as_ptr(),
-            libc::RENAME_NOREPLACE,
-        )
-    };
-    if result == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
     }
 }
 
@@ -835,7 +852,7 @@ impl Drop for PreparedDatabase {
 fn prepare_database(root: &Path) -> Result<PreparedDatabase, ScriptError> {
     let prepared = PreparedDatabase::new(root)?;
     {
-        let mut connection = Connection::open_with_flags(
+        let mut connection = crate::sqlite_path::open(
             &prepared.path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;

@@ -25,6 +25,25 @@ use crate::{OperationPermit, OwnerToken, SessionOwner};
 /// Fixed application-owned journal filename inside the exclusive storage root.
 pub const OPERATIONS_FILE_NAME: &str = "native-operations.sqlite3";
 
+/// Reuse exact journal validation for a private, inactive migration snapshot.
+#[cfg(any(windows, feature = "profile-transfer"))]
+pub(crate) fn inspect_migration_snapshot(root: &Path) -> Result<JournalInspection, JournalError> {
+    let inspection = inspect_readonly_operations(root)?;
+    let path = journal_path(root)?;
+    if path.exists() {
+        let connection = crate::sqlite_path::open(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        // Reuse the native recovery parser for original receipts, save
+        // evidence and review rows; parsing never grants a recovery permit.
+        read_database(&connection)?;
+    }
+    Ok(inspection)
+}
+
 /// Trusted identities from the original Pi tool execution context.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Invocation {
@@ -888,7 +907,7 @@ fn inspect_readonly_operations(root: &Path) -> Result<JournalInspection, Journal
     if !path.exists() {
         return Ok(JournalInspection::default());
     }
-    let connection = Connection::open_with_flags(
+    let connection = crate::sqlite_path::open(
         &path,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
@@ -964,7 +983,7 @@ fn journal_path(root: &Path) -> Result<PathBuf, JournalError> {
 
 fn open_connection(path: &Path) -> Result<Connection, JournalError> {
     let existed = path.exists();
-    let connection = Connection::open_with_flags(
+    let connection = crate::sqlite_path::open(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_CREATE
@@ -1579,7 +1598,7 @@ pub fn inspect_recovery(
     let path = journal_path(root)?;
     let check = || owner.with_owned(token, || ()).map_err(JournalError::from);
     let result = if path.exists() {
-        let connection = Connection::open_with_flags(
+        let connection = crate::sqlite_path::open(
             &path,
             OpenFlags::SQLITE_OPEN_READ_ONLY
                 | OpenFlags::SQLITE_OPEN_NOFOLLOW

@@ -4,5 +4,8 @@ fn main() {
     let public = concat_mcp::tools::Toolbox::new().list();
     let embedded = concat_mcp::tools::Toolbox::embedded().list();
     let output = serde_json::json!({"public":public,"embedded":embedded});
-    println!("{}", serde_json::to_string(&output).expect("schema inventory serializes"));
+    println!(
+        "{}",
+        serde_json::to_string(&output).expect("schema inventory serializes")
+    );
 }

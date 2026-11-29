@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 
 pub mod drafts;
 pub use drafts::create_draft;
+mod duplicate;
+pub use duplicate::duplicate;
 mod save_identity;
 pub use save_identity::SaveAuthority;
 pub(crate) use save_identity::read_for_session;
@@ -155,10 +157,7 @@ pub fn create(
     // Any name counts as an existing project - a legacy folder must be
     // just as safe from being clobbered as a new one.
     if is_project(&root) {
-        return Err(format!(
-            "a project already exists at {}",
-            root.display()
-        ));
+        return Err(format!("a project already exists at {}", root.display()));
     }
 
     std::fs::create_dir_all(&root)
@@ -636,14 +635,27 @@ fn read_recents(config: &Path) -> Vec<ProjectInfo> {
         .unwrap_or_default()
 }
 
-fn write_recents(config: &Path, entries: &[ProjectInfo]) -> Result<(), String> {
+// Use the same owned temporary and atomic replacement as project saves.
+// Preparing never truncates the old list. A failure after replacement can still
+// follow publication; callers must reconcile instead of assuming no write.
+fn prepare_recents(config: &Path, entries: &[ProjectInfo]) -> Result<Temporary, String> {
     std::fs::create_dir_all(config)
         .map_err(|error| format!("could not create {}: {error}", config.display()))?;
-
     let encoded = serde_json::to_vec_pretty(entries)
         .map_err(|error| format!("could not encode the recents list: {error}"))?;
-    std::fs::write(config.join(RECENTS), encoded)
-        .map_err(|error| format!("could not write the recents list: {error}"))
+    let mut temporary = Temporary::open(config)?;
+    temporary.write(&encoded)?;
+    Ok(temporary)
+}
+
+fn write_recents(config: &Path, entries: &[ProjectInfo]) -> Result<(), String> {
+    let mut temporary = prepare_recents(config, entries)?;
+    temporary.commit(&config.join(RECENTS))?;
+    #[cfg(unix)]
+    std::fs::File::open(config)
+        .and_then(|directory| directory.sync_all())
+        .map_err(|error| format!("could not flush the recents list directory: {error}"))?;
+    Ok(())
 }
 
 /// Compares paths case-insensitively, because Windows does, and on Windows
@@ -735,6 +747,100 @@ fn count_files(dir: &Path) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn recent_fixture(index: usize) -> ProjectInfo {
+        ProjectInfo {
+            path: format!("/projects/{index}"),
+            name: format!("Project {index}"),
+            width: 1920,
+            height: 1080,
+            rate_num: 30,
+            rate_den: 1,
+            canvas: opaque_black(),
+            opened_at: index as u64,
+        }
+    }
+
+    #[test]
+    fn aborted_recent_preparation_keeps_the_previous_bytes() {
+        let directory = tempfile::tempdir().unwrap();
+        remember(directory.path(), &recent_fixture(1)).unwrap();
+        let before = std::fs::read(directory.path().join(RECENTS)).unwrap();
+        let staged_path = {
+            let staged = prepare_recents(directory.path(), &[recent_fixture(2)]).unwrap();
+            assert_eq!(
+                std::fs::read(directory.path().join(RECENTS)).unwrap(),
+                before
+            );
+            assert_ne!(std::fs::read(&staged.path).unwrap(), before);
+            let path = staged.path.clone();
+            // Simulate the caller leaving after a fully flushed preparation,
+            // before the replace boundary. This is the real save temporary.
+            drop(staged);
+            path
+        };
+        assert_eq!(
+            std::fs::read(directory.path().join(RECENTS)).unwrap(),
+            before
+        );
+        assert!(!staged_path.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn actual_recent_replace_failure_preserves_the_old_list() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        remember(directory.path(), &recent_fixture(1)).unwrap();
+        let path = directory.path().join(RECENTS);
+        let before = std::fs::read(&path).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(remember(directory.path(), &recent_fixture(2)).is_err());
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn atomic_recent_save_preserves_order_capacity_and_path_deduplication() {
+        let directory = tempfile::tempdir().unwrap();
+        for index in 0..45 {
+            remember(directory.path(), &recent_fixture(index)).unwrap();
+        }
+        let stored = read_recents(directory.path());
+        assert_eq!(stored.len(), 40);
+        assert_eq!(
+            stored
+                .iter()
+                .map(|entry| entry.name.clone())
+                .collect::<Vec<_>>(),
+            (5..45)
+                .rev()
+                .map(|index| format!("Project {index}"))
+                .collect::<Vec<_>>()
+        );
+        let mut moved = recent_fixture(20);
+        moved.path = "/PROJECTS/20/".into();
+        moved.name = "Moved to front".into();
+        remember(directory.path(), &moved).unwrap();
+        let stored = read_recents(directory.path());
+        assert_eq!(stored.len(), 40);
+        assert_eq!(stored[0].name, "Moved to front");
+        assert_eq!(stored[1].name, "Project 44");
+        assert_eq!(
+            stored
+                .iter()
+                .filter(|entry| same_path(&entry.path, "/projects/20"))
+                .count(),
+            1
+        );
+        forget(directory.path(), "/projects/20").unwrap();
+        assert_eq!(read_recents(directory.path()).len(), 39);
+    }
 
     /// A recents list written while the canvas was three channels still
     /// reads, each entry opaque, and a four-channel one keeps its alpha

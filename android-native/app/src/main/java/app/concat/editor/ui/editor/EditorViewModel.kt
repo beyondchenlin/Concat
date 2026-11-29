@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.Surface
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.api.AppliedEffect
@@ -24,6 +25,7 @@ import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.engine.PreviewBridge
+import app.concat.editor.engine.PreviewSurfaceCoordinator
 import app.concat.editor.export.ExportPreset
 import java.io.File
 import java.io.IOException
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -78,26 +81,47 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     val models get() = app.models
 
     @Volatile private var preview: PreviewBridge? = null
-    /** The surface waiting for the preview, when it came first. */
-    private var pending: Triple<Surface, Int, Int>? = null
+    private val previewState = Any()
+    private val surfaces = PreviewSurfaceCoordinator<Surface> { error ->
+        Log.w(TAG, "preview surface operation failed", error)
+    }
     private val edits = Mutex()
     private val seeks = Channel<Double>(Channel.CONFLATED)
     @Volatile private var scrubbedAt = 0L
-    private var closed = false
+    @Volatile private var closed = false
+    private var closing = false
 
     init {
         viewModelScope.launch {
             try {
                 val view = api.open(path)
                 _ui.update { it.copy(view = view) }
-                val made = withContext(Dispatchers.IO) { api.engine.preview(path).also { it.refresh() } }
-                preview = made
-                pending?.let { (surface, width, height) -> made.attachSurface(surface, width, height, MODE) }
+                val made = withContext(Dispatchers.IO) {
+                    val created = api.engine.preview(path)
+                    var transferred = false
+                    try {
+                        created.refresh()
+                        transferred = surfaces.activate(object : PreviewSurfaceCoordinator.Renderer<Surface> {
+                            override fun attach(surface: Surface, width: Int, height: Int) =
+                                created.attachSurface(surface, width, height, MODE)
+                            override fun detach() = created.detachSurface()
+                            override fun release() {
+                                try { created.pause() } finally { created.release() }
+                            }
+                        })
+                        if (transferred) created else null
+                    } finally {
+                        // Registration transfers ownership before this cancellable
+                        // coroutine returns to the UI. A closed editor rejects it.
+                        if (!transferred) created.release()
+                    }
+                }
+                synchronized(previewState) { if (!closed) preview = made }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.e(TAG, "could not open $path", error)
-                say(error.message ?: "The project would not open.")
+                say(error.message ?: api.locale.text("bkcut.mobile.projectOpenFailed"))
             }
         }
         // The painted blocks of the titles and shapes, again whenever the
@@ -156,7 +180,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     val (at, playing, slower) = withContext(Dispatchers.IO) {
                         Triple(shown.position(), shown.isPlaying(), shown.slower())
                     }
-                    _ui.update { it.copy(position = at, playing = playing, previewSlower = slower) }
+                    synchronized(previewState) {
+                        if (!closed && preview === shown) {
+                            _ui.update { it.copy(position = at, playing = playing, previewSlower = slower) }
+                        }
+                    }
                 }
                 delay(if (_ui.value.playing) 33 else 250)
             }
@@ -166,14 +194,12 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     // -- the preview's surface, from the SurfaceHolder callbacks (main thread) --
 
     fun surfaceChanged(surface: Surface, width: Int, height: Int) {
-        pending = Triple(surface, width, height)
-        preview?.attachSurface(surface, width, height, MODE)
+        surfaces.surfaceChanged(surface, width, height)
     }
 
     fun surfaceDestroyed() {
-        pending = null
-        // Must return only once nothing draws on it.
-        preview?.detachSurface()
+        // Includes an in-flight attach and its detach before Android reclaims it.
+        surfaces.surfaceDestroyed()
     }
 
     // -- transport --
@@ -182,7 +208,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val shown = preview ?: return
         viewModelScope.launch(Dispatchers.IO) {
             if (shown.isPlaying()) shown.pause() else shown.play()
-            _ui.update { it.copy(playing = shown.isPlaying()) }
+            val playing = shown.isPlaying()
+            synchronized(previewState) {
+                if (!closed && preview === shown) _ui.update { it.copy(playing = playing) }
+            }
         }
     }
 
@@ -190,7 +219,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val shown = preview ?: return
         viewModelScope.launch(Dispatchers.IO) {
             shown.pause()
-            _ui.update { it.copy(playing = false) }
+            synchronized(previewState) {
+                if (!closed && preview === shown) _ui.update { it.copy(playing = false) }
+            }
         }
     }
 
@@ -209,6 +240,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     // -- edits --
 
     private fun change(label: String, body: suspend () -> ProjectView?) {
+        if (closed || closing) return
         viewModelScope.launch {
             edits.withLock {
                 _ui.update { it.copy(busy = true) }
@@ -228,13 +260,17 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     throw error
                 } catch (error: Exception) {
                     Log.w(TAG, "$label failed", error)
-                    say(error.message ?: "$label did not work.")
+                    say(error.message ?: api.locale.text("bkcut.mobile.namedActionFailed", label))
                 } finally {
                     _ui.update { it.copy(busy = false) }
                 }
             }
         }
     }
+
+    /** Only a verified native agent edit receipt triggers this refresh.
+     * Reuse the manual edit queue and the original preview update path. */
+    fun refreshFromAssistant() = change(api.locale.text("agent.assistant")) { api.get(path) }
 
     private suspend fun apply(command: JSONObject) = api.apply(path, command)
 
@@ -252,7 +288,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun move(clipId: String, start: Double, target: LaneTarget) {
         val at = start.coerceAtLeast(0.0)
-        change("Move") {
+        change(api.locale.text("bkcut.mobile.moveClip")) {
             when (target) {
                 is LaneTarget.Existing -> apply(Commands.moveClips(listOf(Triple(clipId, at, target.trackId))))
                 LaneTarget.NewTop, LaneTarget.NewBottom ->
@@ -263,7 +299,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     /** One end of a clip dragged by [delta] seconds: `trimClip`, the lane left as it is. */
     fun trim(clipId: String, edge: String, delta: Double) {
-        change("Trim") { apply(Commands.trimClip(clipId, edge, delta, ripple = false)) }
+        change(api.locale.text("bkcut.mobile.trimClip")) { apply(Commands.trimClip(clipId, edge, delta, ripple = false)) }
     }
 
     /** A sound file (read aloud, recorded) into the bin and onto the timeline at [at]. */
@@ -287,46 +323,56 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * (`filters`). A transition is a clip of its own, centred on the cut
      * into the selected clip, or at the playhead with nothing selected.
      */
-    fun applyPackage(kind: String, packageId: String, name: String) {
+    // displayName is only an action label; name remains the value saved by native commands.
+    fun applyPackage(kind: String, packageId: String, name: String, displayName: String = name) {
         if (kind == "transition") {
             val clip = selectedClip()
             if (clip?.kind == ClipKind.Transition) {
                 // A transition clip selected: it becomes this one, at its defaults.
                 val patch = JSONObject().put("name", name)
                     .put("videoEffects", org.json.JSONArray().put(AppliedEffect.fresh(packageId)))
-                change("Transition") { apply(Commands.updateClip(clip.id, patch)) }
+                change(api.locale.text("mediaPane.transitions")) { apply(Commands.updateClip(clip.id, patch)) }
                 return
             }
             val at = clip?.start ?: _ui.value.position
             val start = (at - 0.5).coerceAtLeast(0.0)
-            change("Transition") {
+            change(api.locale.text("mediaPane.transitions")) {
                 val view = apply(Commands.addTransitionClip(packageId, name, start, duration = 1.0))
                 view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
                 view
             }
             return
         }
-        val clip = selectedClip() ?: return say("Select a clip first.")
+        val clip = selectedClip() ?: return say(api.locale.text("bkcut.mobile.selectClipFirst"))
         val field = if (kind == "audio") "filters" else "videoEffects"
         val chain = (if (kind == "audio") clip.filters else clip.videoEffects).map { it.raw }
-        change(name) { apply(Commands.setChain(clip.id, field, chain + AppliedEffect.fresh(packageId))) }
+        change(displayName) { apply(Commands.setChain(clip.id, field, chain + AppliedEffect.fresh(packageId))) }
     }
 
-    private val liveChains = Channel<Triple<String, String, List<JSONObject>>>(Channel.CONFLATED)
+    private data class LiveChainChange(val revision: Long, val clipId: String, val field: String, val chain: List<JSONObject>)
+    private val liveChains = Channel<LiveChainChange>(Channel.CONFLATED)
+    private var submittedLiveChain = 0L
+    private val completedLiveChain = MutableStateFlow(0L)
 
     init {
         viewModelScope.launch {
-            for ((clipId, field, chain) in liveChains) {
-                edits.withLock {
-                    try {
-                        val view = apply(Commands.setChain(clipId, field, chain))
-                        withContext(Dispatchers.IO) { preview?.refresh() }
-                        _ui.update { it.copy(view = view) }
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Exception) {
-                        Log.w(TAG, "live parameter failed", error)
+            for ((revision, clipId, field, chain) in liveChains) {
+                try {
+                    edits.withLock {
+                        try {
+                            val view = apply(Commands.setChain(clipId, field, chain))
+                            withContext(Dispatchers.IO) { preview?.refresh() }
+                            _ui.update { it.copy(view = view) }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            Log.w(TAG, "live parameter failed", error)
+                        }
                     }
+                } finally {
+                    // Completing the newest revision also accounts for requests
+                    // superseded by the conflated queue. Close waits outside edits.
+                    completedLiveChain.value = revision
                 }
             }
         }
@@ -337,11 +383,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * wins, so a drag sends only what the engine can keep up with.
      */
     fun setLink(clipId: String, field: String, index: Int, link: JSONObject) {
+        if (closed || closing) return
         val clip = _ui.value.view?.clip(clipId) ?: return
         val chain = (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }.toMutableList()
         if (index !in chain.indices) return
         chain[index] = link
-        liveChains.trySend(Triple(clipId, field, chain))
+        val revision = submittedLiveChain + 1
+        if (liveChains.trySend(LiveChainChange(revision, clipId, field, chain)).isSuccess) {
+            submittedLiveChain = revision
+        }
     }
 
     fun removeLink(clipId: String, field: String, index: Int) {
@@ -349,7 +399,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val chain = (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }.toMutableList()
         if (index !in chain.indices) return
         chain.removeAt(index)
-        change("Remove") { apply(Commands.setChain(clipId, field, chain)) }
+        change(api.locale.text("common.remove")) { apply(Commands.setChain(clipId, field, chain)) }
     }
 
     /** Several links off one clip at once, (field, index) each: one undo step. */
@@ -362,21 +412,21 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             val chain = (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }
             Commands.setChain(clipId, field, chain.filterIndexed { i, _ -> i !in gone })
         }
-        change("Remove") { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+        change(api.locale.text("common.remove")) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
     }
 
-    fun undo() = change("Undo") { api.undo(path) }
-    fun redo() = change("Redo") { api.redo(path) }
+    fun undo() = change(api.locale.text("phone.undo")) { api.undo(path) }
+    fun redo() = change(api.locale.text("phone.redo")) { api.redo(path) }
 
     fun split() {
         val clip = selectedClip() ?: return
-        change("Split") { apply(Commands.splitClips(listOf(clip.id), _ui.value.position)) }
+        change(api.locale.text("phone.split")) { apply(Commands.splitClips(listOf(clip.id), _ui.value.position)) }
     }
 
     fun delete() {
         val clip = selectedClip() ?: return
         _ui.update { it.copy(selected = null) }
-        change("Delete") { apply(Commands.removeClips(listOf(clip.id), ripple = true)) }
+        change(api.locale.text("common.delete")) { apply(Commands.removeClips(listOf(clip.id), ripple = true)) }
     }
 
     /**
@@ -385,7 +435,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun duplicate() {
         val clip = selectedClip() ?: return
-        change("Duplicate") {
+        change(api.locale.text("phone.duplicate")) {
             val view = apply(Commands.duplicateClips(listOf(clip.id)))
             view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
             view
@@ -400,8 +450,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val clip = selectedClip() ?: return
         val at = _ui.value.position
         val edge = 1.0 / (_ui.value.view?.fps ?: 30.0)
-        if (at <= clip.start + edge || at >= clip.end - edge) return say("Move the playhead inside the clip to freeze it.")
-        change("Freeze") {
+        if (at <= clip.start + edge || at >= clip.end - edge) return say(api.locale.text("bkcut.mobile.freezePlayheadHint"))
+        change(api.locale.text("timelinePane.freeze")) {
             val view = api.clipsFreeze(path, clip.id, at)
             view.clips.firstOrNull { it.trackId == clip.trackId && kotlin.math.abs(it.start - at) < 1e-6 }
                 ?.let { hold -> _ui.update { it.copy(selected = hold.id) } }
@@ -413,7 +463,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun replace(uri: Uri?) {
         val clip = selectedClip() ?: return
         if (uri == null) return
-        change("Replace") {
+        change(api.locale.text("export.replace")) {
             val file = withContext(Dispatchers.IO) { copyIn(uri) }
             api.clipsReplace(path, clip.id, file.absolutePath)
         }
@@ -442,7 +492,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } catch (error: Exception) {
                 reverses.stop()
                 _ui.update { it.copy(reversing = null) }
-                say(error.message ?: "The reverse did not start.")
+                say(error.message ?: api.locale.text("bkcut.mobile.reverseStartFailed"))
             }
         }
     }
@@ -466,34 +516,34 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             "reverse.done" -> {
                 reverses.stop()
                 _ui.update { it.copy(reversing = null) }
-                change("Reverse") { api.clipsUseReversed(path, event) }
+                change(api.locale.text("common.reverse")) { api.clipsUseReversed(path, event) }
             }
             "reverse.failed" -> {
                 reverses.stop()
                 _ui.update { it.copy(reversing = null) }
-                if (!event.wasCancelled()) say(event.errorMessage())
+                if (!event.wasCancelled()) say(event.errorMessage(api.locale))
             }
         }
     }
 
     fun setSpeed(speed: Double) {
         val clip = selectedClip() ?: return
-        change("Speed") { apply(Commands.setClipSpeed(clip.id, speed)) }
+        change(api.locale.text("common.speed")) { apply(Commands.setClipSpeed(clip.id, speed)) }
     }
 
     fun setVolume(volume: Double) {
         val clip = selectedClip() ?: return
-        change("Volume") { apply(Commands.updateClip(clip.id, JSONObject().put("volume", volume))) }
+        change(api.locale.text("clipInspector.volumeLevel")) { apply(Commands.updateClip(clip.id, JSONObject().put("volume", volume))) }
     }
 
     fun setOpacity(opacity: Double) {
         val clip = selectedClip() ?: return
-        change("Opacity") { apply(Commands.updateClip(clip.id, JSONObject().put("opacity", opacity.coerceIn(0.0, 1.0)))) }
+        change(api.locale.text("common.opacity")) { apply(Commands.updateClip(clip.id, JSONObject().put("opacity", opacity.coerceIn(0.0, 1.0)))) }
     }
 
     fun setFades(fadeIn: Double, fadeOut: Double) {
         val clip = selectedClip() ?: return
-        change("Fade") { apply(Commands.updateClip(clip.id, JSONObject().put("fadeIn", fadeIn).put("fadeOut", fadeOut))) }
+        change(api.locale.text("bkcut.mobile.fade")) { apply(Commands.updateClip(clip.id, JSONObject().put("fadeIn", fadeIn).put("fadeOut", fadeOut))) }
     }
 
     /** A crop, mask or animation patch ([ClipLook.kt]) onto the selected clip: one undo step. */
@@ -504,21 +554,21 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     fun toggleMute() {
         val clip = selectedClip() ?: return
-        change(if (clip.muted) "Unmute" else "Mute") { apply(Commands.updateClip(clip.id, JSONObject().put("muted", !clip.muted))) }
+        change(if (clip.muted) api.locale.text("bkcut.mobile.unmute") else api.locale.text("studio.mute")) { apply(Commands.updateClip(clip.id, JSONObject().put("muted", !clip.muted))) }
     }
 
     /** The main track's own sound off or on, every clip on it in one undo step. */
     fun setTrackSoundMuted(trackId: String, muted: Boolean) {
         val clips = _ui.value.view?.clips?.filter { it.trackId == trackId && it.kind == ClipKind.Video }.orEmpty()
         if (clips.isEmpty()) return
-        change(if (muted) "Mute" else "Unmute") {
+        change(if (muted) api.locale.text("studio.mute") else api.locale.text("bkcut.mobile.unmute")) {
             apply(Commands.batch(clips.map { Commands.updateClip(it.id, JSONObject().put("muted", muted)) }))
         }
     }
 
     fun flip() {
         val clip = selectedClip() ?: return
-        change("Flip") { apply(Commands.updateClip(clip.id, JSONObject().put("flipH", !clip.flipH))) }
+        change(api.locale.text("clipInspector.flipHorizontal")) { apply(Commands.updateClip(clip.id, JSONObject().put("flipH", !clip.flipH))) }
     }
 
     /**
@@ -527,7 +577,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * fractions of the frame, clockwise degrees.
      */
     fun setTransform(clipId: String, scale: Double, offsetX: Double, offsetY: Double, rotation: Double) {
-        change("Move") { apply(Commands.setClipTransform(clipId, scale, offsetX, offsetY, rotation)) }
+        change(api.locale.text("clipInspector.transform")) { apply(Commands.setClipTransform(clipId, scale, offsetX, offsetY, rotation)) }
     }
 
     fun resetTransform() {
@@ -553,9 +603,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             val commands = clip.keys.flatMap { (property, ats) ->
                 ats.filter { kotlin.math.abs(it - at) <= tolerance }.map { Commands.clearClipKey(clip.id, property, it) }
             }
-            change("Keyframe") { apply(Commands.batch(commands)) }
+            change(api.locale.text("common.keyframes")) { apply(Commands.batch(commands)) }
         } else {
-            change("Keyframe") { apply(Commands.batch(properties.map { (name, value) -> Commands.setClipKey(clip.id, name, at, value) })) }
+            change(api.locale.text("common.keyframes")) { apply(Commands.batch(properties.map { (name, value) -> Commands.setClipKey(clip.id, name, at, value) })) }
         }
     }
 
@@ -563,18 +613,18 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun setAspect(width: Int, height: Int) {
         val view = _ui.value.view ?: return
         if (view.width == width && view.height == height) return
-        change("Aspect") { api.setVideo(path, width, height, view.rateNum, view.rateDen) }
+        change(api.locale.text("bkcut.mobile.aspectRatio")) { api.setVideo(path, width, height, view.rateNum, view.rateDen) }
     }
 
     fun setBackground(background: JSONObject) {
         val view = _ui.value.view ?: return
-        change("Background") { apply(Commands.setTimelineBackground(view.timelineId, background)) }
+        change(api.locale.text("configPane.background")) { apply(Commands.setTimelineBackground(view.timelineId, background)) }
     }
 
     fun rename(name: String) {
         val clean = name.trim()
         if (clean.isEmpty()) return
-        change("Rename") {
+        change(api.locale.text("bkcut.mobile.rename")) {
             api.rename(path, clean)
             api.get(path)
         }
@@ -595,7 +645,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val existing = _ui.value.view?.clip(clipId)
         val lane = existing?.let { clip -> _ui.value.view?.tracks?.firstOrNull { it.id == clip.trackId } }
         val captions = lane?.captions
-        change("Text") {
+        change(api.locale.text("common.text")) {
             if (existing != null && lane != null && captions != null) {
                 // A caption: its words are its own, its look is the lane's,
                 // and the lane's look restyles every caption on it - one edit.
@@ -618,13 +668,13 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** The frame under the playhead as the cover. */
     fun setCoverFrame() {
         val at = _ui.value.position
-        change("Cover") { apply(Commands.setCover(time = at)) }
+        change(api.locale.text("bkcut.mobile.cover")) { apply(Commands.setCover(time = at)) }
     }
 
     /** A picture from the phone as the cover, copied in so the project keeps it. */
     fun setCoverPicture(uri: Uri?) {
         if (uri == null) return
-        change("Cover") {
+        change(api.locale.text("bkcut.mobile.cover")) {
             val file = withContext(Dispatchers.IO) { copyIn(uri) }
             apply(Commands.setCover(picture = file.absolutePath))
         }
@@ -633,12 +683,12 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** Back to a frame early in the edit. */
     fun resetCover() {
         if (_ui.value.view?.cover == null) return
-        change("Cover") { apply(Commands.setCover()) }
+        change(api.locale.text("bkcut.mobile.cover")) { apply(Commands.setCover()) }
     }
 
     /** A sticker from the Stickers page at the playhead, over the picture, and selected. */
     fun addSticker(card: ShapeCard, name: String) {
-        change("Sticker") {
+        change(api.locale.text("mediaPane.stickers")) {
             val view = apply(Commands.addShapeClip(_ui.value.position, card.style, name))
             view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
             view
@@ -652,7 +702,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun import(uris: List<Uri>, audio: Boolean) {
         if (uris.isEmpty()) return
-        change("Import") {
+        change(api.locale.text("mediaPane.import")) {
             var view: ProjectView? = null
             val ids = mutableListOf<String>()
             for (uri in uris) {
@@ -674,7 +724,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun importOverlay(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        change("Overlay") {
+        change(api.locale.text("bkcut.mobile.overlay")) {
             var view: ProjectView? = null
             for (uri in uris) {
                 val file = withContext(Dispatchers.IO) { copyIn(uri) }
@@ -698,7 +748,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
         // Each pick its own file: two picks of one name are two files.
         val target = File(app.mediaDir, "${System.currentTimeMillis()}-${name.replace('/', '_')}")
-        val input = resolver.openInputStream(uri) ?: throw IOException("The provider would not open $uri")
+        val input = resolver.openInputStream(uri) ?: throw IOException(api.locale.text("bkcut.mobile.providerOpenFailed", uri.toString()))
         input.use { stream -> target.outputStream().use { stream.copyTo(it, 1 shl 20) } }
         return target
     }
@@ -716,14 +766,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 Log.w(TAG, "save before export failed", error)
             }
             exports.start(path, view.name.ifBlank { "BK CUT" }, view.width, view.height, preset)
-                .onFailure { say(it.message ?: "The export did not start.") }
+                .onFailure { say(it.message ?: api.locale.text("bkcut.mobile.exportStartFailed")) }
         }
     }
 
     // -- lifecycle --
 
     fun save() {
-        if (closed) return
+        if (closed || closing) return
         app.scope.launch {
             try {
                 api.save(path)
@@ -733,24 +783,61 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    /** Back: save, close the project, let the preview go, then [done]. */
+    /** Back: finish accepted edits and save before releasing the preview. */
     fun close(done: () -> Unit) {
-        if (closed) return done()
-        closed = true
-        val shown = preview
-        preview = null
+        // A repeated tap must not navigate away while the first save is pending.
+        if (closed || closing) return
+        closing = true
         viewModelScope.launch {
-            withContext(NonCancellable + Dispatchers.IO) {
-                try {
-                    shown?.pause()
-                    shown?.release()
-                    writeCard()
-                    api.close(path, save = true)
-                } catch (error: Exception) {
-                    Log.w(TAG, "close failed", error)
+            var previewReleaseFailed = false
+            var savedAndClosed = false
+            try {
+                // The slider consumer may still have one latest value queued
+                // behind its current edit; locking edits alone cannot drain it.
+                completedLiveChain.first { it >= submittedLiveChain }
+                edits.withLock {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        try {
+                            preview?.pause()
+                        } catch (error: Exception) {
+                            previewReleaseFailed = true
+                            Log.w(TAG, "preview pause failed before project save", error)
+                        }
+                        writeCard()
+                        // The native close saves before removing the session. If
+                        // saving fails, keep the editor and its preview available.
+                        api.close(path, save = true)
+                        savedAndClosed = true
+                        synchronized(previewState) {
+                            closed = true
+                            preview = null
+                        }
+                        surfaces.closeAsync()
+                        try {
+                            surfaces.awaitClosed()
+                        } catch (error: Exception) {
+                            previewReleaseFailed = true
+                            Log.w(TAG, "preview release failed after project save", error)
+                        }
+                    }
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "save and close failed", error)
+                say(error.message ?: api.locale.text("bkcut.mobile.editorRejected"))
+            } finally {
+                closing = false
             }
-            done()
+            if (savedAndClosed) {
+                if (previewReleaseFailed) {
+                    // A toast remains visible across the return to the projects page.
+                    Toast.makeText(getApplication<Application>(),
+                        api.locale.text("bkcut.mobile.namedActionFailed", api.locale.text("common.preview")),
+                        Toast.LENGTH_LONG).show()
+                }
+                done()
+            }
         }
     }
 
@@ -785,9 +872,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     override fun onCleared() {
-        val shown = preview
-        preview = null
-        if (shown != null) app.scope.launch(Dispatchers.IO) { shown.release() }
+        synchronized(previewState) {
+            closed = true
+            preview = null
+        }
+        surfaces.closeAsync()
     }
 
     fun dismissMessage() = _ui.update { it.copy(message = null) }

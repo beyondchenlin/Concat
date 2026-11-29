@@ -1228,9 +1228,13 @@ name = "concat-agent"
 version = "0.2.13"
 dependencies = [
  "base64 0.22.1",
+ "concat-api",
+ "concat-host",
+ "concat-project",
  "fallible-iterator",
  "getrandom 0.3.4",
  "libc",
+ "log",
  "reqwest",
  "rusqlite",
  "serde",
@@ -1336,8 +1340,12 @@ dependencies = [
  "concat-project",
  "concat-render",
  "concat-vision",
+ "libc",
  "log",
  "serde",
+ "sha2",
+ "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1410,24 +1418,31 @@ name = "concat-mobile"
 version = "0.2.13"
 dependencies = [
  "android_logger",
+ "concat-agent",
  "concat-api",
  "concat-core",
  "concat-export",
  "concat-host",
+ "concat-mcp",
  "concat-media",
  "concat-project",
  "concat-speech",
+ "jni 0.22.4",
  "jni-sys 0.3.1",
+ "libc",
  "log",
  "ndk",
  "ndk-context",
  "ndk-sys",
  "pollster",
  "raw-window-handle",
+ "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.20",
  "uniffi",
  "wgpu",
+ "zeroize",
 ]
 
 [[package]]

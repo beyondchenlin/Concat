@@ -59,6 +59,7 @@ import app.concat.editor.api.ProjectView
 import app.concat.editor.media.MediaCache
 import app.concat.editor.media.StripKey
 import app.concat.editor.ui.icons.ConcatIcons
+import app.concat.editor.settings.clipKindText
 import app.concat.editor.ui.secondsLabel
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.Dimens
@@ -172,6 +173,7 @@ fun Timeline(
     modifier: Modifier = Modifier,
     cover: ImageBitmap? = null,
 ) {
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
     var pxPerSecond by remember { mutableFloatStateOf(0f) }
     var drag by remember { mutableStateOf<DragPreview?>(null) }
     var fling by remember { mutableStateOf<Job?>(null) }
@@ -470,12 +472,12 @@ fun Timeline(
                     if (clip.trackId != row.trackId) continue
                     val beingMoved = moving?.clipId == clip.id
                     drawClip(
-                        measurer, glyphs, media, projectPath, view, clip, x(clip.start), x(clip.end), row,
+                        measurer, glyphs, media, projectPath, view, clip, x(clip.start), x(clip.end), row, locale,
                         alpha = if (beingMoved) 0.3f else 1f,
                     )
                 }
             }
-            if (main != null) drawMainExtras(measurer, glyphs, media, view, main, selected, cover, ::x)
+            if (main != null) drawMainExtras(measurer, glyphs, media, view, main, selected, cover, locale, ::x)
 
             // The selection: a thick lime frame and chunky white handles.
             val chosen = view.clip(selected)
@@ -504,7 +506,7 @@ fun Timeline(
                     }
                     val left = x(moving.start)
                     val right = x(moving.start + moving.duration)
-                    drawClip(measurer, glyphs, media, projectPath, view, clip, left, right, row, alpha = 0.92f)
+                    drawClip(measurer, glyphs, media, projectPath, view, clip, left, right, row, locale, alpha = 0.92f)
                     drawSelection(measurer, clip.copy(start = moving.start, duration = moving.duration), left, right, row, 1f)
                 }
                 moving.snappedAt?.let { at ->
@@ -704,6 +706,7 @@ private fun DrawScope.drawClip(
     left: Float,
     right: Float,
     row: LaneRow,
+    locale: app.concat.editor.settings.MobileLocale,
     alpha: Float,
 ) {
     if (right < 0 || left > size.width) return
@@ -749,7 +752,7 @@ private fun DrawScope.drawClip(
         val room = (box.right - labelLeft - 6.dp.toPx()).toInt()
         if (room > 12.dp.toPx()) {
             val laid = measurer.measure(
-                clip.name.ifBlank { clip.kind.name },
+                clip.name.ifBlank { locale.clipKindText(clip.kind.name) },
                 TextStyle(color = Color.White.copy(alpha = if (sound) 0.85f * alpha else alpha), fontSize = if (sound) 9.sp else 11.sp, fontFamily = Inter),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -902,6 +905,7 @@ private fun DrawScope.drawMainExtras(
     main: LaneRow,
     selected: String?,
     cover: ImageBitmap?,
+    locale: app.concat.editor.settings.MobileLocale,
     x: (Double) -> Float,
 ) {
     val clips = view.clips.filter { it.trackId == main.trackId }.sortedBy { it.start }
@@ -929,7 +933,7 @@ private fun DrawScope.drawMainExtras(
             drawRect(Color.Black.copy(alpha = 0.72f), Offset(rect.left, rect.bottom - 16.dp.toPx()), Size(rect.width, 16.dp.toPx()))
         }
         drawRoundRect(ConcatColors.lineStrong, rect.topLeft, rect.size, CornerRadius(6.dp.toPx()), style = Stroke(1.dp.toPx()))
-        val laid = measurer.measure("Cover", TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter))
+        val laid = measurer.measure(locale.text("bkcut.mobile.cover"), TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter))
         drawText(laid, topLeft = Offset(rect.center.x - laid.size.width / 2f, rect.bottom - 8.dp.toPx() - laid.size.height / 2f))
 
         // The main track's own sound: on or off.
@@ -942,7 +946,7 @@ private fun DrawScope.drawMainExtras(
                 drawCircle(ConcatColors.raised, r, Offset(cx, main.centre - 6.dp.toPx()))
                 val g = 16.dp.toPx()
                 glyph(if (muted) glyphs.volumeOff else glyphs.volume, Offset(cx - g / 2, main.centre - 6.dp.toPx() - g / 2), g, if (muted) ConcatColors.fgMuted else ConcatColors.fg)
-                val label = measurer.measure(if (muted) "Muted" else "Sound", TextStyle(color = ConcatColors.fgMuted, fontSize = 8.sp, fontFamily = Inter))
+                val label = measurer.measure(if (muted) locale.text("bkcut.mobile.muted") else locale.text("voice.sound"), TextStyle(color = ConcatColors.fgMuted, fontSize = 8.sp, fontFamily = Inter))
                 drawText(label, topLeft = Offset(cx - label.size.width / 2f, main.centre + r - 4.dp.toPx()))
             }
         }
@@ -979,7 +983,7 @@ private fun DrawScope.drawMainExtras(
         val g = 22.dp.toPx()
         glyph(glyphs.plus, Offset(plusLeft + (s - g) / 2, main.centre - g / 2), g, ConcatColors.page)
         if (clips.isEmpty()) {
-            val hint = measurer.measure("Add media", TextStyle(color = ConcatColors.fgMuted, fontSize = 13.sp, fontFamily = Inter))
+            val hint = measurer.measure(locale.text("agent.addMedia"), TextStyle(color = ConcatColors.fgMuted, fontSize = 13.sp, fontFamily = Inter))
             val hx = plusLeft + s + 10.dp.toPx()
             if (hx + hint.size.width <= size.width) drawText(hint, topLeft = Offset(hx, main.centre - hint.size.height / 2f))
         }

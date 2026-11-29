@@ -135,6 +135,7 @@ fn replay_safe(request: &Request) -> bool {
         // Exhaustive: adding an API request forces this decision to be
         // reviewed. Even nominal reads may create caches or model folders.
         Request::ProjectCreate { .. }
+        | Request::ProjectDuplicate { .. }
         | Request::ProjectOpen { .. }
         | Request::ProjectClose { .. }
         | Request::ProjectSave { .. }
@@ -386,6 +387,7 @@ mod tests {
         // saves, jobs, and queries that explicitly write output files.
         let cases = [
             json!({"method":"project.create","location":"/isolated","name":"new"}),
+            json!({"method":"project.duplicate","path":"/current","name":"copy"}),
             json!({"method":"project.open","path":"/current"}),
             json!({"method":"project.close","path":"/current","save":true}),
             json!({"method":"project.save","path":"/current"}),

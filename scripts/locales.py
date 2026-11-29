@@ -60,6 +60,13 @@ DOCS = ROOT / "docs"
 LITERAL = r'"((?:[^"\\]|\\.)*)"'
 SLINT_CALL = re.compile(r"I18n\.(?:t[12]?|upper)\(\s*" + LITERAL)
 RUST_CALL = re.compile(r"(?<![A-Za-z_])(?:i18n::)?tf?\(\s*" + LITERAL)
+# Complete literal Kotlin locale arguments, including LocalMobileLocale.current.
+# Concatenated provider IDs are already enumerated in the native catalogue.
+KOTLIN_CALL = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9_]*\.)+text\(\s*" + LITERAL + r"\s*(?=[,)])")
+KOTLIN_SOURCE_DIRS = [
+    "android-native/app/src/main/java/app/concat/editor",
+    "android-native/app/src/native/java/app/concat/editor",
+]
 KEY = re.compile(r"^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)+$")
 INLINE_TESTS = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+\w+\s*\{")
 # Files outside the window's crate that hold keys as data, for the window to
@@ -70,7 +77,20 @@ KEY_TABLES = [
     "src/crates/concat/src/panes/agent_settings.rs",
     "src/crates/concat-agent/src/configuration.rs",
     "src/crates/concat-agent/src/network/catalogue.rs",
+    "src/crates/concat-agent/src/model_settings.rs",
+    "src/crates/concat-agent/src/tool_approval.rs",
+    "src/crates/concat-host/src/product_preferences.rs",
+    # These native UI owners also select keys in branches or keep them in state.
+    "android-native/app/src/main/java/app/concat/editor/ui/projects/ProjectsScreen.kt",
+    "android-native/app/src/main/java/app/concat/editor/ui/settings/DownloadPreferencesRow.kt",
+    "android-native/app/src/main/java/app/concat/editor/ui/settings/ModelConnectionsScreen.kt",
+    "android-native/app/src/main/java/app/concat/editor/ui/settings/SettingsScreen.kt",
 ]
+# Exact non-display literals in otherwise real key producers. This is a file
+# name, not a translation key; no locale namespace is exempt from discovery.
+NON_KEY_LITERALS = {
+    "src/crates/concat-host/src/product_preferences.rs": {"settings.json"},
+}
 # One entry of i18n.rs's BUILT_IN: `("pt-BR", include_str!("../locales/pt-BR.json")),`.
 BUILT_IN_ENTRY = re.compile(r'\(\s*"([^"]+)",\s*include_str!\("\.\./locales/([^"]+)\.json"\)\s*\)')
 
@@ -123,9 +143,15 @@ def code_keys() -> set[str]:
         out.update(unescape(m.group(1)) for m in SLINT_CALL.finditer(live(path.read_text(encoding="utf-8"), False)))
     for path in (CRATE / "src").rglob("*.rs"):
         out.update(unescape(m.group(1)) for m in RUST_CALL.finditer(live(path.read_text(encoding="utf-8"), True)))
+    for directory in KOTLIN_SOURCE_DIRS:
+        for path in (ROOT / directory).rglob("*.kt"):
+            text = live(path.read_text(encoding="utf-8"), False)
+            out.update(unescape(m.group(1)) for m in KOTLIN_CALL.finditer(text))
     for table in KEY_TABLES:
-        text = live((ROOT / table).read_text(encoding="utf-8"), True)
-        out.update(unescape(m.group(1)) for m in re.finditer(LITERAL, text) if KEY.match(unescape(m.group(1))))
+        text = live((ROOT / table).read_text(encoding="utf-8"), table.endswith(".rs"))
+        non_keys = NON_KEY_LITERALS.get(table, set())
+        out.update(unescape(m.group(1)) for m in re.finditer(LITERAL, text)
+                   if KEY.match(unescape(m.group(1))) and unescape(m.group(1)) not in non_keys)
     # A literal that is only a place to fill - `I18n.t1("{0}", ...)` - is
     # passed through and is not a string to translate.
     return {key for key in out if key.strip("{}0123456789 ")}

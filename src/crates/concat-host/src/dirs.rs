@@ -20,16 +20,36 @@
 //! and models travel with it and leave with it.
 
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "android"))]
+use std::sync::OnceLock;
 
-/// The app identifier, which is also the folder name everywhere. Every
-/// release so far has used it; a phone treats a new one as another app,
-/// so it changes only with a domain of the project's own behind it.
-pub const IDENTIFIER: &str = "app.concat.editor";
+#[cfg(not(target_os = "android"))]
+static PROCESS_DIRS: OnceLock<Result<AppDirs, String>> = OnceLock::new();
+
+#[cfg(not(target_os = "android"))]
+fn resolve_once(
+    selected: &OnceLock<Result<AppDirs, String>>,
+    base: impl FnOnce() -> Result<AppDirs, String>,
+) -> Result<AppDirs, String> {
+    selected
+        .get_or_init(|| crate::profile_activation::locate(base()?))
+        .clone()
+}
+
+/// The approved independent product identity. The default isolated build
+/// retains its existing data-folder name so this review does not reset tests.
+pub const PRODUCT_IDENTIFIER: &str = "com.beyondchenlin.bkcut";
+pub const IDENTIFIER: &str = if PRODUCT_IDENTITY_BUILD {
+    PRODUCT_IDENTIFIER
+} else {
+    "app.concat.editor"
+};
 
 /// The identifier builds of `main` used between 2026-10-26 and
 /// 2026-11-04, never released. Those builds moved the folder to it and
 /// left a link at the old name, which [`IDENTIFIER`] now finds again;
 /// [`adopt`] moves the folder back where there is no link.
+#[cfg(test)]
 const FORMER_IDENTIFIER: &str = "org.standalones.concat";
 
 /// The app's own directories on this machine.
@@ -42,62 +62,102 @@ pub struct AppDirs {
 }
 
 impl AppDirs {
+    /// The default build remains isolated, independently of release optimisation.
+    pub const fn is_isolated_build() -> bool {
+        SYNC_TEST_BUILD
+    }
+
+    pub const fn data_identifier() -> &'static str {
+        IDENTIFIER
+    }
+
+    #[cfg(target_os = "android")]
+    pub const fn android_application_id() -> &'static str {
+        if PRODUCT_IDENTITY_BUILD {
+            PRODUCT_IDENTIFIER
+        } else {
+            SYNC_TEST_PACKAGE
+        }
+    }
+
     /// The platform's directories for this app, created lazily by whoever
     /// writes into them - or the `portable` folder beside the executable,
     /// when there is one.
     pub fn locate() -> Result<AppDirs, String> {
-        // The sync candidate must not adopt, migrate, or even select the
-        // installed product's directories. G3I will replace this temporary
-        // policy with the reviewed independent product identity.
+        #[cfg(target_os = "android")]
+        {
+            if let Some(selected) = ANDROID_SELECTED_DIRS.get() {
+                return Ok(selected.clone());
+            }
+            Self::locate_base()
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            // A scheduled desktop switch takes effect in the next process.
+            // Every subsystem in this process keeps the startup choice.
+            resolve_once(&PROCESS_DIRS, Self::locate_base)
+        }
+    }
+
+    /// The installation's original directories before an imported profile is
+    /// selected. Migration and rollback retain this independent anchor.
+    pub fn locate_base() -> Result<AppDirs, String> {
         if SYNC_TEST_BUILD {
-            return sync_test_dirs();
-        }
-        if let Some(portable) = portable_root() {
-            return Ok(AppDirs::under(&portable));
-        }
-        let convention = convention(std::env::consts::OS);
-        if convention == Convention::Apple {
-            let dirs = apple(&home()?, cfg!(target_os = "ios"));
-            adopt(&dirs.config);
-            adopt(&dirs.data);
-            Ok(dirs)
-        } else if convention == Convention::Windows {
-            let config = std::env::var_os("APPDATA")
-                .map(PathBuf::from)
-                .ok_or_else(|| "APPDATA is not set".to_owned())?
-                .join(IDENTIFIER);
-            let data = std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .map_or_else(|| config.clone(), |base| base.join(IDENTIFIER));
-            adopt(&config);
-            adopt(&data);
-            move_data(&config, &data);
-            Ok(AppDirs { config, data })
+            sync_test_dirs()
         } else {
-            // Linux follows the XDG split. Android arrives here too: the
-            // activity names both bases before the window starts, since an
-            // app process there has no home directory to derive them from.
-            let base = |variable: &str| {
-                std::env::var_os(variable)
-                    .map(PathBuf::from)
-                    .filter(|path| path.is_absolute())
-            };
-            let config_base = match base("XDG_CONFIG_HOME") {
-                Some(path) => path,
-                None => home()?.join(".config"),
-            };
-            let data_base = match base("XDG_DATA_HOME") {
-                Some(path) => path,
-                None => home()?.join(".local").join("share"),
-            };
-            let dirs = AppDirs {
-                config: config_base.join(IDENTIFIER),
-                data: data_base.join(IDENTIFIER),
-            };
-            adopt(&dirs.config);
-            adopt(&dirs.data);
-            Ok(dirs)
+            product_dirs()
         }
+    }
+
+    /// The platform-selected private base, independent of a restored profile.
+    #[cfg(target_os = "android")]
+    pub fn android_base() -> Result<AppDirs, String> {
+        android_private_dirs(Self::android_application_id())
+    }
+
+    /// Called once by the private startup protocol before any engine is created.
+    /// An activity recreation cannot change the process selection.
+    #[cfg(target_os = "android")]
+    pub fn install_android_profile(config: PathBuf, data: PathBuf) -> Result<AppDirs, String> {
+        let base = Self::android_base()?;
+        let files = base.config.parent().ok_or("private base has no parent")?;
+        let original = config == base.config && data == base.data;
+        let imported = config.file_name().and_then(|v| v.to_str()) == Some("config")
+            && data.file_name().and_then(|v| v.to_str()) == Some("data")
+            && config.parent() == data.parent()
+            && config.parent().and_then(Path::parent)
+                == Some(files.join("bkcut-profiles-v1").as_path())
+            && config
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|v| v.to_str())
+                .is_some_and(|v| {
+                    v.len() == 32
+                        && v.bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                });
+        if !original && !imported {
+            return Err("invalid private profile selection".into());
+        }
+        for path in [&config, &data] {
+            plain_dir(path)?;
+        }
+        let selected = AppDirs { config, data };
+        if let Some(current) = ANDROID_SELECTED_DIRS.get() {
+            return if current.config == selected.config && current.data == selected.data {
+                Ok(current.clone())
+            } else {
+                Err("profile selection requires a new process".into())
+            };
+        }
+        let _ = ANDROID_SELECTED_DIRS.set(selected.clone());
+        let current = ANDROID_SELECTED_DIRS
+            .get()
+            .ok_or("profile selection unavailable")?;
+        if current.config != selected.config || current.data != selected.data {
+            return Err("profile selection requires a new process".into());
+        }
+        Ok(current.clone())
     }
 
     /// Both directories under one root. For tests, and for anyone running
@@ -130,14 +190,100 @@ impl AppDirs {
     }
 }
 
+#[cfg(target_os = "android")]
+static ANDROID_SELECTED_DIRS: std::sync::OnceLock<AppDirs> = std::sync::OnceLock::new();
+
 // Intentionally compile-time, with no runtime switch to the installed paths.
-const SYNC_TEST_BUILD: bool = true;
+const PRODUCT_IDENTITY_BUILD: bool = cfg!(bkcut_product_identity);
+const SYNC_TEST_BUILD: bool = !PRODUCT_IDENTITY_BUILD;
 #[cfg(target_os = "android")]
 const SYNC_TEST_PACKAGE: &str = "com.beyondchenlin.bkcut.synctest";
 #[cfg(not(target_os = "android"))]
 const SYNC_ROOT_NAME: &str = "bkcut-sync-test-data";
 #[cfg(not(target_os = "android"))]
 const SYNC_ROOT_MARKER: &str = "BK CUT isolated sync data v1";
+
+/// Independent product storage: selecting it never adopts or moves an old root.
+#[cfg(not(target_os = "android"))]
+fn product_dirs() -> Result<AppDirs, String> {
+    if let Some(portable) = portable_root() {
+        return product_dirs_under(&portable, &portable);
+    }
+    match convention(std::env::consts::OS) {
+        Convention::Apple => {
+            let library = home()?.join("Library");
+            let config = library.join("Application Support");
+            let data = if cfg!(target_os = "ios") {
+                library.join("Caches")
+            } else {
+                config.clone()
+            };
+            product_dirs_under(&config, &data)
+        }
+        Convention::Windows => {
+            let config = std::env::var_os("APPDATA")
+                .map(PathBuf::from)
+                .ok_or_else(|| "APPDATA is not set".to_owned())?;
+            let data = std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| config.clone());
+            product_dirs_under(&config, &data)
+        }
+        Convention::Xdg => {
+            let base = |name: &str| {
+                std::env::var_os(name)
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_absolute())
+            };
+            let config = match base("XDG_CONFIG_HOME") {
+                Some(path) => path,
+                None => home()?.join(".config"),
+            };
+            let data = match base("XDG_DATA_HOME") {
+                Some(path) => path,
+                None => home()?.join(".local/share"),
+            };
+            product_dirs_under(&config, &data)
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+fn product_dirs() -> Result<AppDirs, String> {
+    android_private_dirs(PRODUCT_IDENTIFIER)
+}
+
+/// Pure name selection plus checks of the selected product paths. No creation,
+/// old-name search, content reads, adoption, copying, or moving occurs here.
+#[cfg(not(target_os = "android"))]
+fn product_dirs_under(config_base: &Path, data_base: &Path) -> Result<AppDirs, String> {
+    if !config_base.is_absolute() || !data_base.is_absolute() {
+        return Err("product directory bases must be absolute".into());
+    }
+    let dirs = AppDirs {
+        config: config_base.join(PRODUCT_IDENTIFIER),
+        data: data_base.join(PRODUCT_IDENTIFIER),
+    };
+    for path in [&dirs.config, &dirs.data] {
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) => {
+                if !meta.is_dir() || meta.file_type().is_symlink() {
+                    return Err("product directory must be an ordinary directory".into());
+                }
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    if meta.file_attributes() & 0x400 != 0 {
+                        return Err("linked product directory is forbidden".into());
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err("product directory could not be checked".into()),
+        }
+    }
+    Ok(dirs)
+}
 
 fn plain_dir(path: &Path) -> Result<(), String> {
     if !path.is_absolute() || !path.is_dir() {
@@ -177,7 +323,11 @@ fn checked_sync_root(root: &Path) -> Result<AppDirs, String> {
             return Err("linked sync test marker is forbidden".into());
         }
     }
-    if std::fs::read_to_string(&marker).map_err(|e| e.to_string())?.trim() != SYNC_ROOT_MARKER {
+    if std::fs::read_to_string(&marker)
+        .map_err(|e| e.to_string())?
+        .trim()
+        != SYNC_ROOT_MARKER
+    {
         return Err("invalid sync test marker content".into());
     }
     let folder = root.join(IDENTIFIER);
@@ -197,18 +347,27 @@ fn sync_test_dirs() -> Result<AppDirs, String> {
 
 #[cfg(target_os = "android")]
 fn sync_test_dirs() -> Result<AppDirs, String> {
-    let config = std::env::var_os("XDG_CONFIG_HOME").ok_or("missing private Android files directory")?;
+    android_private_dirs(SYNC_TEST_PACKAGE)
+}
+
+#[cfg(target_os = "android")]
+fn android_private_dirs(application_id: &str) -> Result<AppDirs, String> {
+    let config =
+        std::env::var_os("XDG_CONFIG_HOME").ok_or("missing private Android files directory")?;
     let data = std::env::var_os("XDG_DATA_HOME").ok_or("missing private Android data directory")?;
     if config != data {
-        return Err("sync test requires one private Android files directory".into());
+        return Err("one private Android files directory is required".into());
     }
     let root = std::fs::canonicalize(PathBuf::from(config)).map_err(|e| e.to_string())?;
     let private = root.file_name().and_then(|name| name.to_str()) == Some("files")
-        && root.parent().and_then(Path::file_name).and_then(|name| name.to_str())
-            == Some(SYNC_TEST_PACKAGE)
+        && root
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            == Some(application_id)
         && root.starts_with("/data");
     if !private {
-        return Err("not the isolated Android application private files directory".into());
+        return Err("not the selected Android application private files directory".into());
     }
     plain_dir(&root)?;
     let folder = root.join(IDENTIFIER);
@@ -220,6 +379,7 @@ fn sync_test_dirs() -> Result<AppDirs, String> {
 
 /// The folders under `data`, each named where it is made: models, caches
 /// and logs. What is not listed is the settings', and stays in `config`.
+#[cfg(test)]
 const DATA_FOLDERS: [&str; 10] = [
     "cutout-models",  // concat-vision, models.rs
     "whisper-models", // concat-speech, transcribe.rs
@@ -239,6 +399,7 @@ const DATA_FOLDERS: [&str; 10] = [
 /// volume, as %APPDATA% and %LOCALAPPDATA% are; a folder that will not move
 /// stays behind, and is downloaded or rebuilt again where it is now looked
 /// for.
+#[cfg(test)]
 fn move_data(from: &Path, to: &Path) {
     if from == to {
         return;
@@ -265,6 +426,7 @@ fn move_data(from: &Path, to: &Path) {
 /// rights a symbolic link would. A folder that will not move - another
 /// volume, something holding it open - is left where it is, and the app
 /// starts afresh beside it rather than not at all.
+#[cfg(test)]
 fn adopt(folder: &Path) {
     let (Some(parent), Some(name)) = (folder.parent(), folder.file_name()) else {
         return;
@@ -289,12 +451,12 @@ fn adopt(folder: &Path) {
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 fn link(target: &Path, at: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, at)
 }
 
-#[cfg(windows)]
+#[cfg(all(test, windows))]
 fn link(target: &Path, at: &Path) -> std::io::Result<()> {
     use std::os::windows::process::CommandExt;
     /// No console window flashing up behind the app's for it.
@@ -314,7 +476,7 @@ fn link(target: &Path, at: &Path) -> std::io::Result<()> {
     }
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(all(test, not(any(unix, windows))))]
 fn link(_target: &Path, _at: &Path) -> std::io::Result<()> {
     Ok(())
 }
@@ -350,6 +512,7 @@ fn convention(os: &str) -> Convention {
 /// models, caches, logs, every one of them made again or downloaded again
 /// when missing - in `Caches`, which the phone does not back up to iCloud
 /// and may empty when it runs short of space.
+#[cfg(test)]
 fn apple(home: &Path, phone: bool) -> AppDirs {
     let library = home.join("Library");
     let config = library.join("Application Support").join(IDENTIFIER);
@@ -382,6 +545,90 @@ fn home() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_product_identity_requires_explicit_build_selection() {
+        assert_eq!(AppDirs::is_isolated_build(), !cfg!(bkcut_product_identity));
+        assert_eq!(
+            AppDirs::data_identifier(),
+            if cfg!(bkcut_product_identity) {
+                "com.beyondchenlin.bkcut"
+            } else {
+                "app.concat.editor"
+            }
+        );
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn selecting_product_directories_does_not_adopt_or_move_old_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = temp.path().join("roaming");
+        let data = temp.path().join("local");
+        for base in [&config, &data] {
+            for old in ["app.concat.editor", "org.standalones.concat"] {
+                let legacy = base.join(old).join("cutout-models");
+                std::fs::create_dir_all(&legacy).unwrap();
+                std::fs::write(legacy.join("keep"), b"unchanged old data").unwrap();
+            }
+        }
+        let selected = product_dirs_under(&config, &data).unwrap();
+        assert_eq!(selected.config, config.join(PRODUCT_IDENTIFIER));
+        assert_eq!(selected.data, data.join(PRODUCT_IDENTIFIER));
+        assert!(!selected.config.exists());
+        assert!(!selected.data.exists());
+        for base in [&config, &data] {
+            for old in ["app.concat.editor", "org.standalones.concat"] {
+                assert_eq!(
+                    std::fs::read(base.join(old).join("cutout-models/keep")).unwrap(),
+                    b"unchanged old data"
+                );
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn product_roots_reject_relative_paths_and_existing_files() {
+        let temp = tempfile::tempdir().unwrap();
+        assert!(product_dirs_under(Path::new("relative"), temp.path()).is_err());
+        std::fs::write(temp.path().join(PRODUCT_IDENTIFIER), b"not a directory").unwrap();
+        assert!(product_dirs_under(temp.path(), temp.path()).is_err());
+    }
+
+    #[cfg(all(unix, not(target_os = "android")))]
+    #[test]
+    fn product_roots_do_not_follow_a_link_to_old_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let old = temp.path().join("app.concat.editor");
+        std::fs::create_dir(&old).unwrap();
+        std::os::unix::fs::symlink(&old, temp.path().join(PRODUCT_IDENTIFIER)).unwrap();
+        assert!(product_dirs_under(temp.path(), temp.path()).is_err());
+        assert!(old.is_dir());
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn a_scheduled_profile_switch_keeps_the_current_process_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = AppDirs::under(temp.path());
+        let selected = OnceLock::new();
+        let opened = resolve_once(&selected, || Ok(base.clone())).unwrap();
+        let root = base
+            .config
+            .join(crate::profile_activation::PROFILES)
+            .join("next");
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::fs::write(root.join(".bkcut-profile-v1.json"), br#"{"schema_version":1,"session_recovery_required":true,"automation_reauthorization_required":true,"project_locations_preserved":true}"#).unwrap();
+        crate::profile_activation::activate(&base, "next").unwrap();
+        let still_open = resolve_once(&selected, || Ok(base.clone())).unwrap();
+        assert_eq!(still_open.config, opened.config);
+        assert_eq!(still_open.data, opened.data);
+        let next_process = resolve_once(&OnceLock::new(), || Ok(base.clone())).unwrap();
+        assert_eq!(next_process.config, root.join("config"));
+        assert_eq!(next_process.data, root.join("data"));
+    }
 
     #[cfg(not(target_os = "android"))]
     #[test]

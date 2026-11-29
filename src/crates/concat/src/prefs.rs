@@ -78,46 +78,7 @@ pub struct SavedLayout {
     pub maximized: bool,
 }
 
-/// Defaults copied into future projects, never applied to an open edit.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct NewProjectDefaults {
-    pub location: Option<String>,
-    pub match_media: bool,
-    pub width: u32,
-    pub height: u32,
-    pub rate_num: i64,
-    pub rate_den: i64,
-}
-
-impl Default for NewProjectDefaults {
-    fn default() -> Self {
-        Self {
-            location: None,
-            match_media: true,
-            width: 1920,
-            height: 1080,
-            rate_num: 30,
-            rate_den: 1,
-        }
-    }
-}
-
-impl NewProjectDefaults {
-    pub fn video(&self) -> concat_project::model::VideoSettings {
-        let defaults = concat_project::model::VideoSettings::default();
-        let mut video = concat_project::model::VideoSettings {
-            width: self.width.clamp(2, concat_core::frame::MAX_SIDE),
-            height: self.height.clamp(2, concat_core::frame::MAX_SIDE),
-            ..defaults
-        };
-        if concat_core::time::FrameRate::checked(self.rate_num, self.rate_den).is_some() {
-            video.rate_num = self.rate_num;
-            video.rate_den = self.rate_den;
-        }
-        video
-    }
-}
+pub use concat_host::product_preferences::NewProjectDefaults;
 
 /// Remembered preferences.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

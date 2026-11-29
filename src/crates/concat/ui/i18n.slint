@@ -19,6 +19,8 @@
 export global I18n {
     /// The active locale's code: "en", "de", "pt-BR", ...
     in-out property <string> lang: "en";
+    /// Reading direction follows the same reactive locale as the translated words.
+    out property <bool> rtl: lang == "ar" || lang == "fa" || lang == "he" || lang == "ur";
 
     /// The translation of `key` in `lang`, or its English. Set by Rust.
     pure callback lookup(lang: string, key: string) -> string;

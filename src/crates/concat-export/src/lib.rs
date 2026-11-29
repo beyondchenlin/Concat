@@ -1157,9 +1157,6 @@ pub fn render_on(
 
     // Render into siblings of the output so the move at the end stays on one
     // filesystem, then clean up whatever we made.
-    let stem = output
-        .file_stem()
-        .map_or_else(|| "concat".into(), |s| s.to_string_lossy());
     let directory = output.parent().unwrap_or(Path::new("."));
     // The folder the file goes in is made when it is not there. A phone's
     // Movies folder under the app's own files does not exist until the
@@ -1178,28 +1175,59 @@ pub fn render_on(
     // takes the AAC an MP4 does.
     let container = request.codec.container();
     let sound_container = if container == "webm" { "webm" } else { "m4a" };
-    let silent = directory.join(format!(".{stem}.concat-video.{container}"));
-    // Written in parts when whoever flattened the edit can say what it
-    // is, so an export that stops is taken up where it stopped.
-    let plan = request.resume.as_ref().map(|resume| parts::Plan {
-        folder: parts::folder_for(&output),
-        container,
-        ranges: parts::ranges(total_frames, rate, resume.part_frames),
-        identity: format!(
-            "{}\n{}x{} {}/{} {:?} {} {total_frames}\n{}",
-            resume.key,
-            request.width,
-            request.height,
-            request.rate_num,
-            request.rate_den,
-            request.canvas,
-            request.effect_time_offset,
-            env!("CARGO_PKG_VERSION"),
-        ),
-        stop_after: resume.stop_after,
-    });
-    let mixed = directory.join(format!(".{stem}.concat-audio.{sound_container}"));
-    let muxed = directory.join(format!(".{stem}.concat-muxed.{container}"));
+    // Only an actually segmented render can acquire cleanup responsibility.
+    // Fingerprinting runs here on the export worker, never in request_for.
+    // Share one resolved audio input list with fingerprinting and mixing.
+    let mix: Vec<AudioClip> = sound.iter().flat_map(|clip| audio_pieces(clip)).collect();
+    let mut sources = None;
+    let plan = if let Some(resume) = &request.resume {
+        let ranges = parts::ranges(total_frames, rate, resume.part_frames);
+        if ranges.len() > 1 {
+            let snapshot = parts::Sources::capture(visible.iter().copied(), &mix, reporter.cancel)
+                .map_err(|error| {
+                    if reporter.cancel.load(Ordering::Relaxed) {
+                        Halt::Cancelled
+                    } else {
+                        Halt::Failed(format!("could not verify source media for export: {error}"))
+                    }
+                })?;
+            let identity = format!(
+                "{}\n{}\n{}x{} {}/{} {:?} {} {total_frames}\n{}",
+                resume.key,
+                snapshot.key,
+                request.width,
+                request.height,
+                request.rate_num,
+                request.rate_den,
+                request.canvas,
+                request.effect_time_offset,
+                env!("CARGO_PKG_VERSION"),
+            );
+            sources = Some(snapshot);
+            parts::Plan::create(&output, container, ranges, identity, resume.stop_after)
+                .map_err(|error| format!("could not acquire the export parts directory: {error}"))?
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    // Unique, exclusively created names also keep simultaneous exports with
+    // the same stem from overwriting one another's video/audio/mux scratch.
+    let temporary = |label: &str, extension: &str| {
+        tempfile::Builder::new()
+            .prefix(label)
+            .suffix(&format!(".{extension}"))
+            .tempfile_in(directory)
+            .map(|file| file.into_temp_path())
+            .map_err(|error| format!("could not create an export temporary file: {error}"))
+    };
+    let silent_guard = temporary(".bk-cut-video-", container)?;
+    let mixed_guard = temporary(".bk-cut-audio-", sound_container)?;
+    let muxed_guard = temporary(".bk-cut-muxed-", container)?;
+    let silent = silent_guard.to_path_buf();
+    let mixed = mixed_guard.to_path_buf();
+    let muxed = muxed_guard.to_path_buf();
 
     // The export's one line, written when it ends however it ends: done,
     // cancelled or failed, with where its time went (see `Spent`). It is
@@ -1216,14 +1244,14 @@ pub fn render_on(
     // way the file was made. The mux used to write it directly, and a mux
     // that failed - the disk full, a read error - left a truncated file
     // where the previous export had been (audit 2026-10-09, finding 4).
-    let result = (|| -> Result<(), Halt> {
+    let mut source_changed = false;
+    let mut result = (|| -> Result<(), Halt> {
         // The sound is mixed on a thread of its own while the picture is
         // drawn: it needs nothing of the picture, and mixed after it, every
         // export took its whole mix on top - on a phone, a third of the
         // export. Cancel is asked at every frame of the mix, so a long
         // timeline's stops within the frame it is on; a picture that fails
         // stops the mix the same way.
-        let mix: Vec<AudioClip> = sound.iter().flat_map(|clip| audio_pieces(clip)).collect();
         let buses = audio_buses(&resolved);
         let cancel = reporter.cancel;
         let picture_failed = AtomicBool::new(false);
@@ -1289,10 +1317,34 @@ pub fn render_on(
             }
         };
         op.end_step();
+        if let Some(sources) = &sources
+            && let Err(error) = sources.verify(reporter.cancel)
+        {
+            source_changed = true;
+            return Err(if reporter.cancel.load(Ordering::Relaxed) {
+                Halt::Cancelled
+            } else {
+                Halt::Failed(error.to_string())
+            });
+        }
         std::fs::rename(finished, &output)
             .map_err(|error| format!("could not write {}: {error}", output.display()))?;
         Ok(())
     })();
+    // A failed render may have made some complete parts. They are reusable
+    // only while the source bytes still match the snapshot that drew them.
+    if matches!(result, Err(Halt::Failed(_)))
+        && !source_changed
+        && let Some(sources) = &sources
+        && let Err(error) = sources.verify(reporter.cancel)
+    {
+        source_changed = true;
+        result = Err(if reporter.cancel.load(Ordering::Relaxed) {
+            Halt::Cancelled
+        } else {
+            Halt::Failed(error.to_string())
+        });
+    }
     spent.note(&mut op);
     match &result {
         Ok(()) => {
@@ -1314,18 +1366,17 @@ pub fn render_on(
     let _ = std::fs::remove_file(&silent);
     let _ = std::fs::remove_file(&mixed);
     let _ = std::fs::remove_file(&muxed);
-    // The parts are kept only for an export that failed, which the next
-    // export of the same edit takes up; one that finished or was stopped
-    // on purpose leaves nothing behind.
     if let Some(plan) = &plan {
-        match &result {
-            Err(Halt::Failed(_)) if plan.folder.is_dir() => log::info!(
-                "export: the parts written are kept in {}; exporting again takes up from there",
+        let keep = matches!(result, Err(Halt::Failed(_))) && !source_changed;
+        if let Err(error) = plan.settle(keep) {
+            log::warn!(
+                "export: parts cleanup refused; unverified contents were preserved: {error}"
+            );
+        } else if keep {
+            log::info!(
+                "export: verified parts retained in {}",
                 plan.folder.display()
-            ),
-            _ => {
-                let _ = std::fs::remove_dir_all(&plan.folder);
-            }
+            );
         }
     }
 

@@ -1,34 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-
+use concat_agent::runtime_resources as shared;
 use concat_api::AppDirs;
-use serde_json::Value;
-use sha2::{Digest, Sha256};
+use std::path::PathBuf;
 
 mod bundled {
     include!(concat!(env!("OUT_DIR"), "/agent_assets.rs"));
 }
 
-const PI_COMMIT: &str = "d36266e06669c6991a7c9509d1da04d18d30378d";
-const MAX_ASSET_BYTES: usize = 16 * 1024 * 1024;
-
-/// Only reviewed, compiled-in resources are visible to a platform web view.
-/// No resource name is interpreted as a filesystem path or a network URL.
+/// Desktop adapter of the shared runtime resource verifier. The test-only
+/// failed factory has no resources and cannot start a real browser component.
 pub struct RuntimeResources {
-    files: BTreeMap<String, Vec<u8>>,
-    profile: PathBuf,
+    inner: Option<shared::RuntimeResources>,
 }
 
 impl RuntimeResources {
     #[cfg(test)]
     pub(crate) fn for_failed_factory() -> Self {
-        // Used only by a factory that fails before requesting any resources.
-        Self {
-            files: BTreeMap::new(),
-            profile: PathBuf::new(),
-        }
+        Self { inner: None }
     }
 
     pub(crate) fn bundled(dirs: &AppDirs, component: &str) -> Result<Self, String> {
@@ -44,82 +33,30 @@ impl RuntimeResources {
         profile: PathBuf,
         component: &str,
     ) -> Result<Self, String> {
-        if assets.is_empty() {
-            return Err("本构建未包含聊天运行资源；请先构建固定版本的智能体资源。".into());
-        }
-        if component.len() != 64 || !component.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return Err("invalid native component capability".into());
-        }
-        let files: BTreeMap<_, _> = assets
-            .iter()
-            .map(|(name, bytes)| ((*name).to_owned(), bytes.to_vec()))
-            .collect();
-        if files.len() != assets.len() {
-            return Err("duplicate compiled runtime asset".into());
-        }
-        let manifest: Value = serde_json::from_slice(
-            files
-                .get("manifest.json")
-                .ok_or("runtime manifest is absent")?,
-        )
-        .map_err(|_| "runtime manifest is invalid")?;
-        if manifest["piCommit"] != PI_COMMIT
-            || manifest["piVersion"] != "1.5.2"
-            || manifest["runtimeVersion"] != "0.1.0"
-            || manifest["protocolVersion"] != "2025-11-25"
-            || manifest["sqliteSchemaVersion"] != 2
-        {
-            return Err("runtime resources differ from the reviewed pinned version".into());
-        }
-        for name in ["index.html", "runtime.js", "bootstrap.js"] {
-            let bytes = files.get(name).ok_or("compiled runtime asset is absent")?;
-            let expected = &manifest["files"][name];
-            if bytes.is_empty()
-                || bytes.len() > MAX_ASSET_BYTES
-                || expected["bytes"].as_u64() != Some(bytes.len() as u64)
-                || expected["sha256"].as_str()
-                    != Some(format!("{:x}", Sha256::digest(bytes)).as_str())
-                || std::str::from_utf8(bytes).is_err()
-            {
-                return Err(format!("runtime asset integrity check failed: {name}"));
-            }
-        }
-        if files.get("PI-LICENSE.txt").is_none_or(Vec::is_empty) {
-            return Err("the original component license is absent".into());
-        }
-        let mut files = files;
-        let transport = include_str!("transport.js").replace(
-            "__BKCAT_COMPONENT__",
-            &serde_json::to_string(component).map_err(|error| error.to_string())?,
-        );
-        files.insert("transport.js".into(), transport.into_bytes());
-        Ok(Self { files, profile })
+        shared::RuntimeResources::checked(assets, profile, component, include_str!("transport.js"))
+            .map(|inner| Self { inner: Some(inner) })
     }
 
-    /// An exact resource path; queries, fragments, encodings and traversal fail.
+    /// A fixed resource allowlist, independent of the desktop UI.
     pub fn resource(&self, path: &str) -> Option<(&'static str, Vec<u8>)> {
-        let (name, mime) = match path {
-            "/index.html" => ("index.html", "text/html; charset=utf-8"),
-            "/runtime.js" => ("runtime.js", "application/javascript; charset=utf-8"),
-            "/bootstrap.js" => ("bootstrap.js", "application/javascript; charset=utf-8"),
-            "/transport.js" => ("transport.js", "application/javascript; charset=utf-8"),
-            _ => return None,
-        };
-        self.files.get(name).cloned().map(|bytes| (mime, bytes))
+        self.inner.as_ref()?.resource(path)
     }
 
-    /// Application-owned engine cache, separate from the sole session database.
+    /// Application-owned engine cache, separate from session storage.
     pub fn user_data_dir(&self) -> PathBuf {
-        self.profile.clone()
+        self.inner
+            .as_ref()
+            .map(shared::RuntimeResources::user_data_dir)
+            .unwrap_or_default()
     }
 }
 
-pub(crate) fn random_capability() -> Result<String, String> {
-    let mut bytes = [0_u8; 32];
-    getrandom::fill(&mut bytes)
-        .map_err(|error| format!("native randomness unavailable: {error}"))?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
+pub(crate) use shared::random_capability;
+
+#[cfg(test)]
+use sha2::{Digest, Sha256};
+#[cfg(test)]
+const PI_COMMIT: &str = "d36266e06669c6991a7c9509d1da04d18d30378d";
 
 #[cfg(test)]
 mod tests {

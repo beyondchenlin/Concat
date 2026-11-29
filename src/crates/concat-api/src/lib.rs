@@ -30,10 +30,14 @@
 
 #[cfg(feature = "schema")]
 mod contract;
+#[cfg(test)]
+mod initial_media_tests;
 mod job;
 pub mod message;
 #[cfg(test)]
 mod project_close_tests;
+#[cfg(test)]
+mod project_duplicate_tests;
 pub mod rpc;
 
 use std::collections::BTreeMap;
@@ -130,12 +134,17 @@ pub enum Refusal {
     /// Another process has it - a second window, `concat --mcp`, the CLI -
     /// as its lock file says.
     Elsewhere(lock::Owner),
+    /// The operating-system lock could not be established safely.
+    Unavailable(String),
 }
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Refusal::Here(holder) => write!(f, "open in {holder}"),
+            Refusal::Unavailable(why) => {
+                write!(f, "unavailable because its project lock failed: {why}")
+            }
             Refusal::Elsewhere(owner) => {
                 let what = if owner.role == "window" {
                     "a BK CUT window"
@@ -155,9 +164,8 @@ impl std::fmt::Display for Refusal {
 /// keeps every other process off it.
 struct Claim {
     holder: Holder,
-    /// `None` where the folder would not take a lock file - one that
-    /// cannot be written - which costs the guard, not the open.
-    _lock: Option<lock::ProjectLock>,
+    /// Every writable claim owns a real operating-system lock.
+    _lock: lock::ProjectLock,
 }
 
 /// The project folders open on this machine and who has each, shared
@@ -191,11 +199,9 @@ impl OpenProjects {
                     Holder::Api => "api",
                 };
                 let lock = match lock::ProjectLock::acquire(Path::new(path), role) {
-                    Ok(lock) => Some(lock),
+                    Ok(lock) => lock,
                     Err(lock::LockError::Held(owner)) => return Err(Refusal::Elsewhere(owner)),
-                    // A folder that will not take the file: a read-only
-                    // one, which nobody can save over anyway.
-                    Err(lock::LockError::Io(_)) => None,
+                    Err(lock::LockError::Io(why)) => return Err(Refusal::Unavailable(why)),
                 };
                 open.insert(
                     key,
@@ -308,6 +314,8 @@ pub struct Api {
     dirs: AppDirs,
     /// Open projects by canonical folder path.
     sessions: BTreeMap<String, Session>,
+    /// The native phone owns its actual on-screen sessions through this API.
+    session_holder: Holder,
     /// Where this API may write: a created project, an instantiated
     /// template, an export or a preview file lands under one of these.
     /// Empty means anywhere, for the process's own owner at a terminal.
@@ -394,6 +402,7 @@ impl Api {
             monitor: Monitor::new(),
             exporter: Exporter::new(),
             sessions: BTreeMap::new(),
+            session_holder: Holder::Api,
             roots: Vec::new(),
             open: OpenProjects::default(),
             events,
@@ -405,6 +414,20 @@ impl Api {
             speech: Arc::new(concat_speech::Speech::new()),
             reversers: Arc::new(concat_host::Reversers::new()),
         }
+    }
+
+    /// Construct the actual on-screen native editor, not a model-facing API.
+    /// Use once per native application process; its preview and manual edits
+    /// continue to use the same sessions and history as before.
+    pub fn for_native_window(dirs: AppDirs, events: EventSink) -> Api {
+        let mut api = Self::with_dirs(dirs, events);
+        api.session_holder = Holder::Window;
+        api
+    }
+
+    /// The register that a separately authorized native agent must share.
+    pub fn open_projects(&self) -> OpenProjects {
+        self.open.clone()
     }
 
     /// The directories this API works under.
@@ -553,6 +576,28 @@ impl Api {
         self.run(request).into()
     }
 
+    /// Rust-only entry for the on-screen native editor. The same save/close
+    /// transaction produces the existing reply and its actual written proof.
+    /// Headless API callers and borrowed windows cannot mint this proof.
+    pub fn dispatch_with_native_save(
+        &mut self,
+        request: Request,
+    ) -> (Response, Option<concat_host::session::WrittenProjectSave>) {
+        if self.session_holder != Holder::Window {
+            return (self.dispatch(request), None);
+        }
+        self.jobs.reap(&self.book);
+        let saved = match request {
+            Request::ProjectSave { path, name } => self.save_with_receipt(&path, name.as_deref()),
+            Request::ProjectClose { path, save } => self.close_with_receipt(&path, save),
+            other => return (self.run(other).into(), None),
+        };
+        match saved {
+            Ok(receipt) => (Ok(Reply::Done(Done {})).into(), receipt),
+            Err(error) => (Err(error).into(), None),
+        }
+    }
+
     fn run(&mut self, request: Request) -> Result<Reply, ApiError> {
         let view = |view: EditorView| Ok(Reply::View(Box::new(view)));
         match request {
@@ -562,6 +607,9 @@ impl Api {
                 name,
                 video,
             } => view(self.create(&location, &name, video.unwrap_or_default())?),
+            Request::ProjectDuplicate { path, name } => {
+                Ok(Reply::Project(self.duplicate(&path, &name)?))
+            }
             Request::ProjectOpen { path } => view(self.open(&path)?),
             Request::ProjectClose { path, save } => {
                 self.close(&path, save)?;
@@ -619,9 +667,9 @@ impl Api {
                 name,
                 fills,
             } => view(self.instantiate(&template, &location, &name, fills)?),
-            Request::TemplateSave { path, name } => {
-                Ok(Reply::Template(self.save_template(&path, &name)?))
-            }
+            Request::TemplateSave { path, name, slots } => Ok(Reply::Template(
+                self.save_template_with_slots(&path, &name, slots.as_deref())?,
+            )),
             Request::ExportRun { path, spec } => Ok(Reply::Started(self.export(&path, &spec)?)),
             Request::CaptionsTranscribe {
                 path,
@@ -777,6 +825,53 @@ impl Api {
         self.adopt(info)
     }
 
+    /// A complete saved copy with a fresh native identity, published without
+    /// opening or saving either project. The source must be closed.
+    pub fn duplicate(&mut self, path: &str, name: &str) -> Result<ProjectInfo, ApiError> {
+        if self.open.holder(path).is_some() || self.sessions.contains_key(&key_of(path)) {
+            return Err(ApiError::new(
+                ErrorCode::Refused,
+                "close the source project before duplicating it",
+            ));
+        }
+        let source =
+            std::fs::canonicalize(path).map_err(|error| ApiError::failed(error.to_string()))?;
+        let parent = source
+            .parent()
+            .ok_or_else(|| ApiError::invalid("cannot copy a filesystem root"))?;
+        let destination = parent.join(projects::folder_name(name));
+        self.writable(&destination.to_string_lossy())?;
+        let info = projects::duplicate(path, name).map_err(ApiError::failed)?;
+        // Publication has succeeded. A recents-file failure must not delete
+        // the complete copy or turn success into an ambiguous failed copy.
+        let _ = projects::remember(&self.dirs.config, &info);
+        Ok(info)
+    }
+
+    /// Native picker creation; not exposed as a Request or model command.
+    /// Once published, a complete project is preserved even if adoption fails.
+    pub fn create_native_from_media(
+        &mut self,
+        location: &str,
+        name: &str,
+        video: VideoSettings,
+        match_media: bool,
+        items: Vec<concat_project::commands::NewMedia>,
+    ) -> Result<(String, EditorView), ApiError> {
+        if self.session_holder != Holder::Window || self.window.is_some() {
+            return Err(ApiError::new(ErrorCode::Refused, "native picker required"));
+        }
+        self.writable(location)?;
+        let prepared =
+            concat_host::session::PreparedInitialProject::prepare(name, video, match_media, items)
+                .map_err(ApiError::failed)?;
+        let info = prepared.publish(location).map_err(ApiError::failed)?;
+        let path = info.path.clone();
+        let _ = projects::remember(&self.dirs.config, &info);
+        let view = self.adopt_with(info, |info| prepared.open(info))?;
+        Ok((path, view))
+    }
+
     /// [`Request::ProjectOpen`].
     pub fn open(&mut self, path: &str) -> Result<EditorView, ApiError> {
         let key = key_of(path);
@@ -794,7 +889,15 @@ impl Api {
     /// Opens a session on a project the host just described and puts it at
     /// the front of the recents list.
     fn adopt(&mut self, info: ProjectInfo) -> Result<EditorView, ApiError> {
-        if let Err(refusal) = self.open.claim(&info.path, Holder::Api) {
+        self.adopt_with(info, Session::open_info)
+    }
+
+    fn adopt_with(
+        &mut self,
+        info: ProjectInfo,
+        open: impl FnOnce(&ProjectInfo) -> Result<Session, String>,
+    ) -> Result<EditorView, ApiError> {
+        if let Err(refusal) = self.open.claim(&info.path, self.session_holder) {
             // A window holding it is the case an agent meets: say how to
             // go through that window instead of around it.
             let how = match &refusal {
@@ -806,13 +909,16 @@ impl Api {
                     ". To let a script edit it, turn on \"Let scripts edit the project that's open\" in Settings > Automation"
                 }
                 Refusal::Here(_) => "",
+                Refusal::Unavailable(_) => {
+                    ". Resolve the lock-file error before opening this project"
+                }
             };
             return Err(ApiError::new(
                 ErrorCode::Refused,
                 format!("{} is {refusal}{how}", info.path),
             ));
         }
-        let session = match Session::open_info(&info) {
+        let session = match open(&info) {
             Ok(session) => session,
             Err(error) => {
                 self.open.release(&info.path);
@@ -827,8 +933,16 @@ impl Api {
         Ok(view)
     }
 
-    /// [`Request::ProjectClose`].
+    /// Close an open project, with the original wire-compatible result.
     pub fn close(&mut self, path: &str, save: bool) -> Result<(), ApiError> {
+        self.close_with_receipt(path, save).map(|_| ())
+    }
+
+    fn close_with_receipt(
+        &mut self,
+        path: &str,
+        save: bool,
+    ) -> Result<Option<concat_host::session::WrittenProjectSave>, ApiError> {
         if self.live(path).is_some() {
             return Err(ApiError::new(
                 ErrorCode::Refused,
@@ -837,9 +951,11 @@ impl Api {
                 ),
             ));
         }
-        if save {
-            self.save(path, None)?;
-        }
+        let receipt = if save {
+            self.save_with_receipt(path, None)?
+        } else {
+            None
+        };
         let closed = self
             .sessions
             .remove(&key_of(path))
@@ -848,7 +964,7 @@ impl Api {
         if closed.is_ok() {
             self.open.release(path);
         }
-        closed
+        closed.map(|()| receipt)
     }
 
     /// The graphics adapter `preview.frame` draws on, as its back end and
@@ -864,6 +980,14 @@ impl Api {
 
     /// [`Request::ProjectSave`].
     pub fn save(&mut self, path: &str, name: Option<&str>) -> Result<(), ApiError> {
+        self.save_with_receipt(path, name).map(|_| ())
+    }
+
+    fn save_with_receipt(
+        &mut self,
+        path: &str,
+        name: Option<&str>,
+    ) -> Result<Option<concat_host::session::WrittenProjectSave>, ApiError> {
         self.writable(path)?;
         let renames = name.is_some_and(|name| !name.trim().is_empty());
         match self.live(path) {
@@ -873,8 +997,16 @@ impl Api {
                 ErrorCode::Refused,
                 format!("{path} is open in the window: rename it there"),
             )),
-            Some(window) => window.save(path),
-            None => self.session_mut(path)?.save(name).map_err(ApiError::failed),
+            Some(window) => window.save(path).map(|()| None),
+            None if self.session_holder == Holder::Window => self
+                .session_mut(path)?
+                .save_with_receipt(name)
+                .map_err(ApiError::failed),
+            None => self
+                .session_mut(path)?
+                .save(name)
+                .map(|()| None)
+                .map_err(ApiError::failed),
         }
     }
 
@@ -953,13 +1085,24 @@ impl Api {
         path: &str,
         name: &str,
     ) -> Result<concat_host::templates::TemplateInfo, ApiError> {
+        self.save_template_with_slots(path, name, None)
+    }
+
+    /// Saves a reusable copy without changing the open project or its history.
+    pub fn save_template_with_slots(
+        &mut self,
+        path: &str,
+        name: &str,
+        slots: Option<&[String]>,
+    ) -> Result<concat_host::templates::TemplateInfo, ApiError> {
         let session = self.session(path)?;
-        templates::save(
+        templates::save_with_slots(
             &self.dirs.config,
             &session.document(),
             &session.settings(),
             session.path(),
             name,
+            slots,
         )
         .map_err(ApiError::failed)
     }
@@ -1043,15 +1186,18 @@ impl Api {
         // exports are: a crash there is an `export.failed` for the caller,
         // not this process gone (#762). The worker paints the titles.
         let render = match concat_host::export_apart::program() {
-            Some(_) => Render::Apart(Box::new(concat_host::export_apart::Order::new(
-                session.project().clone(),
-                project_dir.clone(),
-                &host_spec,
-                width,
-                height,
-                rate_num,
-                rate_den,
-            ))),
+            Some(_) => Render::Apart(Box::new(
+                concat_host::export_apart::Order::new(
+                    session.project().clone(),
+                    project_dir.clone(),
+                    &host_spec,
+                    width,
+                    height,
+                    rate_num,
+                    rate_den,
+                )
+                .with_dirs(&self.dirs),
+            )),
             None => {
                 let titles = self.title_clips(&session, width, height);
                 let mut request = export::request(&session, &host_spec, titles);
@@ -1890,6 +2036,43 @@ impl Api {
         self.sessions
             .get(&key_of(path))
             .ok_or_else(|| not_open(path))
+    }
+
+    /// Read only a session actually owned by this native editor window. This
+    /// is Rust-only glue; it is not a request and never opens a project.
+    pub fn native_window_session(&self, path: &str) -> Result<&Session, ApiError> {
+        if self.session_holder != Holder::Window || self.open.holder(path) != Some(Holder::Window) {
+            return Err(ApiError::new(
+                ErrorCode::Refused,
+                "current native editor session required",
+            ));
+        }
+        self.open_session(path)
+    }
+
+    /// Apply the already-authorized operation to the actual native editor.
+    /// A trusted native caller must hold the exact live owner permit for this
+    /// callback, with the current project selection and actual track locks.
+    /// This method is deliberately absent from Request, UniFFI and the model
+    /// tool schema. It cannot open, copy, or fall back to a headless session.
+    pub fn apply_native_window_guarded(
+        &mut self,
+        path: &str,
+        expected_session: u64,
+        expected_revision: u64,
+        command: Command,
+        locked_tracks: &std::collections::HashSet<String>,
+        media: &concat_host::agent_media::ExactMediaChecks,
+    ) -> Result<EditorView, ApiError> {
+        self.owned_writable(path)?;
+        let current = self.native_window_session(path)?;
+        current
+            .check_revision(expected_session, expected_revision)
+            .map_err(refused)?;
+        media.recheck(current.project()).map_err(refused)?;
+        self.session_mut(path)?
+            .apply_guarded(command, locked_tracks, expected_session, expected_revision)
+            .map_err(refused)
     }
 
     // New derived edits may create files before applying a command. Do not
@@ -3132,6 +3315,42 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_os_lock_never_enters_either_open_project_register() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        std::fs::create_dir(scratch.path().join(lock::FILE)).expect("unusable lock");
+        let path = scratch.path().to_string_lossy().into_owned();
+        for holder in [Holder::Window, Holder::Api] {
+            let open = OpenProjects::default();
+            assert!(matches!(
+                open.claim(&path, holder),
+                Err(Refusal::Unavailable(_))
+            ));
+            assert_eq!(open.holder(&path), None);
+        }
+        assert!(scratch.path().join(lock::FILE).is_dir());
+    }
+
+    #[test]
+    fn an_unusable_lock_refuses_open_without_modifying_the_project() {
+        let (mut api, scratch, _events) = api();
+        let path = project(&mut api, &scratch, "Safe");
+        ok(api.dispatch(Request::ProjectClose {
+            path: path.clone(),
+            save: false,
+        }));
+        let manifest = concat_host::projects::manifest_path(Path::new(&path));
+        let before = std::fs::read(&manifest).expect("manifest");
+        std::fs::remove_file(Path::new(&path).join(lock::FILE))
+            .expect("remove our released fixture lock");
+        std::fs::create_dir(Path::new(&path).join(lock::FILE)).expect("unusable lock");
+        let refused = err(api.dispatch(Request::ProjectOpen { path: path.clone() }));
+        assert_eq!(refused.code, ErrorCode::Refused);
+        assert!(refused.message.contains("project lock failed"));
+        assert_eq!(api.open.holder(&path), None);
+        assert_eq!(std::fs::read(&manifest).unwrap(), before);
+    }
+
+    #[test]
     fn a_project_the_window_holds_is_refused_and_the_other_way_round() {
         let (mut api, scratch, _events) = api();
         let path = project(&mut api, &scratch, "Mine");
@@ -3162,7 +3381,11 @@ mod tests {
             save: false,
         }));
         assert_eq!(open.holder(&path), None, "closing gives it back");
-        assert!(!Path::new(&path).join(lock::FILE).exists(), "lock and all");
+        assert!(
+            Path::new(&path).join(lock::FILE).is_file(),
+            "the rendezvous file stays"
+        );
+        lock::ProjectLock::ensure_unheld(Path::new(&path)).expect("kernel lock released");
     }
 
     /// Two registers are two processes as far as the lock goes: an API

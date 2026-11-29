@@ -196,7 +196,7 @@ pub fn persist(
         .map_err(|error| error.to_string())?
         .map_err(|_| "agent.errorRecoverySnapshotWrite")?;
     // create_new and an unpredictable suffix keep abandoned partial files
-    // isolated; a hard link publishes without ever replacing an existing file.
+    // isolated; publish atomically without ever replacing an existing file.
     let mut nonce = [0u8; 16];
     getrandom::fill(&mut nonce).map_err(|_| "agent.errorRecoverySnapshotWrite")?;
     let suffix = nonce
@@ -204,6 +204,7 @@ pub fn persist(
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     let temporary = directory.join(format!(".pending-{suffix}"));
+    let mut owns_temporary = false;
     let result = (|| -> Result<(), String> {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -215,6 +216,7 @@ pub fn persist(
         let mut file = options
             .open(&temporary)
             .map_err(|_| "agent.errorRecoverySnapshotWrite")?;
+        owns_temporary = true;
         for block in bytes.chunks(64 * 1024) {
             permit
                 .with_valid(|| ())
@@ -226,10 +228,13 @@ pub fn persist(
             .map_err(|_| "agent.errorRecoverySnapshotWrite")?;
         drop(file);
         permit
-            .with_valid(|| fs::hard_link(&temporary, &path))
+            .with_valid(|| crate::atomic_publish::publish_new_file(&temporary, &path))
             .map_err(|error| error.to_string())?
             .map_err(|_| "agent.errorRecoverySnapshotConflict")?;
+        // Android publication atomically renames the prepared file.
+        #[cfg(not(target_os = "android"))]
         fs::remove_file(&temporary).map_err(|_| "agent.errorRecoverySnapshotWrite")?;
+        owns_temporary = false;
         #[cfg(unix)]
         {
             File::open(directory)
@@ -241,7 +246,9 @@ pub fn persist(
             .map_err(|error| error.to_string())?;
         Ok(())
     })();
-    let _ = fs::remove_file(&temporary);
+    if owns_temporary {
+        let _ = fs::remove_file(&temporary);
+    }
     result
 }
 

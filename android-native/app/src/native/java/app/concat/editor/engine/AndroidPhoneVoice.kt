@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import app.concat.editor.concat
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -24,19 +25,20 @@ import uniffi.concat_mobile.setPhoneVoice
  * engine has started, so a phone without one never lists a voice that
  * cannot read.
  */
-internal class AndroidPhoneVoice(context: Context) : PhoneVoice {
+internal class AndroidPhoneVoice(
+    context: Context,
+    onInitialized: (AndroidPhoneVoice, Boolean) -> Unit,
+) : PhoneVoice {
+    private val locales = context.concat.mobileLocales
     private val waiting = ConcurrentHashMap<String, CompletableFuture<String?>>()
 
     /** Held while the rate is set and the piece queued: a request takes the rate in force when it is queued. */
     private val queueing = Any()
 
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
-        if (status == TextToSpeech.SUCCESS) {
-            setPhoneVoice(this)
-            Log.i(TAG, "the phone's voice is ready: ${engineName()}")
-        } else {
-            Log.w(TAG, "the phone has no text-to-speech that starts ($status); read aloud offers no phone voice")
-        }
+        // The owner marshals this onto Main and validates this attempt before
+        // registration. An old callback cannot replace a newer phone voice.
+        onInitialized(this, status == TextToSpeech.SUCCESS)
     }
 
     init {
@@ -48,12 +50,12 @@ internal class AndroidPhoneVoice(context: Context) : PhoneVoice {
             }
 
             override fun onError(utteranceId: String, errorCode: Int) {
-                waiting[utteranceId]?.complete("the phone's voice could not read this (error $errorCode)")
+                waiting[utteranceId]?.complete(locales.state.value.text("bkcut.mobile.phoneVoiceFailed", errorCode.toString()))
             }
 
             @Deprecated("Superseded by onError(String, Int)")
             override fun onError(utteranceId: String) {
-                waiting[utteranceId]?.complete("the phone's voice could not read this")
+                waiting[utteranceId]?.complete(locales.state.value.text("bkcut.mobile.phoneVoiceReadFailed"))
             }
         })
     }
@@ -67,18 +69,25 @@ internal class AndroidPhoneVoice(context: Context) : PhoneVoice {
                 tts.setSpeechRate(rate)
                 tts.synthesizeToFile(text, Bundle(), File(path), id)
             }
-            if (queued != TextToSpeech.SUCCESS) return "the phone's voice would not take the text"
+            if (queued != TextToSpeech.SUCCESS) return locales.state.value.text("bkcut.mobile.phoneVoiceTextRejected")
             return try {
                 done.get(PIECE_SECONDS, TimeUnit.SECONDS)
             } catch (_: TimeoutException) {
-                "the phone's voice took over $PIECE_SECONDS seconds on one piece"
+                locales.state.value.text("bkcut.mobile.phoneVoiceTimedOut", PIECE_SECONDS.toString())
             }
         } finally {
             waiting.remove(id)
         }
     }
 
-    private fun engineName(): String = tts.defaultEngine ?: "unnamed engine"
+    internal fun register() {
+        setPhoneVoice(this)
+        Log.i(TAG, "the phone's voice is ready")
+    }
+
+    internal fun close() {
+        tts.shutdown()
+    }
 
     private companion object {
         const val TAG = "concat-speech"
@@ -87,3 +96,4 @@ internal class AndroidPhoneVoice(context: Context) : PhoneVoice {
         const val PIECE_SECONDS = 180L
     }
 }
+

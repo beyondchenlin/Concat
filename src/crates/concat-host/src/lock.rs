@@ -7,8 +7,8 @@
 //! Two processes editing one folder each save their own document over the
 //! other's, and the last save wins whatever it lost. So a process that
 //! opens a project takes `concat.lock` in its folder: a file it holds an
-//! exclusive operating-system lock on (`flock` on Unix, through
-//! [`std::fs::File::try_lock`]; `LockFileEx` on Windows), with its process
+//! exclusive operating-system lock on (`flock` on Unix, including a
+//! direct Android system call; `LockFileEx` on Windows), with its process
 //! id, its role and when it started written inside for whoever is refused.
 //!
 //! Windows enforces a lock on the bytes it covers - nobody else can read
@@ -33,11 +33,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The lock file's name in a project folder.
 pub const FILE: &str = "concat.lock";
-
-/// How many times an open races a holder that is letting go - the file
-/// removed between this process opening it and locking it - before it
-/// gives up.
-const ATTEMPTS: usize = 4;
 
 /// A project folder held by this process; let go when dropped.
 #[derive(Debug)]
@@ -85,55 +80,55 @@ impl ProjectLock {
         let path = folder.join(FILE);
         let could_not =
             |error: &dyn std::fmt::Display| LockError::Io(format!("{}: {error}", path.display()));
-        for attempt in 1..=ATTEMPTS {
-            let opened = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(&path);
-            let mut file = match opened {
-                Ok(file) => file,
-                // On Windows a file being removed cannot be opened until
-                // its last handle closes, which is a moment away.
-                Err(error)
-                    if error.kind() == std::io::ErrorKind::PermissionDenied
-                        && attempt < ATTEMPTS =>
-                {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                    continue;
-                }
-                Err(error) => return Err(could_not(&error)),
-            };
-            match try_lock(&file, true) {
-                Ok(()) => {}
-                Err(TryLockError::WouldBlock) => return Err(LockError::Held(owner_in(&mut file))),
-                Err(TryLockError::Error(error)) => return Err(could_not(&error)),
-            }
-            // A holder letting go removes the file after its last write; a
-            // lock taken on the file it removed guards nothing. Locked, the
-            // path must still be this file, or the open starts over.
-            if !same_file(&file, &path) {
-                continue;
-            }
-            let started = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|since| since.as_millis())
-                .unwrap_or(0);
-            let text = format!("{}\n{role}\n{started}\n", std::process::id());
-            file.set_len(0)
-                .and_then(|()| file.seek(SeekFrom::Start(0)).map(|_| ()))
-                .and_then(|()| file.write_all(text.as_bytes()))
-                .and_then(|()| file.flush())
-                .map_err(|error| could_not(&error))?;
-            return Ok(ProjectLock {
-                file: Some(file),
-                path,
-            });
+        let mut file = open_checked(&path, true).map_err(|error| could_not(&error))?;
+        match try_lock(&file, true) {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Err(LockError::Held(owner_in(&mut file))),
+            Err(TryLockError::Error(error)) => return Err(could_not(&error)),
         }
-        Err(could_not(
-            &"another process kept taking and letting go of it",
-        ))
+        // Never truncate a redirected, shared, or replaced file. The second
+        // check also closes the open-to-lock race with an older editor that
+        // removes its lock file on close.
+        validate_file(&file, &path).map_err(|error| could_not(&error))?;
+        let started = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|since| since.as_millis())
+            .unwrap_or(0);
+        let text = format!("{}\n{role}\n{started}\n", std::process::id());
+        file.set_len(0)
+            .and_then(|()| file.seek(SeekFrom::Start(0)).map(|_| ()))
+            .and_then(|()| file.write_all(text.as_bytes()))
+            .and_then(|()| file.flush())
+            .map_err(|error| could_not(&error))?;
+        Ok(ProjectLock {
+            file: Some(file),
+            path,
+        })
+    }
+
+    /// Read-only check for operations such as copying a closed project.
+    /// A missing file is unheld; a malformed, redirected, unreadable, or
+    /// un-lockable file is an error, not evidence that the project is free.
+    /// This includes locks held by this process through another register.
+    pub fn ensure_unheld(folder: &Path) -> Result<(), LockError> {
+        let path = folder.join(FILE);
+        let could_not =
+            |error: &dyn std::fmt::Display| LockError::Io(format!("{}: {error}", path.display()));
+        match std::fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(could_not(&error)),
+            Ok(_) => {}
+        }
+        let mut file = open_checked(&path, false).map_err(|error| could_not(&error))?;
+        match try_lock(&file, true) {
+            Ok(()) => {
+                let checked = validate_file(&file, &path).map_err(|error| could_not(&error));
+                unlock(&file);
+                checked
+            }
+            Err(TryLockError::WouldBlock) => Err(LockError::Held(owner_in(&mut file))),
+            Err(TryLockError::Error(error)) => Err(could_not(&error)),
+        }
     }
 
     /// The lock file.
@@ -142,10 +137,12 @@ impl ProjectLock {
     }
 
     /// Who holds `folder`, if a live process does: the owner its lock file
-    /// names. `None` when nobody does, or when this process does.
+    /// names. `None` when nobody does, when this process does, or when the
+    /// diagnostic cannot be read. Never use this display-only helper to
+    /// authorize writes: use `acquire`, or `ensure_unheld` for a read-only copy.
     pub fn holder(folder: &Path) -> Option<Owner> {
         let path = folder.join(FILE);
-        let mut file = File::open(&path).ok()?;
+        let mut file = open_checked(&path, false).ok()?;
         match try_lock(&file, false) {
             Ok(()) => None,
             Err(TryLockError::WouldBlock) => {
@@ -158,19 +155,126 @@ impl ProjectLock {
 }
 
 impl Drop for ProjectLock {
-    /// The file goes first, then the lock with the handle: a process that
-    /// opened the file in between finds it gone once it has the lock, and
-    /// starts over on a new one.
+    /// Keep the rendezvous file. Removing it could delete a replacement or
+    /// leave different processes locking different inodes for one project.
+    /// The operating-system lock, not the file's presence, records ownership.
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
         if let Some(file) = self.file.take() {
             unlock(&file);
         }
     }
 }
 
+fn unsafe_file() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        "project lock must be an ordinary, unredirected, single-link file at its original path",
+    )
+}
+
+fn options(writable: bool) -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .write(writable)
+        .create(writable)
+        .truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        };
+        // Prevent rename/unlink while held, and inspect a reparse point
+        // itself instead of following it to an unrelated user's file.
+        options
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
+    }
+    options
+}
+
+fn open_checked(path: &Path, writable: bool) -> std::io::Result<File> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() || meta.file_type().is_symlink() => return Err(unsafe_file()),
+        Ok(_) => {}
+        Err(error) if writable && error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let file = options(writable).open(path)?;
+    validate_file(&file, path)?;
+    Ok(file)
+}
+
+#[cfg(unix)]
+fn validate_file(file: &File, path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let held = file.metadata()?;
+    let named = std::fs::symlink_metadata(path)?;
+    if !held.is_file()
+        || !named.is_file()
+        || named.file_type().is_symlink()
+        || held.nlink() != 1
+        || named.nlink() != 1
+        || held.dev() != named.dev()
+        || held.ino() != named.ino()
+    {
+        return Err(unsafe_file());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn file_info(
+    file: &File,
+) -> std::io::Result<windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, GetFileInformationByHandle,
+    };
+    // SAFETY: this zeroed POD output is filled by the API while the borrowed
+    // file keeps its handle live. No ownership passes across the call.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    if !file.metadata()?.is_file()
+        || info.nNumberOfLinks != 1
+        || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    {
+        return Err(unsafe_file());
+    }
+    Ok(info)
+}
+
+#[cfg(windows)]
+fn validate_file(file: &File, path: &Path) -> std::io::Result<()> {
+    let held = file_info(file)?;
+    let named = file_info(&options(false).open(path)?)?;
+    if held.dwVolumeSerialNumber != named.dwVolumeSerialNumber
+        || held.nFileIndexHigh != named.nFileIndexHigh
+        || held.nFileIndexLow != named.nFileIndexLow
+    {
+        return Err(unsafe_file());
+    }
+    Ok(())
+}
+
+#[cfg(not(any(unix, windows)))]
+fn validate_file(_file: &File, _path: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "project lock file identity is unsupported on this platform",
+    ))
+}
+
 /// Locks `file` without waiting: exclusively, or shared with other readers.
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "android")))]
 fn try_lock(file: &File, exclusive: bool) -> Result<(), TryLockError> {
     if exclusive {
         file.try_lock()
@@ -179,9 +283,49 @@ fn try_lock(file: &File, exclusive: bool) -> Result<(), TryLockError> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "android")))]
 fn unlock(file: &File) {
     let _ = file.unlock();
+}
+
+// The pinned Rust standard library does not implement file locking on Android.
+// Use the real kernel lock there; an unsupported filesystem remains an error.
+#[cfg(target_os = "android")]
+fn android_flock(file: &File, operation: libc::c_int) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+
+    loop {
+        // SAFETY: the borrowed File keeps this descriptor valid for the call;
+        // flock changes only its lock state and does not take ownership of it.
+        if unsafe { libc::flock(file.as_raw_fd(), operation) } == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+fn try_lock(file: &File, exclusive: bool) -> Result<(), TryLockError> {
+    let operation = if exclusive {
+        libc::LOCK_EX
+    } else {
+        libc::LOCK_SH
+    };
+    android_flock(file, operation | libc::LOCK_NB).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::WouldBlock {
+            TryLockError::WouldBlock
+        } else {
+            TryLockError::Error(error)
+        }
+    })
+}
+
+#[cfg(target_os = "android")]
+fn unlock(file: &File) {
+    let _ = android_flock(file, libc::LOCK_UN);
 }
 
 /// The byte a Windows lock covers: past anything the file will ever hold,
@@ -236,36 +380,141 @@ fn unlock(file: &File) {
 fn owner_in(file: &mut File) -> Owner {
     let mut text = String::new();
     let _ = file.seek(SeekFrom::Start(0));
-    let _ = file.read_to_string(&mut text);
+    let _ = file.take(1024).read_to_string(&mut text);
     let mut lines = text.lines();
     Owner {
         pid: lines.next().and_then(|line| line.trim().parse().ok()),
-        role: lines.next().unwrap_or_default().trim().to_owned(),
+        role: lines
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .chars()
+            .take(128)
+            .collect(),
     }
-}
-
-/// Whether `path` is still the file `file` has open.
-#[cfg(unix)]
-fn same_file(file: &File, path: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (file.metadata(), std::fs::metadata(path)) {
-        (Ok(held), Ok(named)) => held.dev() == named.dev() && held.ino() == named.ino(),
-        _ => false,
-    }
-}
-
-/// Whether `path` is still the file `file` has open. On Windows a file
-/// another process is removing cannot be opened at all until it is gone,
-/// so a file that opened and locked is the one at the path.
-#[cfg(not(unix))]
-fn same_file(_file: &File, path: &Path) -> bool {
-    path.exists()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::process::{Command, Stdio};
+
+    #[test]
+    fn a_hard_link_is_refused_without_changing_the_external_file() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let project = scratch.path().join("project");
+        std::fs::create_dir(&project).expect("project");
+        let outside = scratch.path().join("keep.txt");
+        std::fs::write(&outside, b"user data must survive").expect("sentinel");
+        std::fs::hard_link(&outside, project.join(FILE)).expect("hard link");
+        assert!(matches!(
+            ProjectLock::acquire(&project, "api"),
+            Err(LockError::Io(_))
+        ));
+        assert!(matches!(
+            ProjectLock::ensure_unheld(&project),
+            Err(LockError::Io(_))
+        ));
+        assert_eq!(std::fs::read(&outside).unwrap(), b"user data must survive");
+    }
+
+    #[test]
+    fn a_directory_is_an_error_not_an_unheld_lock() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        std::fs::create_dir(scratch.path().join(FILE)).expect("directory sentinel");
+        assert!(matches!(
+            ProjectLock::acquire(scratch.path(), "api"),
+            Err(LockError::Io(_))
+        ));
+        assert!(matches!(
+            ProjectLock::ensure_unheld(scratch.path()),
+            Err(LockError::Io(_))
+        ));
+        assert!(scratch.path().join(FILE).is_dir());
+    }
+
+    #[test]
+    fn the_read_only_probe_preserves_bytes_and_refuses_even_our_own_lock() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        ProjectLock::ensure_unheld(scratch.path()).expect("no lock file");
+        assert!(!scratch.path().join(FILE).exists());
+        let bytes = b"999999\nprevious editor\n123\n";
+        std::fs::write(scratch.path().join(FILE), bytes).expect("stale file");
+        ProjectLock::ensure_unheld(scratch.path()).expect("stale file is unheld");
+        assert_eq!(std::fs::read(scratch.path().join(FILE)).unwrap(), bytes);
+        let held = ProjectLock::acquire(scratch.path(), "api").expect("held");
+        assert!(matches!(
+            ProjectLock::ensure_unheld(scratch.path()),
+            Err(LockError::Held(_))
+        ));
+        drop(held);
+        ProjectLock::ensure_unheld(scratch.path()).expect("released");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_named_pipe_is_refused_without_waiting_for_a_writer() {
+        use std::os::unix::ffi::OsStrExt;
+        let scratch = tempfile::tempdir().expect("scratch");
+        let path =
+            std::ffi::CString::new(scratch.path().join(FILE).as_os_str().as_bytes()).unwrap();
+        // SAFETY: path is a live NUL-terminated path in this test's private directory.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+        assert!(matches!(
+            ProjectLock::ensure_unheld(scratch.path()),
+            Err(LockError::Io(_))
+        ));
+        assert_eq!(ProjectLock::holder(scratch.path()), None);
+        assert!(matches!(
+            ProjectLock::acquire(scratch.path(), "api"),
+            Err(LockError::Io(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_is_refused_without_touching_its_target() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let outside = scratch.path().join("keep.txt");
+        std::fs::write(&outside, b"keep").expect("sentinel");
+        std::os::unix::fs::symlink(&outside, scratch.path().join(FILE)).expect("symlink");
+        assert!(matches!(
+            ProjectLock::acquire(scratch.path(), "api"),
+            Err(LockError::Io(_))
+        ));
+        assert!(matches!(
+            ProjectLock::ensure_unheld(scratch.path()),
+            Err(LockError::Io(_))
+        ));
+        assert_eq!(std::fs::read(&outside).unwrap(), b"keep");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_a_lock_never_deletes_a_replacement_path() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let held = ProjectLock::acquire(scratch.path(), "api").expect("held");
+        std::fs::rename(scratch.path().join(FILE), scratch.path().join("old.lock")).unwrap();
+        std::fs::write(scratch.path().join(FILE), b"replacement must survive").unwrap();
+        drop(held);
+        assert_eq!(
+            std::fs::read(scratch.path().join(FILE)).unwrap(),
+            b"replacement must survive"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_prevents_replacing_the_lock_while_held() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let held = ProjectLock::acquire(scratch.path(), "api").expect("held");
+        assert!(
+            std::fs::rename(scratch.path().join(FILE), scratch.path().join("old.lock")).is_err()
+        );
+        assert!(std::fs::remove_file(scratch.path().join(FILE)).is_err());
+        drop(held);
+        ProjectLock::ensure_unheld(scratch.path()).expect("released");
+    }
 
     #[test]
     fn a_lock_is_taken_named_and_given_back() {
@@ -279,7 +528,11 @@ mod tests {
             "ours is not another's"
         );
         drop(lock);
-        assert!(!scratch.path().join(FILE).exists(), "the file goes with it");
+        assert!(
+            scratch.path().join(FILE).is_file(),
+            "the rendezvous file remains"
+        );
+        ProjectLock::ensure_unheld(scratch.path()).expect("the kernel lock was released");
         let again = ProjectLock::acquire(scratch.path(), "api").expect("free again");
         drop(again);
     }
@@ -336,7 +589,11 @@ mod tests {
             role: "window".to_owned(),
         };
         assert_eq!(refused, LockError::Held(owner.clone()));
-        assert_eq!(ProjectLock::holder(scratch.path()), Some(owner));
+        assert_eq!(ProjectLock::holder(scratch.path()), Some(owner.clone()));
+        assert_eq!(
+            ProjectLock::ensure_unheld(scratch.path()),
+            Err(LockError::Held(owner))
+        );
         // The child goes - as a crash would - and the folder is free.
         let _ = child.kill();
         let _ = child.wait();

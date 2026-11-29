@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import app.concat.editor.ui.settings.DownloadPreferencesRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,9 +35,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -47,11 +51,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.concat.editor.profile.ProfileTransferActivity
+import app.concat.editor.profile.ProfileTransferText
 import app.concat.editor.BuildConfig
 import app.concat.editor.api.ModelInfo
 import app.concat.editor.api.VersionInfo
 import app.concat.editor.concat
 import app.concat.editor.models.sizeLabel
+import app.concat.editor.settings.LocalMobileLocale
+import app.concat.editor.settings.modelLabelText
 import app.concat.editor.ui.Palette
 import app.concat.editor.ui.editor.ModelFacts
 import app.concat.editor.ui.icons.ConcatIcons
@@ -86,6 +94,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
  */
 @Composable
 fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
+    val locale = LocalMobileLocale.current
+    var showConnections by remember { mutableStateOf(false) }
+    if (showConnections) {
+        ModelConnectionsScreen(onBack = { showConnections = false })
+        return
+    }
     val models by model.models.state.collectAsStateWithLifecycle()
     val version by model.version.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<ModelInfo?>(null) }
@@ -95,43 +109,67 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(ConcatIcons.ChevronLeft, contentDescription = "Back", tint = Palette.text)
+                Icon(
+                    if (LocalLayoutDirection.current == LayoutDirection.Rtl) ConcatIcons.ChevronRight else ConcatIcons.ChevronLeft,
+                    contentDescription = locale.text("mobile.back"),
+                    tint = Palette.text,
+                )
             }
-            Text("Settings", color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            Text(locale.text("common.settings"), color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         }
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item { Heading("Captions models") }
+            item { Heading(locale.text("settings.general")) }
+            item { MobileLanguageRow() }
+            item {
+                OutlinedButton(onClick = { showConnections = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(locale.text("modelSettings.title"))
+                }
+            }
+            item {
+                val context = LocalContext.current
+                val profileText = remember(locale.code) { ProfileTransferText(context) }
+                OutlinedButton(onClick = {
+                    context.startActivity(Intent(context, ProfileTransferActivity::class.java))
+                }, modifier = Modifier.fillMaxWidth()) { Text(profileText.text("title")) }
+                OutlinedButton(onClick = {
+                    // Existing import controller uses the normal system project and media pickers.
+                    context.concat.legacyImports.requestProjectPicker()
+                    onBack()
+                }, modifier = Modifier.fillMaxWidth()) { Text(profileText.text("reauthorizeProjects")) }
+            }
+            item { DownloadPreferencesRow() }
+            item { Heading(locale.text("common.transcriber") + " · " + locale.text("settings.models")) }
             items(models.info.transcribers, key = { "t-${it.id}" }) { info ->
                 ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
             }
-            item { Heading("Read-aloud models") }
+            item { Heading(locale.text("common.speech") + " · " + locale.text("settings.models")) }
             items(models.info.speech, key = { "s-${it.id}" }) { info ->
                 ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
             }
-            if (!models.loaded) item { Text("Loading...", color = Palette.muted, fontSize = 12.sp) }
-            item { Heading("About") }
+            if (!models.loaded) item { Text(locale.text("mobile.loading"), color = Palette.muted, fontSize = 12.sp) }
+            item { Heading(locale.text("settings.about")) }
             item {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    About("App", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    About("Engine", version?.concat ?: "...")
+                    About(locale.text("sysinfo.application"), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    About(locale.text("sysinfo.engine"), version?.concat ?: "...")
                     About("API", version?.apiVersion ?: "...")
-                    About("Runs on", if (model.fake) "In-memory stand-in" else "Native engine")
-                    if (!version?.capabilities.isNullOrEmpty()) About("Serves", version?.capabilities.orEmpty().joinToString(", "))
+                    About(locale.text("bkcut.mobile.runsOn"), if (model.fake) locale.text("bkcut.mobile.fakeEngine") else locale.text("mobile.nativeEngine"))
+                    if (!version?.capabilities.isNullOrEmpty()) About(locale.text("bkcut.mobile.capabilities"), version?.capabilities.orEmpty().joinToString(", "))
                 }
             }
             item {
                 val context = LocalContext.current
                 var noLog by remember { mutableStateOf(false) }
                 OutlinedButton(onClick = { noLog = !shareLatestLog(context) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Share the log")
+                    Text(locale.text("mobile.shareLog"))
                 }
-                if (noLog) Text("There is no log yet.", color = Palette.muted, fontSize = 12.sp)
+                if (noLog) Text(locale.text("mobile.noLog"), color = Palette.muted, fontSize = 12.sp)
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -144,16 +182,16 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                 TextButton(onClick = {
                     model.models.delete(info)
                     deleting = null
-                }) { Text("Delete") }
+                }) { Text(locale.text("common.delete")) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
-            text = { Text("Delete ${info.label}? It frees ${sizeLabel(info.sizeBytes)}; it can be downloaded again.") },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(locale.text("common.cancel")) } },
+            text = { Text(locale.text("bkcut.mobile.deleteModelHelp", locale.modelLabelText(info.id, info.label), sizeLabel(info.sizeBytes, locale))) },
         )
     }
     models.error?.let { message ->
         AlertDialog(
             onDismissRequest = model.models::dismissError,
-            confirmButton = { TextButton(onClick = model.models::dismissError) { Text("OK") } },
+            confirmButton = { TextButton(onClick = model.models::dismissError) { Text(locale.text("bkcut.mobile.ok")) } },
             text = { Text(message) },
         )
     }
@@ -173,17 +211,18 @@ private fun About(label: String, value: String) {
 
 @Composable
 private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, onDelete: () -> Unit) {
+    val locale = LocalMobileLocale.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(info.label, color = Palette.text, fontWeight = FontWeight.Medium)
+                Text(locale.modelLabelText(info.id, info.label), color = Palette.text, fontWeight = FontWeight.Medium)
                 ModelFacts(info)
             }
             when {
                 progress != null -> Text("${(progress * 100).toInt()}%", color = Palette.accent, fontSize = 12.sp)
-                info.downloaded && info.sizeBytes > 0 -> OutlinedButton(onClick = onDelete) { Text("Delete") }
-                info.downloaded -> Text("Ready", color = Palette.muted, fontSize = 12.sp)
-                else -> OutlinedButton(onClick = onDownload) { Text("Download") }
+                info.downloaded && info.sizeBytes > 0 -> OutlinedButton(onClick = onDelete) { Text(locale.text("common.delete")) }
+                info.downloaded -> Text(locale.text("settings.modelReady"), color = Palette.muted, fontSize = 12.sp)
+                else -> OutlinedButton(onClick = onDownload) { Text(locale.text("settings.download")) }
             }
         }
         if (progress != null) {
@@ -211,6 +250,27 @@ private fun shareLatestLog(context: Context): Boolean {
     // The chooser reads the file too, for its preview; the grant reaches
     // it through the clip.
     send.clipData = ClipData.newRawUri(newest.name, uri)
-    context.startActivity(Intent.createChooser(send, "Share the log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.startActivity(Intent.createChooser(send, context.concat.mobileLocales.state.value.text("mobile.shareLog")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     return true
+}
+
+@Composable
+private fun MobileLanguageRow() {
+    val locale = LocalMobileLocale.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    ModelSettingsChoice(locale.text("settings.language"), locale.code,
+        locale.languages.entries.map { it.key to it.value }, !working) { code ->
+        working = true
+        error = false
+        scope.launch {
+            try { error = !context.concat.mobileLocales.select(code) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { error = true }
+            finally { working = false }
+        }
+    }
+    if (error) Text(locale.text("mobile.languageFailed"), color = Palette.muted)
 }

@@ -38,28 +38,45 @@ import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 
 /** How a card is named and drawn: the window's Stickers page, line for line (media-pane.slint). */
-private class CardLook(val label: String, val path: String)
+private class CardLook(val path: String)
 
 private val LOOKS = mapOf(
-    "square" to CardLook("Square", "M4 4h16v16H4z"),
-    "rounded" to CardLook("Rounded square", "M4 9a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"),
-    "circle" to CardLook("Circle", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0"),
-    "ring" to CardLook("Ring", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"),
-    "triangle" to CardLook("Triangle", "M12 4l9 16H3z"),
-    "pentagon" to CardLook("Pentagon", "M12 2.5l9.5 6.9-3.6 11.1H6.1L2.5 9.4z"),
-    "polygon" to CardLook("Hexagon", "M12 2l8.66 5v10L12 22l-8.66-5V7z"),
-    "star" to CardLook("Star", "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"),
-    "heart" to CardLook("Heart", "M12 20s-8-4.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6.5-8 11-8 11z"),
-    "pill" to CardLook("Pill", "M8 8h8a4 4 0 0 1 0 8H8a4 4 0 0 1 0-8z"),
-    "parallelogram" to CardLook("Parallelogram", "M8 5h13l-5 14H3z"),
-    "trapezoid" to CardLook("Trapezoid", "M8 5h8l5 14H3z"),
-    "line" to CardLook("Line", "M3 12h18"),
-    "arrow" to CardLook("Arrow", "M3 12h18 M15 6l6 6-6 6"),
-    "double-arrow" to CardLook("Double arrow", "M3 12h18 M9 6l-6 6 6 6 M15 6l6 6-6 6"),
+    "square" to CardLook("M4 4h16v16H4z"),
+    "rounded" to CardLook("M4 9a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"),
+    "circle" to CardLook("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0"),
+    "ring" to CardLook("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"),
+    "triangle" to CardLook("M12 4l9 16H3z"),
+    "pentagon" to CardLook("M12 2.5l9.5 6.9-3.6 11.1H6.1L2.5 9.4z"),
+    "polygon" to CardLook("M12 2l8.66 5v10L12 22l-8.66-5V7z"),
+    "star" to CardLook("M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"),
+    "heart" to CardLook("M12 20s-8-4.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6.5-8 11-8 11z"),
+    "pill" to CardLook("M8 8h8a4 4 0 0 1 0 8H8a4 4 0 0 1 0-8z"),
+    "parallelogram" to CardLook("M8 5h13l-5 14H3z"),
+    "trapezoid" to CardLook("M8 5h8l5 14H3z"),
+    "line" to CardLook("M3 12h18"),
+    "arrow" to CardLook("M3 12h18 M15 6l6 6-6 6"),
+    "double-arrow" to CardLook("M3 12h18 M9 6l-6 6 6 6 M15 6l6 6-6 6"),
 )
 
 /** What the lane calls a card: its name here, or its id for one this build has no name for. */
-fun stickerName(card: ShapeCard): String = LOOKS[card.id]?.label ?: card.id
+fun stickerName(card: ShapeCard, locale: app.concat.editor.settings.MobileLocale): String = when (card.id) {
+    "square" -> locale.text("mediaPane.shapeSquare")
+    "rounded" -> locale.text("mediaPane.shapeRounded")
+    "circle" -> locale.text("mediaPane.shapeCircle")
+    "ring" -> locale.text("mediaPane.shapeRing")
+    "triangle" -> locale.text("mediaPane.shapeTriangle")
+    "pentagon" -> locale.text("mediaPane.shapePentagon")
+    "polygon" -> locale.text("mediaPane.shapeHexagon")
+    "star" -> locale.text("mediaPane.shapeStar")
+    "heart" -> locale.text("mediaPane.shapeHeart")
+    "pill" -> locale.text("mediaPane.shapePill")
+    "parallelogram" -> locale.text("mediaPane.shapeParallelogram")
+    "trapezoid" -> locale.text("mediaPane.shapeTrapezoid")
+    "line" -> locale.text("mediaPane.shapeLine")
+    "arrow" -> locale.text("mediaPane.shapeArrow")
+    "double-arrow" -> locale.text("mediaPane.shapeDoubleArrow")
+    else -> card.id
+}
 
 /**
  * The Stickers page: every card the engine offers (`shapes.list`), in its
@@ -68,9 +85,9 @@ fun stickerName(card: ShapeCard): String = LOOKS[card.id]?.label ?: card.id
  */
 @Composable
 fun StickersPanel(cards: List<ShapeCard>, onPick: (ShapeCard) -> Unit, onClose: () -> Unit) {
-    ToolPanel("Stickers", onClose = onClose, onConfirm = onClose) {
+    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.stickers"), onClose = onClose, onConfirm = onClose) {
         if (cards.isEmpty()) {
-            PanelLabel("The stickers are on their way.")
+            PanelLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.stickersComing"))
             return@ToolPanel
         }
         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -81,11 +98,13 @@ fun StickersPanel(cards: List<ShapeCard>, onPick: (ShapeCard) -> Unit, onClose: 
 
 @Composable
 private fun StickerCard(card: ShapeCard, onClick: () -> Unit) {
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
+    val displayName = stickerName(card, locale)
     val look = LOOKS[card.id]
     val path = remember(card.id) { look?.let { PathParser().parsePathString(it.path).toPath() } }
     val tint = ConcatColors.fg
     Column(
-        Modifier.width(64.dp).clip(RoundedCornerShape(Radii.md)).clickable(onClickLabel = "Add ${stickerName(card)}", onClick = onClick)
+        Modifier.width(64.dp).clip(RoundedCornerShape(Radii.md)).clickable(onClickLabel = locale.text("mask.addShape", displayName), onClick = onClick)
             .padding(Spacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -103,7 +122,7 @@ private fun StickerCard(card: ShapeCard, onClick: () -> Unit) {
             }
         }
         Text(
-            stickerName(card),
+            displayName,
             style = ConcatType.caption,
             color = ConcatColors.fg,
             maxLines = 1,

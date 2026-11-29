@@ -18,6 +18,13 @@ use crate::{OperationPermit, OwnerToken, SessionOwner};
 
 /// Fixed file within the application's exclusively owned session directory.
 pub const CONVERSATIONS_FILE_NAME: &str = "native-conversations.sqlite3";
+
+/// Reuse exact binding schema checks without admitting a recovered session.
+#[cfg(any(windows, feature = "profile-transfer"))]
+pub(crate) fn inspect_migration_snapshot(root: &Path) -> Result<(), BindingError> {
+    open_existing(&binding_path(root)?, true)?;
+    Ok(())
+}
 const APPLICATION_ID: i32 = 0x424b4342;
 const SCHEMA_VERSION: i32 = 1;
 const MAX_CONVERSATION_ID: u64 = 9_007_199_254_740_991;
@@ -351,7 +358,7 @@ fn open_existing(path: &Path, read_only: bool) -> Result<Connection, BindingErro
     } else {
         OpenFlags::SQLITE_OPEN_READ_WRITE
     };
-    let connection = Connection::open_with_flags(
+    let connection = crate::sqlite_path::open(
         path,
         mode | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
@@ -372,7 +379,7 @@ fn initialize(path: &Path) -> Result<(), BindingError> {
     let root = path.parent().ok_or(BindingError::InvalidStorage)?;
     let prepared = tempfile::NamedTempFile::new_in(root)?;
     {
-        let mut connection = Connection::open_with_flags(
+        let mut connection = crate::sqlite_path::open(
             prepared.path(),
             OpenFlags::SQLITE_OPEN_READ_WRITE
                 | OpenFlags::SQLITE_OPEN_NOFOLLOW

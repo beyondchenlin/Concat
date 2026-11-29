@@ -41,6 +41,9 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".profile.ProfileTransferActivity"
+            android:exported="false" />
         <service
             android:name=".export.ExportService"
             android:exported="false"

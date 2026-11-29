@@ -70,6 +70,8 @@ mod close_gate_tests;
 mod panes;
 mod prefs;
 mod presets;
+#[cfg(windows)]
+mod profile_migration_ui;
 mod smoke_export;
 mod source;
 mod speed_ramp;
@@ -596,6 +598,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     Shell::install(shell.clone());
     let agent_status_timer = agent::window::install(&app);
     panes::import_progress::install(&app);
+    #[cfg(windows)]
+    profile_migration_ui::install(&app);
 
     // The machine's fonts, for the Text inspector's picker. Read on a
     // worker: on a machine with a few thousand faces it is a moment, and

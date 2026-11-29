@@ -29,9 +29,51 @@ use crate::export::{ColorRange, ExportSpec, Progress, RateMode, VideoCodec};
 /// The export job, as the worker table names it.
 pub struct Export;
 
+/// The parent's active profile, captured with its edit. A scheduled profile
+/// switch must not make a later worker use another profile's effects or cache.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceDirs {
+    config: PathBuf,
+    data: PathBuf,
+}
+
+impl SourceDirs {
+    fn checked(&self, base: &crate::dirs::AppDirs) -> Result<crate::dirs::AppDirs, String> {
+        if !self.config.is_absolute() || !self.data.is_absolute() {
+            return Err("export profile paths must be absolute".into());
+        }
+        if self.config == base.config && self.data == base.data {
+            return Ok(base.clone());
+        }
+        // Only the installation's original profile or one complete imported
+        // profile is allowed. Never accept arbitrary paths from a job payload,
+        // mixed config/data profiles, or traversal beneath the dedicated root.
+        let root = self.config.parent().ok_or("missing export profile root")?;
+        let name = root
+            .file_name()
+            .and_then(|part| part.to_str())
+            .ok_or("invalid export profile identity")?;
+        let expected = base
+            .config
+            .join(crate::profile_activation::PROFILES)
+            .join(name);
+        if self.config != expected.join("config") || self.data != expected.join("data") {
+            return Err("export profile does not match an installation-owned profile".into());
+        }
+        // This also validates the receipt and refuses symlinks/reparse points.
+        // It deliberately does not resolve the latest scheduled selection.
+        crate::profile_activation::profile_dirs(base, name)
+    }
+}
+
 /// Everything an export needs from the window.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Order {
+    /// Directories actually used by the parent when it captured the edit.
+    /// Missing fields in an older job are rejected before rendering.
+    #[serde(default)]
+    source_dirs: Option<SourceDirs>,
     /// A copy of the edit as it is now, saved or not.
     pub project: concat_project::model::Project,
     /// The project's folder, which its media's paths are relative to.
@@ -127,6 +169,7 @@ impl Order {
         rate_den: i64,
     ) -> Order {
         Order {
+            source_dirs: None,
             project,
             project_dir,
             output: spec.output.clone(),
@@ -151,6 +194,32 @@ impl Order {
                 .map(|package| package.id().to_owned())
                 .collect(),
         }
+    }
+
+    /// Bind the parent's actual directories, including any imported profile.
+    /// The worker checks their installation-owned structure before using them.
+    pub fn with_dirs(mut self, dirs: &crate::dirs::AppDirs) -> Self {
+        self.source_dirs = Some(SourceDirs {
+            config: dirs.config.clone(),
+            data: dirs.data.clone(),
+        });
+        self
+    }
+
+    fn requested_dirs_at(
+        &self,
+        base: &crate::dirs::AppDirs,
+    ) -> Result<crate::dirs::AppDirs, String> {
+        self.source_dirs
+            .as_ref()
+            .ok_or_else(|| "export job is missing its source profile".to_owned())?
+            .checked(base)
+    }
+
+    fn requested_dirs(&self) -> Result<crate::dirs::AppDirs, String> {
+        // locate_base keeps the isolated-build marker/root checks. Reading the
+        // current selection here would defeat the captured parent directories.
+        self.requested_dirs_at(&crate::dirs::AppDirs::locate_base()?)
     }
 
     /// Read the captured device name; reject an invalid job value.
@@ -196,6 +265,7 @@ impl concat_worker::Job for Export {
     /// titles painted at the export's frame, the edit flattened, and the
     /// render on a device this process opens.
     fn run(order: Order, context: &Context<Step>) -> Result<String, Halt> {
+        let dirs = order.requested_dirs().map_err(Halt::Failed)?;
         // For the runs that prove how a worker's death is taken. Set to
         // `elsewhere`, every worker dies as a crash outside the driver
         // does - the heap's own check, an abort - with no crash line, and
@@ -230,7 +300,6 @@ impl concat_worker::Job for Export {
         for (encoder, opened) in &order.encoders {
             concat_media::encode::assume_encoder(encoder, *opened);
         }
-        let dirs = crate::dirs::AppDirs::locate().map_err(Halt::Failed)?;
         install_packages(&dirs.effects(), &order.packages);
         render(
             &order,
@@ -339,7 +408,7 @@ pub fn run_here(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<String, Halt> {
-    let dirs = crate::dirs::AppDirs::locate().map_err(Halt::Failed)?;
+    let dirs = order.requested_dirs().map_err(Halt::Failed)?;
     render(order, &dirs, cancel, progress)
 }
 
@@ -379,6 +448,151 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn profile_order(dirs: &crate::dirs::AppDirs) -> Order {
+        let spec = ExportSpec {
+            output: "out.mp4".into(),
+            crf: 18,
+            preset: "veryfast".into(),
+            codec: VideoCodec::H264,
+            ten_bit: false,
+            rate_mode: RateMode::Vbr,
+            bitrate_kbps: 0,
+            color_range: ColorRange::Limited,
+            hdr: false,
+        };
+        Order::new(
+            concat_project::model::Project::default(),
+            PathBuf::from("."),
+            &spec,
+            1280,
+            720,
+            30,
+            1,
+        )
+        .with_dirs(dirs)
+    }
+
+    fn imported_profile(base: &crate::dirs::AppDirs, name: &str) -> crate::dirs::AppDirs {
+        let root = base
+            .config
+            .join(crate::profile_activation::PROFILES)
+            .join(name);
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::fs::write(root.join(".bkcut-profile-v1.json"), br#"{"schema_version":1,"session_recovery_required":true,"automation_reauthorization_required":true,"project_locations_preserved":true}"#).unwrap();
+        crate::profile_activation::profile_dirs(base, name).unwrap()
+    }
+
+    #[test]
+    fn export_keeps_parent_directories_after_scheduling_a_new_profile() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = crate::dirs::AppDirs::under(temp.path());
+        let next = imported_profile(&base, "next");
+        let parent = profile_order(&base);
+        // A newly launched worker now sees a different scheduled profile.
+        crate::profile_activation::activate(&base, "next").unwrap();
+        assert_eq!(
+            crate::profile_activation::locate(base.clone())
+                .unwrap()
+                .config,
+            next.config
+        );
+        let wire = serde_json::to_vec(&parent).unwrap();
+        let worker: Order = serde_json::from_slice(&wire).unwrap();
+        // Worker and in-process fallback both use requested_dirs_at, not locate.
+        for order in [&parent, &worker] {
+            let actual = order.requested_dirs_at(&base).unwrap();
+            assert_eq!(actual.config, base.config);
+            assert_eq!(actual.data, base.data);
+            assert_eq!(actual.effects(), base.effects());
+        }
+    }
+
+    #[test]
+    fn export_keeps_an_imported_profile_after_scheduling_rollback() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = crate::dirs::AppDirs::under(temp.path());
+        let imported = imported_profile(&base, "current");
+        crate::profile_activation::activate(&base, "current").unwrap();
+        let parent = profile_order(&imported);
+        crate::profile_activation::rollback(&base).unwrap();
+        assert_eq!(
+            crate::profile_activation::locate(base.clone())
+                .unwrap()
+                .config,
+            base.config
+        );
+        let worker: Order = serde_json::from_value(serde_json::to_value(&parent).unwrap()).unwrap();
+        let actual = worker.requested_dirs_at(&base).unwrap();
+        assert_eq!(actual.config, imported.config);
+        assert_eq!(actual.data, imported.data);
+    }
+
+    #[test]
+    fn an_order_without_captured_directories_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = crate::dirs::AppDirs::under(temp.path());
+        let mut wire = serde_json::to_value(profile_order(&base)).unwrap();
+        wire.as_object_mut().unwrap().remove("source_dirs");
+        let older: Order = serde_json::from_value(wire).unwrap();
+        assert!(older.requested_dirs_at(&base).is_err());
+    }
+
+    #[test]
+    fn export_refuses_mixed_arbitrary_relative_and_traversing_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = crate::dirs::AppDirs::under(temp.path());
+        let first = imported_profile(&base, "first");
+        let second = imported_profile(&base, "second");
+        let other = tempfile::tempdir().unwrap();
+        let invalid = [
+            SourceDirs {
+                config: first.config.clone(),
+                data: second.data.clone(),
+            },
+            SourceDirs {
+                config: base.config.clone(),
+                data: first.data.clone(),
+            },
+            SourceDirs {
+                config: other.path().to_owned(),
+                data: other.path().to_owned(),
+            },
+            SourceDirs {
+                config: PathBuf::from("config"),
+                data: PathBuf::from("data"),
+            },
+            SourceDirs {
+                config: base
+                    .config
+                    .join(crate::profile_activation::PROFILES)
+                    .join("first/../second/config"),
+                data: second.data,
+            },
+        ];
+        for dirs in invalid {
+            assert!(dirs.checked(&base).is_err(), "refuse {dirs:?}");
+        }
+    }
+
+    #[test]
+    fn export_revalidates_the_captured_imported_profile_receipt() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = crate::dirs::AppDirs::under(temp.path());
+        let imported = imported_profile(&base, "current");
+        let order = profile_order(&imported);
+        std::fs::write(
+            imported
+                .config
+                .parent()
+                .unwrap()
+                .join(".bkcut-profile-v1.json"),
+            b"{}",
+        )
+        .unwrap();
+        assert!(order.requested_dirs_at(&base).is_err());
+    }
 
     /// A package folder in `dir` named `id`: the built-in Mono, renamed.
     fn imported(dir: &Path, id: &str) {

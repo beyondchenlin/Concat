@@ -5,6 +5,7 @@ package app.concat.editor.api
 
 import android.util.Log
 import app.concat.editor.engine.EngineBridge
+import app.concat.editor.settings.MobileLocaleStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapNotNull
@@ -25,7 +26,9 @@ class ApiException(val code: String, override val message: String) : Exception(m
  * edit is concat-project's `Command` (tagged by `op`), as [Commands]
  * builds them.
  */
-class ConcatApi(val engine: EngineBridge) {
+class ConcatApi(val engine: EngineBridge, private val locales: MobileLocaleStore) {
+    /** The app-selected language, including in background callbacks. */
+    val locale get() = locales.state.value
     val events: Flow<ApiEvent> = engine.events.mapNotNull { ApiEvent.parse(it) }
 
     /** Every event as its JSON object: captions, models and speech read these. */
@@ -43,7 +46,7 @@ class ConcatApi(val engine: EngineBridge) {
         val reply = JSONObject(engine.call(text))
         reply.optJSONObject("error")?.let { error ->
             Log.w(TAG, "${request.optString("method")} refused: $error")
-            throw ApiException(error.optString("code", "failed"), error.optString("message", "the editor said no"))
+            throw ApiException(error.optString("code", "failed"), error.optString("message", locale.text("bkcut.mobile.editorRejected")))
         }
         reply.opt("result") ?: JSONObject()
     }
@@ -63,8 +66,12 @@ class ConcatApi(val engine: EngineBridge) {
         )
         // The reply is the editor view, which names no folder; recents put
         // the new project first.
-        return listProjects().firstOrNull()?.path ?: throw ApiException("failed", "the new project is not in recents")
+        return listProjects().firstOrNull()?.path ?: throw ApiException("failed", locale.text("bkcut.mobile.newProjectMissing"))
     }
+
+    /** Publishes a complete native copy with a fresh identity, without opening either project. */
+    suspend fun duplicateProject(path: String, name: String): ProjectInfo =
+        ProjectInfo.from(request(method("project.duplicate").put("path", path).put("name", name)) as JSONObject)
 
     suspend fun open(path: String) = view(method("project.open").put("path", path))
     suspend fun get(path: String) = view(method("project.get").put("path", path))
@@ -118,7 +125,7 @@ class ConcatApi(val engine: EngineBridge) {
 
     private fun decodePicture(reply: JSONObject): ByteArray {
         val text = reply.optString("png").ifEmpty { reply.optString("pngBase64") }
-        if (text.isEmpty()) throw ApiException("failed", "no picture in the reply")
+        if (text.isEmpty()) throw ApiException("failed", locale.text("bkcut.mobile.previewImageMissing"))
         return android.util.Base64.decode(text, android.util.Base64.DEFAULT)
     }
     suspend fun close(path: String, save: Boolean) = request(method("project.close").put("path", path).put("save", save))
