@@ -227,14 +227,17 @@ internal class AssistantPanelModel(
 
     /** Stop may interrupt a native request even while a different UI action
      * is blocked. Do not wait on the user-action mutex before revoking. */
-    fun stop(after: (() -> Unit)? = null) {
+    fun stop(after: (() -> Unit)? = null, failed: (() -> Unit)? = null) {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { bridge.stop() }
                 refresh()
                 after?.invoke()
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = assistantError(e.message.orEmpty()) }
+            catch (e: Exception) {
+                error = assistantError(e.message.orEmpty())
+                failed?.invoke()
+            }
         }
     }
 

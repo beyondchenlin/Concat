@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +82,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -174,7 +176,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var renaming by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }
-    var assistantOpen by remember { mutableStateOf(false) }
+    var assistantOpen by rememberSaveable(path, session) { mutableStateOf(false) }
+    var assistantX by rememberSaveable(path, session) { mutableStateOf(-1f) }
+    var assistantY by rememberSaveable(path, session) { mutableStateOf(-1f) }
     val locale = LocalMobileLocale.current
     val assistant = (application.concat.api.engine as? AssistantAccess)?.assistant
 
@@ -226,11 +230,6 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val view = ui.view
     val coverImage = remember(ui.cover) { ui.cover?.asImageBitmap() }
     val selected = view?.clip(ui.selected)
-    if (assistantOpen && assistant != null && view != null) {
-        AssistantPanel(assistant, path, view.media, locale, onNativeEdit = model::refreshFromAssistant,
-            onClosed = { assistantOpen = false })
-        return
-    }
     val mainTrackId = view?.let { v -> v.tracks.getOrNull(mainTrackIndex(v))?.id }
 
     // A clip's panels go when the clip does.
@@ -243,7 +242,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         val total = maxHeight
         val imeVisible = WindowInsets.isImeVisible
         val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport else total * Dimens.PREVIEW_SHARE
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().then(
+            if (assistantOpen) Modifier.clearAndSetSemantics {} else Modifier
+        )) {
             TopBar(
                 name = view?.name ?: "",
                 resolution = view?.let { resolutionLabel(it) } ?: "",
@@ -251,16 +252,6 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 onClose = { model.close(onClosed) },
                 onRename = { renaming = true },
                 onExport = { exporting = true },
-                assistantLabel = locale.text("agent.assistant"),
-                canAssist = view != null && assistant != null,
-                onAssistant = {
-                    model.pause()
-                    exporting = false
-                    renaming = false
-                    catalogueShelf = null
-                    inlineEdit = null
-                    assistantOpen = true
-                },
             )
 
             // The preview, letterboxed on the page.
@@ -459,7 +450,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         }
 
         // What the editor has to say, for a moment, over the bottom of the preview.
-        ui.message?.let { message ->
+        ui.message?.takeUnless { assistantOpen }?.let { message ->
             LaunchedEffect(message) {
                 delay(3500)
                 model.dismissMessage()
@@ -469,6 +460,31 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     .clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.raised).clickable { model.dismissMessage() }
                     .padding(horizontal = Spacing.lg, vertical = 10.dp),
             ) { Text(message, style = ConcatType.label, color = ConcatColors.fg, textAlign = TextAlign.Center) }
+        }
+
+        // The original editor remains mounted: no replacement page, no preview
+        // surface teardown, and no loss of timeline selection when changing size.
+        if (!assistantOpen && assistant != null && view != null && !imeVisible &&
+            !exporting && !renaming && catalogueShelf == null && inlineEdit == null) {
+            AssistantLauncher(
+                viewportWidth = maxWidth,
+                viewportHeight = maxHeight,
+                defaultY = Dimens.topBar + previewHeight * 0.45f,
+                xFraction = assistantX,
+                yFraction = assistantY,
+                label = locale.text("agent.phoneOpen"),
+                enabled = !ui.busy,
+                onPosition = { x, y -> assistantX = x; assistantY = y },
+                onOpen = {
+                    model.pause()
+                    assistantOpen = true
+                },
+            )
+        }
+        if (assistant != null && view != null) {
+            AssistantPanel(assistant, path, view.media, locale, visible = assistantOpen,
+                onNativeEdit = model::refreshFromAssistant,
+                onClosed = { assistantOpen = false })
         }
     }
 
@@ -511,9 +527,6 @@ private fun TopBar(
     onClose: () -> Unit,
     onRename: () -> Unit,
     onExport: () -> Unit,
-    assistantLabel: String,
-    canAssist: Boolean,
-    onAssistant: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().height(Dimens.topBar).padding(horizontal = Spacing.xs),
@@ -533,13 +546,6 @@ private fun TopBar(
                     Text(resolution, style = ConcatType.badge.copy(fontSize = 11.sp), color = ConcatColors.fg)
                     ConcatIcon(ConcatIcons.ChevronDown, tint = ConcatColors.fgMuted, size = 14.dp)
                 }
-            }
-        }
-        if (canAssist) {
-            Box(Modifier.height(32.dp).clickable(onClickLabel = assistantLabel, onClick = onAssistant)
-                .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-                Text(assistantLabel, color = ConcatColors.accent, fontSize = 12.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 76.dp))
             }
         }
         Spacer(Modifier.width(Spacing.sm))
