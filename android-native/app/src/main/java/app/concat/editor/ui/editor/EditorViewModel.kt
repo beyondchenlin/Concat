@@ -16,6 +16,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.api.AppliedEffect
 import app.concat.editor.api.ClipBounds
+import app.concat.editor.api.CaptionSegment
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.Commands
 import app.concat.editor.api.JobTracker
@@ -280,6 +281,55 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * preview refreshed, as [change] does.
      */
     fun edit(label: String, body: suspend () -> ProjectView?) = change(label, body)
+
+    /** Native caption placement is a single undoable operation. Publish the
+     * committed document first; a preview refresh failure cannot turn it into
+     * a false failure and tempt the user to place the same subtitles twice. */
+    internal fun placeCaptionTrack(
+        source: CaptionSource, segments: List<CaptionSegment>, placement: String, size: String,
+        onSuccess: () -> Unit, onFailure: (String) -> Unit,
+    ) {
+        val failed = { api.locale.text("bkcut.mobile.namedActionFailed", api.locale.text("captions.addCaptions")) }
+        if (closed || closing) { onFailure(failed()); return }
+        viewModelScope.launch {
+            edits.withLock {
+                _ui.update { it.copy(busy = true) }
+                try {
+                    val before = api.get(path)
+                    if (!source.matches(before)) {
+                        onFailure(api.locale.text("captions.clipNoLongerTimeline"))
+                        return@withLock
+                    }
+                    val committed = api.captionsPlace(path, source.clipId, segments, placement, size)
+                    val newIds = committed.tracks.filter { lane ->
+                        lane.captions != null && before.tracks.none { it.id == lane.id }
+                    }.map { it.id }
+                    val lane = committed.createdId?.takeIf { it in newIds } ?: newIds.singleOrNull()
+                    val titles = committed.clips.filter { it.trackId == lane && it.kind == ClipKind.Text }
+                    if (titles.isEmpty()) {
+                        _ui.update { it.copy(view = committed) }
+                        onFailure(failed())
+                        return@withLock
+                    }
+                    val first = titles.minBy { it.start }
+                    _ui.update { it.copy(view = committed, selected = first.id,
+                        position = first.start.coerceIn(0.0, committed.duration)) }
+                    // A failure to paint is separate from the verified native edit.
+                    try {
+                        withContext(Dispatchers.IO) { preview?.refresh() }
+                        scrubTo(first.start)
+                    } catch (error: CancellationException) { throw error }
+                    catch (error: Exception) { Log.w(TAG, "caption preview refresh failed", error) }
+                    say(api.locale.text("captions.addedCaptions", titles.size.toString()))
+                    onSuccess()
+                } catch (error: CancellationException) { throw error }
+                catch (error: Exception) {
+                    Log.w(TAG, "caption placement failed", error)
+                    onFailure(error.message ?: failed())
+                } finally { _ui.update { it.copy(busy = false) } }
+            }
+        }
+    }
 
     /**
      * A clip dragged to [start] on [target]: `moveClips`, or onto a new lane

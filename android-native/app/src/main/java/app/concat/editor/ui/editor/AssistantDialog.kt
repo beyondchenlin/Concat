@@ -69,10 +69,13 @@ internal fun AssistantPanel(
     val currentClosed by rememberUpdatedState(onClosed)
     LaunchedEffect(model, visible) {
         if (visible) {
-            expanded = false
             closeRequested = false
             closeAcknowledged = false
             model.connect()
+        } else {
+            // Reset only after hiding. Connecting must never reset a user
+            // resize gesture already accepted by the visible sheet.
+            expanded = false
         }
     }
     LaunchedEffect(model, visible, settingsOpen) { if (visible && !settingsOpen) model.observe() }

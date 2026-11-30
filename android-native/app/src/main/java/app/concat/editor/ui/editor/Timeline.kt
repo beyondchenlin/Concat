@@ -104,7 +104,7 @@ private class LaneRow(val trackIndex: Int, val trackId: String, val top: Float, 
  * first when none does): 56dp and filmstripped; the lanes above it are
  * overlays at 32dp; an empty lane is a thin 20dp slot to drop into.
  */
-private class LaneLayout(val rows: List<LaneRow>, val gap: Float) {
+private class LaneLayout(val rows: List<LaneRow>, val gap: Float, val scrollOffset: Float = 0f) {
     val top get() = rows.firstOrNull()?.top ?: 0f
     val bottom get() = rows.lastOrNull()?.bottom ?: 0f
     val main get() = rows.firstOrNull { it.main }
@@ -198,6 +198,8 @@ fun Timeline(
     val selection = remember { Animatable(1f) }
     LaunchedEffect(selected) {
         if (selected != null) {
+            val track = view.clip(selected)?.trackId
+            if (view.tracks.any { it.id == track && it.captions != null }) scrollY = null
             selection.snapTo(0f)
             selection.animateTo(1f, Motion.tweenShort())
         }
@@ -259,7 +261,7 @@ fun Timeline(
                         val view = currentView
                         val scale = scaleNow()
                         val playhead = currentPosition
-                        val layout = layoutLanes(view, size.height.toFloat(), scrollY, this)
+                        val layout = layoutLanes(view, size.height.toFloat(), scrollY, this, currentSelected)
                         val centre = size.width / 2f
                         fun timeAt(x: Float) = playhead + (x - centre) / scale
                         fun xOf(t: Double) = centre + ((t - playhead) * scale).toFloat()
@@ -396,7 +398,7 @@ fun Timeline(
                         if (vertical) {
                             // Lanes taller than the space: scroll them.
                             val overflow = max(0f, layout.bottom - layout.top - (size.height - RULER.toPx() - 16.dp.toPx()))
-                            var offset = scrollY ?: autoScroll(layout, size.height.toFloat(), this)
+                            var offset = layout.scrollOffset
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -448,7 +450,7 @@ fun Timeline(
     ) {
         val scale = if (pxPerSecond <= 0f) 64.dp.toPx() else pxPerSecond
         val centre = size.width / 2f
-        val layout = layoutLanes(view, size.height, scrollY, this)
+        val layout = layoutLanes(view, size.height, scrollY, this, selected)
         fun x(seconds: Double) = centre + ((seconds - position) * scale).toFloat()
         // Read so a strip or an outline landing draws the timeline again.
         media.version
@@ -535,7 +537,8 @@ private val LANE_GAP = 6.dp
 private enum class Outcome { Tap, Pan, LongPress }
 
 /** The lanes laid out in [height], following the main track unless scrolled. */
-private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, density: androidx.compose.ui.unit.Density): LaneLayout =
+private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, density: androidx.compose.ui.unit.Density,
+                        selected: String? = null): LaneLayout =
     with(density) {
         val mainIndex = mainTrackIndex(view)
         val gap = LANE_GAP.toPx()
@@ -553,14 +556,19 @@ private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, densi
         val total = heights.sumOf { it.second.toDouble() }.toFloat() + gap * max(0, heights.size - 1)
         val available = height - RULER.toPx() - 16.dp.toPx()
         var y = RULER.toPx() + 10.dp.toPx()
+        var offset = 0f
         if (total <= available) {
             // Room for all: the block sits a little above the middle, as CapCut's does.
             y += (available - total) * 0.3f
         } else {
             val probe = LaneLayout(rowsFrom(view, heights, y, gap, mainIndex), gap)
-            y -= scrollY ?: autoScroll(probe, height, density)
+            val selectedLane = view.clip(selected)?.trackId?.takeIf { id ->
+                view.tracks.any { it.id == id && it.captions != null }
+            }
+            offset = (scrollY ?: autoScroll(probe, height, density, selectedLane)).coerceIn(0f, max(0f, total - available))
+            y -= offset
         }
-        LaneLayout(rowsFrom(view, heights, y, gap, mainIndex), gap)
+        LaneLayout(rowsFrom(view, heights, y, gap, mainIndex), gap, offset)
     }
 
 private fun rowsFrom(view: ProjectView, heights: List<Pair<Int, Float>>, startY: Float, gap: Float, mainIndex: Int): List<LaneRow> {
@@ -571,8 +579,9 @@ private fun rowsFrom(view: ProjectView, heights: List<Pair<Int, Float>>, startY:
 }
 
 /** How far to scroll overflowing lanes so the main track sits about halfway down. */
-private fun autoScroll(layout: LaneLayout, height: Float, density: androidx.compose.ui.unit.Density): Float = with(density) {
-    val main = layout.main ?: return 0f
+private fun autoScroll(layout: LaneLayout, height: Float, density: androidx.compose.ui.unit.Density,
+                       focusLane: String? = null): Float = with(density) {
+    val main = layout.rows.firstOrNull { it.trackId == focusLane } ?: layout.main ?: return 0f
     val overflow = max(0f, layout.bottom - layout.top - (height - RULER.toPx() - 16.dp.toPx()))
     (main.centre - height * 0.55f).coerceIn(0f, overflow)
 }
