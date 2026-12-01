@@ -45,6 +45,8 @@ pub use project_imports::{
 #[allow(dead_code)] // Native session core is not exported until mailbox/owner integration passes.
 mod agent;
 #[cfg(target_os = "android")]
+mod chinese_captions;
+#[cfg(target_os = "android")]
 mod credentials;
 #[cfg(target_os = "android")]
 #[allow(dead_code)] // Native UI controller is integrated after the real mailbox probe.

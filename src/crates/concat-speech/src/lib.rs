@@ -24,6 +24,10 @@ pub mod beats;
 pub mod chatterbox;
 #[cfg(feature = "isolate")]
 pub mod isolate;
+#[cfg(any(target_os = "android", test))]
+mod caption_segmentation;
+#[cfg(target_os = "android")]
+pub mod chinese_transcribe;
 pub mod transcribe;
 pub mod tts;
 #[cfg(feature = "isolate")]

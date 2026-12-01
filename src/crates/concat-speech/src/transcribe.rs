@@ -473,7 +473,7 @@ const VAD_MODEL: &[u8] = include_bytes!("../assets/ggml-silero-v6.2.0.bin");
 /// contexts are made without a built-in state, which `whisper_vad` writes
 /// through regardless - a null pointer. Cutting the speech out here works
 /// on every path, and keeps the spans for timing the captions as well.
-fn speech_spans(dirs: &AppDirs, samples: &[f32], threads: usize) -> Option<Vec<(f64, f64)>> {
+pub(crate) fn speech_spans(dirs: &AppDirs, samples: &[f32], threads: usize) -> Option<Vec<(f64, f64)>> {
     let spans = vad_model(dirs).and_then(|path| {
         let path = path
             .to_str()
@@ -970,9 +970,8 @@ impl Transcriber {
     /// Per-model state, for the settings panel.
     pub fn status(dirs: &AppDirs) -> Result<TranscriberStatus, String> {
         let dir = models_dir(dirs)?;
-        Ok(TranscriberStatus {
-            models_dir: dir.to_string_lossy().into_owned(),
-            models: KNOWN_MODELS
+        #[allow(unused_mut)]
+        let mut models: Vec<ModelStatus> = KNOWN_MODELS
                 .iter()
                 .map(|model| ModelStatus {
                     id: model.id.to_owned(),
@@ -982,8 +981,12 @@ impl Transcriber {
                     size_bytes: model.approx_bytes,
                     downloaded: dir.join(format!("ggml-{}.bin", model.id)).is_file(),
                 })
-                .collect(),
-        })
+                .collect();
+        #[cfg(target_os = "android")]
+        if crate::chinese_transcribe::available() {
+            models.insert(0, crate::chinese_transcribe::status(&dir));
+        }
+        Ok(TranscriberStatus {models_dir: dir.to_string_lossy().into_owned(),models})
     }
 
     /// Streams one model from Concat's mirror into the models folder. Blocks
@@ -999,6 +1002,11 @@ impl Transcriber {
         mut progress: impl FnMut(DownloadProgress),
     ) -> Result<(), Halt> {
         let job = self.downloads.begin("model download")?;
+        #[cfg(target_os = "android")]
+        if id == crate::chinese_transcribe::ID {
+            let _held = self.model.try_lock().map_err(|_| "a transcription is running".to_owned())?;
+            return crate::chinese_transcribe::download(&models_dir(dirs)?, job.cancel_flag(), &mut progress);
+        }
         let destination = model_file(dirs, id)?;
         if destination.is_file() {
             return Ok(());
@@ -1046,6 +1054,11 @@ impl Transcriber {
 
     /// Removes a downloaded model file, unless a transcription is using it.
     pub fn delete_model(&self, dirs: &AppDirs, id: &str) -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        if id == crate::chinese_transcribe::ID {
+            let _held = self.model.try_lock().map_err(|_| "a transcription or model download is running".to_owned())?;
+            return crate::chinese_transcribe::delete(&models_dir(dirs)?);
+        }
         let file = model_file(dirs, id)?;
         let mut loaded = self.model.try_lock().map_err(|_| {
             "a transcription is running - wait for it or cancel it first".to_owned()
@@ -1090,6 +1103,12 @@ impl Transcriber {
     ) -> Result<Vec<Segment>, Halt> {
         let job = self.gate.begin("transcription")?;
         let cancel = job.cancel_handle();
+        #[cfg(target_os = "android")]
+        if request.model_id == crate::chinese_transcribe::ID {
+            let mut held = self.model.try_lock().map_err(|_| "a model operation is running".to_owned())?;
+            *held = None; // Release any cached Whisper weights before loading Paraformer.
+            return crate::chinese_transcribe::run(dirs, &models_dir(dirs)?, request, &cancel, &mut progress);
+        }
 
         let model_path = model_file(dirs, &request.model_id)?;
         if !model_path.is_file() {

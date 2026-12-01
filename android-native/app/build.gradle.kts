@@ -196,7 +196,7 @@ android {
         // uncompressed for mmap, which is a bigger download.)
         jniLibs.useLegacyPackaging = true
         // Keep exact verified engine/runtime bytes in this isolated test package.
-        jniLibs.keepDebugSymbols += setOf("**/libconcat_mobile.so", "**/libc++_shared.so", "**/libonnxruntime.so")
+        jniLibs.keepDebugSymbols += setOf("**/libconcat_mobile.so", "**/libc++_shared.so", "**/libonnxruntime.so", "**/libsherpa-onnx-jni.so")
     }
 }
 
@@ -227,6 +227,23 @@ tasks.matching { it.name == "preBuild" }.configureEach {
             if (!engine.isFile || engine.length() == 0L) {
                 throw GradleException("Missing real native engine for $abi")
             }
+            val localSpeech = file("src/main/jniLibs/$abi/libsherpa-onnx-jni.so")
+            if (!localSpeech.isFile || localSpeech.length() == 0L) {
+                throw GradleException("Missing verified local speech library for $abi; see sherpa-onnx-v1.12.20.json")
+            }
+            val speechManifest = JsonSlurper().parse(rootProject.file("sherpa-onnx-v1.12.20.json")) as Map<*, *>
+            val speechHashes = speechManifest["jni_sha256"] as Map<*, *>
+            val speechDigest = MessageDigest.getInstance("SHA-256")
+            localSpeech.inputStream().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    speechDigest.update(buffer, 0, read)
+                }
+            }
+            val actualSpeechHash = speechDigest.digest().joinToString("") { "%02x".format(it) }
+            check(actualSpeechHash == speechHashes[abi]) { "Unverified speech runtime for $abi" }
         }
     }
 }
@@ -323,7 +340,7 @@ val verifyUnsignedProductionCandidate by tasks.registering {
         val libraries = abis.flatMap { abi ->
             val directory = file("src/main/jniLibs/$abi")
             val found = directory.listFiles()?.filter { it.isFile && it.extension == "so" }.orEmpty()
-            check(found.map { it.name }.containsAll(listOf("libconcat_mobile.so", "libc++_shared.so", "libonnxruntime.so"))) {
+            check(found.map { it.name }.containsAll(listOf("libconcat_mobile.so", "libc++_shared.so", "libonnxruntime.so", "libsherpa-onnx-jni.so"))) {
                 "Production candidate is missing a required native library for $abi"
             }
             found

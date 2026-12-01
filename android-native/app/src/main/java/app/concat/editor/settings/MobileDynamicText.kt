@@ -30,6 +30,11 @@ fun MobileLocale.exportStageText(stage: String): String = when (stage) {
 }
 
 fun MobileLocale.modelBlurbText(id: String, fallback: String): String = when (id) {
+    "paraformer-zh-timed-int8" -> when (code) {
+        "zh-Hans" -> "本地识别中文和英文，逐字时间定位，自动标点与智能断句。"
+        "zh-Hant" -> "本機辨識中文和英文，逐字時間定位，自動標點與智慧斷句。"
+        else -> fallback
+    }
     "tiny.en" -> this.text("settings.transcriberTinyEnglishHint")
     "tiny" -> this.text("settings.transcriberTinyMultilingualHint")
     "base.en" -> this.text("settings.transcriberBaseEnglishHint")
@@ -42,6 +47,11 @@ fun MobileLocale.modelBlurbText(id: String, fallback: String): String = when (id
 }
 
 fun MobileLocale.modelLabelText(id: String, fallback: String): String = when (id) {
+    "paraformer-zh-timed-int8" -> when (code) {
+        "zh-Hans" -> "国产中文精准字幕"
+        "zh-Hant" -> "國產中文精準字幕"
+        else -> fallback
+    }
     "tiny.en" -> this.text("settings.transcriberEnglishModel", "Tiny")
     "tiny" -> this.text("settings.transcriberMultilingualModel", "Tiny")
     "base.en" -> this.text("settings.transcriberEnglishModel", "Base")

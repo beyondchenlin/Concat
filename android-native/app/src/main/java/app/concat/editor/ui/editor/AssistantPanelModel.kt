@@ -57,6 +57,17 @@ internal class AssistantPanelModel(
         private set
     var models by mutableStateOf(JSONObject())
         private set
+    // An empty placeholder is not a completed read of the model catalogue.
+    var modelCatalogReady by mutableStateOf(false)
+        private set
+    private var connectionRequested by mutableStateOf(false)
+    private var openingConnection by mutableStateOf(false)
+    val startupPending: Boolean get() = AssistantConnectionPresentation.startupPending(connectionRequested, openingConnection)
+    val statusKey: String get() = AssistantConnectionPresentation.statusKey(
+        connectionRequested, openingConnection, phase, running, runtime.assistantString("taskTitle"))
+    val missingModelConfirmed: Boolean get() = AssistantConnectionPresentation.missingModelConfirmed(
+        connectionRequested, openingConnection, modelCatalogReady, selectedModel != null)
+    val showMissingModel: Boolean get() = missingModelConfirmed && phase in listOf("ready", "recovery")
     private var connectionEpoch = 0L
     private var modelGrant by mutableStateOf<AssistantComposerLogic.Grant?>(null)
     var modelId by mutableStateOf("")
@@ -68,7 +79,7 @@ internal class AssistantPanelModel(
     val granted: Boolean get() = ready && modelGrant?.matches(
         runtime.assistantString("sessionId"), modelId, models.assistantString("version"), connectionEpoch) == true
     private fun intentIsCurrent(intent: SendIntent): Boolean =
-        ready && !stopping && !running && pendingInput == null && pendingWrites == 0 && !syncFailed &&
+        ready && modelCatalogReady && !startupPending && !stopping && !running && pendingInput == null && pendingWrites == 0 && !syncFailed &&
             intent.modelId == modelId && intent.version.toString() == models.assistantString("version") &&
             intent.sessionId == runtime.assistantString("sessionId") && intent.connectionEpoch == connectionEpoch &&
             (intent.writing || intent.draftEpoch == inputEpoch)
@@ -115,7 +126,7 @@ internal class AssistantPanelModel(
     val canWrite: Boolean get() = !busy && !running && pendingWrites == 0 && !syncFailed
     val availableModels: List<JSONObject> get() = models.optJSONArray("channels").assistantObjects()
     val selectedModel: JSONObject? get() = availableModels.firstOrNull { it.optString("id") == modelId }
-    val canSend: Boolean get() = ready && !busy && !stopping && !running && pendingInput == null && pendingWrites == 0
+    val canSend: Boolean get() = ready && modelCatalogReady && !startupPending && !busy && !stopping && !running && pendingInput == null && pendingWrites == 0
         && !syncFailed && selectedModel != null
 
     fun typeInput(value: String) {
@@ -125,12 +136,15 @@ internal class AssistantPanelModel(
     fun changeReferences(value: List<String>) { references = value.distinct().take(50); inputEpoch++ }
     private suspend fun nativeModels() {
         val next = withContext(Dispatchers.IO) { JSONObject(bridge.models()) }
+        if (next.optJSONArray("channels") == null || next.assistantString("version").toULongOrNull() == null)
+            throw IllegalStateException("agent.errorUnexpected")
         if (next.assistantString("version") != models.assistantString("version")) revokeGrant()
         models = next
         if (availableModels.none { it.optString("id") == modelId }) {
             chooseModel(next.assistantString("default").takeIf { id -> availableModels.any { it.optString("id") == id } }
                 ?: availableModels.firstOrNull()?.optString("id").orEmpty())
         }
+        modelCatalogReady = true
     }
     private suspend fun readWriting(force: Boolean = false) {
         val next = withContext(Dispatchers.IO) { JSONObject(bridge.manuscript()) }
@@ -186,7 +200,7 @@ internal class AssistantPanelModel(
         }
     }
 
-    private fun perform(action: suspend () -> Unit) {
+    private fun perform(onFinished: () -> Unit = {}, action: suspend () -> Unit) {
         if (busy || pendingWrites != 0) return
         busy = true; error = ""
         scope.launch {
@@ -197,30 +211,44 @@ internal class AssistantPanelModel(
             catch (e: Exception) {
                 error = assistantError(e.message.orEmpty())
                 try { refresh() } catch (_: Exception) { }
-            } finally { busy = false }
+            } finally { busy = false; onFinished() }
         }
     }
 
-    fun connect() = perform {
-        if (stopping) return@perform
-        // A presentation-only reopen reuses the same native owner and its
-        // exact model grant. Starting a new owner always revokes consent.
-        if (phase == "disconnected" || runtime.optBoolean("closed") || runtime.optBoolean("released")) {
-            connectionEpoch++
-            revokeGrant()
+    fun connect() {
+        if (busy || pendingWrites != 0 || stopping) return
+        // Mark the initial attempt synchronously, before the first native
+        // callback. Warm reopens do not replace a verified ready state.
+        openingConnection = !connectionRequested || !ready || !modelCatalogReady
+        connectionRequested = true
+        if (openingConnection) modelCatalogReady = false
+        perform(onFinished = { openingConnection = false }) {
+            try {
+                // A presentation-only reopen reuses the same native owner and its
+                // exact model grant. Starting a new owner always revokes consent.
+                if (phase == "disconnected" || runtime.optBoolean("closed") || runtime.optBoolean("released")) {
+                    connectionEpoch++
+                    revokeGrant()
+                }
+                withContext(Dispatchers.IO) {
+                    // The current upstream phone timeline has no lock toggles.
+                    // Native bind validates the real session even for an empty set.
+                    bridge.connect(path, locale.code, locale.nativeWords(), emptyList())
+                }
+                nativeModels()
+                val draft = withContext(Dispatchers.IO) { JSONObject(bridge.manuscript()) }
+                if (pendingWrites == 0 && !syncFailed) {
+                    manuscript = draft
+                    text = draft.optString("text")
+                }
+                if (writingOpen) readWriting()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                modelCatalogReady = false
+                revokeGrant()
+                throw e
+            }
         }
-        withContext(Dispatchers.IO) {
-            // The current upstream phone timeline has no lock toggles.
-            // Native bind validates the real session even for an empty set.
-            bridge.connect(path, locale.code, locale.nativeWords(), emptyList())
-        }
-        nativeModels()
-        val draft = withContext(Dispatchers.IO) { JSONObject(bridge.manuscript()) }
-        if (pendingWrites == 0 && !syncFailed) {
-            manuscript = draft
-            text = draft.optString("text")
-        }
-        if (writingOpen) readWriting()
     }
 
     fun openWriting() {

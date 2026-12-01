@@ -47,3 +47,11 @@ the lime accent, CapCut's editor layout.
   in-memory engine paints stand-ins for both.
 - The projects screen shows the frame and length the editor leaves in each
   project folder as it closes (`.concat-thumb.png`, `.concat-card.json`).
+
+## Local Chinese captions
+
+Stage the pinned speech runtime before building:
+python android-native/stage-sherpa-runtime.py <verified-archive.tar.bz2>
+The archive URL and hashes are in android-native/sherpa-onnx-v1.12.20.json.
+A missing or modified runtime is a build error. Weights are downloaded on
+demand, and the existing Whisper models remain selectable.

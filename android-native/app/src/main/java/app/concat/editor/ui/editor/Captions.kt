@@ -282,10 +282,13 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
         if (uri != null) captions.importSubtitles(uri, view)
     }
     // English-only weights must never silently become the Chinese/default-auto model.
-    val transcribers = models.info.transcribers.filter { !it.englishOnly || ui.language == "en" }
-        .sortedWith(compareBy({ if (ui.language == "zh") when (it.id) {
-            "base" -> 0; "small" -> 1; "tiny" -> 2; else -> 3
-        } else 0 }, { it.sizeBytes }))
+    val localChinese = "paraformer-zh-timed-int8"
+    val transcribers = models.info.transcribers.filter {
+        (!it.englishOnly || ui.language == "en") &&
+            (it.id != localChinese || ui.language in listOf(null, "auto", "zh", "en"))
+    }.sortedWith(compareBy({ if (ui.language == "zh") when (it.id) {
+        localChinese -> 0; "small" -> 1; "base" -> 2; "tiny" -> 3; else -> 4
+    } else 0 }, { it.sizeBytes }))
 
     LaunchedEffect(Unit) { store.refresh() }
     LaunchedEffect(preferClip, sound.size) {
@@ -295,7 +298,7 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
     LaunchedEffect(transcribers, ui.language, ui.step) {
         if (ui.step == CaptionsStep.Setup && transcribers.none { it.id == ui.model && it.downloaded }) {
             val preferred = if (ui.language == "zh")
-                listOf("small", "base", "tiny").firstNotNullOfOrNull { id ->
+                listOf(localChinese, "small", "base", "tiny").firstNotNullOfOrNull { id ->
                     transcribers.firstOrNull { it.id == id && it.downloaded }
                 } else null
             (preferred ?: transcribers.firstOrNull { it.downloaded })?.let { captions.chooseModel(it.id) }

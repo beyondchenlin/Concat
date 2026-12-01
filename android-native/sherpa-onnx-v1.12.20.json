@@ -1,0 +1,35 @@
+{
+  "version": "1.12.20",
+  "archive_url": "https://huggingface.co/csukuangfj/sherpa-onnx-libs/resolve/06051ea2467c78bc4f93d377cea3b765776b2ab3/1.12.20/sherpa-onnx-v1.12.20-android-static-link-onnxruntime.tar.bz2",
+  "archive_sha256": "59f15fb53e7048d4b7da200ad4900077681430555e3678836fc50a785b658b13",
+  "jni_sha256": {
+    "arm64-v8a": "03584c0a5b153bc9c558d2789c26ab1e826d1e37e8d810b0e6bc53bdf1564a1b",
+    "x86_64": "4a4d70d57d216239e3f7e5afcaf716cf0ececd83063cf99452da2f33815d3ea4"
+  },
+  "kotlin_api": {
+    "FeatureConfig.kt": {
+      "upstream_sha256": "829c7adc4db1324f21b9a9cbf5bf10eacf759714fe50956f48317c1ffef044f6",
+      "vendored_sha256": "84dc5ab31aaa215e4a2a71361bf60aa9f6c0fda1605eda01da54cc2a319e7768"
+    },
+    "HomophoneReplacerConfig.kt": {
+      "upstream_sha256": "fe926b6413f4d87e67c41feb21b8363923a67cbd3a5eb687b76390a5f1f7db60",
+      "vendored_sha256": "5f604b73c232169f3134984400023b2eec616fa2cf98adf29c63e834f71ff7a1"
+    },
+    "OfflinePunctuation.kt": {
+      "upstream_sha256": "407e1978913e9b60f2c1a4e51227d975d1e8e9ebcb45ce4d5372651a79387e05",
+      "vendored_sha256": "63184bfe0ec169a44a97bcecfe51f7e5e8f4014002a9ef9ef9a67123536d0290"
+    },
+    "OfflineRecognizer.kt": {
+      "upstream_sha256": "9146980c17532c78c58c6c42c3ef801bae611e5ee057d5c40f773f67ebf3db20",
+      "vendored_sha256": "f255a01cb593b5c382c5b1c7b7e61e3563624e7d8c4072387b68c164626f126d"
+    },
+    "OfflineStream.kt": {
+      "upstream_sha256": "987ca3fdde5e43d0d42e0bed6660badf5ca45d39b110b754d7cf9871788a8f26",
+      "vendored_sha256": "35c1afcc5bbe731a79009e92a5170440a788ec02bf4cd208e348f19db6074665"
+    },
+    "QnnConfig.kt": {
+      "upstream_sha256": "86c963f27677f690eb0d6639735052eba5e60d9f81ccd4c1df0aa831fd680d6f",
+      "vendored_sha256": "938d8614a4e0bfbd399341c7ca0acdc738f04b0f0f86fa407daa5cc06966f4ff"
+    }
+  }
+}

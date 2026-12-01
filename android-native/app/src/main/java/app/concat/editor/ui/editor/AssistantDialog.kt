@@ -309,14 +309,7 @@ internal fun AssistantPanel(
                 }
                 HorizontalDivider(color = ConcatColors.lineStrong)
             }
-            val phase = when (model.phase) {
-                "ready" -> if (model.running) model.runtime.assistantString("taskTitle").ifBlank { "agent.connecting" } else "agent.idle"
-                "recovery" -> "agent.recoveryWaiting"
-                "stopping" -> "agent.stopping"
-                "closed" -> "agent.closed"
-                "disconnected" -> "agent.disconnected"
-                else -> "agent.connecting"
-            }
+            val phase = model.statusKey
             val statusContent: @Composable ColumnScope.() -> Unit = {
                 Text(locale.text(phase), color = ConcatColors.fgMuted, fontSize = 12.sp)
                 val nativeError = model.runtime.assistantString("error")
@@ -325,13 +318,13 @@ internal fun AssistantPanel(
                 if (model.syncFailed) Text(locale.text("script.errorConnection"), color = MaterialTheme.colorScheme.error)
                 if (importError.isNotBlank()) Text(importError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 if (importing) Text(locale.text("agent.waitMedia"), color = ConcatColors.fgMuted, fontSize = 12.sp)
-                if (sendHelp || model.selectedModel == null) {
-                    Text(locale.text(if (model.selectedModel == null) "agent.configureBeforeSend" else "agent.connectAndReview"),
+                if (model.showMissingModel || (sendHelp && !model.startupPending)) {
+                    Text(locale.text(if (model.missingModelConfirmed) "agent.configureBeforeSend" else "agent.connectAndReview"),
                         color = ConcatColors.fgMuted, fontSize = 12.sp)
                     if (sendHelp) Row {
-                        if (model.selectedModel == null) TextButton(onClick = ::showSettings, enabled = !interactionBlocked) {
+                        if (model.missingModelConfirmed) TextButton(onClick = ::showSettings, enabled = !interactionBlocked) {
                             Text(locale.text("agent.configureModel"))
-                        } else if (model.phase in listOf("closed", "disconnected")) TextButton(onClick = model::connect, enabled = !interactionBlocked) {
+                        } else if (!model.modelCatalogReady || model.phase in listOf("closed", "disconnected")) TextButton(onClick = model::connect, enabled = !interactionBlocked) {
                             Text(locale.text("agent.phoneOpen"))
                         }
                         IconAction(ConcatIcons.Close, locale.text("agent.closeSendHint"), { sendHelp = false }, box = 36.dp)
@@ -509,10 +502,11 @@ internal fun AssistantPanel(
                                 pickFiles.launch(arrayOf("video/*", "audio/*", "image/*"))
                             }, enabled = readyControls && model.references.size < 50, box = 44.dp,
                                 tint = ConcatColors.fgMuted, size = 19.dp)
-                            CompactChoice(model.selectedModel?.optString("label")?.ifBlank { locale.text("agent.model") }
-                                ?: locale.text("agent.model"), Modifier.weight(1f), enabled = readyControls,
-                                arrow = model.availableModels.isNotEmpty()) {
-                                if (model.availableModels.isEmpty()) showSettings()
+                            CompactChoice(model.selectedModel?.takeIf { model.modelCatalogReady }?.optString("label")?.ifBlank { locale.text("agent.model") }
+                                ?: locale.text("agent.model"), Modifier.weight(1f), enabled = readyControls && !model.startupPending,
+                                arrow = model.modelCatalogReady && model.availableModels.isNotEmpty()) {
+                                if (!model.modelCatalogReady) model.connect()
+                                else if (model.availableModels.isEmpty()) showSettings()
                                 else menu = if (menu == AssistantMenu.Model) null else AssistantMenu.Model
                             }
                             CompactChoice(locale.text(if (editMode) "agent.edit" else "agent.chat"),

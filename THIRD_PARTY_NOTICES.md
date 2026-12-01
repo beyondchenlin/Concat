@@ -439,3 +439,17 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## Android local Chinese captions (internal test candidate)
+
+Sherpa-ONNX v1.12.20, Apache License 2.0, upstream:
+https://github.com/k2-fsa/sherpa-onnx/tree/v1.12.20 .
+The adapted Kotlin API retains its upstream namespace and attribution.
+The license is packaged at assets/licenses/sherpa-onnx-Apache-2.0.txt.
+The exact static-ONNX-Runtime Android archive, library hashes and vendored
+declarations are recorded in android-native/sherpa-onnx-v1.12.20.json.
+Models are downloaded separately, not embedded in the APK. The pinned
+timestamped Paraformer 2023-09-14 and CT-Transformer 2024-04-12 conversions
+are recorded in concat-speech/src/chinese_transcribe.rs.
+Review of complete transitive redistribution notices and model-specific
+terms remains required before public distribution.

@@ -22,3 +22,9 @@
 -dontwarn java.awt.GraphicsEnvironment
 -dontwarn java.awt.HeadlessException
 -dontwarn java.awt.Window
+
+# Native speech JNI names and configuration fields are an ABI.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class app.concat.editor.ChineseCaptionRuntime { *; }
+-keep class app.concat.editor.ChineseCaptionRecognizer { *; }
+-keep class app.concat.editor.ChineseCaptionPunctuation { *; }

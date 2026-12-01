@@ -69,6 +69,9 @@ pub unsafe extern "system" fn Java_app_concat_editor_ConcatNative_initForIdentit
             if crate::runtime_host::install(vm.cast(), context.cast()).is_err() {
                 log::warn!("product runtime host unavailable");
             }
+            if crate::chinese_captions::install(vm.cast(), context.cast()).is_err() {
+                log::warn!("local Chinese caption runtime unavailable; Whisper remains available");
+            }
         }
         log::info!("BK CUT {} starting", env!("CARGO_PKG_VERSION"));
     });
