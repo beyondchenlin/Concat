@@ -308,6 +308,9 @@ pub struct CaptionLook {
     /// not used: each caption's words, and any word styled apart, are its
     /// own.
     pub style: TextStyle,
+    /// Lane default horizontal position. Legacy documents omit zero.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset_x: f64,
     /// How far from the frame's centre they sit, a fraction of its height,
     /// positive down.
     pub offset_y: f64,

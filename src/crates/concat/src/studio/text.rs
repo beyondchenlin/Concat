@@ -401,12 +401,14 @@ impl Studio {
                     runs: Vec::new(),
                     ..style.clone()
                 },
+                offset_x: look.offset_x,
                 offset_y: look.offset_y,
             };
             if next.style != look.style {
                 commands.push(Command::SetCaptionLook {
                     track_id: after.track_id.clone(),
                     look: Some(next),
+                    preserve_positions: true,
                 });
             }
         }

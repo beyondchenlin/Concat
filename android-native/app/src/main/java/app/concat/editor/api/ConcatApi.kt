@@ -275,7 +275,21 @@ object Commands {
             .put("style", style).apply { if (duration != null) put("duration", duration) }
 
     /** A caption lane's look ([look] is `{style, offsetY}`), every caption on it restyled to match, words kept. */
-    fun setCaptionLook(trackId: String, look: JSONObject) = op("setCaptionLook").put("trackId", trackId).put("look", look)
+    fun setCaptionLook(trackId: String, look: JSONObject, preservePositions: Boolean = false) =
+        op("setCaptionLook").put("trackId", trackId).put("look", look).put("preservePositions", preservePositions)
+
+    /** Native, atomic position-only edit on the exact caption lane/clip. */
+    fun setCaptionPosition(timelineId: String, trackId: String, clipId: String, all: Boolean,
+                           offsetX: Double, offsetY: Double) =
+        op("setCaptionPosition").put("timelineId", timelineId).put("trackId", trackId)
+            .put("clipId", clipId).put("all", all).put("offsetX", offsetX).put("offsetY", offsetY)
+
+    /** A scale/rotation gesture on a caption must not reset its position. */
+    fun setCaptionSizeRotation(clipId: String, scale: Double?, rotation: Double?) =
+        op("setClipTransform").put("clipId", clipId).apply {
+            scale?.let { put("scale", it) }
+            rotation?.let { put("rotation", it) }
+        }
 
     /** The project's cover: a frame at [time], a picture at [picture], or with neither back to a frame early in. */
     fun setCover(time: Double? = null, picture: String? = null) = op("setCover").put(

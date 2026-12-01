@@ -2042,6 +2042,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::PlaceCaptions { .. } => "Add captions",
         Command::SetCaptionLook { look: Some(_), .. } => "Caption style",
         Command::SetCaptionLook { look: None, .. } => "Captions to titles",
+        Command::SetCaptionPosition { .. } => "Caption position",
         Command::SetCover { cover: Some(_) } => "Set cover",
         Command::SetCover { cover: None } => "Cover from the edit",
         Command::AddTimeline => "New timeline",

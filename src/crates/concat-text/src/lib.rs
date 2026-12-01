@@ -1153,7 +1153,11 @@ impl Setter<'_> {
         if fits(start..end) {
             return Some(vec![self.set(para, start..end, outline)]);
         }
-        let mut best: Option<(f32, Range<usize>, Range<usize>)> = None;
+        // A lower-heavy, centered two-line shape is preferred for speech
+        // subtitles. Do not trade safe width, numeric integrity or a readable
+        // line for that aesthetic; a feasible equal/reversed break is a fallback.
+        type BreakRank = (bool, bool, u8);
+        let mut best: Option<(BreakRank, f32, Range<usize>, Range<usize>)> = None;
         for (at, kind) in unicode_linebreak::linebreaks(text) {
             if at <= start || at >= end || kind == BreakOpportunity::Mandatory {
                 continue;
@@ -1209,7 +1213,7 @@ impl Setter<'_> {
             ) {
                 score += 0.6;
             }
-            if l.is_ascii_digit()
+            let splits_number = l.is_ascii_digit()
                 && (r.is_ascii_digit()
                     || matches!(
                         r,
@@ -1223,15 +1227,23 @@ impl Setter<'_> {
                             | '\u{5206}'
                             | '\u{79d2}'
                             | '%'
-                    ))
-            {
-                score += 4.0;
-            }
-            if best.as_ref().is_none_or(|(held, _, _)| score < *held) {
-                best = Some((score, a, b));
+                    ));
+            let orphan = aw.min(bw) < self.em * 3.0 || aw.min(bw) * 2.0 < aw.max(bw);
+            let direction = if aw + 0.01 < bw {
+                0
+            } else if aw <= bw + 0.01 {
+                1
+            } else {
+                2
+            };
+            let rank = (splits_number, orphan, direction);
+            if best.as_ref().is_none_or(|(held, held_score, _, _)| {
+                rank < *held || (rank == *held && score < *held_score)
+            }) {
+                best = Some((rank, score, a, b));
             }
         }
-        best.map(|(_, a, b)| vec![self.set(para, a, outline), self.set(para, b, outline)])
+        best.map(|(_, _, a, b)| vec![self.set(para, a, outline), self.set(para, b, outline)])
     }
 
     /// How tall a line of `range` stands: the tallest ascent and descent
@@ -2500,6 +2512,25 @@ mod tests {
                     |(i, p)| p[3] == 0 || (i % (w as usize) >= minx && i % (w as usize) < maxx)
                 )
             );
+        }
+    }
+
+    #[test]
+    fn speech_caption_prefers_a_short_upper_line_at_a_legal_break() {
+        let fonts = Fonts::new();
+        let words = "\u{4eca}\u{5929}\u{6211}\u{4eec}\u{4e00}\u{8d77}\u{6765}\u{5b66}\u{4e60}\u{89c6}\u{9891} \u{5982}\u{4f55}\u{5236}\u{4f5c}\u{7cbe}\u{5f69}\u{5b57}\u{5e55}";
+        for (w, h) in [(540, 960), (960, 540), (720, 720)] {
+            let look = speech_style(words);
+            check_caption_layout(&fonts, &look, w, h).unwrap();
+            let preview = render_frame(&fonts, &look, w, h).unwrap();
+            let rows = speech_rows(&preview);
+            assert_eq!(rows.len(), 2, "{w}x{h}: {rows:?}");
+            let widths: Vec<_> = rows.iter().map(|r| r.2 - r.1).collect();
+            assert!(
+                widths[0] < widths[1],
+                "{w}x{h}: upper should be shorter: {rows:?}"
+            );
+            assert!(widths[0] * 2 >= widths[1], "tiny orphan: {rows:?}");
         }
     }
 

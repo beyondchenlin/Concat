@@ -495,6 +495,21 @@ pub enum Command {
         track_id: String,
         /// The look, or None.
         look: Option<CaptionLook>,
+        /// Style-only edit: never reset individually positioned captions.
+        #[serde(default)]
+        preserve_positions: bool,
+    },
+    /// Position a subtitle, or all subtitle text clips on its own lane, in one
+    /// undoable edit. Only the position changes. Shift position keys by the
+    /// same delta so an existing animated path keeps its timing and shape.
+    /// The captured timeline/track/clip identity must still match.
+    SetCaptionPosition {
+        timeline_id: String,
+        track_id: String,
+        clip_id: String,
+        all: bool,
+        offset_x: f64,
+        offset_y: f64,
     },
     /// Places a layer: a look or an effect over a span of the timeline that
     /// treats everything beneath it. No media; the chain starts as the one
@@ -1168,6 +1183,12 @@ pub enum CommandError {
     /// A clip-placing command named a track no longer on the timeline.
     #[error("That track no longer exists.")]
     TrackGone,
+    /// Do not retarget a stale caption position edit to another lane.
+    #[error("The selected caption or its track has changed.")]
+    CaptionTargetChanged,
+    /// A translation that cannot preserve the entire animated path is refused.
+    #[error("This position would move a caption keyframe beyond the supported range.")]
+    CaptionPositionRange,
     /// A first-free-track placement found a timeline with no tracks at all.
     #[error("There are no tracks.")]
     NoTracks,
@@ -1313,7 +1334,8 @@ impl Command {
         }
         // A look's numbers are a title's: checked as the title they make.
         fn bad_look(look: &CaptionLook) -> bool {
-            !look.offset_y.is_finite()
+            !look.offset_x.is_finite()
+                || !look.offset_y.is_finite()
                 || Command::AddTextClip {
                     track_id: None,
                     above: true,
@@ -1497,6 +1519,9 @@ impl Command {
             Command::SetCaptionLook {
                 look: Some(look), ..
             } => bad_look(look),
+            Command::SetCaptionPosition {
+                offset_x, offset_y, ..
+            } => bad([*offset_x, *offset_y]),
             _ => false,
         }
     }
@@ -1579,6 +1604,7 @@ fn apply_inner(
         | Command::AddTextClip { .. }
         | Command::PlaceCaptions { .. }
         | Command::SetCaptionLook { .. }
+        | Command::SetCaptionPosition { .. }
         | Command::AddShapeClip { .. }
         | Command::AddLayerClip { .. }
         | Command::AddTransitionClip { .. }

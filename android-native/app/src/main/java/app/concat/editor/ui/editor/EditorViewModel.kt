@@ -51,6 +51,9 @@ import org.json.JSONObject
 data class EditorUi(
     val view: ProjectView? = null,
     val selected: String? = null,
+    /** Per open project, all caption lanes default to linked position edits.
+     * Turning linkage off changes only the scope of the NEXT position edit. */
+    val singleCaptionPosition: Set<Pair<String, String>> = emptySet(),
     val position: Double = 0.0,
     val playing: Boolean = false,
     /** The preview draws the slower way: the phone's graphics failed under it. */
@@ -627,8 +630,45 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * at the end of the gesture. Scale over the fitted size, offsets as
      * fractions of the frame, clockwise degrees.
      */
+    fun setCaptionPositionLinked(trackId: String, linked: Boolean) {
+        _ui.update { state ->
+            val view = state.view ?: return@update state
+            if (view.tracks.none { it.id == trackId && it.captions != null }) return@update state
+            val key = view.timelineId to trackId
+            state.copy(singleCaptionPosition = if (linked) state.singleCaptionPosition - key else state.singleCaptionPosition + key)
+        }
+    }
+
     fun setTransform(clipId: String, scale: Double, offsetX: Double, offsetY: Double, rotation: Double) {
-        change(api.locale.text("clipInspector.transform")) { apply(Commands.setClipTransform(clipId, scale, offsetX, offsetY, rotation)) }
+        val snapshot = _ui.value
+        val view = snapshot.view ?: return
+        val clip = view.clip(clipId) ?: return
+        val caption = clip.kind == ClipKind.Text && view.tracks.any { it.id == clip.trackId && it.captions != null }
+        if (!caption) {
+            change(api.locale.text("clipInspector.transform")) { apply(Commands.setClipTransform(clipId, scale, offsetX, offsetY, rotation)) }
+            return
+        }
+        // Capture the chosen scope with the gesture. Do not synchronize scale,
+        // rotation, text or timing, even when the user pinches and drags.
+        val linked = (view.timelineId to clip.trackId) !in snapshot.singleCaptionPosition
+        val moved = kotlin.math.abs(offsetX - clip.offsetX) > 1e-6 || kotlin.math.abs(offsetY - clip.offsetY) > 1e-6
+        val newScale = scale.takeIf { kotlin.math.abs(it - clip.scale) > 1e-6 }
+        val newRotation = rotation.takeIf { kotlin.math.abs(it - clip.rotation) > 1e-6 }
+        if (!moved && newScale == null && newRotation == null) return
+        change(api.locale.text("clipInspector.transform")) {
+            // Revalidate the actual native lane inside the serialized edit.
+            val current = api.get(path)
+            require(current.timelineId == view.timelineId &&
+                current.clip(clipId)?.let { it.kind == ClipKind.Text && it.trackId == clip.trackId } == true &&
+                current.tracks.any { it.id == clip.trackId && it.captions != null }) {
+                api.locale.text("bkcut.mobile.operationFailed")
+            }
+            val edits = buildList {
+                if (moved) add(Commands.setCaptionPosition(view.timelineId, clip.trackId, clipId, linked, offsetX, offsetY))
+                if (newScale != null || newRotation != null) add(Commands.setCaptionSizeRotation(clipId, newScale, newRotation))
+            }
+            apply(if (edits.size == 1) edits.single() else Commands.batch(edits))
+        }
     }
 
     fun resetTransform() {
@@ -703,7 +743,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 val words = Commands.updateClip(existing.id, JSONObject().put("text", Commands.textStyle(content, fontSize, color, existing.text, fontWeight)))
                 val style = Commands.textStyle("", fontSize, color, captions.optJSONObject("style"), fontWeight)
                 val look = JSONObject(captions.toString()).put("style", style)
-                apply(Commands.batch(listOf(words, Commands.setCaptionLook(lane.id, look))))
+                apply(Commands.batch(listOf(words, Commands.setCaptionLook(lane.id, look, preservePositions = true))))
             } else if (existing != null) {
                 apply(Commands.updateClip(existing.id, JSONObject().put("text", Commands.textStyle(content, fontSize, color, existing.text, fontWeight))))
             } else {

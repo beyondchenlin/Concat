@@ -4922,6 +4922,227 @@ mod tests {
         assert_eq!(loaded, clip);
     }
 
+    fn add_position_test_lane(
+        editor: &mut Editor,
+        start: f64,
+        label: &str,
+    ) -> (String, Vec<String>) {
+        let outcome = editor
+            .apply(Command::PlaceCaptions {
+                track_id: None,
+                look: crate::model::CaptionLook {
+                    offset_y: 0.25,
+                    ..Default::default()
+                },
+                cues: (0..3)
+                    .map(|i| crate::model::CaptionCue {
+                        start: start + i as f64 * 2.0,
+                        duration: 1.0,
+                        text: format!("{label}-{i}"),
+                        original_text: Some(format!("{label}-{i}.")),
+                    })
+                    .collect(),
+            })
+            .unwrap();
+        let lane = outcome.created_id.unwrap();
+        let ids = editor
+            .project()
+            .active()
+            .clips
+            .iter()
+            .filter(|c| c.track_id == lane)
+            .map(|c| c.id.clone())
+            .collect();
+        (lane, ids)
+    }
+
+    #[test]
+    fn caption_position_link_scope_restyling_and_undo() {
+        let (mut editor, _, _) = fixture();
+        let (lane, ids) = add_position_test_lane(&mut editor, 0.0, "first");
+        let (other, other_ids) = add_position_test_lane(&mut editor, 0.0, "other");
+        let tl = editor.project().active().id.clone();
+        let cmd = |all, x, y| Command::SetCaptionPosition {
+            timeline_id: tl.clone(),
+            track_id: lane.clone(),
+            clip_id: ids[0].clone(),
+            all,
+            offset_x: x,
+            offset_y: y,
+        };
+        editor
+            .apply(Command::SetClipTransform {
+                clip_id: ids[1].clone(),
+                scale: Some(1.5),
+                offset_x: None,
+                offset_y: None,
+                rotation: Some(8.0),
+                stretch_x: None,
+                stretch_y: None,
+            })
+            .unwrap();
+        let before = editor.project().clone();
+        editor.apply(cmd(true, 0.1, -0.25)).unwrap();
+        for id in &ids {
+            let old = before.active().clip(id).unwrap();
+            let new = editor.project().active().clip(id).unwrap();
+            let mut expected = old.clone();
+            expected.offset_x = 0.1;
+            expected.offset_y = -0.25;
+            assert_eq!(*new, expected);
+        }
+        assert_eq!(
+            editor
+                .project()
+                .active()
+                .track(&lane)
+                .unwrap()
+                .captions
+                .as_ref()
+                .unwrap()
+                .offset_x,
+            0.1
+        );
+        for id in &other_ids {
+            assert_eq!(editor.project().active().clip(id), before.active().clip(id));
+        }
+        let moved = editor.project().clone();
+        assert!(editor.undo());
+        assert_eq!(editor.project(), &before);
+        assert!(editor.redo());
+        assert_eq!(editor.project(), &moved);
+        editor.apply(cmd(false, -0.2, 0.33)).unwrap();
+        let single = editor.project().clone();
+        assert_eq!(single.active().clip(&ids[0]).unwrap().offset_x, -0.2);
+        assert_eq!(single.active().clip(&ids[1]).unwrap().offset_x, 0.1);
+        assert_eq!(
+            single
+                .active()
+                .track(&lane)
+                .unwrap()
+                .captions
+                .as_ref()
+                .unwrap()
+                .offset_y,
+            -0.25
+        );
+        let mut look = single
+            .active()
+            .track(&lane)
+            .unwrap()
+            .captions
+            .clone()
+            .unwrap();
+        look.style.font_size = 0.06;
+        look.offset_x = 0.0;
+        look.offset_y = 0.0; // stale caller
+        editor
+            .apply(Command::SetCaptionLook {
+                track_id: lane.clone(),
+                look: Some(look),
+                preserve_positions: true,
+            })
+            .unwrap();
+        let current = editor.project().active();
+        for id in &ids {
+            let old = single.active().clip(id).unwrap();
+            let new = current.clip(id).unwrap();
+            assert_eq!((new.offset_x, new.offset_y), (old.offset_x, old.offset_y));
+            assert_eq!(
+                new.text.as_ref().unwrap().content,
+                old.text.as_ref().unwrap().content
+            );
+            assert_eq!(new.text.as_ref().unwrap().font_size, 0.06);
+        }
+        assert_eq!(
+            current
+                .track(&lane)
+                .unwrap()
+                .captions
+                .as_ref()
+                .unwrap()
+                .offset_y,
+            -0.25
+        );
+        let before_bad = editor.project().clone();
+        let bad = Command::SetCaptionPosition {
+            timeline_id: tl.clone(),
+            track_id: other,
+            clip_id: ids[0].clone(),
+            all: true,
+            offset_x: 0.0,
+            offset_y: 0.0,
+        };
+        assert!(editor.apply(bad).is_err());
+        assert_eq!(editor.project(), &before_bad);
+        editor
+            .apply(Command::PlaceCaptions {
+                track_id: Some(lane.clone()),
+                look: Default::default(),
+                cues: vec![crate::model::CaptionCue {
+                    start: 8.0,
+                    duration: 1.0,
+                    text: "new".into(),
+                    original_text: None,
+                }],
+            })
+            .unwrap();
+        let c = editor
+            .project()
+            .active()
+            .clips
+            .iter()
+            .find(|c| c.track_id == lane && c.start == 8.0)
+            .unwrap();
+        assert_eq!((c.offset_x, c.offset_y), (0.1, -0.25));
+        // An old document remains readable; the horizontal default persists.
+        let v = serde_json::to_value(editor.project()).unwrap();
+        let project: crate::model::Project = serde_json::from_value(v).unwrap();
+        assert_eq!(&project, editor.project());
+    }
+
+    #[test]
+    fn caption_position_preserves_animated_paths_and_rejects_atomic_overflow() {
+        let (mut editor, _, _) = fixture();
+        let (lane, ids) = add_position_test_lane(&mut editor, 0.0, "animated");
+        let tl = editor.project().active().id.clone();
+        editor
+            .apply(Command::SetClipKey {
+                clip_id: ids[1].clone(),
+                property: crate::model::KeyProperty::OffsetX,
+                at: 0.0,
+                value: 0.2,
+                ease: Default::default(),
+            })
+            .unwrap();
+        editor
+            .apply(Command::SetClipKey {
+                clip_id: ids[1].clone(),
+                property: crate::model::KeyProperty::OffsetX,
+                at: 1.0,
+                value: 0.5,
+                ease: Default::default(),
+            })
+            .unwrap();
+        let cmd = |x| Command::SetCaptionPosition {
+            timeline_id: tl.clone(),
+            track_id: lane.clone(),
+            clip_id: ids[0].clone(),
+            all: true,
+            offset_x: x,
+            offset_y: 0.25,
+        };
+        editor.apply(cmd(0.1)).unwrap();
+        let c = editor.project().active().clip(&ids[1]).unwrap();
+        let keys: Vec<_> = c.keys.iter().map(|k| (k.at, k.value)).collect();
+        assert_eq!(keys.len(), 2);
+        assert!((keys[0].1 - 0.3).abs() < 1e-9 && (keys[1].1 - 0.6).abs() < 1e-9);
+        let before = editor.project().clone();
+        assert!(editor.apply(cmd(3.0)).is_err());
+        assert_eq!(editor.project(), &before);
+        assert!(!editor.apply(cmd(0.1)).unwrap().applied);
+    }
+
     #[test]
     fn blank_caption_batch_does_not_create_a_track() {
         assert_empty_caption_batch_is_unchanged(

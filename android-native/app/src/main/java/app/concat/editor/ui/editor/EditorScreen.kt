@@ -47,6 +47,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -235,6 +238,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val view = ui.view
     val coverImage = remember(ui.cover) { ui.cover?.asImageBitmap() }
     val selected = view?.clip(ui.selected)
+    val captionLane = selected?.takeIf { it.kind == ClipKind.Text }
+        ?.let { clip -> view?.tracks?.firstOrNull { it.id == clip.trackId && it.captions != null } }
+    val captionLinked = captionLane == null || (view!!.timelineId to captionLane.id) !in ui.singleCaptionPosition
     val mainTrackId = view?.let { v -> v.tracks.getOrNull(mainTrackIndex(v))?.id }
 
     // A clip's panels go when the clip does.
@@ -246,7 +252,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     BoxWithConstraints(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
         val total = maxHeight
         val imeVisible = WindowInsets.isImeVisible
-        val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport else total * Dimens.PREVIEW_SHARE
+        val captionScopeHeight = if (captionLane != null && !imeVisible) 42.dp else 0.dp
+        val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport - captionScopeHeight else total * Dimens.PREVIEW_SHARE
         Column(Modifier.fillMaxSize().then(
             if (assistantOpen) Modifier.clearAndSetSemantics {} else Modifier
         )) {
@@ -327,6 +334,28 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     onKeyframe = model::toggleKeyframe,
                     onFullscreen = { fullscreen = !fullscreen },
                 )
+            }
+
+            if (captionLane != null && !imeVisible) {
+                val lane = captionLane
+                val count = view!!.clips.count { it.trackId == lane.id && it.kind == ClipKind.Text }
+                Row(
+                    Modifier.fillMaxWidth().height(42.dp)
+                        .background(ConcatColors.panel)
+                        .toggleable(value = captionLinked, enabled = !ui.busy && !assistantOpen, role = Role.Switch,
+                            onValueChange = { model.setCaptionPositionLinked(lane.id, it) })
+                        .padding(horizontal = Spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(locale.text("bkcut.mobile.captionPositionLink"), color = ConcatColors.fg, fontSize = 13.sp)
+                        Text(if (captionLinked) locale.text("bkcut.mobile.captionPositionAll", count.toString())
+                            else locale.text("bkcut.mobile.captionPositionSingle"),
+                            color = ConcatColors.fgMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Switch(checked = captionLinked, onCheckedChange = null, enabled = !ui.busy && !assistantOpen)
+                }
             }
 
             if (!fullscreen) {

@@ -80,7 +80,11 @@ pub fn caption_look(look: (f64, f64), base: Option<&TextStyle>) -> CaptionLook {
             ..TextStyle::default()
         },
     };
-    CaptionLook { style, offset_y }
+    CaptionLook {
+        style,
+        offset_x: 0.0,
+        offset_y,
+    }
 }
 
 /// The spoken-caption preset has a short-edge font size, measured safe width,
@@ -210,6 +214,7 @@ mod tests {
             .apply(Command::SetCaptionLook {
                 track_id: lane.clone(),
                 look: Some(look),
+                preserve_positions: false,
             })
             .expect("restyled");
         let timeline = editor.project().active();

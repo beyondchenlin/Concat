@@ -821,7 +821,7 @@ fn key_of(project: &Project, painting: Painting<'_>, width: u32, height: u32) ->
         Painting::Title(style) => {
             bytes.extend_from_slice(serde_json::to_string(style).unwrap_or_default().as_bytes());
             if style.caption_layout.is_some() {
-                bytes.extend_from_slice(b":speech-caption-layout-v1");
+                bytes.extend_from_slice(b":speech-caption-layout-v2");
             }
         }
         Painting::Shape(style) => {

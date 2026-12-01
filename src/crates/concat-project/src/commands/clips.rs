@@ -269,6 +269,7 @@ pub(super) fn apply(
                     start,
                     duration,
                 );
+                clip.offset_x = look.offset_x.clamp(-MAX_OFFSET, MAX_OFFSET);
                 clip.offset_y = look.offset_y.clamp(-MAX_OFFSET, MAX_OFFSET);
                 clip.text = Some(look.style_for(words, Vec::new()));
                 clip.caption_source_text = cue.original_text.clone();
@@ -281,7 +282,11 @@ pub(super) fn apply(
             })
         }
 
-        Command::SetCaptionLook { track_id, look } => {
+        Command::SetCaptionLook {
+            track_id,
+            look,
+            preserve_positions,
+        } => {
             let timeline = project.active_mut();
             let Some(track) = timeline
                 .tracks
@@ -290,6 +295,16 @@ pub(super) fn apply(
             else {
                 return Ok(Outcome::default());
             };
+            let mut look = look;
+            if let (Some(previous), Some(next)) = (track.captions.as_ref(), look.as_mut()) {
+                // The old restyle API was vertical-only. Horizontal defaults
+                // are owned by the new position command. Style-only edits also
+                // keep the latest vertical default, even after queued drags.
+                next.offset_x = previous.offset_x;
+                if preserve_positions {
+                    next.offset_y = previous.offset_y;
+                }
+            }
             let mut applied = track.captions != look;
             track.captions = look.clone();
             if let Some(look) = look {
@@ -304,13 +319,92 @@ pub(super) fn apply(
                         .map(|text| (text.content.clone(), text.runs.clone()))
                         .unwrap_or_default();
                     let style = look.style_for(&words, runs);
-                    if clip.text.as_ref() != Some(&style) || clip.offset_y != offset_y {
+                    if clip.text.as_ref() != Some(&style)
+                        || (!preserve_positions && clip.offset_y != offset_y)
+                    {
                         let clip = Arc::make_mut(clip);
                         clip.text = Some(style);
-                        clip.offset_y = offset_y;
+                        if !preserve_positions {
+                            clip.offset_y = offset_y;
+                        }
                         applied = true;
                     }
                 }
+            }
+            Ok(Outcome {
+                created_id: None,
+                applied,
+            })
+        }
+
+        Command::SetCaptionPosition {
+            timeline_id,
+            track_id,
+            clip_id,
+            all,
+            offset_x,
+            offset_y,
+        } => {
+            let timeline = project.active_mut();
+            if timeline.id != timeline_id
+                || !timeline
+                    .track(&track_id)
+                    .is_some_and(|t| t.captions.is_some())
+                || !timeline
+                    .clip(&clip_id)
+                    .is_some_and(|c| c.track_id == track_id && c.kind == ClipKind::Text)
+            {
+                return Err(CommandError::CaptionTargetChanged);
+            }
+            let x = offset_x.clamp(-MAX_OFFSET, MAX_OFFSET);
+            let y = offset_y.clamp(-MAX_OFFSET, MAX_OFFSET);
+            let target = |c: &Clip| {
+                c.track_id == track_id && c.kind == ClipKind::Text && (all || c.id == clip_id)
+            };
+            // Preflight every target before changing the lane. An overflowing
+            // animated key must not be clipped or leave a partial batch.
+            for clip in timeline.clips.iter().filter(|c| target(c)) {
+                let dx = x - clip.offset_x;
+                let dy = y - clip.offset_y;
+                for key in &clip.keys {
+                    let v = match key.property {
+                        KeyProperty::OffsetX => key.value + dx,
+                        KeyProperty::OffsetY => key.value + dy,
+                        _ => continue,
+                    };
+                    if !v.is_finite() || !(-MAX_OFFSET..=MAX_OFFSET).contains(&v) {
+                        return Err(CommandError::CaptionPositionRange);
+                    }
+                }
+            }
+            let mut applied = false;
+            if all {
+                let look = timeline
+                    .tracks
+                    .iter_mut()
+                    .find(|t| t.id == track_id)
+                    .and_then(|t| t.captions.as_mut())
+                    .ok_or(CommandError::CaptionTargetChanged)?;
+                applied |= assign(&mut look.offset_x, x);
+                applied |= assign(&mut look.offset_y, y);
+            }
+            for clip in timeline.clips.iter_mut().filter(|c| target(c)) {
+                let dx = x - clip.offset_x;
+                let dy = y - clip.offset_y;
+                if dx == 0.0 && dy == 0.0 {
+                    continue;
+                }
+                let clip = Arc::make_mut(clip);
+                clip.offset_x = x;
+                clip.offset_y = y;
+                for key in &mut clip.keys {
+                    match key.property {
+                        KeyProperty::OffsetX => key.value += dx,
+                        KeyProperty::OffsetY => key.value += dy,
+                        _ => (),
+                    }
+                }
+                applied = true;
             }
             Ok(Outcome {
                 created_id: None,
