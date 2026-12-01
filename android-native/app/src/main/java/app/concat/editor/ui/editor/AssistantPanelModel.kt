@@ -67,7 +67,30 @@ internal class AssistantPanelModel(
         connectionRequested, openingConnection, phase, running, runtime.assistantString("taskTitle"))
     val missingModelConfirmed: Boolean get() = AssistantConnectionPresentation.missingModelConfirmed(
         connectionRequested, openingConnection, modelCatalogReady, selectedModel != null)
-    val showMissingModel: Boolean get() = missingModelConfirmed && phase in listOf("ready", "recovery")
+    private val nativeFailed: Boolean get() = error.isNotBlank() || runtime.assistantString("error").isNotBlank()
+    private val approvalPending: Boolean get() = runtime.optJSONObject("permission").assistantString("pendingId").isNotEmpty()
+    val showStartupSpinner: Boolean get() = AssistantConnectionPresentation.showSpinner(
+        connectionRequested, openingConnection, phase, runtime.optBoolean("loaded"),
+        modelCatalogReady, running, approvalPending, nativeFailed)
+    val showEmptyGuide: Boolean get() {
+        val p = runtime.optJSONObject("presentation")
+        return AssistantConnectionPresentation.showEmptyGuide(showStartupSpinner,
+            p?.optJSONArray("messages") != null, ready, running, approvalPending,
+            nativeFailed, p?.optJSONArray("messages")?.length() == 0 &&
+                p.assistantString("partialText").isBlank())
+    }
+    val showMissingModel: Boolean get() = !showStartupSpinner && missingModelConfirmed && !nativeFailed &&
+        phase in listOf("ready", "recovery")
+
+    // Reopening the already verified live session is a presentation action,
+    // not a new connection. Explicit settings/retry actions still refresh.
+    fun openPresentation() {
+        if (AssistantConnectionPresentation.reuseReady(ready, runtime.optBoolean("loaded"),
+                modelCatalogReady, openingConnection, runtime.optBoolean("released"), nativeFailed)) return
+        if (connectionRequested && !nativeFailed &&
+            (running || approvalPending || phase in listOf("loading", "new", "acquiring", "activating", "recovery", "stopping"))) return
+        connect()
+    }
     private var connectionEpoch = 0L
     private var modelGrant by mutableStateOf<AssistantComposerLogic.Grant?>(null)
     var modelId by mutableStateOf("")
@@ -79,7 +102,7 @@ internal class AssistantPanelModel(
     val granted: Boolean get() = ready && modelGrant?.matches(
         runtime.assistantString("sessionId"), modelId, models.assistantString("version"), connectionEpoch) == true
     private fun intentIsCurrent(intent: SendIntent): Boolean =
-        ready && modelCatalogReady && !startupPending && !stopping && !running && pendingInput == null && pendingWrites == 0 && !syncFailed &&
+        ready && modelCatalogReady && !startupPending && !showStartupSpinner && !stopping && !running && pendingInput == null && pendingWrites == 0 && !syncFailed &&
             intent.modelId == modelId && intent.version.toString() == models.assistantString("version") &&
             intent.sessionId == runtime.assistantString("sessionId") && intent.connectionEpoch == connectionEpoch &&
             (intent.writing || intent.draftEpoch == inputEpoch)
@@ -126,7 +149,7 @@ internal class AssistantPanelModel(
     val canWrite: Boolean get() = !busy && !running && pendingWrites == 0 && !syncFailed
     val availableModels: List<JSONObject> get() = models.optJSONArray("channels").assistantObjects()
     val selectedModel: JSONObject? get() = availableModels.firstOrNull { it.optString("id") == modelId }
-    val canSend: Boolean get() = ready && modelCatalogReady && !startupPending && !busy && !stopping && !running && pendingInput == null && pendingWrites == 0
+    val canSend: Boolean get() = ready && modelCatalogReady && !startupPending && !showStartupSpinner && !busy && !stopping && !running && pendingInput == null && pendingWrites == 0
         && !syncFailed && selectedModel != null
 
     fun typeInput(value: String) {

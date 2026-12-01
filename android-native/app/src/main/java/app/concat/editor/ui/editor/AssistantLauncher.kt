@@ -3,8 +3,17 @@ package app.concat.editor.ui.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.size
@@ -63,24 +72,56 @@ internal fun AssistantLauncher(
             .size(size).clip(CircleShape).background(ConcatColors.raised)
             .border(1.dp, ConcatColors.accent, CircleShape)
             .testTag("bkcut.assistant.launcher")
-            .semantics { contentDescription = label }
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+                if (!enabled) disabled()
+                onClick(label = label) { if (enabled) { open(); true } else false }
+            }
             .alpha(if (enabled) 1f else 0.5f)
+            .onKeyEvent { event ->
+                if (enabled && (event.key == Key.Enter || event.key == Key.Spacebar)) {
+                    if (event.type == KeyEventType.KeyUp) open()
+                    true
+                } else false
+            }
+            .focusable(enabled)
             .pointerInput(maxX, maxY, enabled) {
                 if (!enabled) return@pointerInput
-                var dragX = 0f
-                var dragY = 0f
-                detectDragGestures(onDragStart = {
-                    dragX = currentX
-                    dragY = currentY
-                }) { change, amount ->
-                    change.consume()
-                    dragX = AssistantOverlayGeometry.clamp(dragX + amount.x, maxX)
-                    dragY = AssistantOverlayGeometry.clamp(dragY + amount.y, maxY)
-                    move(AssistantOverlayGeometry.fraction(dragX, maxX, currentXF),
-                        AssistantOverlayGeometry.fraction(dragY, maxY, currentYF))
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.isConsumed) return@awaitEachGesture
+                    down.consume()
+                    val gesture = AssistantLauncherGesture(viewConfiguration.touchSlop)
+                    val originX = currentX
+                    val originY = currentY
+                    val oldXF = currentXF
+                    val oldYF = currentYF
+                    // Absolute pointer coordinates are not stable as this
+                    // composable moves. Accumulate each physical delta instead.
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (event.changes.any { it.id != down.id && it.pressed } || change.isConsumed) {
+                            gesture.cancel()
+                            break
+                        }
+                        val delta = change.position - change.previousPosition
+                        val dragging = gesture.move(delta.x, delta.y)
+                        change.consume()
+                        if (dragging) {
+                            move(AssistantOverlayGeometry.fraction(originX + gesture.x(), maxX, oldXF),
+                                AssistantOverlayGeometry.fraction(originY + gesture.y(), maxY, oldYF))
+                        }
+                        if (!change.pressed) {
+                            val inside = change.position.x >= 0f && change.position.y >= 0f &&
+                                change.position.x <= this@pointerInput.size.width && change.position.y <= this@pointerInput.size.height
+                            if (gesture.release(inside)) open()
+                            break
+                        }
+                    }
                 }
-            }
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label) { open() },
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text("AI", color = ConcatColors.accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)

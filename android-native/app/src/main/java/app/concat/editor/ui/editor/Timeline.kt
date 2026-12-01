@@ -102,7 +102,8 @@ private class LaneRow(val trackIndex: Int, val trackId: String, val top: Float, 
  * The lanes, top first, over the document's tracks, which are stored
  * bottom first. The main track is the lowest lane holding pictures (the
  * first when none does): 56dp and filmstripped; the lanes above it are
- * overlays at 32dp; an empty lane is a thin 20dp slot to drop into.
+ * overlays at 32dp. Empty tracks are retained in the document, but are
+ * not visible rows (apart from the main landing lane in an empty project).
  */
 private class LaneLayout(val rows: List<LaneRow>, val gap: Float, val scrollOffset: Float = 0f) {
     val top get() = rows.firstOrNull()?.top ?: 0f
@@ -122,10 +123,11 @@ private class LaneLayout(val rows: List<LaneRow>, val gap: Float, val scrollOffs
 
 private const val MIN_LENGTH = 1.0 / 60
 
-/** The main track: the lowest lane with a picture on it, else the lowest lane. */
+/** Keep the lowest picture lane; audio-only and empty projects also have
+ * exactly one main landing lane when there are tracks. */
 fun mainTrackIndex(view: ProjectView): Int {
     val pictures = view.clips.filter { it.kind == ClipKind.Video || it.kind == ClipKind.Image }.map { it.trackId }.toSet()
-    return view.tracks.indexOfFirst { it.id in pictures }.takeIf { it >= 0 } ?: 0
+    return TimelineTrackVisibility.mainIndex(view.tracks.map { it.id }, pictures, view.clips.map { it.trackId }.toSet())
 }
 
 /** The glyphs the timeline paints, as painters it can draw in a DrawScope. */
@@ -196,6 +198,9 @@ fun Timeline(
 
     // The selection fades in; the playhead's knob springs while a finger is down.
     val selection = remember { Animatable(1f) }
+    val occupiedLaneIds = view.clips.map { it.trackId }.toSet()
+    val laneIdentity = view.tracks.map { it.id }.filter { it in occupiedLaneIds }
+    LaunchedEffect(view.timelineId, laneIdentity) { scrollY = null }
     LaunchedEffect(selected) {
         if (selected != null) {
             val track = view.clip(selected)?.trackId
@@ -542,15 +547,14 @@ private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, densi
     with(density) {
         val mainIndex = mainTrackIndex(view)
         val gap = LANE_GAP.toPx()
-        val heights = view.tracks.indices.reversed().map { index ->
+        val occupied = view.clips.map { it.trackId }.toSet()
+        val audio = view.clips.filter { it.kind == ClipKind.Audio }.map { it.trackId }.toSet()
+        val heights = TimelineTrackVisibility.topFirst(view.tracks.map { it.id }, occupied, mainIndex).map { index ->
             val track = view.tracks[index]
-            val used = view.clips.any { it.trackId == track.id }
-            val sound = view.clips.any { it.trackId == track.id && it.kind == ClipKind.Audio }
             index to when {
                 index == mainIndex -> Dimens.mainTrack.toPx()
-                sound -> SOUND_LANE.toPx()
-                used -> Dimens.overlayLane.toPx()
-                else -> Dimens.emptyLane.toPx()
+                track.id in audio -> SOUND_LANE.toPx()
+                else -> Dimens.overlayLane.toPx()
             }
         }
         val total = heights.sumOf { it.second.toDouble() }.toFloat() + gap * max(0, heights.size - 1)

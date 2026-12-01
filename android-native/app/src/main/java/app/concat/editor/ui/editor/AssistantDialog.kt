@@ -40,6 +40,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -109,7 +111,7 @@ internal fun AssistantPanel(
         }
     }
     LaunchedEffect(model, visible) {
-        if (visible) model.connect()
+        if (visible) model.openPresentation()
         else { expanded = false; dragPixels = 0f; menu = null; sendHelp = false
             dismissedCompletion = field.text to field.selection.end }
     }
@@ -184,7 +186,7 @@ internal fun AssistantPanel(
             }
         }
     }
-    val token = if (!writing && !interactionBlocked && field.composition == null &&
+    val token = if (!writing && !interactionBlocked && !model.showStartupSpinner && field.composition == null &&
         field.selection.collapsed && dismissedCompletion != (field.text to field.selection.end) && menu == null)
         AssistantComposerLogic.find(field.text, field.selection.end) else null
     fun replaceToken(chosen: AssistantComposerLogic.Token, replacement: String): Boolean {
@@ -315,6 +317,12 @@ internal fun AssistantPanel(
                 val nativeError = model.runtime.assistantString("error")
                 if (model.error.isNotBlank() || nativeError.isNotBlank())
                     Text(locale.text(model.error.ifEmpty { assistantError(nativeError) }), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                if (!model.running && !pendingApproval && !model.busy && !model.ready &&
+                    (model.error.isNotBlank() || nativeError.isNotBlank() || model.phase in listOf("closed", "disconnected"))) {
+                    TextButton(onClick = model::connect, enabled = !interactionBlocked) {
+                        Text(locale.text("agent.phoneOpen"))
+                    }
+                }
                 if (model.syncFailed) Text(locale.text("script.errorConnection"), color = MaterialTheme.colorScheme.error)
                 if (importError.isNotBlank()) Text(importError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 if (importing) Text(locale.text("agent.waitMedia"), color = ConcatColors.fgMuted, fontSize = 12.sp)
@@ -340,7 +348,11 @@ internal fun AssistantPanel(
                     Text(model.runtime.optJSONObject("permission").assistantString("summary"), color = ConcatColors.fg)
                 }
             }
-            if (writing && !pendingApproval) {
+            if (writing && !pendingApproval && model.showStartupSpinner) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    AssistantStartupIndicator(locale)
+                }
+            } else if (writing && !pendingApproval) {
                 Column(Modifier.weight(1f).fillMaxWidth().padding(10.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     statusContent()
@@ -495,7 +507,7 @@ internal fun AssistantPanel(
                                     }
                             }
                         }
-                        val readyControls = !interactionBlocked && !editorUi.busy
+                        val readyControls = !interactionBlocked && !editorUi.busy && !model.showStartupSpinner
                         Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconAction(ConcatIcons.Plus, locale.text("agent.importMedia"), {
                                 hideCompletion(); focus.clearFocus()
@@ -521,7 +533,7 @@ internal fun AssistantPanel(
                                 box = 44.dp, tint = ConcatColors.accent, size = 19.dp)
                             else IconAction(ConcatIcons.Send, locale.text("agent.send"), {
                                 requestSend(model.prepareSend(editMode))
-                            }, enabled = !interactionBlocked && model.input.isNotBlank(), box = 44.dp,
+                            }, enabled = readyControls && model.input.isNotBlank(), box = 44.dp,
                                 tint = ConcatColors.accent, size = 19.dp,
                                 modifier = Modifier.testTag("bkcut.assistant.send"))
                         }
@@ -671,18 +683,31 @@ private fun RecoveryFacts(recovery: org.json.JSONObject, locale: MobileLocale, b
 }
 
 @Composable
+private fun AssistantStartupIndicator(locale: MobileLocale) {
+    CircularProgressIndicator(
+        Modifier.size(22.dp).testTag("bkcut.assistant.startup")
+            .semantics { contentDescription = locale.text("agent.connecting") },
+        color = ConcatColors.accent, strokeWidth = 2.dp)
+}
+
+@Composable
 private fun Conversation(model: AssistantPanelModel, locale: MobileLocale, modifier: Modifier,
                          scroll: LazyListState, statusContent: @Composable ColumnScope.() -> Unit) {
     val presentation = model.runtime.optJSONObject("presentation")
     val messages = presentation?.optJSONArray("messages").assistantObjects()
     val partial = presentation.assistantString("partialText")
-    val count = messages.size + (if (partial.isNotBlank()) 1 else 0) + (if (messages.isEmpty()) 1 else 0) + 1
+    if (model.showStartupSpinner) {
+        Box(modifier, contentAlignment = Alignment.Center) { AssistantStartupIndicator(locale) }
+        return
+    }
+    val emptyGuide = model.showEmptyGuide
+    val count = messages.size + (if (partial.isNotBlank()) 1 else 0) + (if (emptyGuide) 1 else 0) + 1
     val followLatest = !scroll.canScrollForward
     LaunchedEffect(count, partial.length) {
         if (count > 0 && followLatest && !scroll.isScrollInProgress) scroll.scrollToItem(count - 1)
     }
     LazyColumn(modifier, state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (messages.isEmpty()) item { Text(locale.text("agent.chatHint"), fontSize = 13.sp, color = ConcatColors.fgDim) }
+        if (emptyGuide) item { Text(locale.text("agent.chatHint"), fontSize = 13.sp, color = ConcatColors.fgDim) }
         itemsIndexed(messages) { index, item ->
             val role = item.optString("role")
             val body = item.optString("text")

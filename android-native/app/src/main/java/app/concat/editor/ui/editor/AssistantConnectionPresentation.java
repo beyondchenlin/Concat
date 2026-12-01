@@ -11,6 +11,26 @@ public final class AssistantConnectionPresentation {
                                                  boolean catalogueReady, boolean selected) {
         return !startupPending(requested, opening) && catalogueReady && !selected;
     }
+    public static boolean showSpinner(boolean requested, boolean opening, String phase,
+                                      boolean loaded, boolean catalogueReady,
+                                      boolean running, boolean approval, boolean failed) {
+        if (running || approval || "recovery".equals(phase) || "stopping".equals(phase)) return false;
+        // Errors from a previous binding are not evidence about a new attempt.
+        // Once an attempt completes, genuine errors are visible and persistent.
+        if (!requested || opening) return true;
+        if (failed || "closed".equals(phase) || "disconnected".equals(phase)) return false;
+        return !"ready".equals(phase) || !loaded || !catalogueReady;
+    }
+    public static boolean showEmptyGuide(boolean spinner, boolean confirmed,
+                                         boolean ready, boolean running,
+                                         boolean approval, boolean failed,
+                                         boolean empty) {
+        return !spinner && confirmed && ready && !running && !approval && !failed && empty;
+    }
+    public static boolean reuseReady(boolean ready, boolean loaded, boolean catalogueReady,
+                                     boolean opening, boolean released, boolean failed) {
+        return ready && loaded && catalogueReady && !opening && !released && !failed;
+    }
     public static String statusKey(boolean requested, boolean opening, String phase,
                                    boolean running, String taskTitle) {
         // A real task or recovery/stop status remains visible, even during

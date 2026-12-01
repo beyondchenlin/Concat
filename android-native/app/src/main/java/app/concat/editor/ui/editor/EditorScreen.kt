@@ -511,6 +511,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 onPosition = { x, y -> assistantX = x; assistantY = y },
                 onOpen = {
                     model.pause()
+                    model.dismissMessage()
                     assistantOpen = true
                 },
             )

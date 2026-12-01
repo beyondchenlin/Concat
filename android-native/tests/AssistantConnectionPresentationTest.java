@@ -27,6 +27,24 @@ public final class AssistantConnectionPresentationTest {
         check(state(true,true,"recovery").equals("agent.recoveryWaiting"),"recovery not masked");
         check(AssistantConnectionPresentation.statusKey(true,true,"ready",true,"task").equals("task"),"actual task status retained");
         check(state(true,false,"starting").equals("agent.connecting"),"native startup still connecting");
+        check(AssistantConnectionPresentation.showSpinner(false,false,"disconnected",false,false,false,false,false),"first frame spinner only");
+        for (String phase: new String[]{"loading","new","acquiring","activating"})
+            check(AssistantConnectionPresentation.showSpinner(true,false,phase,true,true,false,false,false),"pending native phase "+phase);
+        check(AssistantConnectionPresentation.showSpinner(true,true,"ready",true,true,false,false,false),"wait for connect readback");
+        check(!AssistantConnectionPresentation.showSpinner(true,false,"ready",true,true,false,false,false),"verified ready");
+        check(!AssistantConnectionPresentation.showSpinner(true,false,"closed",true,false,false,false,true),"terminal failure visible");
+        check(!AssistantConnectionPresentation.showSpinner(true,true,"recovery",true,false,false,false,false),"recovery visible");
+        check(!AssistantConnectionPresentation.showSpinner(true,true,"ready",true,false,false,true,false),"approval visible");
+        check(!AssistantConnectionPresentation.showSpinner(true,true,"ready",true,true,true,false,false),"running task visible");
+        check(!AssistantConnectionPresentation.showEmptyGuide(true,false,false,false,false,false,true),"no initial empty guide");
+        check(!AssistantConnectionPresentation.showEmptyGuide(false,false,true,false,false,false,true),"absent snapshot not empty");
+        check(AssistantConnectionPresentation.showEmptyGuide(false,true,true,false,false,false,true),"confirmed empty only");
+        check(!AssistantConnectionPresentation.showEmptyGuide(false,true,true,true,false,false,true),"no guide while task runs");
+        check(!AssistantConnectionPresentation.showEmptyGuide(false,true,true,false,true,false,true),"no guide with approval");
+        check(!AssistantConnectionPresentation.showEmptyGuide(false,true,true,false,false,true,true),"no guide after error");
+        check(AssistantConnectionPresentation.reuseReady(true,true,true,false,false,false),"warm open preserves binding");
+        check(!AssistantConnectionPresentation.reuseReady(true,true,true,false,true,false),"retired binding reconnects");
+        check(!AssistantConnectionPresentation.reuseReady(true,true,true,false,false,true),"failed binding reconnects");
         System.out.println("PASS_COUNT="+count);
     }
 }
