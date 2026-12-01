@@ -124,6 +124,16 @@ mod tests {
     }
 
     #[test]
+    fn upstream_20261201_effects_are_present_and_fixtures_pass() {
+        let catalogue = Catalogue::builtin();
+        for id in ["concat.crt", "concat.scan-lines", "concat.displace"] {
+            let package = catalogue.get(id).unwrap_or_else(|| panic!("missing {id}"));
+            let failures: Vec<String> = package.check_fixtures().into_iter().collect();
+            assert!(failures.is_empty(), "{id}: {}", failures.join("\n"));
+        }
+    }
+
+    #[test]
     fn every_built_in_package_loads_and_its_fixtures_pass() {
         let catalogue = Catalogue::builtin();
         assert!(catalogue.packages().count() >= 28);
