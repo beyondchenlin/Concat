@@ -38,6 +38,8 @@ internal data class SendIntent(
     val model: String,
     val references: List<String>,
     val draftEpoch: Long,
+    val sessionId: String,
+    val connectionEpoch: Long,
 )
 
 internal data class WritingInspection(val title: String, val text: String, val version: ULong?, val candidate: String?)
@@ -55,7 +57,22 @@ internal class AssistantPanelModel(
         private set
     var models by mutableStateOf(JSONObject())
         private set
+    private var connectionEpoch = 0L
+    private var modelGrant by mutableStateOf<AssistantComposerLogic.Grant?>(null)
     var modelId by mutableStateOf("")
+        private set
+    fun chooseModel(id: String) {
+        if (id != modelId) { modelGrant = null; modelId = id }
+    }
+    fun revokeGrant() { modelGrant = null }
+    val granted: Boolean get() = ready && modelGrant?.matches(
+        runtime.assistantString("sessionId"), modelId, models.assistantString("version"), connectionEpoch) == true
+    private fun intentIsCurrent(intent: SendIntent): Boolean =
+        ready && !stopping && !running && pendingInput == null && pendingWrites == 0 && !syncFailed &&
+            intent.modelId == modelId && intent.version.toString() == models.assistantString("version") &&
+            intent.sessionId == runtime.assistantString("sessionId") && intent.connectionEpoch == connectionEpoch &&
+            (intent.writing || intent.draftEpoch == inputEpoch)
+
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf("")
@@ -67,7 +84,10 @@ internal class AssistantPanelModel(
     var references by mutableStateOf(emptyList<String>())
         private set
     private var inputEpoch = 0L
-    private var pendingInput: Pair<String, SendIntent>? = null
+    private var pendingInput by mutableStateOf<Pair<String, SendIntent>?>(null)
+    val awaitingAdmission get() = pendingInput != null
+    var stopping by mutableStateOf(false)
+        private set
 
     var manuscript by mutableStateOf(JSONObject())
         private set
@@ -95,7 +115,7 @@ internal class AssistantPanelModel(
     val canWrite: Boolean get() = !busy && !running && pendingWrites == 0 && !syncFailed
     val availableModels: List<JSONObject> get() = models.optJSONArray("channels").assistantObjects()
     val selectedModel: JSONObject? get() = availableModels.firstOrNull { it.optString("id") == modelId }
-    val canSend: Boolean get() = ready && !busy && !running && pendingInput == null && pendingWrites == 0
+    val canSend: Boolean get() = ready && !busy && !stopping && !running && pendingInput == null && pendingWrites == 0
         && !syncFailed && selectedModel != null
 
     fun typeInput(value: String) {
@@ -105,10 +125,11 @@ internal class AssistantPanelModel(
     fun changeReferences(value: List<String>) { references = value.distinct().take(50); inputEpoch++ }
     private suspend fun nativeModels() {
         val next = withContext(Dispatchers.IO) { JSONObject(bridge.models()) }
+        if (next.assistantString("version") != models.assistantString("version")) revokeGrant()
         models = next
         if (availableModels.none { it.optString("id") == modelId }) {
-            modelId = next.assistantString("default").takeIf { id -> availableModels.any { it.optString("id") == id } }
-                ?: availableModels.firstOrNull()?.optString("id").orEmpty()
+            chooseModel(next.assistantString("default").takeIf { id -> availableModels.any { it.optString("id") == id } }
+                ?: availableModels.firstOrNull()?.optString("id").orEmpty())
         }
     }
     private suspend fun readWriting(force: Boolean = false) {
@@ -128,12 +149,15 @@ internal class AssistantPanelModel(
         val currentSession = next.assistantString("sessionId")
         if (next.assistantString("path").let { it.isNotEmpty() && it != path }) return@withLock
         if (currentSession != boundSession) {
+            revokeGrant()
             boundSession = currentSession
             editorChange = 0L
             writingRevision = ""
             pendingWritingRefresh = false
         }
         runtime = next
+        if (next.optBoolean("closed") || next.optBoolean("released") || next.assistantString("phase") == "stopping") revokeGrant()
+        if (next.optBoolean("released") || next.assistantString("phase") == "disconnected") stopping = false
         val accepted = next.assistantString("acceptedId")
         pendingInput?.let { (id, intent) ->
             if (accepted == id) {
@@ -178,6 +202,13 @@ internal class AssistantPanelModel(
     }
 
     fun connect() = perform {
+        if (stopping) return@perform
+        // A presentation-only reopen reuses the same native owner and its
+        // exact model grant. Starting a new owner always revokes consent.
+        if (phase == "disconnected" || runtime.optBoolean("closed") || runtime.optBoolean("released")) {
+            connectionEpoch++
+            revokeGrant()
+        }
         withContext(Dispatchers.IO) {
             // The current upstream phone timeline has no lock toggles.
             // Native bind validates the real session even for an empty set.
@@ -206,14 +237,23 @@ internal class AssistantPanelModel(
         val body = if (writing) instruction else input
         if (body.isBlank()) return null
         return SendIntent(body, edit, writing, rewrite, selected.optString("id"), version,
-            selected.optString("label"), selected.optString("model"), if (writing) emptyList() else references, inputEpoch)
+            selected.optString("label"), selected.optString("model"), if (writing) emptyList() else references,
+            inputEpoch, runtime.assistantString("sessionId"), connectionEpoch)
     }
-    fun send(intent: SendIntent) = perform {
-        if (!ready || running || pendingInput != null || syncFailed) return@perform
+    fun send(intent: SendIntent, authorize: Boolean = false) = perform {
+        if (!intentIsCurrent(intent) || (!authorize && !granted)) {
+            error = "agent.connectAndReview"
+            return@perform
+        }
+        // The underlying native call checks the configuration version, exact
+        // project, ready state and permissions again. A remembered UI grant
+        // cannot submit on a stale model or bypass native write approval.
         val id = withContext(Dispatchers.IO) {
             if (intent.writing) bridge.generate(intent.text, intent.rewrite, intent.modelId, intent.version)
             else bridge.send(intent.text, intent.edit, intent.modelId, intent.version, intent.references)
         }
+        if (authorize) modelGrant = AssistantComposerLogic.Grant(intent.sessionId,
+            intent.modelId, intent.version.toString(), intent.connectionEpoch)
         pendingInput = id to intent
     }
     fun decide(id: String, approved: Boolean) = perform {
@@ -228,6 +268,10 @@ internal class AssistantPanelModel(
     /** Stop may interrupt a native request even while a different UI action
      * is blocked. Do not wait on the user-action mutex before revoking. */
     fun stop(after: (() -> Unit)? = null, failed: (() -> Unit)? = null) {
+        if (stopping) return
+        stopping = true
+        revokeGrant()
+        connectionEpoch++
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { bridge.stop() }
@@ -235,6 +279,7 @@ internal class AssistantPanelModel(
                 after?.invoke()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
+                stopping = false
                 error = assistantError(e.message.orEmpty())
                 failed?.invoke()
             }

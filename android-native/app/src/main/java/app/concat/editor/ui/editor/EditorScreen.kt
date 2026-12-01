@@ -177,6 +177,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }
     var assistantOpen by rememberSaveable(path, session) { mutableStateOf(false) }
+    var assistantExitBlocked by remember(path, session) { mutableStateOf(false) }
+    fun closeProject() {
+        if (assistantExitBlocked) { model.pause(); assistantOpen = true }
+        else model.close(onClosed)
+    }
     var assistantX by rememberSaveable(path, session) { mutableStateOf(-1f) }
     var assistantY by rememberSaveable(path, session) { mutableStateOf(-1f) }
     val locale = LocalMobileLocale.current
@@ -203,7 +208,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             panel != null -> panel = null
             ui.selected != null -> model.select(null)
             menu != Menu.Root -> menu = Menu.Root
-            else -> model.close(onClosed)
+            else -> closeProject()
         }
     }
 
@@ -249,7 +254,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 name = view?.name ?: "",
                 resolution = view?.let { resolutionLabel(it) } ?: "",
                 canExport = view != null && view.clips.isNotEmpty(),
-                onClose = { model.close(onClosed) },
+                onClose = ::closeProject,
                 onRename = { renaming = true },
                 onExport = { exporting = true },
             )
@@ -483,7 +488,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         }
         if (assistant != null && view != null) {
             AssistantPanel(assistant, path, view.media, locale, visible = assistantOpen,
-                onNativeEdit = model::refreshFromAssistant,
+                editor = model, onNativeEdit = model::refreshFromAssistant,
+                onExitBlocked = { assistantExitBlocked = it },
+                onOpenRequired = { model.pause(); assistantOpen = true },
                 onClosed = { assistantOpen = false })
         }
     }

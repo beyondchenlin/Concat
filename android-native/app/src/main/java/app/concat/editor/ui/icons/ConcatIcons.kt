@@ -110,6 +110,7 @@ object ConcatIcons {
     val Moon: ImageVector by lazy { glyph("moon", Layer(Paint.Stroked, "M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401")) }
     val Meter: ImageVector by lazy { glyph("meter", Layer(Paint.Stroked, "M5 21v-6 M12 21V3 M19 21V9")) }
     val Mic: ImageVector by lazy { glyph("mic", Layer(Paint.Stroked, "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3")) }
+    val Send: ImageVector by lazy { glyph("send", Layer(Paint.Stroked, "M22 2 7 12l6 2 2 7L22 2 M7 12 2 9l20-7 M13 14l9-12")) }
     val Stop: ImageVector by lazy { glyph("stop", Layer(Paint.Stroked, "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z")) }
     val Volume: ImageVector by lazy { glyph("volume", Layer(Paint.Stroked, "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z M16 9a5 5 0 0 1 0 6 M19.364 18.364a9 9 0 0 0 0-12.728")) }
     val VolumeOff: ImageVector by lazy { glyph("volume-off", Layer(Paint.Stroked, "M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z M16.5 14.5l5-5 M16.5 9.5l5 5")) }

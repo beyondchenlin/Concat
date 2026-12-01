@@ -750,6 +750,43 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * imported one by one in the order picked, then laid down as one run:
      * pictures after the last picture, sound at the playhead.
      */
+    internal fun importAssistantMedia(uris: List<Uri>, done: (List<String>, String?) -> Unit) {
+        if (closed || closing || uris.isEmpty()) { done(emptyList(), null); return }
+        viewModelScope.launch {
+            val ids = mutableListOf<String>()
+            var failure: String? = null
+            edits.withLock {
+                if (closed || closing) { done(emptyList(), api.locale.text("agent.projectChanged")); return@withLock }
+                _ui.update { it.copy(busy = true) }
+                try {
+                    for (uri in uris.take(50)) {
+                        val file = withContext(Dispatchers.IO) { copyIn(uri) }
+                        try {
+                            val after = api.import(path, file.absolutePath)
+                            val id = after.createdId?.takeIf { value -> after.media.any { it.id == value } }
+                                ?: after.media.firstOrNull { it.path == file.absolutePath }?.id
+                                ?: throw IOException(api.locale.text("agent.mediaMissing"))
+                            ids += id
+                            _ui.update { it.copy(view = after) }
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            // Do not delete a file if the native import may
+                            // already have committed; report the real failure.
+                            failure = api.locale.text("bkcut.mobile.operationFailed")
+                            Log.w(TAG, "assistant media import failed", e)
+                            break
+                        }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    failure = api.locale.text("bkcut.mobile.operationFailed")
+                    Log.w(TAG, "assistant media selection failed", e)
+                } finally { _ui.update { it.copy(busy = false) } }
+                done(ids.distinct(), failure)
+            }
+        }
+    }
+
     fun import(uris: List<Uri>, audio: Boolean) {
         if (uris.isEmpty()) return
         change(api.locale.text("mediaPane.import")) {

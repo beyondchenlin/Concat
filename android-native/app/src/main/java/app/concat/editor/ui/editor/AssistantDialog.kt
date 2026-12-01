@@ -2,6 +2,21 @@
 package app.concat.editor.ui.editor
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -24,6 +39,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -36,9 +52,8 @@ import app.concat.editor.ui.settings.ModelConnectionsScreen
 import app.concat.editor.ui.theme.ConcatColors
 
 /** A modal sheet in the editor Activity. The native editor stays mounted;
- * resizing is presentation-only, and the native owner still authorizes every
- * edit. A collapsed assistant has released its runtime before manual edits
- * can resume. No separate platform window or fake approval is introduced. */
+ * resizing and idle collapse are presentation-only. The existing native
+ * owner still validates each task and edit against the actual project. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AssistantPanel(
@@ -47,100 +62,186 @@ internal fun AssistantPanel(
     media: List<MediaItem>,
     locale: MobileLocale,
     visible: Boolean,
+    editor: EditorViewModel,
     onNativeEdit: () -> Unit,
+    onExitBlocked: (Boolean) -> Unit,
+    onOpenRequired: () -> Unit,
     onClosed: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val currentEdit by rememberUpdatedState(onNativeEdit)
     val model = remember(bridge, path, locale.code) { AssistantPanelModel(bridge, path, locale, scope) { currentEdit() } }
-    var tab by remember { mutableStateOf(0) } // conversation, edit, manuscript
-    var instructions by remember { mutableStateOf("") }
+    var editMode by rememberSaveable(path) { mutableStateOf(false) }
+    var writing by rememberSaveable(path) { mutableStateOf(false) }
+    var instructions by rememberSaveable(path) { mutableStateOf("") }
     var send by remember { mutableStateOf<SendIntent?>(null) }
-    var referencePicker by remember { mutableStateOf(false) }
     var fullAccess by remember { mutableStateOf(false) }
-    var confirmClose by remember { mutableStateOf(false) }
     var discardDraft by remember { mutableStateOf(false) }
     var recover by remember { mutableStateOf<Pair<String,String>?>(null) }
     var settingsRequested by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
     var expanded by rememberSaveable(path) { mutableStateOf(false) }
-    var closeRequested by remember { mutableStateOf(false) }
-    var closeAcknowledged by remember { mutableStateOf(false) }
+    var dragPixels by remember { mutableFloatStateOf(0f) }
+    var composerHeight by rememberSaveable(path) { mutableFloatStateOf(66f) }
+    var field by remember(path) { mutableStateOf(TextFieldValue(model.input, TextRange(model.input.length))) }
+    var menu by remember { mutableStateOf<AssistantMenu?>(null) }
+    var dismissedCompletion by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    var importError by remember { mutableStateOf("") }
+    var sendHelp by remember { mutableStateOf(false) }
+    val scroll = rememberLazyListState()
+    val editorUi by editor.ui.collectAsStateWithLifecycle()
     val currentClosed by rememberUpdatedState(onClosed)
-    LaunchedEffect(model, visible) {
-        if (visible) {
-            closeRequested = false
-            closeAcknowledged = false
-            model.connect()
-        } else {
-            // Reset only after hiding. Connecting must never reset a user
-            // resize gesture already accepted by the visible sheet.
-            expanded = false
+    val currentExitGuard by rememberUpdatedState(onExitBlocked)
+    val pendingApproval = model.runtime.optJSONObject("permission").assistantString("pendingId").isNotEmpty()
+    val interactionBlocked = importing || model.busy || model.running || model.awaitingAdmission || model.stopping || model.pendingWrites != 0 || pendingApproval || settingsRequested
+    val exitBlocked = interactionBlocked || model.dirty
+    LaunchedEffect(exitBlocked) { currentExitGuard(exitBlocked) }
+    val currentOpenRequired by rememberUpdatedState(onOpenRequired)
+    LaunchedEffect(pendingApproval) {
+        if (pendingApproval) {
+            writing = false
+            model.leaveWriting()
+            menu = null
+            send = null
+            fullAccess = false
+            if (!visible) currentOpenRequired()
         }
     }
-    LaunchedEffect(model, visible, settingsOpen) { if (visible && !settingsOpen) model.observe() }
-    LaunchedEffect(visible, closeAcknowledged, model.phase, model.runtime.optBoolean("released")) {
-        if (visible && closeAcknowledged &&
-            (model.runtime.optBoolean("released") || model.phase == "disconnected")) {
-            currentClosed()
-        }
+    LaunchedEffect(model, visible) {
+        if (visible) model.connect()
+        else { expanded = false; dragPixels = 0f; menu = null; sendHelp = false
+            dismissedCompletion = field.text to field.selection.end }
+    }
+    // Remain subscribed while hidden. The native editor-close path, not a
+    // visual collapse, stops the exact bound runtime.
+    LaunchedEffect(model) { model.observe() }
+    LaunchedEffect(model.input) {
+        if (field.text != model.input) field = TextFieldValue(model.input, TextRange(model.input.length))
     }
     LaunchedEffect(model.phase, model.runtime.optBoolean("released"), settingsRequested) {
         if (settingsRequested && (model.runtime.optBoolean("released") || model.phase == "disconnected")) {
             settingsRequested = false; settingsOpen = true
         }
     }
-    fun releaseAndClose() {
-        if (closeRequested) return
-        closeRequested = true
-        model.stop(after = { closeAcknowledged = true }, failed = { closeRequested = false })
+    val focus = LocalFocusManager.current
+    fun changeField(value: TextFieldValue) {
+        if (value.text.toByteArray(Charsets.UTF_8).size > 256 * 1024) return
+        field = value
+        if (model.input != value.text) model.typeInput(value.text)
+        dismissedCompletion = null
+        menu = null
+        sendHelp = false
+    }
+    fun hideCompletion() {
+        dismissedCompletion = field.text to field.selection.end
+        menu = null
     }
     fun close() {
-        // Collapsing the presentation must not silently cancel an active
-        // edit or decide an approval. Stop is an explicit separate action.
-        if (closeRequested || model.pendingWrites > 0 || model.busy || model.running ||
-            model.runtime.optJSONObject("permission").assistantString("pendingId").isNotEmpty()) return
-        if (model.dirty) { confirmClose = true; return }
-        releaseAndClose()
+        // Hiding an idle assistant preserves input, manuscript, transcript,
+        // model grant and runtime. Never hide active writes or an approval.
+        if (interactionBlocked) return
+        hideCompletion()
+        focus.clearFocus()
+        currentClosed()
     }
     fun showSettings() {
-        if (closeRequested || model.busy || model.pendingWrites > 0 || model.running ||
-            model.runtime.optJSONObject("permission").assistantString("pendingId").isNotEmpty()) return
-        settingsRequested = true
-        model.stop(failed = { settingsRequested = false })
+        if (interactionBlocked) return
+        hideCompletion()
+        focus.clearFocus()
+        model.revokeGrant()
+        if (model.phase == "disconnected" || model.runtime.optBoolean("released")) settingsOpen = true
+        else {
+            settingsRequested = true
+            model.stop(failed = { settingsRequested = false })
+        }
+    }
+    fun openWriting() {
+        if (interactionBlocked) return
+        hideCompletion(); focus.clearFocus()
+        writing = true
+        model.openWriting()
+    }
+    fun openChat() {
+        if (interactionBlocked) return
+        hideCompletion(); focus.clearFocus()
+        writing = false
+        model.leaveWriting()
+    }
+    fun requestSend(intent: SendIntent?) {
+        if (intent == null) { sendHelp = true; return }
+        hideCompletion()
+        focus.clearFocus()
+        if (model.granted) model.send(intent) else send = intent
+    }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty() && !interactionBlocked && !editorUi.busy) {
+            importing = true; importError = ""
+            editor.importAssistantMedia(uris.take((50 - model.references.size).coerceAtLeast(0))) { ids, error ->
+                model.changeReferences(model.references + ids)
+                importError = error.orEmpty()
+                importing = false
+            }
+        }
+    }
+    val token = if (!writing && !interactionBlocked && field.composition == null &&
+        field.selection.collapsed && dismissedCompletion != (field.text to field.selection.end) && menu == null)
+        AssistantComposerLogic.find(field.text, field.selection.end) else null
+    fun replaceToken(chosen: AssistantComposerLogic.Token, replacement: String): Boolean {
+        val next = AssistantComposerLogic.replace(field.text, field.selection.end, chosen, replacement) ?: return false
+        changeField(TextFieldValue(next, TextRange(chosen.start + replacement.length)))
+        return true
+    }
+    fun chooseCommand(chosen: AssistantComposerLogic.Token, command: String) {
+        if (interactionBlocked) return
+        if (command == "media") { replaceToken(chosen, "@"); return }
+        if (!replaceToken(chosen, "")) return
+        hideCompletion()
+        when (command) {
+            "model" -> showSettings()
+            "script" -> { model.openWriting(); menu = AssistantMenu.Script }
+        }
+    }
+    fun pickReference(chosen: AssistantComposerLogic.Token, item: MediaItem) {
+        if (interactionBlocked) return
+        if (model.references.size >= 50 && item.id !in model.references) return
+        if (!media.any { it.id == item.id }) return
+        if (replaceToken(chosen, "")) model.changeReferences(model.references + item.id)
     }
 
     if (!visible) return
-    val focus = LocalFocusManager.current
     BackHandler {
         when {
             settingsOpen -> { settingsOpen = false; model.connect() }
             send != null -> send = null
             fullAccess -> fullAccess = false
             recover != null -> recover = null
-            confirmClose || discardDraft -> { confirmClose = false; discardDraft = false }
+            discardDraft -> discardDraft = false
             model.inspection != null -> model.inspection = null
-            referencePicker -> referencePicker = false
+            menu != null || token != null -> hideCompletion()
+            writing -> openChat()
             else -> close()
         }
     }
     val hasPrompt = !settingsOpen && (send != null || fullAccess || recover != null ||
-        confirmClose || discardDraft || model.inspection != null || referencePicker)
-    val pendingApproval = model.runtime.optJSONObject("permission").assistantString("pendingId").isNotEmpty()
-    val keyboardVisible = WindowInsets.isImeVisible
+        discardDraft || model.inspection != null)
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-      val forcedFull = keyboardVisible || hasPrompt || settingsOpen || settingsRequested ||
-          pendingApproval || model.phase == "recovery" || maxHeight < 420.dp
+      val forcedFull = hasPrompt || settingsOpen || settingsRequested || maxHeight < 360.dp
       val full = expanded || forcedFull
-      val sheetHeight = AssistantOverlayGeometry.sheetHeight(maxHeight.value, full).dp
-      // Block touches from reaching the manual editor while the agent owns it.
-      // The scrim is intentionally not a dismiss/approval target.
-      Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f))
-          .pointerInput(Unit) { detectTapGestures {} })
+      val density = LocalDensity.current
+      val settled = AssistantOverlayGeometry.sheetHeight(maxHeight.value, full)
+      val sheetHeight = (settled - with(density) { dragPixels.toDp().value })
+          .coerceIn(0f, maxHeight.value).dp
+      LaunchedEffect(maxHeight, forcedFull, expanded) { dragPixels = 0f }
+      Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.15f))
+          .pointerInput(interactionBlocked, hasPrompt, settingsOpen) {
+              detectTapGestures { if (!interactionBlocked && !hasPrompt && !settingsOpen) close() }
+          })
+      val shape = RoundedCornerShape(topStart = if (full) 0.dp else 18.dp, topEnd = if (full) 0.dp else 18.dp)
       Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheetHeight)
-          .clip(RoundedCornerShape(topStart = if (full) 0.dp else 18.dp, topEnd = if (full) 0.dp else 18.dp))
-          .background(ConcatColors.page).testTag("bkcut.assistant.sheet")) {
-      if (closeRequested || settingsRequested) {
+          .clip(shape).background(ConcatColors.panel).border(1.dp, ConcatColors.lineStrong, shape)
+          .testTag("bkcut.assistant.sheet")) {
+      if (settingsRequested) {
         // No new command, settings action or hidden manual edit may race
         // the native shutdown acknowledgement.
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center,
@@ -150,152 +251,290 @@ internal fun AssistantPanel(
             Text(locale.text("agent.stopping"), color = ConcatColors.fgMuted)
         }
       } else if (!hasPrompt) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (settingsOpen) {
-                ModelConnectionsScreen(onBack = { settingsOpen = false; model.connect() })
-            } else {
-                if (!forcedFull) {
-                    val threshold = with(LocalDensity.current) { 36.dp.toPx() }
-                    val onSwipe by rememberUpdatedState<(Float) -> Unit>({ delta ->
-                        when (AssistantOverlayGeometry.swipeTarget(delta, threshold, expanded)) {
-                            0 -> close()
-                            1 -> { focus.clearFocus(); expanded = false }
-                            2 -> { focus.clearFocus(); expanded = true }
-                        }
-                    })
-                    Box(Modifier.fillMaxWidth().height(18.dp)
-                        .testTag("bkcut.assistant.handle")
-                        .pointerInput(threshold) {
-                            var distance = 0f
-                            detectVerticalDragGestures(
-                                onDragStart = { distance = 0f },
-                                onDragCancel = { distance = 0f },
-                                onDragEnd = { onSwipe(distance) },
-                            ) { change, delta ->
-                                change.consume()
-                                distance += delta
+        if (settingsOpen) {
+            ModelConnectionsScreen(onBack = { settingsOpen = false; model.connect() })
+        } else {
+          Column(Modifier.fillMaxSize()) {
+            val toggle = { if (!forcedFull) { expanded = !expanded; focus.clearFocus() } }
+            val onToggle by rememberUpdatedState(toggle)
+            val onCollapse by rememberUpdatedState(::close)
+            val canDrag = !forcedFull
+            val threshold = with(density) { 64.dp.toPx() }
+            val collapseThreshold = with(density) { 80.dp.toPx() }
+            val currentExpanded by rememberUpdatedState(expanded)
+            val currentProtected by rememberUpdatedState(interactionBlocked)
+            Column(Modifier.fillMaxWidth().height(64.dp)
+                .pointerInput(canDrag, threshold, collapseThreshold) {
+                    if (!canDrag) return@pointerInput
+                    var distance = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { distance = 0f },
+                        onDragCancel = { dragPixels = 0f },
+                        onDragEnd = {
+                            dragPixels = 0f
+                            when {
+                                distance < -threshold -> expanded = true
+                                currentExpanded && distance > threshold -> expanded = false
+                                !currentExpanded && distance > collapseThreshold && !currentProtected -> onCollapse()
                             }
-                        }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.width(34.dp).height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)).background(ConcatColors.fgMuted))
-                    }
+                        },
+                    ) { change, delta -> change.consume(); distance += delta; dragPixels = distance }
+                }) {
+                Box(Modifier.fillMaxWidth().height(16.dp)
+                    .testTag("bkcut.assistant.handle")
+                    .clickable(enabled = canDrag, role = Role.Button,
+                        onClickLabel = locale.text(if (full) "agent.phoneHalf" else "agent.phoneFull")) { onToggle() },
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(36.dp).height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)).background(ConcatColors.lineStrong))
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(locale.text("agent.assistant"), color = ConcatColors.fg,
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    IconAction(if (full) ConcatIcons.ChevronDown else ConcatIcons.Maximize,
-                        locale.text(if (full) "agent.phoneHalf" else "agent.phoneFull"),
-                        onClick = { focus.clearFocus(); expanded = !expanded },
-                        enabled = !forcedFull && !closeRequested,
-                        modifier = Modifier.testTag("bkcut.assistant.resize"))
-                    IconAction(ConcatIcons.Close, locale.text("agent.collapseAssistant"), ::close,
-                        enabled = !closeRequested && !model.busy && model.pendingWrites == 0 &&
-                            !model.running && !pendingApproval,
+                Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(locale.text(if (writing) "script.title" else "agent.assistant"),
+                        color = ConcatColors.fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                            .testTag("bkcut.assistant.resize").clickable(enabled = canDrag,
+                                onClickLabel = locale.text(if (full) "agent.phoneHalf" else "agent.phoneFull")) { onToggle() }
+                            .wrapContentHeight(Alignment.CenterVertically))
+                    CompactChoice(locale.text(if (writing) "agent.chat" else "script.title"),
+                        modifier = Modifier.width(56.dp), enabled = !interactionBlocked, arrow = false) {
+                        if (writing) openChat() else openWriting()
+                    }
+                    IconAction(ConcatIcons.Settings, locale.text("agent.modelSettings"), ::showSettings,
+                        enabled = !interactionBlocked, box = 44.dp, tint = ConcatColors.fgMuted, size = 18.dp)
+                    IconAction(ConcatIcons.ChevronDown, locale.text("agent.collapseAssistant"), ::close,
+                        enabled = !interactionBlocked, box = 44.dp, tint = ConcatColors.fgMuted, size = 18.dp,
                         modifier = Modifier.testTag("bkcut.assistant.collapse"))
                 }
-                // Secondary settings scroll within a bounded section on short
-                // screens; the conversation and composer retain their own space.
-                Column(Modifier.fillMaxWidth().heightIn(max = (sheetHeight * 0.29f).coerceAtLeast(48.dp))
-                    .verticalScroll(rememberScrollState())) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val phase = when (model.phase) {
-                        "ready" -> if (model.running) model.runtime.assistantString("taskTitle").ifEmpty { "agent.connecting" } else "agent.idle"
-                        "recovery" -> "agent.recoveryWaiting"
-                        "stopping" -> "agent.stopping"
-                        "closed" -> "agent.closed"
-                        "disconnected" -> "agent.disconnected"
-                        else -> "agent.connecting"
-                    }
-                    Text(locale.text(phase), color = ConcatColors.fgMuted, modifier = Modifier.weight(1f))
-                    if (model.phase in listOf("closed", "disconnected")) {
-                        TextButton(onClick = model::connect, enabled = !model.busy && !closeRequested) { Text(locale.text("agent.phoneOpen")) }
-                    } else {
-                        TextButton(onClick = { model.stop() }, enabled = !closeRequested) { Text(locale.text("agent.stop")) }
-                    }
-                }
-                if (settingsRequested) Text(locale.text("agent.stopping"), color = ConcatColors.fgMuted)
+                HorizontalDivider(color = ConcatColors.lineStrong)
+            }
+            val phase = when (model.phase) {
+                "ready" -> if (model.running) model.runtime.assistantString("taskTitle").ifBlank { "agent.connecting" } else "agent.idle"
+                "recovery" -> "agent.recoveryWaiting"
+                "stopping" -> "agent.stopping"
+                "closed" -> "agent.closed"
+                "disconnected" -> "agent.disconnected"
+                else -> "agent.connecting"
+            }
+            val statusContent: @Composable ColumnScope.() -> Unit = {
+                Text(locale.text(phase), color = ConcatColors.fgMuted, fontSize = 12.sp)
                 val nativeError = model.runtime.assistantString("error")
-                if (model.error.isNotBlank() || nativeError.isNotBlank()) {
-                    Text(locale.text(model.error.ifEmpty { assistantError(nativeError) }), color = MaterialTheme.colorScheme.error)
-                }
+                if (model.error.isNotBlank() || nativeError.isNotBlank())
+                    Text(locale.text(model.error.ifEmpty { assistantError(nativeError) }), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 if (model.syncFailed) Text(locale.text("script.errorConnection"), color = MaterialTheme.colorScheme.error)
-                ModelChoice(model, locale, ::showSettings)
-                if (tab == 1) PermissionChoice(model, locale) { fullAccess = true }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("agent.chat", "agent.edit", "script.title").forEachIndexed { index, label ->
-                        if (index == tab) {
-                            Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) { Text(locale.text(label), maxLines = 1) }
-                        } else {
-                            OutlinedButton(onClick = {
-                                tab = index
-                                if (index == 2) model.openWriting() else model.leaveWriting()
-                            }, enabled = !model.busy && model.pendingWrites == 0, modifier = Modifier.weight(1f)) { Text(locale.text(label), maxLines = 1) }
+                if (importError.isNotBlank()) Text(importError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                if (importing) Text(locale.text("agent.waitMedia"), color = ConcatColors.fgMuted, fontSize = 12.sp)
+                if (sendHelp || model.selectedModel == null) {
+                    Text(locale.text(if (model.selectedModel == null) "agent.configureBeforeSend" else "agent.connectAndReview"),
+                        color = ConcatColors.fgMuted, fontSize = 12.sp)
+                    if (sendHelp) Row {
+                        if (model.selectedModel == null) TextButton(onClick = ::showSettings, enabled = !interactionBlocked) {
+                            Text(locale.text("agent.configureModel"))
+                        } else if (model.phase in listOf("closed", "disconnected")) TextButton(onClick = model::connect, enabled = !interactionBlocked) {
+                            Text(locale.text("agent.phoneOpen"))
                         }
+                        IconAction(ConcatIcons.Close, locale.text("agent.closeSendHint"), { sendHelp = false }, box = 36.dp)
                     }
                 }
                 val recovery = model.runtime.optJSONObject("recovery")
-                if (model.phase == "recovery" && recovery != null) {
+                if (model.phase == "recovery" && recovery != null)
                     RecoveryFacts(recovery, locale, model.busy, onInspect = model::inspectRecovery) { decision ->
                         recover = recovery.assistantString("snapshotId") to decision
                     }
+                if (pendingApproval) {
+                    Text(locale.text("agent.approveQuestion"), color = ConcatColors.fg, fontWeight = FontWeight.SemiBold)
+                    Text(model.runtime.optJSONObject("permission").assistantString("summary"), color = ConcatColors.fg)
                 }
-
-                val permission = model.runtime.optJSONObject("permission")
-                val pending = permission.assistantString("pendingId")
-                if (pending.isNotEmpty()) {
-                    // The complete original native approval summary, no model
-                    // prose substituted for a real approval card.
-                    Column(Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
-                        Text(locale.text("agent.approveQuestion"), color = ConcatColors.fg, fontWeight = FontWeight.SemiBold)
-                        Text(permission.assistantString("summary"), color = ConcatColors.fg)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { model.decide(pending, false) }, enabled = !model.busy,
-                            modifier = Modifier.weight(1f)) { Text(locale.text("agent.reject")) }
-                        Button(onClick = { model.decide(pending, true) }, enabled = !model.busy,
-                            modifier = Modifier.weight(1f)) { Text(locale.text("agent.approveOnce")) }
-                    }
+            }
+            if (writing && !pendingApproval) {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(10.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    statusContent()
+                    WritingWorkspace(model, locale, instructions, { instructions = it },
+                        onGenerate = { rewrite -> requestSend(model.prepareSend(false, true, instructions, rewrite)) },
+                        onDiscard = { discardDraft = true })
+                    if (model.running) TextButton(onClick = { model.stop() }) { Text(locale.text("agent.stop")) }
                 }
-
-                if (tab == 2) {
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WritingWorkspace(model, locale, instructions, { instructions = it },
-                            onGenerate = { rewrite -> send = model.prepareSend(false, true, instructions, rewrite) },
-                            onDiscard = { discardDraft = true })
-                    }
-                } else {
-                    Conversation(model, locale, Modifier.weight(1f).fillMaxWidth())
-                    if (model.references.isNotEmpty()) {
-                        Text(media.filter { it.id in model.references }.joinToString(" · ") { it.name },
-                            color = ConcatColors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedTextField(model.input, model::typeInput, Modifier.fillMaxWidth(),
-                        enabled = !model.busy && !closeRequested, minLines = if (full) 2 else 1, maxLines = 4,
-                        placeholder = { Text(locale.text(if (tab == 1) "agent.editPlaceholder" else "agent.chatPlaceholder")) })
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { referencePicker = true }, enabled = !model.busy) {
-                            Text(locale.text("agent.addMedia"))
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Button(onClick = {
-                            when (model.input.trim()) {
-                                locale.text("agent.commandModel"), "/model", "/模型" -> showSettings()
-                                locale.text("agent.commandScript"), "/script", "/文案" -> { tab = 2; model.openWriting() }
-                                locale.text("agent.commandMedia"), "/media", "/素材" -> referencePicker = true
-                                else -> send = model.prepareSend(tab == 1)
+            } else {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Menus stay inside the current window, above the composer.
+                    // Bound their height so approvals and the send action stay reachable.
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        val menuHeight = (maxHeight * 0.65f).coerceAtMost(220.dp)
+                        Column(Modifier.fillMaxSize()) {
+                            Conversation(model, locale, Modifier.weight(1f).fillMaxWidth(), scroll, statusContent)
+                            if (!pendingApproval && (menu != null || token != null)) {
+                                Column(Modifier.fillMaxWidth().heightIn(max = menuHeight)
+                                    .clip(RoundedCornerShape(6.dp)).background(ConcatColors.well)
+                                    .border(1.dp, ConcatColors.line, RoundedCornerShape(6.dp))
+                                    .verticalScroll(rememberScrollState()).padding(4.dp)) {
+                                    when (menu) {
+                                        AssistantMenu.Model -> {
+                                            model.availableModels.forEach { choice ->
+                                                MenuLine(choice.optString("label") + " · " + choice.optString("model"),
+                                                    chosen = choice.optString("id") == model.modelId, enabled = !interactionBlocked) {
+                                                    model.chooseModel(choice.optString("id")); menu = null
+                                                }
+                                            }
+                                            MenuLine(locale.text("agent.modelSettings"), action = ::showSettings)
+                                            if (model.granted) MenuLine(locale.text("agent.revoke")) {
+                                                model.revokeGrant(); menu = null
+                                            }
+                                            if (model.ready) MenuLine(locale.text("agent.stopSession"), enabled = !interactionBlocked) {
+                                                menu = null; model.stop()
+                                            }
+                                        }
+                                        AssistantMenu.Mode -> {
+                                            MenuLine(locale.text("agent.chat"), chosen = !editMode) { editMode = false; menu = null }
+                                            MenuLine(locale.text("agent.edit"), chosen = editMode) { editMode = true; menu = null }
+                                        }
+                                        AssistantMenu.Permission -> {
+                                            val mode = model.runtime.optJSONObject("permission")?.optInt("mode") ?: 0
+                                            val keys = listOf("agent.permissionAsk", "agent.permissionAssist", "agent.permissionFull")
+                                            keys.forEachIndexed { index, key ->
+                                                MenuLine(locale.text(key), locale.text(key + "Hint"), chosen = index == mode,
+                                                    enabled = model.ready && !interactionBlocked) {
+                                                    menu = null
+                                                    if (index != mode) {
+                                                        if (index == 2) fullAccess = true else model.permission(index)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        AssistantMenu.Script -> {
+                                            Text(locale.text("script.chooseVersion"), color = ConcatColors.fgMuted, fontSize = 12.sp)
+                                            val versions = model.history.optJSONArray("versions").assistantObjects().asReversed()
+                                            if (versions.isEmpty()) Text(locale.text("script.noVersions"), color = ConcatColors.fgMuted, fontSize = 12.sp)
+                                            if (model.dirty) Text(locale.text("script.saveOrDiscard"), color = ConcatColors.fgMuted, fontSize = 12.sp)
+                                            versions.forEach { v ->
+                                                val id = v.optString("version")
+                                                MenuLine(locale.text("script.versionLabel", id, v.optString("characters")),
+                                                    chosen = id == model.manuscript.assistantString("selectedVersion"),
+                                                    enabled = model.canWrite && !model.dirty) {
+                                                    id.toULongOrNull()?.let(model::selectVersion); editMode = true; menu = null
+                                                }
+                                            }
+                                            MenuLine(locale.text("script.openWorkspace"), action = ::openWriting)
+                                        }
+                                        null -> token?.let { completion ->
+                                            if (completion.marker == '@') {
+                                                val choices = media.filter { AssistantComposerLogic.matches(completion.query, it.name) }.take(50)
+                                                if (choices.isEmpty()) Text(locale.text("agent.noMediaMatch"), color = ConcatColors.fgMuted, fontSize = 12.sp)
+                                                choices.forEach { item ->
+                                                    MenuLine(item.name, item.kind, chosen = item.id in model.references) {
+                                                        pickReference(completion, item)
+                                                    }
+                                                }
+                                            } else {
+                                                listOf("script", "media", "model").forEach { command ->
+                                                    val key = "agent.command" + command.replaceFirstChar { it.uppercaseChar() }
+                                                    val label = locale.text(key)
+                                                    if (AssistantComposerLogic.matches(completion.query, label.removePrefix("/")) ||
+                                                        AssistantComposerLogic.matches(completion.query, command))
+                                                        MenuLine(label) { chooseCommand(completion, command) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                        }, enabled = model.input.isNotBlank() && !model.busy &&
-                            (model.canSend || model.input.trim() in listOf(
-                                locale.text("agent.commandModel"), "/model", "/模型",
-                                locale.text("agent.commandScript"), "/script", "/文案",
-                                locale.text("agent.commandMedia"), "/media", "/素材"
-                            ))) { Text(locale.text("agent.send")) }
+                        }
+                    }
+                    if (pendingApproval) {
+                        val id = model.runtime.optJSONObject("permission").assistantString("pendingId")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { model.decide(id, false) }, enabled = !model.busy,
+                                modifier = Modifier.weight(1f)) { Text(locale.text("agent.reject")) }
+                            Button(onClick = { model.decide(id, true) }, enabled = !model.busy,
+                                modifier = Modifier.weight(1f)) { Text(locale.text("agent.approveOnce")) }
+                        }
+                    }
+                    val mode = model.runtime.optJSONObject("permission")?.optInt("mode")?.coerceIn(0, 2) ?: 0
+                    val modeKeys = listOf("agent.permissionAsk", "agent.permissionAssist", "agent.permissionFull")
+                    val shape = RoundedCornerShape(7.dp)
+                    Column(Modifier.fillMaxWidth().clip(shape).background(ConcatColors.well)
+                        .border(1.dp, ConcatColors.lineStrong, shape).padding(5.dp)) {
+                        val maxInput = (sheetHeight.value - 180f).coerceIn(56f, 150f)
+                        val inputHeight = composerHeight.coerceIn(56f, maxInput)
+                        Box(Modifier.fillMaxWidth().height(inputHeight.dp)) {
+                            BasicTextField(value = field, onValueChange = ::changeField,
+                                enabled = !model.busy && !importing && !pendingApproval && !model.stopping,
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .padding(end = 12.dp).testTag("bkcut.assistant.composer"),
+                                textStyle = TextStyle(color = ConcatColors.fg, fontSize = 14.sp),
+                                cursorBrush = SolidColor(ConcatColors.accent),
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (field.text.isEmpty()) Text(locale.text(if (editMode) "agent.editPlaceholder" else "agent.chatPlaceholder"),
+                                            color = ConcatColors.fgDim, fontSize = 13.sp)
+                                        inner()
+                                    }
+                                })
+                            Canvas(Modifier.align(Alignment.BottomEnd).size(22.dp)
+                                .pointerInput(maxInput) {
+                                    detectVerticalDragGestures { change, delta ->
+                                        change.consume()
+                                        composerHeight = (composerHeight - delta.toDp().value).coerceIn(56f, maxInput)
+                                    }
+                                }) {
+                                drawLine(ConcatColors.fgMuted, Offset(size.width * .45f, size.height * .85f),
+                                    Offset(size.width * .85f, size.height * .45f), strokeWidth = 1.5.dp.toPx())
+                                drawLine(ConcatColors.fgMuted, Offset(size.width * .65f, size.height * .90f),
+                                    Offset(size.width * .90f, size.height * .65f), strokeWidth = 1.5.dp.toPx())
+                            }
+                        }
+                        val selectedVersion = model.manuscript.assistantString("selectedVersion")
+                        if (model.references.isNotEmpty() || (editMode && selectedVersion.isNotEmpty())) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                model.references.forEach { id ->
+                                    val item = media.firstOrNull { it.id == id }
+                                    CompactChoice((item?.name ?: locale.text("agent.mediaMissing")) + " ×",
+                                        modifier = Modifier.widthIn(max = 170.dp), enabled = !interactionBlocked, arrow = false) {
+                                        model.changeReferences(model.references.filterNot { it == id })
+                                    }
+                                }
+                                if (editMode && selectedVersion.isNotEmpty())
+                                    CompactChoice(locale.text("script.selectedVersion", selectedVersion),
+                                        modifier = Modifier.widthIn(max = 150.dp), enabled = !interactionBlocked, arrow = false) {
+                                        model.openWriting(); menu = AssistantMenu.Script
+                                    }
+                            }
+                        }
+                        val readyControls = !interactionBlocked && !editorUi.busy
+                        Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconAction(ConcatIcons.Plus, locale.text("agent.importMedia"), {
+                                hideCompletion(); focus.clearFocus()
+                                pickFiles.launch(arrayOf("video/*", "audio/*", "image/*"))
+                            }, enabled = readyControls && model.references.size < 50, box = 44.dp,
+                                tint = ConcatColors.fgMuted, size = 19.dp)
+                            CompactChoice(model.selectedModel?.optString("label")?.ifBlank { locale.text("agent.model") }
+                                ?: locale.text("agent.model"), Modifier.weight(1f), enabled = readyControls,
+                                arrow = model.availableModels.isNotEmpty()) {
+                                if (model.availableModels.isEmpty()) showSettings()
+                                else menu = if (menu == AssistantMenu.Model) null else AssistantMenu.Model
+                            }
+                            CompactChoice(locale.text(if (editMode) "agent.edit" else "agent.chat"),
+                                Modifier.weight(.9f), enabled = readyControls) {
+                                menu = if (menu == AssistantMenu.Mode) null else AssistantMenu.Mode
+                            }
+                            CompactChoice(locale.text(modeKeys[mode]), Modifier.weight(1.55f),
+                                enabled = readyControls) {
+                                menu = if (menu == AssistantMenu.Permission) null else AssistantMenu.Permission
+                            }
+                            if (model.running) IconAction(ConcatIcons.Stop, locale.text("agent.stop"), { model.stop() },
+                                box = 44.dp, tint = ConcatColors.accent, size = 19.dp)
+                            else IconAction(ConcatIcons.Send, locale.text("agent.send"), {
+                                requestSend(model.prepareSend(editMode))
+                            }, enabled = !interactionBlocked && model.input.isNotBlank(), box = 44.dp,
+                                tint = ConcatColors.accent, size = 19.dp,
+                                modifier = Modifier.testTag("bkcut.assistant.send"))
+                        }
                     }
                 }
             }
+          }
         }
       } else {
         send?.let { intent ->
@@ -304,7 +543,7 @@ internal fun AssistantPanel(
                     Text(intent.label + " · " + intent.model)
                     Text(locale.text("agent.billingNotice"))
                 } },
-                confirmButton = { TextButton(onClick = { send = null; model.send(intent) }) { Text(locale.text("agent.allowSend")) } },
+                confirmButton = { TextButton(onClick = { send = null; model.send(intent, authorize = true) }) { Text(locale.text("agent.allowSend")) } },
                 dismissButton = { TextButton(onClick = { send = null }) { Text(locale.text("agent.cancel")) } })
         }
         if (fullAccess) AssistantPrompt(onDismissRequest = { fullAccess = false },
@@ -327,16 +566,14 @@ internal fun AssistantPanel(
                 confirmButton = { TextButton(onClick = { recover = null; model.recover(id, decision) }) { Text(locale.text("agent.confirmContinue")) } },
                 dismissButton = { TextButton(onClick = { recover = null }) { Text(locale.text("agent.cancel")) } })
         }
-        if (confirmClose || discardDraft) {
-            val closing = confirmClose
-            AssistantPrompt(onDismissRequest = { confirmClose = false; discardDraft = false },
+        if (discardDraft) {
+            AssistantPrompt(onDismissRequest = { discardDraft = false },
                 title = { Text(locale.text("script.unsaved")) },
                 text = { Text(locale.text("script.unsavedClose")) },
                 confirmButton = { TextButton(onClick = {
-                    confirmClose = false; discardDraft = false
-                    model.discardWriting(if (closing) { { releaseAndClose() } } else null)
+                    discardDraft = false; model.discardWriting()
                 }, enabled = !model.running && !model.busy && model.pendingWrites == 0) { Text(locale.text("script.discardChanges")) } },
-                dismissButton = { TextButton(onClick = { confirmClose = false; discardDraft = false; tab = 2; model.openWriting() }) { Text(locale.text("agent.cancel")) } })
+                dismissButton = { TextButton(onClick = { discardDraft = false }) { Text(locale.text("agent.cancel")) } })
         }
         model.inspection?.let { selected ->
             AssistantPrompt(onDismissRequest = { model.inspection = null }, title = { Text(selected.title) },
@@ -349,28 +586,10 @@ internal fun AssistantPanel(
                 },
                 dismissButton = { TextButton(onClick = { model.inspection = null }) { Text(locale.text("agent.cancel")) } })
         }
-        if (referencePicker) {
-            var picked by remember(model.references) { mutableStateOf(model.references.toSet()) }
-            AssistantPrompt(onDismissRequest = { referencePicker = false }, title = { Text(locale.text("agent.chooseReference")) },
-                text = {
-                    if (media.isEmpty()) Text(locale.text("agent.noMediaMatch"))
-                    else LazyColumn(Modifier.heightIn(max = 350.dp)) {
-                        itemsIndexed(media) { _, item ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = item.id in picked, onCheckedChange = {
-                                    if (!it) picked = picked - item.id else if (picked.size < 50) picked = picked + item.id
-                                })
-                                Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                },
-                confirmButton = { TextButton(onClick = { model.changeReferences(picked.toList()); referencePicker = false }) { Text(locale.text("agent.confirmEnable")) } },
-                dismissButton = { TextButton(onClick = { referencePicker = false }) { Text(locale.text("agent.cancel")) } })
-        }
-      }
       }
     }
+}
+
 }
 
 /** An in-window, accessible confirmation page. No platform Dialog or Popup
@@ -402,54 +621,32 @@ private fun AssistantPrompt(
     }
 }
 
+private enum class AssistantMenu { Model, Mode, Permission, Script }
+
 @Composable
-private fun ModelChoice(model: AssistantPanelModel, locale: MobileLocale, settings: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    BackHandler(enabled = expanded) { expanded = false }
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val current = model.selectedModel
-            TextButton(onClick = { expanded = !expanded }, enabled = !model.running && !model.busy,
-                modifier = Modifier.weight(1f)) {
-                Text(if (current == null) locale.text("agent.noModel") else current.optString("label") + " · " + current.optString("model"),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            TextButton(onClick = { expanded = false; settings() }, enabled = !model.busy && model.pendingWrites == 0) {
-                Text(locale.text("agent.modelSettings"))
-            }
-        }
-        if (expanded) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 156.dp).verticalScroll(rememberScrollState())) {
-                model.availableModels.forEach { choice ->
-                    TextButton(onClick = { model.modelId = choice.optString("id"); expanded = false },
-                        modifier = Modifier.fillMaxWidth()) {
-                        Text(choice.optString("label") + " · " + choice.optString("model"))
-                    }
-                }
-            }
-        }
+private fun CompactChoice(text: String, modifier: Modifier = Modifier, enabled: Boolean = true,
+                          arrow: Boolean = true, action: () -> Unit) {
+    Row(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(4.dp))
+        .clickable(enabled = enabled, role = Role.Button, onClick = action).padding(horizontal = 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Text(text, color = if (enabled) ConcatColors.fgMuted else ConcatColors.fgDim,
+            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (arrow) app.concat.editor.ui.components.ConcatIcon(ConcatIcons.ChevronDown,
+            tint = ConcatColors.fgMuted, size = 12.dp)
     }
 }
 
 @Composable
-private fun PermissionChoice(model: AssistantPanelModel, locale: MobileLocale, full: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    BackHandler(enabled = expanded) { expanded = false }
-    val modes = listOf("agent.permissionAsk", "agent.permissionAssist", "agent.permissionFull")
-    Column {
-        TextButton(onClick = { expanded = !expanded }, enabled = model.ready && !model.running && !model.busy) {
-            Text(locale.text(modes[model.runtime.optJSONObject("permission")?.optInt("mode")?.coerceIn(0, 2) ?: 0]))
+private fun MenuLine(label: String, detail: String? = null, chosen: Boolean = false,
+                     enabled: Boolean = true, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(5.dp))
+        .clickable(enabled = enabled, role = Role.Button, onClick = action).padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, fontSize = 13.sp, color = if (enabled) ConcatColors.fg else ConcatColors.fgDim)
+            detail?.let { Text(it, fontSize = 11.sp, color = ConcatColors.fgMuted) }
         }
-        if (expanded) {
-            Column(Modifier.heightIn(max = 156.dp).verticalScroll(rememberScrollState())) {
-                modes.forEachIndexed { index, key ->
-                    TextButton(onClick = {
-                        expanded = false
-                        if (index == 2) full() else model.permission(index)
-                    }) { Text(locale.text(key)) }
-                }
-            }
-        }
+        if (chosen) app.concat.editor.ui.components.ConcatIcon(ConcatIcons.Check, tint = ConcatColors.accent, size = 16.dp)
     }
 }
 
@@ -480,16 +677,18 @@ private fun RecoveryFacts(recovery: org.json.JSONObject, locale: MobileLocale, b
 }
 
 @Composable
-private fun Conversation(model: AssistantPanelModel, locale: MobileLocale, modifier: Modifier) {
+private fun Conversation(model: AssistantPanelModel, locale: MobileLocale, modifier: Modifier,
+                         scroll: LazyListState, statusContent: @Composable ColumnScope.() -> Unit) {
     val presentation = model.runtime.optJSONObject("presentation")
     val messages = presentation?.optJSONArray("messages").assistantObjects()
     val partial = presentation.assistantString("partialText")
-    val scroll = rememberLazyListState()
-    val count = messages.size + if (partial.isNotBlank()) 1 else 0
-    LaunchedEffect(count) {
-        if (count > 0 && !scroll.isScrollInProgress) scroll.scrollToItem(count - 1)
+    val count = messages.size + (if (partial.isNotBlank()) 1 else 0) + (if (messages.isEmpty()) 1 else 0) + 1
+    val followLatest = !scroll.canScrollForward
+    LaunchedEffect(count, partial.length) {
+        if (count > 0 && followLatest && !scroll.isScrollInProgress) scroll.scrollToItem(count - 1)
     }
-    LazyColumn(modifier, state = scroll, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(modifier, state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (messages.isEmpty()) item { Text(locale.text("agent.chatHint"), fontSize = 13.sp, color = ConcatColors.fgDim) }
         itemsIndexed(messages) { index, item ->
             val role = item.optString("role")
             val body = item.optString("text")
@@ -500,16 +699,18 @@ private fun Conversation(model: AssistantPanelModel, locale: MobileLocale, modif
                 else -> "agent.roleAssistant"
             }
             val collapsible = role == "tool" || role == "compaction" || body.length > 1800
-            var expanded by remember(index, role, body) { mutableStateOf(!collapsible) }
-            Column {
-                Text(locale.text(roleKey), color = ConcatColors.fgMuted, fontWeight = FontWeight.Medium)
-                Text(if (expanded) body else body.take(180) + if (body.length > 180) "…" else "", color = ConcatColors.fg)
+            var expanded by remember(index, role) { mutableStateOf(!collapsible) }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                .background(if (role == "user") ConcatColors.well else Color.Transparent).padding(6.dp)) {
+                Text(locale.text(roleKey), color = ConcatColors.fgMuted, fontSize = 12.sp)
+                Text(if (expanded) body else body.take(180) + if (body.length > 180) "…" else "", color = ConcatColors.fg, fontSize = 14.sp)
                 if (collapsible) TextButton(onClick = { expanded = !expanded }) {
                     Text(locale.text(if (expanded) "agent.collapse" else "agent.expand"))
                 }
             }
         }
-        if (partial.isNotBlank()) item { Text(partial, color = ConcatColors.fg) }
+        if (partial.isNotBlank()) item { Text(partial, color = ConcatColors.fg, fontSize = 14.sp) }
+        item { Column(verticalArrangement = Arrangement.spacedBy(4.dp), content = statusContent) }
     }
 }
 
