@@ -16,6 +16,17 @@ pub fn forward_define(key: &str, value: &str) -> bool {
         || key.starts_with("CMAKE_")
 }
 
+/// MSVC's Visual Studio CMake generator may replace its Release defaults
+/// with unoptimised cc crate flags. Match the upstream 9373b0e7 fix while
+/// preserving our target-specific Android/toolchain policy and explicit flags.
+pub fn msvc_release_flags(target_env: &str, explicit: Option<&str>) -> Option<&'static str> {
+    if target_env == "msvc" && explicit.is_none_or(|v| v.trim().is_empty()) {
+        Some("/MD /O2 /Ob2 /DNDEBUG")
+    } else {
+        None
+    }
+}
+
 pub fn android_abi(target: &str) -> Option<&'static str> {
     match target {
         "aarch64-linux-android" => Some("arm64-v8a"),
@@ -71,6 +82,19 @@ mod tests {
         ] {
             assert!(forward_define(key, value), "{key}");
         }
+    }
+
+    #[test]
+    fn release_optimizer_is_msvc_only_and_honors_overrides() {
+        let expected = Some("/MD /O2 /Ob2 /DNDEBUG");
+        assert_eq!(msvc_release_flags("msvc", None), expected);
+        assert_eq!(msvc_release_flags("msvc", Some("")), expected);
+        assert_eq!(msvc_release_flags("msvc", Some(" ")), expected);
+        assert_eq!(msvc_release_flags("msvc", Some("/MD /O1")), None);
+        assert_eq!(msvc_release_flags("gnu", None), None);
+        assert_eq!(msvc_release_flags("", None), None);
+        assert!(forward_define("CMAKE_C_FLAGS_RELEASE", "/MD /O1"));
+        assert!(forward_define("CMAKE_CXX_FLAGS_RELEASE", "/MD /O1"));
     }
 
     #[test]

@@ -327,6 +327,20 @@ fn main() {
         }
     }
 
+    // Preserve explicit user flags forwarded above. For MSVC only, make the
+    // optimiser deterministic instead of inheriting the cmake crate's /Od
+    // Visual Studio generator defaults. Android's target environment is not
+    // MSVC, including when built on a Windows development machine.
+    let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
+    for flags in ["CMAKE_C_FLAGS_RELEASE", "CMAKE_CXX_FLAGS_RELEASE"] {
+        println!("cargo:rerun-if-env-changed={flags}");
+        if let Some(defaults) =
+            build_policy::msvc_release_flags(&target_env, env::var(flags).ok().as_deref())
+        {
+            config.define(flags, defaults);
+        }
+    }
+
     // Android is an explicit NDK cross-build, not the host compiler's
     // platform guess. Use the NDK toolchain and the matching Cargo ABI.
     if let Some(abi) = build_policy::android_abi(&target) {
