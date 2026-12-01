@@ -207,10 +207,10 @@ class ConcatApi(val engine: EngineBridge, private val locales: MobileLocaleStore
     }
 
     /** Puts [segments] over [clipId] as titles, one undo step. */
-    suspend fun captionsPlace(path: String, clipId: String, segments: List<CaptionSegment>, placement: String, size: String) = view(
+    suspend fun captionsPlace(path: String, clipId: String, segments: List<CaptionSegment>, placement: String, size: String, autoLayout: Boolean = false) = view(
         method("captions.place").put("path", path).put("clipId", clipId)
             .put("segments", JSONArray().apply { segments.forEach { put(it.toJson()) } })
-            .put("placement", placement).put("size", size),
+            .put("placement", placement).put("size", size).put("autoLayout", autoLayout),
     )
 
     suspend fun captionsCancel(job: String) = request(method("captions.cancel").put("job", job))

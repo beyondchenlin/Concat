@@ -271,6 +271,7 @@ pub(super) fn apply(
                 );
                 clip.offset_y = look.offset_y.clamp(-MAX_OFFSET, MAX_OFFSET);
                 clip.text = Some(look.style_for(words, Vec::new()));
+                clip.caption_source_text = cue.original_text.clone();
                 timeline.clips.push(Arc::new(clip));
                 placed += 1;
             }

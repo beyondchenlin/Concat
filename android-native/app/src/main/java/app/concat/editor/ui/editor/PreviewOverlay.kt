@@ -114,7 +114,9 @@ private fun boxOf(view: ProjectView, clip: Clip, placement: Placement, frame: Si
     }
     if (clip.kind == ClipKind.Text) {
         val style = clip.text
-        val font = ((style?.optDouble("fontSize", 0.09) ?: 0.09).toFloat() * frame.height * scale).coerceAtLeast(6f)
+        val responsive = style?.optString("captionLayout").orEmpty() in listOf("bottom", "middle", "top")
+        val unit = if (responsive) minOf(frame.width, frame.height) else frame.height
+        val font = ((style?.optDouble("fontSize", 0.09) ?: 0.09).toFloat() * unit * scale).coerceAtLeast(6f)
         val lines = (style?.optString("content") ?: clip.name).lines().ifEmpty { listOf("") }
         val longest = lines.maxOf { it.length }.coerceAtLeast(1)
         val pad = font * 0.3f

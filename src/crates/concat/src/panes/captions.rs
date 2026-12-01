@@ -250,6 +250,7 @@ impl CaptionsPane {
                                 start: subject.start + segment.start / subject.speed,
                                 duration: ((segment.end - segment.start) / subject.speed).max(0.2),
                                 text: segment.text.trim().to_owned(),
+                                original_text: None,
                             })
                             .collect();
                         let count = cues.len();
@@ -548,6 +549,7 @@ impl CaptionsPane {
                     start: at,
                     duration: seconds,
                     text,
+                    original_text: None,
                 };
                 at += seconds;
                 cue
@@ -769,6 +771,7 @@ fn srt_commands(cues: Vec<srt::Cue>, look: (f64, f64), base: Option<&TextStyle>)
             start: cue.start,
             duration: cue.end - cue.start,
             text: cue.text.trim().to_owned(),
+            original_text: None,
         })
         .collect();
     place_captions(cues, look, base).into_iter().collect()

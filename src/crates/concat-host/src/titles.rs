@@ -507,6 +507,25 @@ impl Titles {
         Some((out, complete))
     }
 
+    /// Preflight the entire generated lane; no partial edit on an overlong cue.
+    pub fn validate_auto_captions(
+        &self,
+        project: &Project,
+        look: &concat_project::model::CaptionLook,
+        cues: &[concat_project::model::CaptionCue],
+        width: u32,
+        height: u32,
+    ) -> Result<(), String> {
+        let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
+        let fonts = self.fonts_for(project, &mut fonts);
+        for (index, cue) in cues.iter().enumerate() {
+            let style = look.style_for(&cue.text, Vec::new());
+            concat_text::check_caption_layout(fonts, &title_style(&style), width, height)
+                .map_err(|error| format!("caption {}: {error}", index + 1))?;
+        }
+        Ok(())
+    }
+
     /// One style at one size, painted in memory: the name the monitor is
     /// to hold the pixels under, the block, and the pixels.
     fn painted_live(
@@ -801,6 +820,9 @@ fn key_of(project: &Project, painting: Painting<'_>, width: u32, height: u32) ->
     match painting {
         Painting::Title(style) => {
             bytes.extend_from_slice(serde_json::to_string(style).unwrap_or_default().as_bytes());
+            if style.caption_layout.is_some() {
+                bytes.extend_from_slice(b":speech-caption-layout-v1");
+            }
         }
         Painting::Shape(style) => {
             bytes.extend_from_slice(b"shape:");
@@ -989,6 +1011,11 @@ fn title_style(style: &TextStyle) -> TitleStyle {
         line_height: style.line_height,
         max_width: style.max_width,
         max_height: style.max_height,
+        caption_layout: style.caption_layout.map(|layout| match layout {
+            concat_project::model::CaptionLayout::Bottom => concat_text::CaptionLayout::Bottom,
+            concat_project::model::CaptionLayout::Middle => concat_text::CaptionLayout::Middle,
+            concat_project::model::CaptionLayout::Top => concat_text::CaptionLayout::Top,
+        }),
         tracking: style.tracking,
         runs: runs
             .into_iter()

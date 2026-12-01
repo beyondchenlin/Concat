@@ -287,6 +287,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * a false failure and tempt the user to place the same subtitles twice. */
     internal fun placeCaptionTrack(
         source: CaptionSource, segments: List<CaptionSegment>, placement: String, size: String,
+        autoLayout: Boolean,
         onSuccess: () -> Unit, onFailure: (String) -> Unit,
     ) {
         val failed = { api.locale.text("bkcut.mobile.namedActionFailed", api.locale.text("captions.addCaptions")) }
@@ -300,7 +301,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                         onFailure(api.locale.text("captions.clipNoLongerTimeline"))
                         return@withLock
                     }
-                    val committed = api.captionsPlace(path, source.clipId, segments, placement, size)
+                    val committed = api.captionsPlace(path, source.clipId, segments, placement, size, autoLayout)
                     val newIds = committed.tracks.filter { lane ->
                         lane.captions != null && before.tracks.none { it.id == lane.id }
                     }.map { it.id }

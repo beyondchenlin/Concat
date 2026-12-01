@@ -685,12 +685,14 @@ impl Api {
                 segments,
                 placement,
                 size,
+                auto_layout,
             } => view(self.place_captions(
                 &path,
                 &clip_id,
                 &segments,
                 placement.as_deref(),
                 size.as_deref(),
+                auto_layout,
             )?),
             Request::CaptionsCancel { job } => {
                 self.cancel_transcription(&job)?;
@@ -1499,6 +1501,7 @@ impl Api {
                             start: segment.start,
                             end: segment.end,
                             text: segment.text,
+                            original_text: None,
                         })
                         .collect(),
                 },
@@ -1520,6 +1523,7 @@ impl Api {
         segments: &[CaptionSegment],
         placement: Option<&str>,
         size: Option<&str>,
+        auto_layout: bool,
     ) -> Result<EditorView, ApiError> {
         self.owned_writable(path)?;
         use concat_host::captions::{
@@ -1561,10 +1565,39 @@ impl Api {
                 text: segment.text.clone(),
             })
             .collect();
-        let Some(command) =
-            place_captions(heard_cues(&heard, start, speed), (offset, font_size), None)
-        else {
+        let mut cues = heard_cues(&heard, start, speed);
+        if cues.is_empty() {
             return Err(ApiError::invalid("there are no words to place"));
+        }
+        let command = if auto_layout {
+            let look = concat_host::captions::auto_caption_look((offset, font_size));
+            for (cue, segment) in cues
+                .iter_mut()
+                .zip(segments.iter().filter(|s| !s.text.trim().is_empty()))
+            {
+                cue.original_text = segment.original_text.clone();
+            }
+            {
+                let session = self.session(path)?;
+                let settings = session.settings();
+                self.titles
+                    .validate_auto_captions(
+                        session.project(),
+                        &look,
+                        &cues,
+                        settings.width,
+                        settings.height,
+                    )
+                    .map_err(ApiError::invalid)?;
+            }
+            Command::PlaceCaptions {
+                track_id: None,
+                look,
+                cues,
+            }
+        } else {
+            place_captions(cues, (offset, font_size), None)
+                .ok_or_else(|| ApiError::invalid("there are no words to place"))?
         };
         self.apply(path, command)
     }
@@ -2886,6 +2919,11 @@ mod tests {
             "top is above the middle (offsets run down): {}",
             first.offset_y
         );
+        assert!(
+            titles
+                .iter()
+                .all(|c| c.text.as_ref().unwrap().caption_layout.is_none())
+        );
         // One undo takes every caption away.
         let undone = view(ok(api.dispatch(Request::EditUndo { path: path.clone() })));
         assert!(
@@ -2902,7 +2940,45 @@ mod tests {
             segments: Vec::new(),
             placement: None,
             size: None,
+            auto_layout: false,
         }));
+        let request: Request = serde_json::from_value(json!({
+            "method":"captions.place","path":path,"clipId":clip_id,
+            "autoLayout":true,"segments":[{"start":0.0,"end":1.5,"text":"hello world","originalText":"hello, world."}]
+        })).unwrap();
+        let v = view(ok(api.dispatch(request)));
+        let caption = v
+            .project
+            .active()
+            .clips
+            .iter()
+            .find(|c| c.kind == concat_project::model::ClipKind::Text)
+            .unwrap();
+        assert_eq!(
+            caption.caption_source_text.as_deref(),
+            Some("hello, world.")
+        );
+        assert_eq!(caption.text.as_ref().unwrap().content, "hello world");
+        assert_eq!(
+            caption.text.as_ref().unwrap().caption_layout,
+            Some(concat_project::model::CaptionLayout::Bottom)
+        );
+        let undone = view(ok(api.dispatch(Request::EditUndo { path: path.clone() })));
+        assert!(
+            undone
+                .project
+                .active()
+                .clips
+                .iter()
+                .all(|c| c.kind != concat_project::model::ClipKind::Text)
+        );
+        let long = "caption ".repeat(100);
+        let request: Request = serde_json::from_value(json!({
+            "method":"captions.place","path":path,"clipId":clip_id,
+            "autoLayout":true,"segments":[{"start":0.0,"end":1.5,"text":long}]
+        }))
+        .unwrap();
+        err(api.dispatch(request));
         err(api.dispatch(Request::CaptionsPlace {
             path,
             clip_id: "no-such-clip".to_owned(),
@@ -2910,9 +2986,11 @@ mod tests {
                 start: 0.0,
                 end: 1.0,
                 text: "hi".to_owned(),
+                original_text: None,
             }],
             placement: None,
             size: None,
+            auto_layout: false,
         }));
     }
 

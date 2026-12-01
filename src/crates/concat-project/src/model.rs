@@ -336,6 +336,9 @@ pub struct CaptionCue {
     pub duration: f64,
     /// What it says.
     pub text: String,
+    /// Original recognition output, present only for auto-caption cues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_text: Option<String>,
 }
 
 /// One applied audio filter or video effect: a catalogue id plus whatever
@@ -2480,6 +2483,17 @@ pub struct TextRun {
     pub style: RunStyle,
 }
 
+/// Responsive placement of newly generated speech captions. Manual titles and
+/// legacy/imported captions retain their original rendering contract.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CaptionLayout {
+    Bottom,
+    Middle,
+    Top,
+}
+
 /// A title's styling. Sizes are fractions of the frame, so a title composed
 /// against 1080p lands correctly exported at 4K. A style arriving in a
 /// command needs only the fields it changes; the rest are the default's, so
@@ -2495,7 +2509,7 @@ pub struct TextStyle {
     /// CSS-style family name, quotes included where the name needs them,
     /// e.g. `"Hanken Grotesk"`. May name a [`CustomFont`] the user added.
     pub font_family: String,
-    /// Cap height as a fraction of frame height.
+    /// Font size as a fraction of frame height, or the short edge with caption_layout.
     pub font_size: f64,
     /// CSS-scale weight, 100..=900; the reader clamps hand-edited values
     /// into that range.
@@ -2559,6 +2573,10 @@ pub struct TextStyle {
     /// can be a band of a fixed size whatever is written on it.
     /// https://github.com/jub0t/Concat/issues/119
     pub max_height: f64,
+    /// Opt-in adaptive speech-caption layout. Size is relative to the short edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "wire::maybe")]
+    pub caption_layout: Option<CaptionLayout>,
     /// Stretches of the words with a look of their own over the rest of
     /// this style - a word in another colour, in bold, bigger. Empty for a
     /// title in one look, and then not written at all, so a document
@@ -2631,6 +2649,7 @@ impl Default for TextStyle {
             tracking: 0.0,
             max_width: 0.0,
             max_height: 0.0,
+            caption_layout: None,
             runs: Vec::new(),
         }
     }
@@ -2943,6 +2962,10 @@ pub struct Clip {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(deserialize_with = "wire::maybe")]
     pub text: Option<TextStyle>,
+    /// Original speech-recognition text; independent of later user corrections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "wire::maybe")]
+    pub caption_source_text: Option<String>,
     /// The figure, when this is a shape clip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(deserialize_with = "wire::maybe")]
@@ -3054,6 +3077,7 @@ impl Clip {
             transition_in: None,
             enhanced: None,
             text: None,
+            caption_source_text: None,
             shape: None,
             background: None,
             extra: Map::new(),

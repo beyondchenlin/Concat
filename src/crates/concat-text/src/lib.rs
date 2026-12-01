@@ -75,6 +75,15 @@ pub enum Align {
     Right,
 }
 
+/// Anchor of an adaptive speech caption. The baseline of the line nearest
+/// the chosen edge remains stable when the text grows to two lines.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CaptionLayout {
+    Bottom,
+    Middle,
+    Top,
+}
+
 /// Everything about a title's look. Mirrors the document's text style field
 /// for field so the host can copy it across; this crate does not depend on
 /// the document.
@@ -84,7 +93,7 @@ pub struct TitleStyle {
     pub content: String,
     /// CSS-style family name; quotes are tolerated and stripped.
     pub font_family: String,
-    /// Em size as a fraction of frame height.
+    /// Em size as a fraction of frame height, or short edge for an adaptive caption.
     pub font_size: f64,
     /// CSS-scale weight, 100..=900.
     pub font_weight: f64,
@@ -127,6 +136,7 @@ pub struct TitleStyle {
     /// own. With a height the block is a box that tall, at least, and the
     /// words sit centred in it.
     pub max_height: f64,
+    pub caption_layout: Option<CaptionLayout>,
     /// Stretches of the words in a look of their own over the rest; see
     /// [`TitleRun`]. Empty for a title in one look.
     pub runs: Vec<TitleRun>,
@@ -246,6 +256,8 @@ pub enum Error {
     BadFont,
     /// PNG encoding failed.
     Encode(String),
+    /// A proposed automatic caption cannot fit one or two lines at its chosen size.
+    CaptionOverflow,
 }
 
 impl fmt::Display for Error {
@@ -255,6 +267,10 @@ impl fmt::Display for Error {
             Error::NoFont => write!(f, "no font found, not even a system fallback"),
             Error::BadFont => write!(f, "the chosen font file could not be parsed"),
             Error::Encode(why) => write!(f, "PNG encoding failed: {why}"),
+            Error::CaptionOverflow => write!(
+                f,
+                "caption exceeds two lines; shorten the text or choose a smaller size"
+            ),
         }
     }
 }
@@ -1111,6 +1127,113 @@ impl Setter<'_> {
         lines
     }
 
+    /// Speech captions prefer one line; only then consider two legal line
+    /// breaks. Shape with the very same face, fallback, tracking and runs as
+    /// painting, not a character-width approximation.
+    fn caption_wrap(&self, para: &Paragraph<'_>, max_w: f32, outline: bool) -> Option<Vec<Line>> {
+        let text = para.text;
+        let start = text.len() - text.trim_start().len();
+        let end = text.trim_end().len();
+        if start >= end {
+            return Some(vec![self.set(para, 0..0, outline)]);
+        }
+        // Bound expensive shaping on arbitrarily edited strings. Reject
+        // oversized generated cues before committing; preserve manual text.
+        if text.chars().count() > 256 {
+            return None;
+        }
+        let units = |s: &str| {
+            s.chars()
+                .map(|c| if c.is_ascii() { 1 } else { 2 })
+                .sum::<usize>()
+        };
+        let fits = |r: Range<usize>| {
+            units(&text[r.clone()]) <= 32 && self.set(para, r, false).width <= max_w
+        };
+        if fits(start..end) {
+            return Some(vec![self.set(para, start..end, outline)]);
+        }
+        let mut best: Option<(f32, Range<usize>, Range<usize>)> = None;
+        for (at, kind) in unicode_linebreak::linebreaks(text) {
+            if at <= start || at >= end || kind == BreakOpportunity::Mandatory {
+                continue;
+            }
+            let left_end = start + text[start..at].trim_end().len();
+            let right_start = at + text[at..end].len() - text[at..end].trim_start().len();
+            if left_end <= start || right_start >= end {
+                continue;
+            }
+            let a = start..left_end;
+            let b = right_start..end;
+            if units(&text[a.clone()]) > 32 || units(&text[b.clone()]) > 32 {
+                continue;
+            }
+            let aw = self.set(para, a.clone(), false).width;
+            let bw = self.set(para, b.clone(), false).width;
+            if aw > max_w || bw > max_w {
+                continue;
+            }
+            let l = text[a.clone()].chars().last().unwrap_or(' ');
+            let r = text[b.clone()].chars().next().unwrap_or(' ');
+            let pause = text[left_end..right_start].chars().any(char::is_whitespace);
+            // A recognition punctuation mark became a space. Prefer that
+            // semantic pause unless it would produce a tiny orphan line.
+            let mut score = (aw - bw).abs() / max_w + if pause { -0.45 } else { 0.0 };
+            if aw.min(bw) < self.em * 3.0 {
+                score += 1.2;
+            }
+            if matches!(
+                l,
+                '\u{7684}'
+                    | '\u{5730}'
+                    | '\u{5f97}'
+                    | '\u{628a}'
+                    | '\u{88ab}'
+                    | '\u{4e0e}'
+                    | '\u{548c}'
+                    | '\u{6216}'
+                    | '\u{7b2c}'
+                    | '\u{4e0d}'
+            ) || matches!(
+                r,
+                '\u{7684}'
+                    | '\u{5730}'
+                    | '\u{5f97}'
+                    | '\u{4e86}'
+                    | '\u{7740}'
+                    | '\u{8fc7}'
+                    | '\u{5417}'
+                    | '\u{5462}'
+                    | '\u{554a}'
+                    | '\u{4eec}'
+            ) {
+                score += 0.6;
+            }
+            if l.is_ascii_digit()
+                && (r.is_ascii_digit()
+                    || matches!(
+                        r,
+                        '\u{6beb}'
+                            | '\u{514b}'
+                            | '\u{5c81}'
+                            | '\u{5e74}'
+                            | '\u{6708}'
+                            | '\u{65e5}'
+                            | '\u{6b21}'
+                            | '\u{5206}'
+                            | '\u{79d2}'
+                            | '%'
+                    ))
+            {
+                score += 4.0;
+            }
+            if best.as_ref().is_none_or(|(held, _, _)| score < *held) {
+                best = Some((score, a, b));
+            }
+        }
+        best.map(|(_, a, b)| vec![self.set(para, a, outline), self.set(para, b, outline)])
+    }
+
     /// How tall a line of `range` stands: the tallest ascent and descent
     /// of the looks on it, and the biggest em. An empty line stands as
     /// tall as the look it would be typed in.
@@ -1427,7 +1550,7 @@ pub fn render(
     width: u32,
     height: u32,
 ) -> Result<Rendered, Error> {
-    let (canvas, block, words) = paint(fonts, style, width, height)?;
+    let (canvas, block, words) = paint(fonts, style, width, height, false)?;
     let png = encode_png(&canvas)?;
     Ok(Rendered {
         png,
@@ -1452,7 +1575,7 @@ pub fn render_frame(
     width: u32,
     height: u32,
 ) -> Result<RenderedFrame, Error> {
-    let (canvas, block, words) = paint(fonts, style, width, height)?;
+    let (canvas, block, words) = paint(fonts, style, width, height, false)?;
     Ok(RenderedFrame {
         rgba: straight_rgba(&canvas),
         width: canvas.width(),
@@ -1525,6 +1648,17 @@ impl Ink {
     }
 }
 
+/// Validate an automatic caption against the actual glyph metrics before
+/// creating a timeline track. Uses the same layout path as both painters.
+pub fn check_caption_layout(
+    fonts: &Fonts,
+    style: &TitleStyle,
+    width: u32,
+    height: u32,
+) -> Result<(), Error> {
+    paint(fonts, style, width, height, true).map(|_| ())
+}
+
 /// The canvas with the title on it, the block, and every word's box on the
 /// canvas in reading order.
 fn paint(
@@ -1532,13 +1666,27 @@ fn paint(
     style: &TitleStyle,
     width: u32,
     height: u32,
+    check_only: bool,
 ) -> Result<(Pixmap, Block, Vec<WordRect>), Error> {
     // The frame's canvas, for a title with nothing to paint; one with ink
     // gets a canvas as big as its ink needs, below.
-    let empty = Pixmap::new(width, height).ok_or(Error::Canvas(width, height))?;
+    if width == 0 || height == 0 || (check_only && (width > MAX_SIDE || height > MAX_SIDE)) {
+        return Err(Error::Canvas(width, height));
+    }
+    let empty = if check_only {
+        Pixmap::new(1, 1)
+    } else {
+        Pixmap::new(width, height)
+    }
+    .ok_or(Error::Canvas(width, height))?;
     let frame_h = height as f32;
-    let em = (style.font_size.clamp(0.005, 1.0) as f32) * frame_h;
-    let tracking = style.tracking as f32 * frame_h;
+    let text_unit = if style.caption_layout.is_some() {
+        width.min(height) as f32
+    } else {
+        frame_h
+    };
+    let em = (style.font_size.clamp(0.005, 1.0) as f32) * text_unit;
+    let tracking = style.tracking as f32 * text_unit;
     let line_height = style.line_height.max(0.5) as f32;
 
     // The title's own look and its runs', and which each byte is in.
@@ -1584,7 +1732,18 @@ fn paint(
 
     // The box's limits, where the style sets them; zero is a box the words
     // size.
-    let max_w = (style.max_width as f32) * width as f32;
+    let max_w = if style.caption_layout.is_some() {
+        let limit: f32 = if width > height { 0.75 } else { 0.84 };
+        let configured = style.max_width as f32;
+        width as f32
+            * if configured > 0.0 {
+                configured.min(limit)
+            } else {
+                limit
+            }
+    } else {
+        (style.max_width as f32) * width as f32
+    };
     let max_h = (style.max_height as f32) * frame_h;
     // The plate's padding is part of the block: it is what a monitor should
     // outline, and what the title's neighbours should keep clear of. A
@@ -1608,7 +1767,13 @@ fn paint(
     // whole width for a centred block, half of it for one anchored at the
     // centre and growing one way - less the plate's air on either side.
     let wrap_w = if max_w > 0.0 {
-        max_w
+        if style.caption_layout.is_some() {
+            // Reserve room for actual glyph overhang, outline, shadow and AA.
+            (max_w - 2.0 * (style.stroke_width.max(0.0) as f32 * text_unit + em * 0.18 + 2.0))
+                .max(1.0)
+        } else {
+            max_w
+        }
     } else {
         let room = match style.align {
             Align::Center => width as f32,
@@ -1629,6 +1794,7 @@ fn paint(
         looks: &looks,
         metrics: &metrics,
     };
+    let mut overlong = false;
     let lines: Vec<Line> = style
         .content
         .lines()
@@ -1641,9 +1807,30 @@ fn paint(
                 face_of,
                 look_of: look_of.get(at..at + text.len()).unwrap_or(&[]),
             };
-            setter.wrap(&para, wrap_w)
+            if style.caption_layout.is_some() {
+                if let Some(lines) = setter.caption_wrap(&para, wrap_w, !check_only) {
+                    lines
+                } else {
+                    overlong = true;
+                    if check_only {
+                        Vec::new()
+                    } else {
+                        setter.wrap(&para, wrap_w)
+                    }
+                }
+            } else {
+                setter.wrap(&para, wrap_w)
+            }
         })
         .collect();
+    if check_only {
+        if style.caption_layout.is_some()
+            && (overlong || lines.len() > 2 || lines.iter().any(|l| l.width > wrap_w))
+        {
+            return Err(Error::CaptionOverflow);
+        }
+        return Ok((empty, (0, 0, 0, 0), Vec::new()));
+    }
     let words_w = lines.iter().map(|line| line.width).fold(0.0, f32::max);
     if words_w <= 0.0 || lines.is_empty() {
         // Nothing to paint: an empty, valid canvas.
@@ -1697,8 +1884,15 @@ fn paint(
     };
     let left = outer_left + pad_x;
     // The words are centred in a box taller than they are.
-    let top = (frame_h - outer_h) / 2.0 + pad_y + (box_h - words_h) / 2.0;
+    // Keep the edge-adjacent baseline steady, independent of line count.
+    let shift_y = match style.caption_layout {
+        Some(CaptionLayout::Bottom) => -drop / 2.0,
+        Some(CaptionLayout::Top) => drop / 2.0,
+        _ => 0.0,
+    };
+    let top = (frame_h - outer_h) / 2.0 + pad_y + (box_h - words_h) / 2.0 + shift_y;
     let block_dx = (outer_left + outer_w / 2.0 - anchor_x).round() as i32;
+    let block_dy = shift_y.round() as i32;
     let indent_of = |line: &Line| match style.align {
         Align::Left => 0.0,
         Align::Center => (box_w - line.width) / 2.0,
@@ -1788,11 +1982,17 @@ fn paint(
     // measured, not the line. Whatever reaches past the frame's edge
     // grows the canvas by that much on both sides, so it is painted
     // rather than cut, and the canvas's centre stays the frame's.
-    let stroke_w = style.stroke_width.max(0.0) as f32 * frame_h;
+    let stroke_w = style.stroke_width.max(0.0) as f32 * text_unit;
     let shadow_offset = (em * 0.05, em * 0.07);
     let shadow_blur = (em * 0.04).round().max(1.0) as usize;
-    let plate_rect = plate
-        .and_then(|_| Rect::from_xywh(outer_left, (frame_h - outer_h) / 2.0, outer_w, outer_h));
+    let plate_rect = plate.and_then(|_| {
+        Rect::from_xywh(
+            outer_left,
+            (frame_h - outer_h) / 2.0 + shift_y,
+            outer_w,
+            outer_h,
+        )
+    });
     // A pixel more than the edges, for the anti-aliasing either side.
     let mut ink = Ink(None);
     if let Some(rect) = plate_rect {
@@ -1969,7 +2169,12 @@ fn paint(
 
     Ok((
         canvas,
-        (outer_w.round() as u32, outer_h.round() as u32, block_dx, 0),
+        (
+            outer_w.round() as u32,
+            outer_h.round() as u32,
+            block_dx,
+            block_dy,
+        ),
         word_rects,
     ))
 }
@@ -2222,8 +2427,128 @@ mod tests {
             tracking: 0.0,
             max_width: 0.0,
             max_height: 0.0,
+            caption_layout: None,
             runs: Vec::new(),
         }
+    }
+
+    fn speech_style(words: &str) -> TitleStyle {
+        TitleStyle {
+            caption_layout: Some(CaptionLayout::Bottom),
+            font_family: "Noto Sans CJK SC".into(),
+            font_size: 0.05,
+            font_weight: 600.0,
+            align: Align::Center,
+            line_height: 1.25,
+            stroke_width: 0.002,
+            max_width: 0.84,
+            ..style(words)
+        }
+    }
+
+    fn speech_rows(p: &RenderedFrame) -> Vec<(i32, i32, i32)> {
+        let mut groups = std::collections::BTreeMap::<i32, (i32, i32)>::new();
+        for w in &p.words {
+            let left = w.x;
+            let right = w.x + w.width as i32;
+            groups
+                .entry(w.y)
+                .and_modify(|v| {
+                    v.0 = v.0.min(left);
+                    v.1 = v.1.max(right);
+                })
+                .or_insert((left, right));
+        }
+        groups.into_iter().map(|(y, (l, r))| (y, l, r)).collect()
+    }
+
+    #[test]
+    fn speech_captions_are_centered_and_use_the_same_preview_and_export() {
+        let fonts = Fonts::new();
+        let words = "\u{5f88}\u{591a}\u{4eba}\u{4ee5}\u{4e3a}\u{5c11}\u{5403}\u{4e3b}\u{98df} \u{5c31}\u{80fd}\u{591f}\u{89e3}\u{51b3}\u{6240}\u{6709}\u{8840}\u{7cd6}\u{95ee}\u{9898}";
+        for (w, h) in [(540, 960), (960, 540), (720, 720)] {
+            let look = speech_style(words);
+            check_caption_layout(&fonts, &look, w, h).unwrap();
+            let preview = render_frame(&fonts, &look, w, h).unwrap();
+            assert_eq!((preview.width, preview.height), (w, h));
+            let rows = speech_rows(&preview);
+            assert_eq!(rows.len(), 2, "{w}x{h}: {rows:?}");
+            let margin = if w > h { 0.125 } else { 0.08 };
+            for &(_, l, r) in &rows {
+                assert!(l >= ((w as f64) * margin).floor() as i32);
+                assert!(r <= ((w as f64) * (1. - margin)).ceil() as i32);
+                assert!((l + r - w as i32).abs() <= 3, "center {rows:?}");
+            }
+            let widths: Vec<_> = rows.iter().map(|r| r.2 - r.1).collect();
+            assert!(
+                widths[0].min(widths[1]) * 2 >= widths[0].max(widths[1]),
+                "unbalanced {rows:?}"
+            );
+            let written = render(&fonts, &look, w, h).unwrap();
+            let mut reader = png::Decoder::new(std::io::Cursor::new(&written.png))
+                .read_info()
+                .unwrap();
+            let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+            let info = reader.next_frame(&mut pixels).unwrap();
+            assert_eq!(&pixels[..info.buffer_size()], &preview.rgba);
+            // The rendered outline, shadow and actual glyph ink also stay
+            // within the reserved safety zone, not just the text advances.
+            let minx = (w as f64 * margin).floor() as usize;
+            let maxx = (w as f64 * (1. - margin)).ceil() as usize;
+            assert!(
+                preview.rgba.chunks_exact(4).enumerate().all(
+                    |(i, p)| p[3] == 0 || (i % (w as usize) >= minx && i % (w as usize) < maxx)
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn speech_caption_bottom_baseline_and_single_line_are_stable() {
+        let fonts = Fonts::new();
+        let one = render_frame(
+            &fonts,
+            &speech_style("\u{8840}\u{7cd6}\u{7ba1}\u{7406}"),
+            540,
+            960,
+        )
+        .unwrap();
+        let two = render_frame(
+            &fonts,
+            &speech_style("\u{8840}\u{7cd6}\u{7ba1}\u{7406}\n\u{8840}\u{7cd6}\u{7ba1}\u{7406}"),
+            540,
+            960,
+        )
+        .unwrap();
+        let a = speech_rows(&one);
+        let b = speech_rows(&two);
+        assert_eq!(a.len(), 1);
+        assert_eq!(b.len(), 2);
+        assert_eq!(a[0].0, b[1].0);
+        assert!(two.block_dy < 0);
+        let landscape = render_frame(
+            &fonts,
+            &speech_style("\u{8840}\u{7cd6}\u{7ba1}\u{7406}"),
+            960,
+            540,
+        )
+        .unwrap();
+        assert_eq!(one.words[0].width, landscape.words[0].width);
+    }
+
+    #[test]
+    fn speech_caption_preflight_rejects_overflow_but_manual_render_keeps_words() {
+        let fonts = Fonts::new();
+        let look = speech_style(&"\u{5b57}".repeat(80));
+        assert!(matches!(
+            check_caption_layout(&fonts, &look, 540, 960),
+            Err(Error::CaptionOverflow)
+        ));
+        let rendered = render_frame(&fonts, &look, 540, 960).unwrap();
+        assert!(!rendered.words.is_empty());
+        assert!(speech_rows(&rendered).len() > 2);
+        let legacy = style("hello, world.");
+        assert!(check_caption_layout(&fonts, &legacy, 540, 960).is_ok());
     }
 
     #[test]

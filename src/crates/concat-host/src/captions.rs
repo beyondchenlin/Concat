@@ -11,7 +11,7 @@
 //! all is one `SetCaptionLook` rather than an edit to every caption.
 
 use concat_project::Command;
-use concat_project::model::{CaptionCue, CaptionLook, TextStyle};
+use concat_project::model::{CaptionCue, CaptionLayout, CaptionLook, TextAlign, TextStyle};
 
 /// Where a caption sits, by the sheet's row: a frame-height fraction from
 /// the centre, positive down. Bottom, centre, top.
@@ -50,6 +50,7 @@ pub fn heard_cues(heard: &[Heard], clip_start: f64, speed: f64) -> Vec<CaptionCu
             start: clip_start + stretch.start / speed,
             duration: ((stretch.end - stretch.start) / speed).max(SHORTEST),
             text: stretch.text.trim().to_owned(),
+            original_text: None,
         })
         .collect()
 }
@@ -66,6 +67,7 @@ pub fn caption_look(look: (f64, f64), base: Option<&TextStyle>) -> CaptionLook {
             font_size,
             max_width: 0.0,
             max_height: 0.0,
+            caption_layout: None,
             // Runs are some words' looks, and these are other words.
             runs: Vec::new(),
             ..base.clone()
@@ -79,6 +81,28 @@ pub fn caption_look(look: (f64, f64), base: Option<&TextStyle>) -> CaptionLook {
         },
     };
     CaptionLook { style, offset_y }
+}
+
+/// The spoken-caption preset has a short-edge font size, measured safe width,
+/// and a placement-specific baseline. Existing imported captions keep the old
+/// look. Font is the already bundled CJK sans-serif face.
+pub fn auto_caption_look(look: (f64, f64)) -> CaptionLook {
+    let mut result = caption_look(look, None);
+    result.style.caption_layout = Some(if look.0 > 0.0 {
+        CaptionLayout::Bottom
+    } else if look.0 < 0.0 {
+        CaptionLayout::Top
+    } else {
+        CaptionLayout::Middle
+    });
+    result.style.font_family = "Noto Sans CJK SC".to_owned();
+    result.style.font_weight = 600.0;
+    result.style.align = TextAlign::Center;
+    result.style.stroke_width = 0.002;
+    result.style.stroke_color = "#000000".to_owned();
+    result.style.line_height = 1.25;
+    result.style.max_width = 0.84;
+    result
 }
 
 /// `cues` laid on a new caption lane in `look` over `base`, as one edit.

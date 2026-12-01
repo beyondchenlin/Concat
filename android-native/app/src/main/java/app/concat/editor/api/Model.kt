@@ -388,8 +388,9 @@ data class PackageInfo(
 }
 
 /** One stretch of speech heard in a clip, seconds into the clip's sound. */
-data class CaptionSegment(val start: Double, val end: Double, val text: String) {
+data class CaptionSegment(val start: Double, val end: Double, val text: String, val originalText: String? = null) {
     fun toJson(): JSONObject = JSONObject().put("start", start).put("end", end).put("text", text)
+        .apply { originalText?.let { put("originalText", it) } }
 
     companion object {
         fun list(array: JSONArray?): List<CaptionSegment> = array?.objects()?.map {

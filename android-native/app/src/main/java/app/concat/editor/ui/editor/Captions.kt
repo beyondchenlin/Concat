@@ -131,7 +131,10 @@ class CaptionsViewModel(application: Application, private val path: String) : An
             "captions.progress" -> _ui.update { it.copy(stage = event.optString("stage"), fraction = event.optDouble("fraction", 0.0).toFloat()) }
             "captions.done" -> {
                 tracker.stop()
-                val segments = CaptionSegment.list(event.optJSONArray("segments"))
+                val segments = CaptionSegment.list(event.optJSONArray("segments")).mapNotNull { segment ->
+                    val display = CaptionDisplayText.clean(segment.text)
+                    if (display.isBlank()) null else segment.copy(text = display, originalText = segment.text)
+                }
                 _ui.update {
                     it.copy(
                         step = if (segments.isEmpty()) CaptionsStep.Setup else CaptionsStep.Review,
@@ -250,7 +253,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         val segments = now.segments.mapNotNull { segment ->
             MobileSubtitleFile.fit(MobileSubtitleFile.Cue(segment.start, segment.end, segment.text),
                 captured.duration, captured.speed, importedPlaybackTime)
-                ?.let { CaptionSegment(it.start, it.end, it.text) }
+                ?.let { segment.copy(start = it.start, end = it.end, text = it.text) }
         }
         if (segments.isEmpty()) {
             _ui.update { it.copy(error = api.locale.text("captions.nothingToCaptionYet")) }
@@ -258,12 +261,24 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         }
         _ui.update { it.copy(placing = true, error = null) }
         editor.placeCaptionTrack(captured, segments, now.placement, now.size,
+            autoLayout = !importedPlaybackTime,
             onSuccess = {
                 source = null
                 _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList(), placing = false) }
                 done()
             },
-            onFailure = { message -> _ui.update { it.copy(placing = false, error = message) } },
+            onFailure = { message ->
+                val locale = api.locale.code
+                val row = Regex("caption (\\d+):").find(message)?.groupValues?.getOrNull(1)
+                val explain = if (message.contains("caption exceeds two lines")) when (locale) {
+                    "zh-Hans" -> (row?.let { "第${it}条字幕超出两行。" } ?: "有字幕超出两行。") +
+                        "请缩短该条字幕，或选择较小字号，再添加。"
+                    "zh-Hant" -> (row?.let { "第${it}條字幕超出兩行。" } ?: "有字幕超出兩行。") +
+                        "請縮短該條字幕，或選擇較小字號，再新增。"
+                    else -> message
+                } else message
+                _ui.update { it.copy(placing = false, error = explain) }
+            },
         )
     }
 }
@@ -366,6 +381,9 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                 }
                 CaptionsStep.Review -> {
                     SectionLabel(locale.text("bkcut.mobile.captionsDetected", ui.segments.size.toString()))
+                    ChoiceChips(listOf("small", "medium", "large"), ui.size, { when (it) {
+                        "small" -> locale.text("common.small"); "medium" -> locale.text("common.medium"); else -> locale.text("common.large")
+                    } }, { if (!ui.placing) captions.chooseSize(it) })
                     OutlinedButton(onClick = captions::discard, enabled = !ui.placing,
                         modifier = Modifier.fillMaxWidth()) { Text(locale.text("bkcut.mobile.discard")) }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {

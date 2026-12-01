@@ -797,7 +797,10 @@ private fun InlineTextEditor(clip: Clip, frameWidth: Dp, frameHeight: Dp, onDone
     val focus = remember { FocusRequester() }
     LaunchedEffect(clip.id) { focus.requestFocus() }
     val colour = colourOf(clip.text?.optString("color", "#ffffff") ?: "#ffffff")
-    val size = ((clip.text?.optDouble("fontSize", 0.07) ?: 0.07) * frameHeight.value * clip.scale).coerceIn(14.0, 40.0)
+    val responsive = clip.text?.optString("captionLayout").orEmpty() in listOf("bottom", "middle", "top")
+    val unit = if (responsive) minOf(frameWidth.value, frameHeight.value) else frameHeight.value
+    val size = ((clip.text?.optDouble("fontSize", 0.07) ?: 0.07) * unit * clip.scale).coerceIn(14.0, 40.0)
+    val safeWidth = if (!responsive) 1f else if (frameWidth > frameHeight) 0.75f else 0.84f
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f))
             .clickable(remember { MutableInteractionSource() }, indication = null) { onDone(content) },
@@ -811,7 +814,7 @@ private fun InlineTextEditor(clip: Clip, frameWidth: Dp, frameHeight: Dp, onDone
             // Where the title sits on the frame, upright, so the words are edited in place.
             modifier = Modifier.align(Alignment.Center)
                 .offset(x = frameWidth * clip.offsetX.toFloat(), y = frameHeight * clip.offsetY.toFloat())
-                .fillMaxWidth().padding(horizontal = Spacing.lg).focusRequester(focus),
+                .fillMaxWidth(safeWidth).padding(horizontal = Spacing.lg).focusRequester(focus),
         )
         Box(
             Modifier.align(Alignment.TopEnd).padding(Spacing.sm).size(34.dp).clip(CircleShape).background(ConcatColors.accent)

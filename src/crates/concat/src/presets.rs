@@ -167,6 +167,7 @@ impl PresetStyle {
             tracking: self.tracking.unwrap_or(0.0),
             max_width: self.max_width.unwrap_or(0.0).max(0.0),
             max_height: self.max_height.unwrap_or(0.0).max(0.0),
+            caption_layout: None,
             runs: self.runs.unwrap_or_default(),
         };
         // A hand-written run past the words, or on top of another, comes

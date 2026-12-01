@@ -19,8 +19,8 @@ pub struct Cue {
 }
 
 const MAX_UNITS: usize = 20_000;
-const TARGET_WIDTH: usize = 12;
-const MAX_WIDTH: usize = 16;
+const TARGET_WIDTH: usize = 17;
+const MAX_WIDTH: usize = 22;
 const MAX_SECONDS: f64 = 5.5;
 
 fn punctuation(c: char) -> bool {

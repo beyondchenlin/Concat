@@ -4904,12 +4904,32 @@ mod tests {
     }
 
     #[test]
+    fn responsive_caption_fields_round_trip_without_changing_legacy_titles() {
+        use crate::model::{CaptionLayout, Clip, ClipKind, TextStyle};
+        let plain = serde_json::to_value(TextStyle::default()).unwrap();
+        assert!(plain.get("captionLayout").is_none());
+        let mut style: TextStyle = serde_json::from_value(plain).unwrap();
+        assert_eq!(style.caption_layout, None);
+        style.caption_layout = Some(CaptionLayout::Bottom);
+        style.content = "corrected words".into();
+        let mut clip = Clip::blank("c1", "t1", ClipKind::Text, "caption", 0., 2.);
+        clip.text = Some(style);
+        clip.caption_source_text = Some("original, words.".into());
+        let json = serde_json::to_value(&clip).unwrap();
+        assert_eq!(json["text"]["captionLayout"], "bottom");
+        assert_eq!(json["captionSourceText"], "original, words.");
+        let loaded: Clip = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded, clip);
+    }
+
+    #[test]
     fn blank_caption_batch_does_not_create_a_track() {
         assert_empty_caption_batch_is_unchanged(
             vec![crate::model::CaptionCue {
                 start: 0.0,
                 duration: 1.0,
                 text: " \t\r\n".to_owned(),
+                original_text: None,
             }],
             false,
         );

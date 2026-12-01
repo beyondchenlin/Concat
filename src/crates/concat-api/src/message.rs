@@ -287,6 +287,9 @@ pub enum Request {
         /// "small", "medium" or "large"; medium when absent.
         #[serde(default)]
         size: Option<String>,
+        /// New generated speech captions use responsive one/two-line layout.
+        #[serde(default)]
+        auto_layout: bool,
     },
     /// Stops the running transcription. Its job then ends with
     /// [`Event::CaptionsFailed`] carrying [`ErrorCode::Cancelled`].
@@ -776,6 +779,9 @@ pub struct CaptionSegment {
     pub end: f64,
     /// What was said.
     pub text: String,
+    /// Recognition before the display cleanup or user's correction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_text: Option<String>,
 }
 
 /// Where a job is in its life.
