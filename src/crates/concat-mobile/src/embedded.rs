@@ -83,7 +83,7 @@ impl EmbeddedRuntime {
     ) -> Result<(), String> {
         let view = self.view();
         if self.revoked.load(Ordering::Acquire)
-            || view.phase != "recovery"
+            || view.recovery_presentation() != "review"
             || view
                 .snapshot
                 .as_ref()

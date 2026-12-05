@@ -532,7 +532,7 @@ impl MobileAssistant {
         {
             Some(b) => b,
             None => {
-                return encode(json!({"phase":"disconnected","taskRunning":false,"closed":true}));
+                return encode(json!({"phase":"disconnected","recoveryPresentation":"none","taskRunning":false,"closed":true}));
             }
         };
         let view = binding.runtime.view();
@@ -566,7 +566,7 @@ impl MobileAssistant {
             }
         }
         encode(
-            json!({"phase":view.phase,"loaded":view.loaded,"closed":view.closed,"released":released,
+            json!({"phase":view.phase,"recoveryPresentation":view.recovery_presentation(),"loaded":view.loaded,"closed":view.closed,"released":released,
             "path":binding.project.path,"sessionId":binding.project.session_id.to_string(),
             "error":view.error,"taskRunning":view.task_running,"taskTitle":view.task_title,
             "presentation":view.presentation,"configuration":view.configuration.as_ref().map(|c|json!({"id":c["id"],"model":c["model"]})),

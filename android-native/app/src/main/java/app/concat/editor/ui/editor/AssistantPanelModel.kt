@@ -64,13 +64,13 @@ internal class AssistantPanelModel(
     private var openingConnection by mutableStateOf(false)
     val startupPending: Boolean get() = AssistantConnectionPresentation.startupPending(connectionRequested, openingConnection)
     val statusKey: String get() = AssistantConnectionPresentation.statusKey(
-        connectionRequested, openingConnection, phase, running, runtime.assistantString("taskTitle"))
+        connectionRequested, openingConnection, phase, recoveryPresentation, running, runtime.assistantString("taskTitle"))
     val missingModelConfirmed: Boolean get() = AssistantConnectionPresentation.missingModelConfirmed(
         connectionRequested, openingConnection, modelCatalogReady, selectedModel != null)
     private val nativeFailed: Boolean get() = error.isNotBlank() || runtime.assistantString("error").isNotBlank()
     private val approvalPending: Boolean get() = runtime.optJSONObject("permission").assistantString("pendingId").isNotEmpty()
     val showStartupSpinner: Boolean get() = AssistantConnectionPresentation.showSpinner(
-        connectionRequested, openingConnection, phase, runtime.optBoolean("loaded"),
+        connectionRequested, openingConnection, phase, recoveryPresentation, runtime.optBoolean("loaded"),
         modelCatalogReady, running, approvalPending, nativeFailed)
     val showEmptyGuide: Boolean get() {
         val p = runtime.optJSONObject("presentation")
@@ -79,8 +79,13 @@ internal class AssistantPanelModel(
             nativeFailed, p?.optJSONArray("messages")?.length() == 0 &&
                 p.assistantString("partialText").isBlank())
     }
-    val showMissingModel: Boolean get() = !showStartupSpinner && missingModelConfirmed && !nativeFailed &&
-        phase in listOf("ready", "recovery")
+    val showMissingModel: Boolean get() = !showStartupSpinner && missingModelConfirmed && !nativeFailed && ready
+    private val recoveryPresentation: String get() = runtime.assistantString("recoveryPresentation")
+    val recoverySnapshotId: String get() = runtime.optJSONObject("recovery").assistantString("snapshotId")
+    val showRecoveryReview: Boolean get() = AssistantConnectionPresentation.showRecoveryReview(phase, recoveryPresentation)
+        && !runtime.optBoolean("closed") && !runtime.optBoolean("released") &&
+        recoverySnapshotId.isNotBlank() && runtime.optJSONObject("recovery").assistantString("projectPath") == path
+    fun isCurrentRecovery(id: String): Boolean = showRecoveryReview && id.isNotBlank() && id == recoverySnapshotId
 
     // Reopening the already verified live session is a presentation action,
     // not a new connection. Explicit settings/retry actions still refresh.
@@ -312,9 +317,15 @@ internal class AssistantPanelModel(
     }
     fun permission(mode: Int) = perform { withContext(Dispatchers.IO) { bridge.setToolMode(mode) } }
     fun recover(id: String, decision: String) = perform {
+        if (!isCurrentRecovery(id)) {
+            error = "agent.errorRecoveryChanged"
+            return@perform
+        }
         withContext(Dispatchers.IO) { bridge.confirmRecovery(id, decision) }
     }
-    fun inspectRecovery() = perform { withContext(Dispatchers.IO) { bridge.inspectRecovery() } }
+    fun inspectRecovery() = perform {
+        if (showRecoveryReview) withContext(Dispatchers.IO) { bridge.inspectRecovery() }
+    }
 
     /** Stop may interrupt a native request even while a different UI action
      * is blocked. Do not wait on the user-action mutex before revoking. */

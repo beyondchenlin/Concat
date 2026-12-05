@@ -11,10 +11,15 @@ public final class AssistantConnectionPresentation {
                                                  boolean catalogueReady, boolean selected) {
         return !startupPending(requested, opening) && catalogueReady && !selected;
     }
+    /** Only the shared native presentation verdict exposes recovery controls. */
+    public static boolean showRecoveryReview(String phase, String recoveryPresentation) {
+        return "recovery".equals(phase) && "review".equals(recoveryPresentation);
+    }
     public static boolean showSpinner(boolean requested, boolean opening, String phase,
-                                      boolean loaded, boolean catalogueReady,
+                                      String recoveryPresentation, boolean loaded, boolean catalogueReady,
                                       boolean running, boolean approval, boolean failed) {
-        if (running || approval || "recovery".equals(phase) || "stopping".equals(phase)) return false;
+        if (running || approval || showRecoveryReview(phase, recoveryPresentation)
+                || "stopping".equals(phase) || "failed".equals(recoveryPresentation)) return false;
         // Errors from a previous binding are not evidence about a new attempt.
         // Once an attempt completes, genuine errors are visible and persistent.
         if (!requested || opening) return true;
@@ -32,10 +37,11 @@ public final class AssistantConnectionPresentation {
         return ready && loaded && catalogueReady && !opening && !released && !failed;
     }
     public static String statusKey(boolean requested, boolean opening, String phase,
-                                   boolean running, String taskTitle) {
-        // A real task or recovery/stop status remains visible, even during
-        // initial catalogue loading. A synthetic disconnected value does not.
-        if ("recovery".equals(phase)) return "agent.recoveryWaiting";
+                                   String recoveryPresentation, boolean running, String taskTitle) {
+        // An actual recovery/stop remains visible during catalogue loading.
+        // The transport's transient recovery phase is merely connecting.
+        if (showRecoveryReview(phase, recoveryPresentation)) return "agent.recoveryWaiting";
+        if ("failed".equals(recoveryPresentation)) return "agent.failed";
         if ("stopping".equals(phase)) return "agent.stopping";
         if ("ready".equals(phase) && running)
             return taskTitle == null || taskTitle.isBlank() ? "agent.connecting" : taskTitle;

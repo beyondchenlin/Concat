@@ -483,12 +483,10 @@ impl AgentPane {
                 });
             }
         }
-        self.runtime_loading = matches!(
-            runtime.phase.as_str(),
-            "loading" | "acquiring" | "activating"
-        );
+        let recovery_presentation = runtime.recovery_presentation();
+        self.runtime_loading = recovery_presentation == "checking";
         self.runtime_loaded = runtime.loaded && !runtime.closed;
-        self.can_review = runtime.phase == "recovery";
+        self.can_review = recovery_presentation == "review";
         self.can_recover = false;
         self.resume_interrupted = false;
         self.can_review_current = false;
@@ -741,12 +739,14 @@ impl AgentPane {
             data.can_discard = false;
             data.missing = "".into();
             data.recovery_summary = "".into();
+            data.needs_model_setup = false;
             data.title = t("agent.connecting").into();
             data.detail = t("agent.waitingDetail").into();
             return data;
         }
         if self.can_wait_for_startup(&owner) {
             data.can_send = true;
+            data.needs_model_setup = false;
             data.missing = "".into();
             data.can_review = false;
             data.can_continue = false;
@@ -764,6 +764,21 @@ impl AgentPane {
             return data;
         }
         match owner.phase {
+            Phase::RecoveryRequired if !self.can_review => {
+                // A native owner awaiting its first complete snapshot (or
+                // automatically binding a clean one) is not a recovery UI.
+                // Do not require a configured provider to hide transient
+                // recovery controls. Keep actual error diagnostics visible.
+                if raw_error.is_empty() {
+                    data.title = t("agent.connecting").into();
+                    data.detail = t("agent.waitingDetail").into();
+                    data.missing = "".into();
+                    data.needs_model_setup = false;
+                } else {
+                    data.title = t("agent.failed").into();
+                    data.detail = t("agent.failedDetail").into();
+                }
+            }
             Phase::RecoveryRequired => {
                 data.title = t("agent.recoveryWaiting").into();
                 data.detail = if self.task.title.is_empty() {
@@ -2035,8 +2050,8 @@ mod tests {
             });
             let status = pane.data(owner(Phase::RecoveryRequired));
             assert!(!status.can_send, "{phase} without a snapshot");
-            assert_eq!(status.can_review, phase == "recovery");
-            assert!(!status.can_continue && !status.can_discard);
+            assert!(!status.can_review && !status.can_continue && !status.can_discard);
+            assert_eq!(status.title, t("agent.connecting"));
             assert!(
                 pane.validate_waiting_submission(owner(Phase::RecoveryRequired), "first send")
                     .is_err()
@@ -2053,7 +2068,10 @@ mod tests {
                 })),
                 ..Default::default()
             });
-            assert!(pane.data(owner(Phase::RecoveryRequired)).can_send);
+            let clean = pane.data(owner(Phase::RecoveryRequired));
+            assert!(clean.can_send);
+            assert!(!clean.can_review && !clean.can_continue && !clean.can_discard);
+            assert!(clean.recovery_summary.is_empty());
             assert!(
                 pane.validate_waiting_submission(owner(Phase::RecoveryRequired), "first send")
                     .is_ok()
@@ -2094,6 +2112,44 @@ mod tests {
             pane.validate_waiting_submission(owner(Phase::RecoveryRequired), "不得继续旧任务")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn first_open_without_model_never_displays_a_clean_recovery_as_manual() {
+        let mut pane = configured();
+        pane.readiness.runtime_ready = false;
+        pane.readiness.provider.clear();
+        pane.readiness.model.clear();
+        pane.readiness.credentials_ready = false;
+        let clean = serde_json::json!({"snapshotId":"fresh","projectPath":"selected",
+            "hasInterruptedWork":false,"blockedReason":null});
+        for snapshot in [None, Some(clean.clone())] {
+            for phase in ["acquiring", "recovery", "activating"] {
+                pane.apply_runtime(&crate::embedded::RuntimeView {
+                    loaded:true, phase:phase.into(), snapshot:snapshot.clone(),
+                    ..Default::default()
+                });
+                let status = pane.data(owner(Phase::RecoveryRequired));
+                assert_eq!(status.title,t("agent.connecting"));
+                assert!(!status.can_review && !status.can_continue && !status.can_discard);
+                assert!(!status.can_send && !status.needs_model_setup);
+                assert!(status.recovery_summary.is_empty());
+                assert!(!pane.readiness.calls_authorized);
+            }
+        }
+        pane.apply_runtime(&crate::embedded::RuntimeView {
+            loaded:true, phase:"ready".into(), snapshot:Some(clean.clone()), ..Default::default()
+        });
+        let ready = pane.data(owner(Phase::Ready));
+        assert!(ready.needs_model_setup && !ready.can_send);
+        assert!(!ready.can_review);
+        pane.apply_runtime(&crate::embedded::RuntimeView {
+            loaded:true, phase:"recovery".into(), snapshot:Some(clean),
+            error:"agent.errorRecoveryChanged".into(), ..Default::default()
+        });
+        let failure=pane.data(owner(Phase::RecoveryRequired));
+        assert_eq!(failure.title,t("agent.failed"));
+        assert!(!failure.error.is_empty() && !failure.can_send && !failure.can_review);
     }
 
     #[test]

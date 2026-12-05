@@ -106,7 +106,37 @@ fn clean_startup_snapshot(snapshot: &Value) -> bool {
         && snapshot.get("blockedReason") == Some(&Value::Null)
 }
 
+// The transport phase "recovery" also occurs during every normal startup.
+// Shape checks here are presentation/protocol checks, never execution grants.
+// The native session still revalidates the complete evidence before binding.
+fn complete_recovery_snapshot(snapshot: &Value) -> bool {
+    snapshot["snapshotId"].as_str().is_some_and(|id| !id.is_empty())
+        && snapshot["projectPath"].as_str().is_some_and(|path| !path.is_empty())
+        && snapshot["hasInterruptedWork"].is_boolean()
+        && (snapshot.get("blockedReason") == Some(&Value::Null)
+            || snapshot["blockedReason"].as_str().is_some_and(|s| !s.trim().is_empty()))
+}
+
 impl RuntimeView {
+    /// One shared native presentation decision for desktop and mobile.
+    /// Unknown evidence is checking, not an invitation to approve recovery.
+    /// Genuine interrupted/blocked snapshots stay reviewable even if a
+    /// previous manual recovery action was refused.
+    pub(crate) fn recovery_presentation(&self) -> &'static str {
+        if self.closed { return "none"; }
+        let checking = if self.error.is_empty() { "checking" } else { "failed" };
+        match self.phase.as_str() {
+            "loading" | "new" | "acquiring" | "activating" => checking,
+            "recovery" => match self.snapshot.as_ref() {
+                None => checking,
+                Some(s) if !complete_recovery_snapshot(s) => "failed",
+                Some(s) if clean_startup_snapshot(s) => checking,
+                Some(_) => "review",
+            },
+            _ => "none",
+        }
+    }
+
     pub(crate) fn may_wait_for_readiness(&self) -> bool {
         // Recovery and activation require actual clean native evidence.
         // Only earlier startup phases may still await their first snapshot.
@@ -158,9 +188,17 @@ enum CommandKind {
     Start,
     Inspect,
     Confirm,
+    AutoConfirm,
     Submit,
     Observe,
 }
+
+impl CommandKind {
+    fn is_confirmation(self) -> bool {
+        matches!(self, Self::Confirm | Self::AutoConfirm)
+    }
+}
+
 enum Work {
     Frame {
         envelope: Value,
@@ -730,7 +768,7 @@ impl EmbeddedRuntime {
                 self.fail_live_work("runtime.submissionUnconfirmed");
                 return;
             }
-            if matches!(kind, CommandKind::Start | CommandKind::Observe) {
+            if matches!(kind, CommandKind::Start | CommandKind::Observe | CommandKind::AutoConfirm) {
                 // Early startup and idle history reads have no later task
                 // terminal callback to repair disabled input. Recovery
                 // inspection/confirmation refusals remain retryable below.
@@ -749,49 +787,70 @@ impl EmbeddedRuntime {
             self.fail_live_work("runtime.protocolViolation");
             return;
         };
-        if matches!(kind, CommandKind::Start | CommandKind::Inspect)
-            && let Ok(mut view) = self.view.lock()
-            && !self.revoked.load(Ordering::Acquire)
-        {
-            view.snapshot = Some(result.clone());
-            view.error.clear();
-        }
-        // The normal project-open path needs no extra recovery clicks. The
-        // worker only admits a *clean* native snapshot; the existing confirm
-        // handler re-hashes the project and all stores before granting access.
-        // Real interrupted work still waits for a human recovery decision.
-        if matches!(kind, CommandKind::Start)
-            && let Some(id) = result["snapshotId"].as_str()
-        {
-            // If the project was opened while the component was acquiring an
-            // empty launch snapshot, rebind after ownership fully retires.
-            if result["projectPath"].is_null() {
+        if matches!(kind, CommandKind::Start | CommandKind::Inspect) {
+            if self.revoked.load(Ordering::Acquire) { return; }
+            if result.get("projectPath") == Some(&Value::Null) {
                 self.missing_startup_project();
+                return;
             }
-            match self.native.approve_clean_project(id) {
-                Ok(Some(approval)) => {
-                    if let Err(error) = self.command(
-                        json!({"method":"runtime.confirmRecovery","approval":approval}),
-                        CommandKind::Confirm,
-                    ) {
+            if !complete_recovery_snapshot(result) {
+                self.fail_live_work("agent.errorRecoverySnapshotInvalid");
+                return;
+            }
+            let recorded = self.view.lock().is_ok_and(|mut view| {
+                if self.revoked.load(Ordering::Acquire) { return false; }
+                view.snapshot = Some(result.clone());
+                view.error.clear();
+                true
+            });
+            if !recorded {
+                if !self.revoked.load(Ordering::Acquire) {
+                    self.fail_live_work("agent.sessionUnavailable");
+                }
+                return;
+            }
+            // Normal startup and an explicit recheck that proves all work
+            // clean may bind the local conversation. Never invoke a model,
+            // resume/discard a task or approve an edit from this path.
+            if clean_startup_snapshot(result) {
+                let id = result["snapshotId"].as_str().expect("validated snapshot id");
+                match self.native.approve_clean_project(id) {
+                    Ok(Some(approval)) => {
+                        if let Err(error) = self.command(
+                            json!({"method":"runtime.confirmRecovery","approval":approval}),
+                            CommandKind::AutoConfirm,
+                        ) {
+                            self.fail_live_work(&error);
+                            return;
+                        }
+                    }
+                    // A claimed clean snapshot must actually be accepted by
+                    // the native owner. Never leave an endless loading state
+                    // or turn an automatic refusal into a user approval.
+                    Ok(None) => {
+                        self.fail_live_work("agent.errorRecoveryChanged");
+                        return;
+                    }
+                    Err(error) => {
                         self.fail_live_work(&error);
                         return;
                     }
                 }
-                Ok(None) => {}
-                Err(error) => {
-                    self.fail_live_work(&error);
-                    return;
-                }
             }
         }
-        if matches!(kind, CommandKind::Confirm)
+        if matches!(kind, CommandKind::AutoConfirm)
+            && (result["reviewed"] == true || result["resumed"] == true)
+        {
+            self.fail_live_work("agent.errorRecoveryScope");
+            return;
+        }
+        if kind.is_confirmation()
             && let Ok(mut view) = self.view.lock()
             && !self.revoked.load(Ordering::Acquire)
         {
             view.error.clear();
         }
-        if matches!(kind, CommandKind::Confirm) && result["reviewed"] == true {
+        if kind.is_confirmation() && result["reviewed"] == true {
             if !self.native.reviewed_current_project() {
                 self.fail_live_work("agent.errorRecoveryChanged");
                 return;
@@ -799,7 +858,7 @@ impl EmbeddedRuntime {
             self.publish();
             return;
         }
-        if matches!(kind, CommandKind::Confirm) && result["resumed"] == true {
+        if kind.is_confirmation() && result["resumed"] == true {
             let valid = AcceptedSubmission::parse(result)
                 .ok()
                 .is_some_and(|receipt| {
@@ -821,7 +880,7 @@ impl EmbeddedRuntime {
             self.publish();
             return;
         }
-        if matches!(kind, CommandKind::Confirm) {
+        if kind.is_confirmation() {
             match self.native.tasks.latest() {
                 Ok(Some(conversation)) => {
                     if let Ok(mut observed) = self.observed_conversation.lock() {
@@ -1596,7 +1655,7 @@ impl EmbeddedRuntime {
     }
 
     pub(crate) fn inspect(&self) -> Result<(), String> {
-        if self.view().phase != "recovery" {
+        if self.view().recovery_presentation() != "review" {
             return Err("agent.connectAndReview".into());
         }
         self.command(json!({"method":"runtime.inspect"}), CommandKind::Inspect)
@@ -1616,7 +1675,7 @@ impl EmbeddedRuntime {
 
     fn confirm_decision(&self, decision: &str) -> Result<(), String> {
         let view = self.view();
-        if view.phase != "recovery" {
+        if view.recovery_presentation() != "review" {
             return Err("agent.connectAndReview".into());
         }
         let snapshot = view.snapshot.ok_or("agent.reviewBeforeContinue")?;

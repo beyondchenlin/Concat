@@ -118,6 +118,9 @@ internal fun AssistantPanel(
     // Remain subscribed while hidden. The native editor-close path, not a
     // visual collapse, stops the exact bound runtime.
     LaunchedEffect(model) { model.observe() }
+    LaunchedEffect(model.showRecoveryReview, model.recoverySnapshotId) {
+        if (recover?.let { !model.isCurrentRecovery(it.first) } == true) recover = null
+    }
     LaunchedEffect(model.input) {
         if (field.text != model.input) field = TextFieldValue(model.input, TextRange(model.input.length))
     }
@@ -339,7 +342,7 @@ internal fun AssistantPanel(
                     }
                 }
                 val recovery = model.runtime.optJSONObject("recovery")
-                if (model.phase == "recovery" && recovery != null)
+                if (model.showRecoveryReview && recovery != null)
                     RecoveryFacts(recovery, locale, model.busy, onInspect = model::inspectRecovery) { decision ->
                         recover = recovery.assistantString("snapshotId") to decision
                     }
@@ -557,7 +560,7 @@ internal fun AssistantPanel(
             text = { Text(locale.text("agent.fullAccessExplanation")) },
             confirmButton = { TextButton(onClick = { fullAccess = false; model.permission(2) }) { Text(locale.text("agent.confirmEnable")) } },
             dismissButton = { TextButton(onClick = { fullAccess = false }) { Text(locale.text("agent.cancel")) } })
-        recover?.let { (id, decision) ->
+        recover?.takeIf { model.isCurrentRecovery(it.first) }?.let { (id, decision) ->
             AssistantPrompt(onDismissRequest = { recover = null }, title = { Text(locale.text("agent.reviewBeforeContinue")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -674,7 +677,7 @@ private fun RecoveryFacts(recovery: org.json.JSONObject, locale: MobileLocale, b
             TextButton(onClick = onInspect, enabled = !busy) { Text(locale.text("agent.reviewProject")) }
             if (recovery.optBoolean("canReviewCurrentProject"))
                 TextButton(onClick = { onDecision("review") }, enabled = !busy) { Text(locale.text("agent.confirmReviewCurrent")) }
-            if (recovery.optBoolean("canContinueInterrupted") || (!recovery.optBoolean("hasUnfinishedPi") && blocked.isBlank()))
+            if (blocked.isBlank() && (recovery.optBoolean("canContinueInterrupted") || recovery.opt("hasUnfinishedPi") == false))
                 TextButton(onClick = { onDecision("continue") }, enabled = !busy) { Text(locale.text("agent.confirmContinue")) }
             if (recovery.optBoolean("canDiscardInterrupted"))
                 TextButton(onClick = { onDecision("discard") }, enabled = !busy) { Text(locale.text("agent.discardTask")) }
