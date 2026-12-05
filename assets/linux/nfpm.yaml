@@ -1,25 +1,25 @@
-# Concat's Linux packages: one description for the .deb and the .rpm.
+# BK CUT's Linux packages (derived from the upstream package recipe): one description for the .deb and the .rpm.
 #
 # Built by build-app.yml with nfpm from the staged folder the AppImage is
 # also made of, so every Linux bundle ships the same files. The program lives
-# whole under /opt/concat - the binary finds its libraries in lib/ beside
+# whole under /opt/bk-cut - the binary finds its libraries in lib/ beside
 # itself, by rpath, and nothing else on the system has to line up - with
 # a launcher on the path, a desktop entry and an icon where the desktop
 # looks for them. The version and architecture are handed in as
 # environment; the files are named relative to the staged folder, which
 # is where nfpm is run from:
 #
-#   cd stage/Concat-0.2.12-linux-x86_64
-#   VERSION=0.2.12 NFPM_ARCH=amd64 nfpm package -f ../../assets/linux/nfpm.yaml -p deb -t ..
-name: concat
+#   cd "stage/BK CUT-0.2.13-linux-x86_64"
+#   VERSION=0.2.13 NFPM_ARCH=amd64 nfpm package -f ../../assets/linux/nfpm.yaml -p deb -t ..
+name: bk-cut
 arch: ${NFPM_ARCH}
 platform: linux
 version: ${VERSION}
 section: video
 priority: optional
-maintainer: Concat contributors <jub0trd@gmail.com>
-vendor: Concat contributors
-homepage: https://github.com/jub0t/Concat
+maintainer: BK CUT contributors
+vendor: BK CUT contributors
+homepage: https://github.com/beyondchenlin/Concat
 license: AGPL-3.0-or-later
 description: |
   Free and open source video editor.
@@ -28,23 +28,23 @@ description: |
 
 contents:
   - src: concat
-    dst: /opt/concat/concat
+    dst: /opt/bk-cut/concat
     file_info:
       mode: 0755
   - src: lib/*
-    dst: /opt/concat/lib/
-  - src: pkg/concat
-    dst: /usr/bin/concat
+    dst: /opt/bk-cut/lib/
+  - src: pkg/bk-cut
+    dst: /usr/bin/bk-cut
     file_info:
       mode: 0755
-  - src: pkg/concat.desktop
-    dst: /usr/share/applications/concat.desktop
-  - src: concat.png
-    dst: /usr/share/icons/hicolor/256x256/apps/concat.png
+  - src: pkg/com.beyondchenlin.bkcut.desktop
+    dst: /usr/share/applications/com.beyondchenlin.bkcut.desktop
+  - src: com.beyondchenlin.bkcut.png
+    dst: /usr/share/icons/hicolor/256x256/apps/com.beyondchenlin.bkcut.png
   - src: LICENSE
-    dst: /usr/share/doc/concat/LICENSE
+    dst: /usr/share/doc/bk-cut/LICENSE
   - src: THIRD_PARTY_NOTICES.md
-    dst: /usr/share/doc/concat/THIRD_PARTY_NOTICES.md
+    dst: /usr/share/doc/bk-cut/THIRD_PARTY_NOTICES.md
 
 # What the binary loads from the system rather than from lib/: the
 # toolkit the file dialogs use, sound, fonts and OpenGL. Named as each

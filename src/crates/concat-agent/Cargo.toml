@@ -11,12 +11,12 @@ description = "Native ownership and recovery admission for the embedded agent ho
 profile-transfer = []
 # Editor integration is explicit; the portable storage/network crate remains
 # usable without the editor engine and keeps its lightweight original tests.
-native-editor = ["dep:concat-api", "dep:concat-host", "dep:concat-project"]
+native-editor = ["dep:concat-api", "dep:concat-host", "dep:concat-doc"]
 
 [dependencies]
 concat-api = { workspace = true, optional = true }
 concat-host = { workspace = true, optional = true }
-concat-project = { workspace = true, optional = true }
+concat-doc = { workspace = true, optional = true }
 rusqlite = { version = "=0.42.0", features = ["bundled", "hooks"] }
 fallible-iterator = "0.3"
 serde = { version = "1", features = ["derive"] }

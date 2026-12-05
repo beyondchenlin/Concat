@@ -9,14 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::id::TypedId;
 use crate::model::{
     Content, Effect, Enhanced, Entry, Item, ItemId, LaneId, Link, LinkKind, Media, MediaCut,
-    MediaId, MediaKind, Picture, ShapeStyle, Sound, Take, Title,
+    MediaId, MediaKind, Model, Picture, ShapeStyle, Sound, Take, TimeMap, Title,
 };
 use crate::time::{Tick, TickDur, TickLen};
 
 use super::place::{Stack, is_free, lanes};
 use super::speed::{window_limits, with_in_point};
 use super::{
-    ClipMove, CommandError, Ed, Edge, FREEZE_LEN, MIN_LEN, MIN_TRANSITION, STILL_LEN, TITLE_LEN,
+    ClipMove, CommandError, Ed, Edge, ExactMediaKind, FREEZE_LEN, MIN_LEN, MIN_TRANSITION, STILL_LEN, TITLE_LEN,
     TRANSITION_LEN, first_line, refuse,
 };
 
@@ -30,6 +30,94 @@ fn length_of(file: &Media) -> TickLen {
         (MediaKind::Video | MediaKind::Audio, Some(length)) => length,
         _ => STILL_LEN,
     }
+}
+
+// The pre-existing BK CUT strict-plan range is deliberately narrower than
+// the native document's representable tick range.
+const EXACT_MAX: Tick = Tick::new(360_000 * crate::TICKS_PER_SECOND);
+
+pub(super) fn exact_span(start: Tick, len: TickLen) -> Result<Tick, CommandError> {
+    if start < Tick::ZERO || len < MIN_LEN || start > EXACT_MAX {
+        return refuse("Exact clip time is out of range.");
+    }
+    match start.checked_add(len) {
+        Some(end) if end <= EXACT_MAX => Ok(end),
+        _ => refuse("Exact clip time is out of range."),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ExactLaneKind {
+    Video,
+    Audio,
+    Text,
+}
+
+fn exact_item_kind(m: &Model, item: &Item) -> Option<ExactLaneKind> {
+    match &item.content {
+        Content::Title(_) => Some(ExactLaneKind::Text),
+        Content::Media(cut) => {
+            let file = m.media.get(cut.media)?;
+            match (&file.kind, &cut.take) {
+                (MediaKind::Video, Take::Whole) => Some(ExactLaneKind::Video),
+                (MediaKind::Video, Take::Sound)
+                | (MediaKind::Audio, Take::Whole | Take::Sound) => Some(ExactLaneKind::Audio),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn exact_destination(
+    model: &Model,
+    lane: LaneId,
+    kind: ExactLaneKind,
+    start: Tick,
+    len: TickLen,
+) -> Result<(), CommandError> {
+    exact_span(start, len)?;
+    let track = model.lanes.get(lane).ok_or(CommandError::Gone {
+        what: "lane",
+        id: lane.any(),
+    })?;
+    if model.view.showing != Some(track.sequence) {
+        return refuse("Exact edit must target the showing timeline.");
+    }
+    if model.items.index().on_lane(lane).any(|(id, _, _)| {
+        model.items.get(id).and_then(|item| exact_item_kind(model, item)) != Some(kind)
+    }) {
+        return refuse("Exact edit has a different clip kind on its destination lane.");
+    }
+    if !is_free(model, lane, start, len, &[]) {
+        return refuse("Exact edit would overlap another clip.");
+    }
+    Ok(())
+}
+
+pub(super) fn exact_source(model:&Model,media:MediaId,kind:ExactMediaKind,source_start:Tick,source_end:Tick)
+ -> Result<(std::sync::Arc<Media>,TickLen),CommandError>{
+        if source_start < Tick::ZERO || source_end > EXACT_MAX {
+            return refuse("Exact source interval is out of range.");
+        }
+        let len = source_end.checked_since(source_start)
+            .and_then(|duration| duration.to_len())
+            .ok_or_else(|| CommandError::Refused("Exact source interval is out of range.".to_owned()))?;
+        let file = model.media.get(media).cloned().ok_or(CommandError::Gone { what: "file", id: media.any() })?;
+        let Some(source_length) = file.length else {
+            return refuse("Exact source duration is unknown.");
+        };
+        if file.placeholder || file.path.trim().is_empty() {
+            return refuse("Exact edit requires an imported source, not a placeholder.");
+        }
+        if source_end.get() > source_length.get() {
+            return refuse("Exact source interval exceeds the source duration.");
+        }
+        match (kind, &file.kind) {
+            (ExactMediaKind::Video, MediaKind::Video) | (ExactMediaKind::Audio, MediaKind::Audio) => {},
+            _ => return refuse("Exact source kind differs from the imported source."),
+        }
+        Ok((file,len))
 }
 
 impl Ed<'_> {
@@ -72,6 +160,26 @@ impl Ed<'_> {
                 item.lane = self.new_lane(sequence, Stack::Above(lane))?;
             }
         }
+        self.insert_item(item)
+    }
+
+    /// The strict source-backed insertion used by the reviewed plan.
+    pub(crate) fn add_media_clip_exact(
+        &mut self,
+        media: MediaId,
+        lane: LaneId,
+        kind: ExactMediaKind,
+        start: Tick,
+        source_start: Tick,
+        source_end: Tick,
+    ) -> Result<ItemId, CommandError> {
+        let (file,len)=exact_source(self.d,media,kind,source_start,source_end)?;
+        let lane_kind=match kind{ExactMediaKind::Video=>ExactLaneKind::Video,ExactMediaKind::Audio=>ExactLaneKind::Audio};
+        exact_destination(self.d, lane, lane_kind, start, len)?;
+        let mut cut = MediaCut::whole(media);
+        cut.time = TimeMap::from_in(source_start);
+        let mut item = Item::new(lane, start, len, Content::Media(cut));
+        item.name.clone_from(&file.name);
         self.insert_item(item)
     }
 
@@ -547,6 +655,7 @@ impl Ed<'_> {
                 .clone_from(&last.picture.motion.exit);
             item.markers.extend(markers);
         })?;
+        self.out.created = Some(first_id.any());
         Ok(())
     }
 

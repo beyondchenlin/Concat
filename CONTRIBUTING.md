@@ -22,6 +22,28 @@ areas are already in progress or intentionally deferred, and it is
 no fun to review a big PR that has to be turned down for reasons that were
 invisible from outside.
 
+## What we merge
+
+Every PR needs **the basics**: the contributing terms confirmed, every
+commit signed off, and CI green on its own branch, rebased on `main`.
+After that, its size decides how it is handled:
+
+- **Small PRs are welcome and land quickly.** A bug fix, a missing
+  option, a rough edge smoothed: a few files and a couple of hundred lines
+  at most (translations aside). Fix the cause rather than working around
+  it, add a test where one fits, and keep it on topic.
+- **Large PRs nobody asked for go to the backlog.** We look at them when
+  their area comes up, which can take a while. To skip the wait, open an
+  issue first and agree the approach there; a large PR that follows such
+  an issue is reviewed like a small one.
+- **PRs that take Concat the wrong way are closed**, whatever their size:
+  lower quality or speed anywhere, a worse design than what is there, a
+  feature that does not fit the product, or a new dependency we did not
+  ask for. The reason is given in one line.
+
+A closed or backlogged PR is not a judgement of you; it is usually a sign
+the change needed an issue first.
+
 ## Setting up
 
 You will need Rust (see `rust-version` in `src/Cargo.toml`), the FFmpeg

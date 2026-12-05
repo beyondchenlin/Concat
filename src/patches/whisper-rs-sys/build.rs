@@ -261,7 +261,7 @@ fn main() {
 
     if cfg!(feature = "vulkan") {
         config.define("GGML_VULKAN", "ON");
-        if cfg!(windows) {
+        if target.contains("-windows-") {
             println!("cargo:rerun-if-env-changed=VULKAN_SDK");
             println!("cargo:rustc-link-lib=vulkan-1");
             let vulkan_path = match env::var("VULKAN_SDK") {
@@ -272,7 +272,7 @@ fn main() {
             };
             let vulkan_lib_path = vulkan_path.join("Lib");
             println!("cargo:rustc-link-search={}", vulkan_lib_path.display());
-        } else if cfg!(target_os = "macos") {
+        } else if target.contains("apple-darwin") {
             println!("cargo:rerun-if-env-changed=VULKAN_SDK");
             println!("cargo:rustc-link-lib=vulkan");
             let vulkan_path = match env::var("VULKAN_SDK") {
@@ -399,10 +399,11 @@ fn main() {
     add_link_search_path(&out.join("build")).unwrap();
 
     println!("cargo:rustc-link-search=native={}", destination.display());
+    // The shared build's feature queries use the registered CPU backend.
     if backend_dl {
         link_shared(&destination, &out);
     } else {
-        link_static();
+        link_static(&target);
     }
 
     println!(
@@ -487,7 +488,7 @@ fn copy_runtime(destination: &std::path::Path, out: &std::path::Path) {
 
 // The published crate's linking, unchanged, moved out of `main` so the
 // shared build can take its place (Concat).
-fn link_static() {
+fn link_static(target:&str) {
     if cfg!(feature = "intel-sycl") {
         println!("cargo:rustc-link-lib=whisper");
         println!("cargo:rustc-link-lib=ggml");
@@ -499,7 +500,7 @@ fn link_static() {
         println!("cargo:rustc-link-lib=static=ggml-base");
         println!("cargo:rustc-link-lib=static=ggml-cpu");
     }
-    if cfg!(target_os = "macos") || cfg!(feature = "openblas") {
+    if target.contains("apple-darwin") || cfg!(feature = "openblas") {
         println!("cargo:rustc-link-lib=static=ggml-blas");
     }
     if cfg!(feature = "vulkan") {
@@ -544,11 +545,33 @@ fn get_cpp_link_stdlib(target: &str) -> Option<&'static str> {
     }
 }
 
+// Concat: a folder of the build tree is a search path only when a library
+// is in it. Every folder was named before, and Visual Studio's generator
+// makes hundreds - CMakeFiles, a .tlog per target, the Vulkan backend's
+// shader tool as a build of its own - which put 335 paths and 42,740
+// characters on every dependent crate's rustc command line, past Windows'
+// 32,767, and concat-speech failed to find its own dependencies (E0463).
 fn add_link_search_path(dir: &std::path::Path) -> std::io::Result<()> {
     if dir.is_dir() {
-        println!("cargo:rustc-link-search={}", dir.display());
+        let mut libraries = false;
+        let mut folders = Vec::new();
         for entry in std::fs::read_dir(dir)? {
-            add_link_search_path(&entry?.path())?;
+            let path = entry?.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| {
+                ["lib", "a", "so", "dylib", "dll"]
+                    .iter()
+                    .any(|kind| extension.eq_ignore_ascii_case(kind))
+            }) {
+                libraries = true;
+            }
+        }
+        if libraries {
+            println!("cargo:rustc-link-search={}", dir.display());
+        }
+        for folder in folders {
+            add_link_search_path(&folder)?;
         }
     }
     Ok(())

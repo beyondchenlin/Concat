@@ -16,6 +16,7 @@ pub struct Cue {
     pub text: String,
     pub start: f64,
     pub end: f64,
+    pub units: Vec<TimedUnit>,
 }
 
 const MAX_UNITS: usize = 20_000;
@@ -283,7 +284,7 @@ pub fn segment(units: &[TimedUnit]) -> Result<Vec<Cue>, String> {
             }
         }
         let text=units[i..j].iter().map(|u|u.text.as_str()).collect::<String>();
-        result.push(Cue {text:text.trim().to_owned(),start:units[i].start,end:units[j-1].end});
+        result.push(Cue {text:text.trim().to_owned(),start:units[i].start,end:units[j-1].end,units:units[i..j].to_vec()});
         i=j;
     }
     Ok(result)

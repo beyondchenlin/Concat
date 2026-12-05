@@ -952,26 +952,23 @@ fn refresh_suggestions(text: &str, cursor: usize) {
         if marker == '@' {
             let studio = shell.studio.borrow();
             if let Some(session) = studio.session.as_ref() {
-                for item in studio
-                    .project()
-                    .media
-                    .iter()
-                    .filter(|item| !item.placeholder && item.name.to_lowercase().contains(&query))
+                for (id, item) in crate::doc_view::bin(studio.committed())
+                    .filter(|(_, item)| !item.placeholder && item.name.to_lowercase().contains(&query))
                     .take(8)
                 {
                     rows.push(AgentSuggestion {
-                        identity: format!("media:{}:{}", session.session_id(), item.id).into(),
+                        identity: format!("media:{}:{}", session.session_id(), id).into(),
                         label: item.name.as_str().into(),
                         detail: t("agent.projectMedia").into(),
                         thumbnail: studio
                             .media
                             .thumbs
-                            .get(&item.id)
+                            .get(&id.to_string())
                             .cloned()
                             .unwrap_or_default(),
                         kind: match item.kind {
-                            concat_project::model::MediaKind::Video => "video",
-                            concat_project::model::MediaKind::Audio => "audio",
+                            concat_doc::model::MediaKind::Video => "video",
+                            concat_doc::model::MediaKind::Audio => "audio",
                             _ => "image",
                         }
                         .into(),
@@ -1066,13 +1063,10 @@ impl AgentPane {
                 failed = true;
                 continue;
             };
-            if let Some(item) = studio
-                .project()
-                .media
-                .iter()
-                .find(|item| item.path == pending.path && !item.placeholder)
+            if let Some((id, item)) = crate::doc_view::bin(studio.committed())
+                .find(|(_, item)| item.path == pending.path && !item.placeholder)
             {
-                MediaReference::selected(session, &item.id, &item.name)
+                MediaReference::selected(session, &id.to_string(), &item.name)
                     .add_to(&mut self.references);
             } else if pending.started.elapsed() > std::time::Duration::from_secs(120) {
                 failed = true;
@@ -1124,8 +1118,8 @@ impl AgentPane {
         let mut values = Vec::new();
         for reference in &self.references {
             if current.session_id() != reference.session
-                || !studio.project().media.iter().any(|item| {
-                    item.id == reference.id
+                || !crate::doc_view::bin(studio.committed()).any(|(id, item)| {
+                    id.to_string() == reference.id
                         && !item.placeholder
                         && item.name.replace(['\r', '\n'], " ") == reference.name
                 })
@@ -1372,14 +1366,12 @@ pub(crate) fn install_composer(app: &App) {
                 let studio = shell.studio.borrow();
                 if let Some(current) = studio.session.as_ref()
                     && session.parse::<u64>() == Ok(current.session_id())
-                    && let Some(item) = studio
-                        .project()
-                        .media
-                        .iter()
-                        .find(|item| item.id == id && !item.placeholder)
+                    && let Some(item) = crate::doc_view::bin(studio.committed())
+                        .find(|(media, item)| media.to_string() == id && !item.placeholder)
+                        .map(|(_, item)| item)
                 {
                     let mut pane = shell.agent_pane.borrow_mut();
-                    MediaReference::selected(current, &item.id, &item.name)
+                    MediaReference::selected(current, id, &item.name)
                         .add_to(&mut pane.references);
                     pane.publish_references(&app);
                     ui.set_draft(format!("{}{}", &draft[..start], &draft[end..]).into());

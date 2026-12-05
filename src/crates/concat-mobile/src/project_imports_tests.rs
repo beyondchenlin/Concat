@@ -4,8 +4,6 @@
 //! substitutes a successful import, recent write, native identity or session.
 use super::*;
 use concat_api::AppDirs;
-use concat_project::model::{MediaItem, MediaKind};
-use concat_project::{DocumentSettings, Project};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::AtomicU64;
@@ -49,23 +47,14 @@ impl Fixture {
         let source = root.join("original");
         fs::create_dir(&config).unwrap();
         fs::create_dir(&source).unwrap();
-        let settings = DocumentSettings {
-            name: "旧工程：原始名称".into(),
-            width: 1280,
-            height: 720,
-            rate_num: 30,
-            rate_den: 1,
-            canvas: [0, 0, 0, 255],
-        };
-        let mut project = Project::with_video(settings.video());
-        project.media.push(MediaItem {
-            id: "legacy-media".into(),
-            path: "素材/原片段.mp4".into(),
-            name: "保留原名".into(),
-            kind: MediaKind::Video,
-            ..MediaItem::default()
+        // Literal legacy fixture: the migration test must not depend on
+        // the retired writable project crate to manufacture its input.
+        let mut document = json!({
+            "concat":"0.2.13","name":"旧工程：原始名称",
+            "video":{"width":1280,"height":720,"rateNum":30,"rateDen":1,"canvas":[0,0,0,255]},
+            "media":[{"id":"legacy-media","path":"素材/原片段.mp4","name":"保留原名","kind":"video"}],
+            "tracks":[{"id":"t1","name":"Main"}],"clips":[]
         });
-        let mut document = concat_project::to_document(&settings, &project);
         document["future"] = json!({"path": "用户字段/不重写", "values": [1, 2, 3]});
         fs::write(
             source.join("wolfcut.json"),

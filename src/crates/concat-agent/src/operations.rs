@@ -333,6 +333,10 @@ struct ProjectFileEvidence {
     bytes: u64,
     sha256: String,
     document_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manifest_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manifest_bytes: Option<u64>,
 }
 
 /// Every journal error is fail-closed. None allows automatic replay.
@@ -568,7 +572,15 @@ impl OperationJournal {
             let saved = captured_saves(&transaction, Some((&project, session, revision)))?.into_iter().find(|save|
                 save.project == project && save.session == session && save.revision == revision
                     && save.candidates.contains(&operation_id)
-            ).map(|save| save.evidence.to_string());
+            ).map(|save| {
+                if save.evidence.get("file").and_then(Value::as_str) == Some("project.concat") {
+                    let parsed: Value = serde_json::from_str(&reply).map_err(|_| JournalError::InvalidSchema)?;
+                    if parsed.get("project") != Some(&save.document) {
+                        return Err(JournalError::InvalidSaveEvidence);
+                    }
+                }
+                Ok(save.evidence.to_string())
+            }).transpose()?;
             let changed = transaction.execute(
                 "UPDATE operations SET receipt=?1, result_session=?2, result_revision=?3, saved=?4 \
                  WHERE id=?5 AND receipt IS NULL",
@@ -703,6 +715,26 @@ impl OperationJournal {
         self.record_saved_checked(project_path, session, revision, Some(expected_document))
     }
 
+    /// Record a verified write of the authoritative native document and
+    /// settings manifest; neither a caller JSON object nor a ticket alone
+    /// is sufficient evidence.
+    #[cfg(feature = "native-editor")]
+    pub fn record_native_saved(
+        &self, proof: &concat_host::session::WrittenProjectSave,
+    ) -> Result<u64, JournalError> {
+        self.permit.with_valid(|| ())?;
+        let (pair, document) = proof.verify_current_pair()
+            .map_err(|_| JournalError::InvalidSaveEvidence)?;
+        let evidence = serde_json::json!({
+            "file":"project.concat", "bytes":pair.document_bytes,
+            "sha256":pair.document_sha256, "manifestBytes":pair.manifest_bytes,
+            "manifestSha256":pair.manifest_sha256,
+            "session":proof.session().to_string(), "revision":proof.revision().to_string(),
+            "documentSha256":value_hash(&document)?, "snapshotCaptured":true,
+        });
+        self.record_verified_save(proof.path(), proof.session(), proof.revision(), evidence, Some(&document))
+    }
+
     fn record_saved_checked(
         &self,
         project_path: &str,
@@ -711,6 +743,9 @@ impl OperationJournal {
         expected_document: Option<&Value>,
     ) -> Result<u64, JournalError> {
         if project_path.trim().is_empty() {
+            return Err(JournalError::InvalidSaveEvidence);
+        }
+        if native_pair_present(Path::new(project_path))? {
             return Err(JournalError::InvalidSaveEvidence);
         }
         let path = Path::new(project_path).join("concat.json");
@@ -736,12 +771,12 @@ impl OperationJournal {
         if metadata.len() != bytes.len() as u64 {
             return Err(JournalError::InvalidSaveEvidence);
         }
-        if let Some(expected) = expected_document {
-            let actual: Value =
-                serde_json::from_slice(&bytes).map_err(|_| JournalError::InvalidSaveEvidence)?;
-            if &actual != expected {
-                return Err(JournalError::InvalidSaveEvidence);
-            }
+        let actual: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| JournalError::InvalidSaveEvidence)?;
+        if actual.get("bkCutNativeDocument").is_some()
+            || expected_document.is_some_and(|expected| &actual != expected)
+            || native_pair_present(Path::new(project_path))? {
+            return Err(JournalError::InvalidSaveEvidence);
         }
         let hash = format!("{:x}", Sha256::digest(&bytes));
         let mut evidence = serde_json::json!({
@@ -752,6 +787,12 @@ impl OperationJournal {
             evidence["documentSha256"] = Value::String(value_hash(document)?);
             evidence["snapshotCaptured"] = Value::Bool(true);
         }
+        self.record_verified_save(project_path, session, revision, evidence, expected_document)
+    }
+
+    fn record_verified_save(&self, project_path: &str, session: u64, revision: u64,
+        evidence: Value, expected_document: Option<&Value>) -> Result<u64, JournalError> {
+        validate_evidence(&evidence, session, revision)?;
         let evidence_text = evidence.to_string();
         let document_text = expected_document.map(|document| document.to_string());
         let connection = self.connection()?;
@@ -768,6 +809,18 @@ impl OperationJournal {
                     .collect::<Result<Vec<_>, _>>()?.into_iter()
                     .filter(|id| transient.current_operations.contains(id)).collect::<Vec<_>>()
             };
+            if evidence.get("file").and_then(Value::as_str) == Some("project.concat") {
+                let expected = expected_document.ok_or(JournalError::InvalidSaveEvidence)?;
+                for id in &ids {
+                    let receipt: String = transaction.query_row(
+                        "SELECT receipt FROM operations WHERE id=?1", [*id as i64], |row| row.get(0))?;
+                    let receipt: Value = serde_json::from_str(&receipt)
+                        .map_err(|_| JournalError::InvalidSchema)?;
+                    if receipt.get("project") != Some(expected) {
+                        return Err(JournalError::InvalidSaveEvidence);
+                    }
+                }
+            }
             let mut candidates: BTreeSet<u64> = ids.iter().copied().collect();
             {
                 let mut statement = transaction.prepare(
@@ -1252,7 +1305,13 @@ fn validate_evidence(evidence: &Value, session: u64, revision: u64) -> Result<()
         .get("sha256")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if evidence.get("file").and_then(Value::as_str) != Some("concat.json")
+    let native = evidence.get("file").and_then(Value::as_str) == Some("project.concat");
+    let digest = |key: &str| evidence.get(key).and_then(Value::as_str)
+        .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    let native_valid = native && evidence.get("snapshotCaptured") == Some(&Value::Bool(true))
+        && digest("manifestSha256") && digest("documentSha256")
+        && evidence.get("manifestBytes").and_then(Value::as_u64).is_some_and(|n| n > 0);
+    if !(evidence.get("file").and_then(Value::as_str) == Some("concat.json") || native_valid)
         || evidence.get("session").and_then(Value::as_str) != Some(session.to_string().as_str())
         || evidence.get("revision").and_then(Value::as_str) != Some(revision.to_string().as_str())
         || evidence
@@ -1445,11 +1504,40 @@ fn read_database(connection: &Connection) -> Result<RecoveryDatabase, JournalErr
     Ok(database)
 }
 
+// A missing primary is not permission to reinterpret a native project
+// with a pending transaction or backup as a legacy manifest.
+fn native_pair_present(root: &Path) -> Result<bool, JournalError> {
+    for name in ["project.concat", "project.concat.prev", "project.opened.concat", "bkcut-save.pending.json"] {
+        match std::fs::symlink_metadata(root.join(name)) {
+            Ok(_) => return Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(false)
+}
+
 fn current_project_file(
     path: &str,
     check: &impl Fn() -> Result<(), JournalError>,
 ) -> Result<ProjectFileEvidence, JournalError> {
     check()?;
+    if native_pair_present(Path::new(path))? {
+        #[cfg(feature = "native-editor")]
+        {
+            let (pair, document) = concat_host::projects::read_native_pair_evidence(Path::new(path))
+                .map_err(|_| JournalError::InvalidSaveEvidence)?
+                .ok_or(JournalError::InvalidSaveEvidence)?;
+            check()?;
+            return Ok(ProjectFileEvidence {
+                present: true, bytes: pair.document_bytes, sha256: pair.document_sha256,
+                document_sha256: value_hash(&document)?,
+                manifest_sha256: Some(pair.manifest_sha256), manifest_bytes: Some(pair.manifest_bytes),
+            });
+        }
+        #[cfg(not(feature = "native-editor"))]
+        return Err(JournalError::InvalidSaveEvidence);
+    }
     let mut file = match File::open(Path::new(path).join("concat.json")) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -1476,12 +1564,16 @@ fn current_project_file(
     }
     let document: Value =
         serde_json::from_slice(&bytes).map_err(|_| JournalError::InvalidSaveEvidence)?;
+    if document.get("bkCutNativeDocument").is_some() || native_pair_present(Path::new(path))? {
+        return Err(JournalError::InvalidSaveEvidence);
+    }
     check()?;
     Ok(ProjectFileEvidence {
         present: true,
         bytes: metadata.len(),
         sha256: format!("{:x}", Sha256::digest(&bytes)),
         document_sha256: value_hash(&document)?,
+        manifest_sha256: None, manifest_bytes: None,
     })
 }
 
@@ -1536,6 +1628,10 @@ fn summarize_review(
                 && evidence.get("sha256").and_then(Value::as_str)
                     == Some(project_file.sha256.as_str())
                 && evidence.get("bytes").and_then(Value::as_u64) == Some(project_file.bytes)
+                && evidence.get("file").and_then(Value::as_str) ==
+                    Some(if project_file.manifest_sha256.is_some() { "project.concat" } else { "concat.json" })
+                && evidence.get("manifestSha256").and_then(Value::as_str) == project_file.manifest_sha256.as_deref()
+                && evidence.get("manifestBytes").and_then(Value::as_u64) == project_file.manifest_bytes
         };
         operations.push(RecoveryOperation {
             operation_id: row.id,invocation: row.invocation.clone(),project_path: row.project.clone(),
@@ -1545,7 +1641,9 @@ fn summarize_review(
             saved_document_candidates: candidates.iter().map(|save| serde_json::json!({
                 "evidence": save.evidence, "capturedGeneration": save.generation.to_string(),
                 "currentFileMatches": matches_file(&save.evidence), "provesThisOperation": row.receipt.is_some()
-                    && row.result_revision == Some(save.revision) && row.result_session == Some(save.session),
+                    && row.result_revision == Some(save.revision) && row.result_session == Some(save.session)
+                    && (save.evidence.get("file").and_then(Value::as_str) != Some("project.concat")
+                        || row.receipt.as_ref().and_then(|r|r.get("project")) == Some(&save.document)),
             })).collect(),
             reviewed,fact_fingerprint,
         });

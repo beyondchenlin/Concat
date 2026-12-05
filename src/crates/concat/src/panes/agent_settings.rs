@@ -1472,7 +1472,6 @@ mod tests {
                 .unwrap();
                 let app = App::new().unwrap();
                 crate::i18n::install(&app);
-                app.set_phone(false);
                 app.set_on_start(false);
                 app.window().set_size(slint::LogicalSize::new(1400., 2400.));
                 let ui = app.global::<AgentSettingsUi>();

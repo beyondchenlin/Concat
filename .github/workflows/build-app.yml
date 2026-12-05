@@ -216,6 +216,13 @@ jobs:
       # answer - built for Haswell outright - is kept for a target that
       # only runs on AVX2 machines.
       GGML_BACKEND_DL: ${{ matrix.ggml == 'variants' && 'ON' || 'OFF' }}
+      # whisper on the GPU on Windows: ggml's Vulkan backend, one more
+      # module beside the CPU ones (ggml-vulkan.dll). ggml loads it with
+      # the rest and registers a GPU only where the driver's Vulkan
+      # loader is there and a device answers; anywhere else the module
+      # does not load, or finds nothing, and whisper runs on the CPU
+      # modules as before (concat-speech's `whisper_gpu` logs which).
+      GGML_VULKAN: ${{ matrix.platform == 'windows' && matrix.ggml == 'variants' && 'ON' || 'OFF' }}
       GGML_CPU_ALL_VARIANTS: ${{ matrix.ggml == 'variants' && 'ON' || 'OFF' }}
       GGML_AVX2: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
       GGML_FMA: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
@@ -472,6 +479,24 @@ jobs:
       #
       # The DLL's folder goes on the path too, so anything the build runs
       # that links it (a build script's helper, say) finds it.
+      # The Vulkan SDK for whisper's Vulkan backend: headers, vulkan-1.lib
+      # and glslc, which compiles its shaders. LunarG's installer, pinned
+      # in deps.lock, installed silently; build time only.
+      - name: Vulkan SDK (Windows)
+        if: matrix.platform == 'windows' && matrix.ggml == 'variants'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & "$env:ProgramFiles\Git\bin\bash.exe" scripts/ci/fetch.sh vulkan-sdk-win64 vulkan-sdk.exe
+          if ($LASTEXITCODE -ne 0) { throw "the Vulkan SDK download failed" }
+          Start-Process -Wait -FilePath .\vulkan-sdk.exe -ArgumentList "--root", "C:\VulkanSDK", "--accept-licenses", "--default-answer", "--confirm-command", "install"
+          if (-not (Test-Path C:\VulkanSDK\Bin\glslc.exe)) { throw "the Vulkan SDK did not install to C:\VulkanSDK" }
+          if (-not (Test-Path C:\VulkanSDK\Lib\vulkan-1.lib)) { throw "the Vulkan SDK has no vulkan-1.lib" }
+          Remove-Item vulkan-sdk.exe -ErrorAction SilentlyContinue
+          "VULKAN_SDK=C:\VulkanSDK" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "C:\VulkanSDK\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
       - name: ONNX Runtime (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -487,6 +512,23 @@ jobs:
           "ORT_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
           "$dir\lib" | Out-File -FilePath $env:GITHUB_PATH -Append
 
+      # ggml's Vulkan shader generator is a CMake project built inside
+      # whisper-rs-sys's build, and MSBuild's paths for it run 274
+      # characters deep under D:\a\Concat\Concat\src\target - past the
+      # 260 cl and its file tracker take ("Cannot open compiler generated
+      # file", FTK1011). T:\ names the same folder, so cargo builds there
+      # in 27 fewer characters while the cache and the stage steps go on
+      # reading src\target.
+      - name: A short path to target (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force src\target | Out-Null
+          subst T: "$PWD\src\target"
+          if (-not (Test-Path T:\)) { throw "subst did not map T: to src\target" }
+          "CARGO_TARGET_DIR=T:\" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       # ── Build ──────────────────────────────────────────────────────────
       # The cache comes after the environment is set, not before: its key
       # is made from the compiler and linker variables in force (RUSTFLAGS,
@@ -499,6 +541,37 @@ jobs:
           key: ${{ matrix.target }}
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST GGML ORT
 
+      # Compiling the window's crate takes about 20 GB at its peak - measured,
+      # 14 GB before any code is generated and 20 GB as the units are handed
+      # to LLVM - and the final whole-program pass 15 GB. A Linux runner has
+      # 16: in v0.2.13 (run 45950986572) the arm64 runner was killed
+      # mid-compile and the x86_64 build did not finish either. The swap
+      # file is the margin, without changing anything that is built. A
+      # macOS runner grows its own swap, and Windows its page file.
+      - name: Room for the build's peak memory (Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          set -euo pipefail
+          avail_gb() { echo $(( $(df --output=avail -k "$1" | tail -1) / 1024 / 1024 )); }
+          free -h
+          df -h / /mnt 2>/dev/null || df -h /
+          # On the second disk when the runner has one with more room;
+          # beside the build otherwise, leaving it 16 GB to build in.
+          dir=/
+          reserve=16
+          if [ -d /mnt ] && [ "$(avail_gb /mnt)" -gt "$(avail_gb /)" ]; then dir=/mnt; reserve=2; fi
+          size=$(( $(avail_gb "$dir") - reserve ))
+          if [ "$size" -gt 16 ]; then size=16; fi
+          if [ "$size" -lt 8 ]; then
+            echo "no room for a swap file: $(avail_gb "$dir") GB free on $dir" >&2
+            exit 1
+          fi
+          sudo fallocate -l "${size}G" "$dir/build.swap"
+          sudo chmod 600 "$dir/build.swap"
+          sudo mkswap "$dir/build.swap" >/dev/null
+          sudo swapon "$dir/build.swap"
+          free -h
+
       # The shipping profile: fat LTO, panic=abort, stripped. See the
       # workspace Cargo.toml for what each knob costs.
       #
@@ -506,12 +579,13 @@ jobs:
       # read, but the step summary is public - so on failure the tail of the
       # build goes there, and a red run explains itself to anyone.
       - name: Build
-        # The Mac runners are the slow ones, with three cores and 7 GB for
-        # a window whose generated UI takes more than that to compile: the
-        # Intel build ran past sixty minutes in v0.2.7-rc.1, and the Apple
-        # silicon one took 57 in v0.2.9 and timed out at sixty in v0.2.10
-        # (run 42935189370) while every other bundle was built in 37.
-        timeout-minutes: ${{ matrix.platform == 'macos' && 100 || 60 }}
+        # A hundred minutes everywhere. The Mac runners have three cores
+        # and 7 GB for a window whose generated UI takes far more than that
+        # to compile: the Intel build ran past sixty minutes in v0.2.7-rc.1,
+        # and the Apple silicon one took 57 in v0.2.9 and timed out at sixty
+        # in v0.2.10 (run 42935189370). The Linux ones now compile it partly
+        # out of swap (see the step above).
+        timeout-minutes: 100
         shell: bash
         working-directory: src
         env:
@@ -571,7 +645,7 @@ jobs:
           <dict>
             <key>CFBundleName</key><string>BK CUT</string>
             <key>CFBundleDisplayName</key><string>BK CUT</string>
-            <key>CFBundleIdentifier</key><string>app.concat.editor</string>
+            <key>CFBundleIdentifier</key><string>com.beyondchenlin.bkcut</string>
             <key>CFBundleVersion</key><string>${VERSION}</string>
             <key>CFBundleShortVersionString</key><string>${VERSION}</string>
             <key>CFBundleExecutable</key><string>concat</string>
@@ -736,17 +810,17 @@ jobs:
                 || { echo "libggml-cpu-$module.so is missing from the build" >&2; exit 1; }
             done
           fi
-          cp assets/icons/concat_logo_256.png "stage/$name/concat.png"
-          cat > "stage/$name/concat.desktop" <<DESKTOP
+          cp assets/icons/concat_logo_256.png "stage/$name/com.beyondchenlin.bkcut.png"
+          cat > "stage/$name/com.beyondchenlin.bkcut.desktop" <<DESKTOP
           [Desktop Entry]
           Type=Application
           Name=BK CUT
           Comment=Video editor
-          Exec=concat
-          Icon=concat
+          Exec=bk-cut
+          Icon=com.beyondchenlin.bkcut
           Categories=AudioVideo;Video;
           Terminal=false
-          StartupWMClass=concat
+          StartupWMClass=com.beyondchenlin.bkcut
           DESKTOP
           cp LICENSE THIRD_PARTY_NOTICES.md "stage/$name/"
           # The binary must resolve every library from the folder alone.
@@ -831,20 +905,20 @@ jobs:
           # PKGEXT named outright: Arch Linux ARM's makepkg.conf still
           # writes .pkg.tar.xz where Arch's writes .pkg.tar.zst, and the
           # move below wants one name from both images.
-          su builder -c "env CONCAT_VERSION='$CONCAT_VERSION' CONCAT_STAGE=/pkg/stage PKGDEST=/pkg PKGEXT=.pkg.tar.zst makepkg --noconfirm --nodeps"
+          su builder -c "env BK_CUT_VERSION='$BK_CUT_VERSION' BK_CUT_STAGE=/pkg/stage PKGDEST=/pkg PKGEXT=.pkg.tar.zst makepkg --noconfirm --nodeps"
           chown -R "$owner" /pkg
           SCRIPT
           chmod 755 "$work/build.sh"
 
-          docker run --rm --env CONCAT_VERSION="$pkgver" \
+          docker run --rm --env BK_CUT_VERSION="$pkgver" \
             -v "$work:/pkg" -w /pkg "$image" /pkg/build.sh
 
-          mv "$work"/concat-*.pkg.tar.zst "stage/$name.pkg.tar.zst"
+          mv "$work"/bk-cut-*.pkg.tar.zst "stage/$name.pkg.tar.zst"
           rm -rf "$work"
           ls -l stage
 
       # The folder three ways. A .deb and an .rpm, from one description in
-      # assets/linux/nfpm.yaml: the program whole under /opt/concat, a
+      # assets/linux/nfpm.yaml: the program whole under /opt/bk-cut, a
       # launcher on the path, a desktop entry and an icon. And an AppImage:
       # the folder as an AppDir, one file that runs on any distribution
       # with the toolkit installed, which every desktop has. All three from
@@ -863,9 +937,9 @@ jobs:
           # What the packages add over the folder: the launcher, and a
           # desktop entry that names the program by its installed path.
           mkdir -p "$STAGE/pkg"
-          printf '#!/bin/sh\nexec /opt/concat/concat "$@"\n' > "$STAGE/pkg/concat"
-          chmod +x "$STAGE/pkg/concat"
-          sed 's|^Exec=concat|Exec=/opt/concat/concat %U|' "$STAGE/concat.desktop" > "$STAGE/pkg/concat.desktop"
+          printf '#!/bin/sh\nexec /opt/bk-cut/concat "$@"\n' > "$STAGE/pkg/bk-cut"
+          chmod +x "$STAGE/pkg/bk-cut"
+          sed 's|^Exec=bk-cut$|Exec=/opt/bk-cut/concat %U|' "$STAGE/com.beyondchenlin.bkcut.desktop" > "$STAGE/pkg/com.beyondchenlin.bkcut.desktop"
 
           scripts/ci/fetch.sh "nfpm-$( [ "${{ matrix.arch }}" = x86_64 ] && echo x86_64 || echo arm64 )" nfpm.tar.gz
           mkdir -p nfpm && tar -xzf nfpm.tar.gz -C nfpm
@@ -879,10 +953,10 @@ jobs:
           # The AppDir: the binary and its lib/ under usr/bin, so the
           # rpath holds; the desktop entry and icon at the root, where
           # the tool wants them; AppRun is the binary.
-          appdir="$PWD/Concat.AppDir"
+          appdir="$PWD/BK-CUT.AppDir"
           rm -rf "$appdir"
           mkdir -p "$appdir/usr/bin" "$appdir/usr/share/icons/hicolor/256x256/apps" "$appdir/usr/share/applications"
-          cp "$STAGE/concat" "$appdir/usr/bin/concat"
+          cp "$STAGE/concat" "$appdir/usr/bin/bk-cut"
           cp -a "$STAGE/lib" "$appdir/usr/bin/lib"
           # The X11 keyboard library the window opens by name at start, the
           # core library under it, and the xcb extension under that: a machine
@@ -899,12 +973,12 @@ jobs:
           for lib in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
             cp -L "$(ldconfig -p | awk -v lib="$lib" '$1 == lib { print $NF; exit }')" "$appdir/usr/bin/lib/$lib"
           done
-          cp "$STAGE/concat.desktop" "$appdir/concat.desktop"
-          cp "$STAGE/concat.desktop" "$appdir/usr/share/applications/concat.desktop"
-          cp "$STAGE/concat.png" "$appdir/concat.png"
-          cp "$STAGE/concat.png" "$appdir/usr/share/icons/hicolor/256x256/apps/concat.png"
-          ln -s concat.png "$appdir/.DirIcon"
-          ln -s usr/bin/concat "$appdir/AppRun"
+          cp "$STAGE/com.beyondchenlin.bkcut.desktop" "$appdir/com.beyondchenlin.bkcut.desktop"
+          cp "$STAGE/com.beyondchenlin.bkcut.desktop" "$appdir/usr/share/applications/com.beyondchenlin.bkcut.desktop"
+          cp "$STAGE/com.beyondchenlin.bkcut.png" "$appdir/com.beyondchenlin.bkcut.png"
+          cp "$STAGE/com.beyondchenlin.bkcut.png" "$appdir/usr/share/icons/hicolor/256x256/apps/com.beyondchenlin.bkcut.png"
+          ln -s com.beyondchenlin.bkcut.png "$appdir/.DirIcon"
+          ln -s usr/bin/bk-cut "$appdir/AppRun"
           # The tool and the runtime it puts at the head of the AppImage,
           # both a named release: left to itself the tool downloads the
           # runtime's `continuous` build as it runs.
@@ -972,6 +1046,7 @@ jobs:
             foreach ($module in "x64", "sandybridge", "haswell") {
               if (-not (Test-Path "$dir\ggml-cpu-$module.dll")) { throw "ggml-cpu-$module.dll is missing from the build" }
             }
+            if (-not (Test-Path "$dir\ggml-vulkan.dll")) { throw "ggml-vulkan.dll is missing from the build" }
           }
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $dir
           Copy-Item assets\windows\webview2-runtime-requirements.txt "$dir\WEBVIEW2-RUNTIME-REQUIREMENTS.txt"

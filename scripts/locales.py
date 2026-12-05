@@ -68,11 +68,14 @@ KOTLIN_SOURCE_DIRS = [
     "android-native/app/src/native/java/app/concat/editor",
 ]
 KEY = re.compile(r"^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)+$")
+PROFILE_ACTIVITY = "android-native/app/src/main/java/app/concat/editor/profile/ProfileTransferActivity.kt"
+PROFILE_SETTINGS = "android-native/app/src/main/java/app/concat/editor/ui/settings/SettingsScreen.kt"
+PROFILE_LOCALES = ROOT / "android-native/app/src/main/assets/bkcut-profile-locales"
+
 INLINE_TESTS = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+\w+\s*\{")
 # Files outside the window's crate that hold keys as data, for the window to
 # translate by name: every literal in them shaped like a key is one.
 KEY_TABLES = [
-    "src/crates/concat-project/src/speed.rs",
     "src/crates/concat/src/panes/agent.rs",
     "src/crates/concat/src/panes/agent_settings.rs",
     "src/crates/concat-agent/src/configuration.rs",
@@ -138,15 +141,29 @@ def live(text: str, rust: bool):
 def code_keys() -> set[str]:
     out: set[str] = set()
     for path in (CRATE / "ui").rglob("*.slint"):
-        if "demo" in path.parts:
+        if "demo" in path.parts or path.relative_to(CRATE / "ui").parts[0] == "phone":
             continue
         out.update(unescape(m.group(1)) for m in SLINT_CALL.finditer(live(path.read_text(encoding="utf-8"), False)))
     for path in (CRATE / "src").rglob("*.rs"):
+        if path == CRATE / "src" / "ios.rs":
+            continue  # Retired shell, not a desktop or Android module.
         out.update(unescape(m.group(1)) for m in RUST_CALL.finditer(live(path.read_text(encoding="utf-8"), True)))
     for directory in KOTLIN_SOURCE_DIRS:
         for path in (ROOT / directory).rglob("*.kt"):
             text = live(path.read_text(encoding="utf-8"), False)
-            out.update(unescape(m.group(1)) for m in KOTLIN_CALL.finditer(text))
+            # Recovery uses its own independent catalogue before the main
+            # application/locale engine exists. Do not treat its bare keys as
+            # main UI keys; validate this catalogue separately below.
+            relative = path.relative_to(ROOT).as_posix()
+            profile = relative == PROFILE_ACTIVITY
+            settings = relative == PROFILE_SETTINGS
+            for m in KOTLIN_CALL.finditer(text):
+                call = m.group(0)
+                if profile and re.search(r"(^|\.)text\.text\(", call):
+                    continue
+                if settings and call.startswith("profileText.text("):
+                    continue
+                out.add(unescape(m.group(1)))
     for table in KEY_TABLES:
         text = live((ROOT / table).read_text(encoding="utf-8"), table.endswith(".rs"))
         non_keys = NON_KEY_LITERALS.get(table, set())
@@ -186,6 +203,36 @@ def inventory() -> tuple[dict[str, str], list[str]]:
     if PRODUCT_LAYER is not None:
         product_check.retain_legacy(wanted, current, problems)
     return wanted, problems
+
+
+def profile_catalogue_problems() -> list[str]:
+    """Validate the independent pre-engine recovery catalogue, not a main
+    UI namespace. The literal receiver checks are scoped to its actual owners.
+    Other UI calls still go through the normal dotted-key inventory."""
+    problems = []
+    activity = (ROOT / PROFILE_ACTIVITY).read_text(encoding="utf-8")
+    settings = (ROOT / PROFILE_SETTINGS).read_text(encoding="utf-8")
+    if "text = ProfileTransferText(this)" not in activity or "val profileText = remember(locale.code) { ProfileTransferText(context) }" not in settings:
+        return ["profile locale owner changed; review the separate key inventory"]
+    english = product_check.strict_json(PROFILE_LOCALES / "en.json")
+    keys = {m.group(1) for m in re.finditer(r'\b(?:text\.text|button)\(\s*' + LITERAL, live(activity, False))}
+    keys.update(m.group(1) for m in re.finditer(r'\bprofileText\.text\(\s*' + LITERAL, live(settings, False)))
+    # Dynamic recovery branches are defined by this native activity.
+    # A missing literal key must fail; never fabricate a translation.
+    for key in sorted(keys - set(english)):
+        problems.append(f"profile English missing {key}")
+    codes = {p.stem for p in LOCALES.glob("*.json")}
+    files = {p.stem: p for p in PROFILE_LOCALES.glob("*.json")}
+    if codes != set(files):
+        problems.append(f"profile catalogue language mismatch: {sorted(codes ^ set(files))}")
+    for tag, path in sorted(files.items()):
+        data = product_check.strict_json(path)
+        if set(data) != set(english):
+            problems.append(f"{tag}: profile catalogue keys differ from English")
+        for key in set(data) & set(english):
+            if not isinstance(data[key], str) or not data[key].strip() or product_check.tokens(data[key]) != product_check.tokens(english[key]):
+                problems.append(f"{tag}: invalid profile value {key}")
+    return problems
 
 
 def parity() -> list[str]:
@@ -258,6 +305,7 @@ def main() -> int:
             print("Product layer active: update upstream only through a reviewed sync; raw locale writes refused.")
             return 1
         errors = product_check.check_catalogues(LOCALES, PRODUCT_LAYER)
+        errors.extend(profile_catalogue_problems())
         for error in errors:
             print(error)
         if errors:

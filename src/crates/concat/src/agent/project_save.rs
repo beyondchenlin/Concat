@@ -1,56 +1,79 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::AgentBridge;
-use concat_host::projects;
+use concat_host::{projects, session::{PendingSave, WrittenProjectSave, write_save_with_receipt}};
 
-/// Capture before dispatch so a legacy identity save keeps the native order
-/// and revision. Capturing alone neither writes nor acknowledges a save.
+/// Capture once, before dispatch. The native authority, immutable document
+/// and write order live together in the host capture, not in the GUI.
 pub(crate) struct NativeSnapshot {
     pub(crate) path: String,
     pub(crate) project_id: String,
-    pub(crate) document: serde_json::Value,
-    ticket: projects::Ticket,
-    authority: projects::SaveAuthority,
     pub(crate) session: u64,
     pub(crate) revision: u64,
+    pending: PendingSave,
+}
+
+pub(crate) struct IdentityOpened<T> {
+    pub(crate) saved: Option<Result<projects::Saved, String>>,
+    pub(crate) journal_error: Option<String>,
+    pub(crate) loaded: Result<T, String>,
 }
 
 impl NativeSnapshot {
     pub(crate) fn capture(session: &mut concat_host::Session) -> Result<Self, String> {
-        let (path, document) = session.prepare_save(None)?;
+        let pending = session.prepare_save(None)?;
         Ok(Self {
-            path,
-            project_id: session.project_identity().to_owned(),
-            document,
-            ticket: projects::ticket(),
-            authority: session.save_authority(),
-            session: session.session_id(),
-            revision: session.revision(),
+            path: pending.folder().to_string_lossy().into_owned(),
+            project_id: pending.project_identity().to_owned(),
+            session: pending.session_id(),
+            revision: pending.revision(),
+            pending,
         })
     }
 
-    /// Only a Written result can acknowledge this precise edit revision.
-    pub(crate) fn save(
-        &self,
-        record_written: impl FnOnce(&Self) -> Option<String>,
-    ) -> (Result<projects::Saved, String>, Option<String>) {
-        let result = projects::save_ordered_with_authority(
-            &self.path,
-            &self.document,
-            self.ticket,
-            &self.authority,
-        );
-        let journal_error = if matches!(result, Ok(projects::Saved::Written)) {
-            record_written(self)
-        } else {
-            None
-        };
-        (result, journal_error)
+    #[cfg(test)]
+    pub(crate) fn document(&self) -> &concat_doc::Document<concat_doc::model::Model> {
+        self.pending.document()
     }
 
-    pub(crate) fn record_written(&self, agent: Option<&AgentBridge>) -> Option<String> {
-        agent?
-            .record_saved(&self.path, self.session, self.revision, &self.document)
-            .err()
+    /// The callback sees only a genuine complete native write, never a
+    /// superseded ticket or a failed/partly published save.
+    pub(crate) fn save(
+        &self,
+        record_written: impl FnOnce(&WrittenProjectSave) -> Option<String>,
+    ) -> (Result<projects::Saved, String>, Option<String>) {
+        match write_save_with_receipt(&self.pending) {
+            Ok(Some(receipt)) => {
+                let journal_error = record_written(&receipt);
+                (Ok(projects::Saved::Written), journal_error)
+            }
+            Ok(None) => (Ok(projects::Saved::Superseded), None),
+            Err(error) => (Err(error), None),
+        }
+    }
+
+    /// Bind the independent writing workspace to the captured native
+    /// directory, not an arbitrary path with a matching identity string.
+    /// An already durable identity needs no save. A first binding requires
+    /// the verified native write, then a fresh storage check.
+    pub(crate) fn open_identity<T>(
+        self,
+        record_written: impl FnOnce(&WrittenProjectSave) -> Option<String>,
+        load: impl FnOnce(String, String) -> Result<T, String>,
+    ) -> Result<IdentityOpened<T>, String> {
+        if self.pending.verify_current_storage()?.as_deref() == Some(&self.project_id) {
+            return Ok(IdentityOpened {
+                saved: None, journal_error: None,
+                loaded: load(self.path, self.project_id),
+            });
+        }
+        let (saved, journal_error) = self.save(record_written);
+        let loaded = match &saved {
+            Ok(_) => match self.pending.verify_current_storage() {
+                Ok(Some(id)) if id == self.project_id => load(self.path, self.project_id),
+                _ => Err("script.locationCheck".to_owned()),
+            },
+            Err(error) => Err(format!("script.identitySaveFailed\n{error}")),
+        };
+        Ok(IdentityOpened { saved: Some(saved), journal_error, loaded })
     }
 }

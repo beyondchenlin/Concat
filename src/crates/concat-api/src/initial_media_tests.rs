@@ -21,7 +21,7 @@ fn canceled_or_empty_selection_creates_no_directory() {
         api.create_native_from_media(
             root.to_str().unwrap(),
             "Empty",
-            VideoSettings::default(),
+            dm::Frame::hd(),
             true,
             vec![]
         )
@@ -40,42 +40,46 @@ fn real_initial_media_saved_with_single_undo_record() {
     let item = media::probe(fixture.to_str().unwrap())
         .unwrap()
         .to_new_media();
-    let width = item.width.unwrap();
-    let height = item.height.unwrap();
-    let rate = item.frame_rate_fraction.clone().unwrap();
+    let size=item.size.unwrap();
+    let width=size.width.get();let height=size.height.get();
+    let rate=item.rate.unwrap();
     let root = scratch.path().join("projects");
     let (path, view) = api
         .create_native_from_media(
             root.to_str().unwrap(),
             "Picked",
-            VideoSettings::default(),
+            dm::Frame::hd(),
             true,
             vec![item],
         )
         .unwrap();
-    assert_eq!(view.project.active().clips.len(), 1);
+    assert_eq!(view.document().unwrap().items.len(), 1);
     assert_eq!((view.settings.width, view.settings.height), (width, height));
-    let (num, den) = rate.split_once('/').unwrap();
     assert_eq!(
         (view.settings.rate_num, view.settings.rate_den),
-        (num.parse::<i64>().unwrap(), den.parse::<i64>().unwrap())
+        (i64::from(rate.num()),i64::from(rate.den()))
     );
     assert!(view.can_undo);
     assert_eq!(view.revision, 1);
     let manifest = std::fs::read(projects::manifest_path(Path::new(&path))).unwrap();
     let document: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
-    assert_eq!(document["clips"].as_array().unwrap().len(), 1);
+    assert_eq!(document["bkCutNativeDocument"],1);
+    assert!(document.get("clips").is_none());
+    let native=std::fs::read(Path::new(&path).join("project.concat")).unwrap();
+    let saved=concat_doc::file::read(&native).unwrap();
+    assert_eq!(saved.document.items.len(),1);
+    assert!(saved.notes.is_empty());
     assert_eq!(document["bkCutDraft"]["retained"], true);
     let undone = api.undo(&path).unwrap();
-    assert!(undone.project.active().clips.is_empty());
-    assert!(undone.project.media.is_empty());
+    assert!(undone.document().unwrap().items.is_empty());
+    assert!(undone.document().unwrap().media.is_empty());
     assert!(!undone.can_undo);
     assert!(undone.can_redo);
     let redone = api.redo(&path).unwrap();
-    assert_eq!(redone.project.active().clips.len(), 1);
+    assert_eq!(redone.document().unwrap().items.len(), 1);
     api.save(&path, None).unwrap();
     api.close(&path, false).unwrap();
-    assert_eq!(api.open(&path).unwrap().project.active().clips.len(), 1);
+    assert_eq!(api.open(&path).unwrap().document().unwrap().items.len(), 1);
 }
 
 #[test]
@@ -97,7 +101,7 @@ fn existing_destination_not_overwritten() {
         api.create_native_from_media(
             root.to_str().unwrap(),
             "Occupied",
-            VideoSettings::default(),
+            dm::Frame::hd(),
             true,
             vec![item]
         )

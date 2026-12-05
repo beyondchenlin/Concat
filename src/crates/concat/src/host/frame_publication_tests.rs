@@ -36,8 +36,7 @@ fn with_window(test: impl FnOnce(&App, &mut Studio, &Models) + Send + 'static) {
             ))
             .unwrap();
             let app = App::new().unwrap();
-            app.set_phone(true);
-            app.window().set_size(slint::LogicalSize::new(400., 800.));
+            app.window().set_size(slint::LogicalSize::new(1400., 800.));
             let scratch = Scratch(std::env::temp_dir().join(format!(
                 "bk-cat-preview-publication-{}",
                 crate::embedded::random_capability().unwrap()
@@ -73,9 +72,8 @@ fn with_window(test: impl FnOnce(&App, &mut Studio, &Models) + Send + 'static) {
             .unwrap();
             // A real session supplies editing/revision semantics without
             // starting decoders or the embedded assistant in this fixture.
-            studio.session = Some(concat_host::Session::open_info(&project).unwrap());
+            studio.open_project(project).unwrap();
             studio.on_start = false;
-            studio.set_phone(true);
             let models = Models::new();
             {
                 let editor = app.global::<Editor>();
@@ -113,9 +111,9 @@ fn marker_present(models: &Models) -> bool {
 }
 
 #[test]
-fn paused_phone_preview_updates_frames_without_rebuilding_editor_models() {
+fn desktop_playback_preview_updates_frames_without_rebuilding_editor_models() {
     with_window(|app, studio, models| {
-        assert!(!studio.playing);
+        studio.playing = true;
         let revision = studio.session.as_ref().unwrap().revision();
         mark_unrelated_model(models);
         let mut frames_published = 0;
@@ -147,10 +145,11 @@ fn paused_phone_preview_updates_frames_without_rebuilding_editor_models() {
         );
         assert_eq!(studio.session.as_ref().unwrap().revision(), revision);
 
+        studio.playing = false;
         let tracks = models.tracks.row_count();
         assert!(
             studio
-                .apply(concat_project::Command::AddTrack { bottom: false })
+                .apply(concat_doc::commands::Command::AddTrack { bottom: false })
                 .is_some()
         );
         studio.publish(app, models);
@@ -176,9 +175,7 @@ fn paused_phone_preview_updates_frames_without_rebuilding_editor_models() {
         assert_eq!(app.get_toast().message, "Preview failure fixture");
         assert_eq!(app.get_toast().kind, ToastKind::Failed);
 
-        // Keep the existing paused desktop behavior. This regression is
-        // scoped to the phone; it does not change desktop completion rules.
-        app.set_phone(false);
+        // Paused desktop previews retain their full publication path.
         mark_unrelated_model(models);
         publish_completed_frame(studio, app, models, false);
         assert!(!marker_present(models));
@@ -186,23 +183,12 @@ fn paused_phone_preview_updates_frames_without_rebuilding_editor_models() {
 }
 
 #[test]
-fn phone_preview_publishes_measured_title_handles_without_timeline_rebuild() {
+fn desktop_paused_preview_publishes_measured_title_handles() {
     with_window(|app, studio, models| {
-        let id = studio
-            .session
-            .as_mut()
-            .unwrap()
-            .apply(concat_project::Command::AddTextClip {
-                track_id: None,
-                above: true,
-                start: 0.,
-                style: None,
-                duration: Some(3.),
-                offset_y: None,
-            })
-            .unwrap()
-            .created_id
-            .unwrap();
+        let id = studio.apply(concat_doc::commands::Command::AddTextClip {
+            lane: None, above: true, start: concat_doc::Tick::ZERO,
+            title: None, len: Some(crate::doc_view::len(3.0)), offset_y: None,
+        }).unwrap().to_string();
         studio.selection = vec![id.clone()];
         studio.publish(app, models);
         assert_eq!(models.stage.row_count(), 1);
@@ -224,10 +210,7 @@ fn phone_preview_publishes_measured_title_handles_without_timeline_rebuild() {
         assert!((measured.h - 0.25).abs() < 1e-5);
         assert!(estimated.w != measured.w || estimated.h != measured.h);
         assert!(measured.selected);
-        assert!(
-            marker_present(models),
-            "title measurement cannot force a timeline rebuild"
-        );
+        assert!(!marker_present(models), "paused desktop publishes the complete view");
 
         studio.playhead = 4.;
         publish_completed_frame(studio, app, models, false);
@@ -236,6 +219,6 @@ fn phone_preview_publishes_measured_title_handles_without_timeline_rebuild() {
             0,
             "scrubbing past the title removes its handles"
         );
-        assert!(marker_present(models));
+        assert!(!marker_present(models));
     });
 }

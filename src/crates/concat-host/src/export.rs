@@ -66,7 +66,7 @@ pub struct Progress {
 /// The session flattened into a request the engine can render.
 pub fn request(session: &Session, spec: &ExportSpec, titles: Vec<ExportClip>) -> ExportRequest {
     request_for(
-        session.project(),
+        &session.document(),
         std::path::Path::new(session.path()),
         spec,
         titles,
@@ -76,23 +76,33 @@ pub fn request(session: &Session, spec: &ExportSpec, titles: Vec<ExportClip>) ->
 /// [`request`] from a copy of the edit and its folder rather than the
 /// session, for a thread of the export's own: the window hands over a
 /// snapshot and goes on answering while the flattening is done. The
-/// active timeline's frame and rate, as the session's settings are.
+/// frame and rate of the sequence showing; an empty request when the
+/// document shows none.
 pub fn request_for(
-    project: &concat_project::model::Project,
+    project: &concat_doc::Document<concat_doc::model::Model>,
     project_dir: &std::path::Path,
     spec: &ExportSpec,
     titles: Vec<ExportClip>,
 ) -> ExportRequest {
-    let video = project.active().video;
-    let mut clips = concat_export::flatten::flatten_timeline_in(project, None, Some(project_dir));
+    let showing = project.view.showing;
+    let frame = showing
+        .and_then(|sequence| project.sequences.get(sequence))
+        .map_or_else(concat_doc::model::Frame::hd, |sequence| {
+            sequence.frame.clone()
+        });
+    let mut clips = match showing {
+        Some(sequence) => concat_export::flatten::clips(project, sequence, Some(project_dir)),
+        None => Vec::new(),
+    };
     clips.extend(titles);
     let resume = resume_for(project);
+    let canvas = frame.canvas;
     ExportRequest {
         output: spec.output.clone(),
-        width: video.width,
-        height: video.height,
-        rate_num: video.rate_num,
-        rate_den: video.rate_den,
+        width: frame.width.get(),
+        height: frame.height.get(),
+        rate_num: i64::from(frame.rate.num()),
+        rate_den: i64::from(frame.rate.den()),
         crf: spec.crf,
         preset: spec.preset.clone(),
         codec: spec.codec,
@@ -100,10 +110,10 @@ pub fn request_for(
         rate_mode: spec.rate_mode,
         bitrate_kbps: spec.bitrate_kbps,
         color_range: spec.color_range,
-        color_space: video.color_space,
+        color_space: concat_export::ColorSpace::of(&frame.color),
         hdr: spec.hdr,
         effect_time_offset: 0.0,
-        canvas: video.canvas,
+        canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
         clips,
         resume,
     }
@@ -111,12 +121,11 @@ pub fn request_for(
 
 /// What the edit is, so an export of it that stops is taken up where it
 /// stopped (see `concat_export::parts`): the project as it would be saved,
-/// without opening large media on the caller's thread. The blocking render
-/// worker adds strong content fingerprints for all actual media inputs and
-/// verifies them again before it publishes an export. Size and mtime never
-/// authorize a retained part.
-fn resume_for(project: &concat_project::model::Project) -> Option<concat_export::parts::Resume> {
-    let text = serde_json::to_string(project).ok()?;
+/// without opening media on the caller's thread. The blocking render
+/// worker adds strong fingerprints of its actual inputs, and verifies them
+/// again before publication. Size and mtime never authorize a retained part.
+fn resume_for(project: &concat_doc::Document<concat_doc::model::Model>) -> Option<concat_export::parts::Resume> {
+    let text = concat_doc::file::write(project);
     Some(concat_export::parts::Resume {
         key: concat_export::parts::digest(&text),
         ..Default::default()
@@ -226,5 +235,37 @@ impl Exporter {
     /// Whether an export is running.
     pub fn is_busy(&self) -> bool {
         self.slot.is_busy()
+    }
+}
+
+#[cfg(test)]
+mod native_export_tests {
+    use super::*;
+    use concat_doc::{Document,Tick};
+    use concat_doc::commands::{self,Command};
+    use concat_doc::model::{Frame,Model};
+    #[test]
+    fn native_export_request_uses_the_captured_frame_and_edit_not_later_changes() {
+        let doc=Document::<Model>::new();
+        let (doc,_)=commands::made(&doc,&Command::AddTimeline).unwrap();
+        let seq=doc.view.showing.unwrap();
+        let mut frame=Frame::hd();
+        frame.width=720.try_into().unwrap();frame.height=1280.try_into().unwrap();
+        frame.rate=concat_doc::Rate::FPS_29_97;
+        frame.canvas=concat_doc::model::Color{r:1,g:2,b:3,a:255};
+        let (doc,_)=commands::made(&doc,&Command::SetTimelineVideo{sequence:seq,frame}).unwrap();
+        let root=tempfile::tempdir().unwrap();
+        let spec=ExportSpec{output:root.path().join("out.mp4").to_string_lossy().into_owned(),..ExportSpec::default()};
+        let captured=request_for(&doc,root.path(),&spec,vec![]);
+        assert_eq!((captured.width,captured.height,captured.rate_num,captured.rate_den),(720,1280,30000,1001));
+        assert_eq!(captured.canvas,[1,2,3,255]);
+        let seed=captured.resume.unwrap().key;
+        let (edited,_)=commands::made(&doc,&Command::AddTextClip{
+            start:Tick::ZERO,len:concat_doc::TickLen::new(concat_doc::TICKS_PER_SECOND),
+            lane:None,above:true,offset_y:None,
+            title:Some(concat_doc::model::Title{content:"new".into(),..Default::default()}),
+        }).unwrap();
+        assert_ne!(resume_for(&edited).unwrap().key,seed);
+        assert_eq!(resume_for(&doc).unwrap().key,seed);
     }
 }

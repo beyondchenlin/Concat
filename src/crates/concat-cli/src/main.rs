@@ -65,8 +65,8 @@ enum Command {
     },
 
     /// Serve the Concat API on a socket until the process is stopped:
-    /// JSON-RPC lines over TCP or a Unix socket, and gRPC in a build that
-    /// has it. With no address given, JSON-RPC on 127.0.0.1:7420. Every
+    /// JSON-RPC lines over TCP or a Unix socket. With no address given,
+    /// JSON-RPC on 127.0.0.1:7420. Every
     /// connection presents a token first; with none given, one is minted
     /// and printed with the addresses.
     Serve {
@@ -76,9 +76,6 @@ enum Command {
         /// A Unix socket path for JSON-RPC lines.
         #[arg(long)]
         socket: Option<PathBuf>,
-        /// The TCP address for gRPC. Needs a build with the `grpc` feature.
-        #[arg(long)]
-        grpc: Option<SocketAddr>,
         /// The token every connection presents first. Minted when not
         /// given, and printed either way.
         #[arg(long, env = "CONCAT_API_TOKEN")]
@@ -153,7 +150,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     if args.next().as_deref() == Some(concat_worker::FLAG) {
         let job = args.next().unwrap_or_default();
         let table = [concat_worker::entry::<concat_host::export_apart::Export>()];
-        std::process::exit(concat_worker::serve(&table, &job));
+        let status = concat_worker::serve(&table, &job);
+        // Its last lines, out to its caller before the process goes: the
+        // console writes them from a thread of its own.
+        log::logger().flush();
+        std::process::exit(status);
     }
     let command = Cli::parse().command;
     if matches!(command, Command::Api { .. } | Command::Serve { .. })
@@ -171,7 +172,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             log::warn!("effects: an imported package was not loaded: {error}");
         }
     }
-    match command {
+    let ran = match command {
         Command::Probe { path } => probe(&path),
         Command::Render {
             input,
@@ -183,10 +184,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         Command::Serve {
             json,
             socket,
-            grpc,
             token,
             roots,
-        } => serve(json, socket, grpc, token, roots),
+        } => serve(json, socket, token, roots),
         Command::Preview {
             input,
             output,
@@ -206,7 +206,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             &set,
         ),
         Command::Check { path } => check(&path),
-    }
+    };
+    log::logger().flush();
+    ran
 }
 
 /// The stdin transport. Every line in is one call; every line out is one
@@ -255,15 +257,13 @@ fn emit(message: &Message) {
 fn serve(
     json: Option<SocketAddr>,
     socket: Option<PathBuf>,
-    grpc: Option<SocketAddr>,
     token: Option<String>,
     roots: Vec<PathBuf>,
 ) -> Result<(), Box<dyn Error>> {
-    let nothing_asked = json.is_none() && socket.is_none() && grpc.is_none();
+    let nothing_asked = json.is_none() && socket.is_none();
     let config = concat_server::Config {
         json: json.or_else(|| nothing_asked.then(|| DEFAULT_JSON.parse().expect("an address"))),
         socket,
-        grpc,
         token,
         roots,
         // The listing is the window's: a server in a terminal prints its
@@ -283,9 +283,6 @@ fn serve(
             concat_api::API_VERSION,
             path.display()
         );
-    }
-    if let Some(address) = server.grpc_addr() {
-        println!("BK CUT API {}: gRPC on {address}", concat_api::API_VERSION);
     }
     println!(
         "BK CUT API {}: token {}",

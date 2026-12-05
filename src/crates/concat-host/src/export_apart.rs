@@ -74,8 +74,8 @@ pub struct Order {
     /// Missing fields in an older job are rejected before rendering.
     #[serde(default)]
     source_dirs: Option<SourceDirs>,
-    /// A copy of the edit as it is now, saved or not.
-    pub project: concat_project::model::Project,
+    /// A copy of the edit as it is now, saved or not, as its file's text.
+    pub project: String,
     /// The project's folder, which its media's paths are relative to.
     pub project_dir: PathBuf,
     /// The file to write.
@@ -160,7 +160,7 @@ impl Order {
     /// `project`, at its own frame and rate.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        project: concat_project::model::Project,
+        project: &concat_doc::Document<concat_doc::model::Model>,
         project_dir: PathBuf,
         spec: &ExportSpec,
         width: u32,
@@ -170,7 +170,7 @@ impl Order {
     ) -> Order {
         Order {
             source_dirs: None,
-            project,
+            project: concat_doc::file::write(project),
             project_dir,
             output: spec.output.clone(),
             crf: spec.crf,
@@ -232,6 +232,18 @@ impl Order {
             .find(|device| device.name() == name)
             .map(Some)
             .ok_or_else(|| format!("unknown export decode device {name:?}"))
+    }
+
+    /// The edit, read back.
+    fn document(&self) -> Result<concat_doc::Document<concat_doc::model::Model>, String> {
+        let opened=concat_doc::file::read(self.project.as_bytes())
+            .map_err(|error| format!("the edit did not read back: {error}"))?;
+        // The parent writes a canonical native snapshot. The worker must
+        // not silently repair, discard or reinterpret a captured edit.
+        if concat_doc::file::write(&opened.document)!=self.project {
+            return Err("The captured export document did not round-trip exactly.".into());
+        }
+        Ok(opened.document)
     }
 
     /// The spec the window started from, read back.
@@ -297,6 +309,19 @@ impl concat_worker::Job for Export {
                 .map(|device| device.label())
                 .unwrap_or("software")
         );
+        // For #917's test: a worker with this many lines to say before it
+        // draws - more than any pipe holds - relayed into the log of a
+        // process whose standard error nobody reads.
+        if let Some(lines) = std::env::var("CONCAT_TEST_EXPORT_WORKER_CHATTER")
+            .ok()
+            .and_then(|count| count.parse::<u32>().ok())
+        {
+            for line in 1..=lines {
+                log::info!(
+                    "export: CONCAT_TEST_EXPORT_WORKER_CHATTER line {line} of {lines},                      a line long enough that a few hundred of them fill a pipe"
+                );
+            }
+        }
         for (encoder, opened) in &order.encoders {
             concat_media::encode::assume_encoder(encoder, *opened);
         }
@@ -335,13 +360,11 @@ fn render(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<String, Halt> {
     let spec = order.spec().map_err(Halt::Failed)?;
+    let document = order.document().map_err(Halt::Failed)?;
     let titles = crate::titles::Titles::new(dirs);
-    let Some(titles) = titles.clips_unless(&order.project, order.width, order.height, cancel)
-    else {
-        return Err(Halt::Cancelled);
-    };
+    let titles = titles.clips_for_export(&document, order.width, order.height, cancel)?;
     let titles = titles.into_iter().map(|title| title.clip).collect();
-    let mut request = crate::export::request_for(&order.project, &order.project_dir, &spec, titles);
+    let mut request = crate::export::request_for(&document, &order.project_dir, &spec, titles);
     request.width = order.width;
     request.height = order.height;
     request.rate_num = order.rate_num;
@@ -462,7 +485,7 @@ mod tests {
             hdr: false,
         };
         Order::new(
-            concat_project::model::Project::default(),
+            &concat_doc::Document::new(),
             PathBuf::from("."),
             &spec,
             1280,
@@ -637,7 +660,7 @@ mod tests {
             hdr: false,
         };
         let order = Order::new(
-            concat_project::model::Project::default(),
+            &concat_doc::Document::new(),
             PathBuf::from("."),
             &spec,
             1920,
@@ -681,7 +704,7 @@ mod tests {
             hdr: true,
         };
         let order = Order::new(
-            concat_project::model::Project::new(),
+            &concat_doc::Document::new(),
             PathBuf::from("project"),
             &spec,
             1920,
@@ -720,7 +743,7 @@ mod tests {
             hdr: false,
         };
         let mut order = Order::new(
-            concat_project::model::Project::default(),
+            &concat_doc::Document::new(),
             PathBuf::from("."),
             &spec,
             1280,
@@ -769,4 +792,24 @@ mod tests {
         assert!(Export::quiet(Some(&at("muxing"))) > Export::quiet(Some(&at("rendering"))));
         assert_eq!(Export::quiet(None), Export::quiet(Some(&at("rendering"))));
     }
+    #[test]
+    fn native_worker_payload_is_an_exact_immutable_snapshot() {
+        let root=tempfile::tempdir().unwrap();
+        let dirs=crate::dirs::AppDirs::under(root.path());
+        let mut order=profile_order(&dirs);
+        let doc=concat_doc::Document::<concat_doc::model::Model>::new();
+        let (doc,_)=concat_doc::commands::made(&doc,&concat_doc::commands::Command::AddTimeline).unwrap();
+        order.project=concat_doc::file::write(&doc);
+        let wire=serde_json::to_value(&order).unwrap();
+        let restored:Order=serde_json::from_value(wire.clone()).unwrap();
+        assert!(restored.document().unwrap().same_content(&doc));
+        let (edited,_)=concat_doc::commands::made(&doc,&concat_doc::commands::Command::AddTrack{bottom:false}).unwrap();
+        assert!(!restored.document().unwrap().same_content(&edited));
+        let mut broken=restored.clone();
+        broken.project.truncate(broken.project.len()/2);
+        assert!(broken.document().is_err());
+        let mut old=wire;old["project"]=serde_json::json!({"timelines":[]});
+        assert!(serde_json::from_value::<Order>(old).is_err());
+    }
+
 }

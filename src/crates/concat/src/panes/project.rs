@@ -3,8 +3,11 @@
 
 //! The project sheet: the Details panel's Modify button, as a form.
 
-use concat_project::Command;
-use concat_project::model::ColorSpace;
+use std::num::NonZeroU32;
+
+use concat_doc::Rate;
+use concat_doc::commands::Command;
+use concat_doc::model::{Color, ColorSpace, Frame};
 use slint::SharedString;
 
 use crate::studio::{OUTPUTS, RATES, Studio, custom_frame, custom_rate, fps_of};
@@ -47,6 +50,9 @@ pub struct ProjectPane {
     pub color_space: ColorSpace,
     /// What shows where no picture covers the frame.
     pub canvas: [u8; 4],
+    session_id: Option<u64>,
+    sequence_id: Option<concat_doc::model::SequenceId>,
+    name_edited: bool,
     frame_edited: bool,
     rate_edited: bool,
     color_edited: bool,
@@ -64,8 +70,9 @@ impl ProjectPane {
             ProjectMsg::Open => {
                 // The project and its active timeline as they stand.
                 let (width, height) = studio.output_size();
-                let video = studio.project().active().video;
-                let (num, den) = (video.rate_num, video.rate_den);
+                let frame = crate::doc_view::sequence(studio.doc())
+                    .map_or_else(Frame::hd, |sequence| sequence.frame.clone());
+                let (num, den) = (i64::from(frame.rate.num()), i64::from(frame.rate.den()));
                 // A frame or a rate the lists do not carry opens as Custom
                 // with the project's own numbers, exact: an Apply that only
                 // renamed the project must not move its rate to the nearest
@@ -83,8 +90,16 @@ impl ProjectPane {
                         .unwrap_or(RATES.len()),
                     custom_size: (width, height),
                     custom_rate: (num, den),
-                    color_space: video.color_space,
-                    canvas: video.canvas,
+                    color_space: frame.color.clone(),
+                    canvas: [
+                        frame.canvas.r,
+                        frame.canvas.g,
+                        frame.canvas.b,
+                        frame.canvas.a,
+                    ],
+                    session_id: studio.session.as_ref().map(|s| s.session_id()),
+                    sequence_id: crate::doc_view::showing(studio.doc()),
+                    name_edited: false,
                     frame_edited: false,
                     rate_edited: false,
                     color_edited: false,
@@ -92,7 +107,7 @@ impl ProjectPane {
                 };
             }
             ProjectMsg::Close => self.open = false,
-            ProjectMsg::NameEdited(name) => self.name = name,
+            ProjectMsg::NameEdited(name) => { self.name_edited = true; self.name = name; },
             ProjectMsg::SizeChanged(index) => {
                 let index = (index.max(0) as usize).min(OUTPUTS.len());
                 if index == OUTPUTS.len() && self.size < OUTPUTS.len() {
@@ -124,7 +139,7 @@ impl ProjectPane {
             ProjectMsg::ColorSpaceChanged(index) => {
                 self.color_edited = true;
                 self.color_space =
-                    COLOR_SPACES[(index.max(0) as usize).min(COLOR_SPACES.len() - 1)];
+                    COLOR_SPACES[(index.max(0) as usize).min(COLOR_SPACES.len() - 1)].clone();
             }
             ProjectMsg::CanvasChanged(canvas) => {
                 self.canvas_edited = true;
@@ -139,44 +154,53 @@ impl ProjectPane {
     /// one edit so an undo takes them back together. The frame goes the way the monitor's picker
     /// sends it, so the two cannot disagree about what a size means.
     fn apply(&mut self, studio: &mut Studio) {
+        studio.flush_commit();
         let sheet = std::mem::take(self);
         let name = sheet.name.trim().to_owned();
         let (width, height) = sheet.frame();
         let (num, den) = sheet.rate();
-        let Some(session) = studio.session.as_mut() else {
+        let Some(sequence) = crate::doc_view::showing(studio.doc()) else { return; };
+        let Some(session) = studio.session.as_mut() else { return; };
+        if sheet.session_id != Some(session.session_id()) || sheet.sequence_id != Some(sequence) {
+            studio.notify("The project settings sheet belongs to a different timeline", true);
             return;
-        };
-        let mut video = session.video();
-        // An import may finish while this sheet is open. Only fields the
-        // person actually edited can override that newer native state.
+        }
+        let mut frame = session.frame();
+        // A late first insertion may have matched the source. Preserve all
+        // newer fields the user did not explicitly touch in this sheet.
         if sheet.frame_edited {
-            video.width = width;
-            video.height = height;
+            frame.width = NonZeroU32::new(width).unwrap_or(NonZeroU32::MIN);
+            frame.height = NonZeroU32::new(height).unwrap_or(NonZeroU32::MIN);
         }
         if sheet.rate_edited {
-            video.rate_num = num;
-            video.rate_den = den;
+            let rate = u32::try_from(num).ok().zip(u32::try_from(den).ok())
+                .and_then(|(n, d)| Rate::new(n, d).ok());
+            let Some(rate) = rate else {
+                *self = sheet; self.open = true;
+                studio.notify("Invalid project frame rate", true);
+                return;
+            };
+            frame.rate = rate;
         }
-        if sheet.color_edited {
-            video.color_space = sheet.color_space;
-        }
+        if sheet.color_edited { frame.color = sheet.color_space.clone(); }
         if sheet.canvas_edited {
-            video.canvas = sheet.canvas;
+            let [r,g,b,a] = sheet.canvas;
+            frame.canvas = Color { r,g,b,a };
         }
-        if let Err(error) = session.prepare_save((!name.is_empty()).then_some(name.as_str())) {
-            // Keep the edited form available when the session refuses the
-            // name; neither the title nor the video settings have changed.
-            *self = sheet;
-            self.open = true;
-            studio.notify(&error, true);
-            return;
-        }
-        if !name.is_empty() {
+        let renamed = sheet.name_edited && !name.is_empty() && name != studio.project_name;
+        if renamed {
+            if let Err(error) = session.prepare_save(Some(&name)) {
+                *self = sheet; self.open = true;
+                studio.notify(&error, true);
+                return;
+            }
             studio.project_name = name;
         }
-        let timeline_id = studio.project().active_timeline_id.clone();
-        studio.apply(Command::SetTimelineVideo { timeline_id, video });
-        studio.request_preview();
+        if sheet.frame_edited || sheet.rate_edited || sheet.color_edited || sheet.canvas_edited {
+            studio.apply(Command::SetTimelineVideo { sequence, frame });
+            studio.request_preview();
+        }
+        if renamed { studio.save(false); }
     }
 
     /// The frame the sheet describes: the row picked, or the typed one.
@@ -209,8 +233,11 @@ impl ProjectPane {
             open: self.open,
             name: self.name.as_str().into(),
             folder,
-            initial_format: format_status(studio.project()).into(),
-            timeline: studio.timeline().name.as_str().into(),
+            initial_format: format_status(studio.committed()).into(),
+            timeline: crate::doc_view::sequence(studio.doc())
+                .map(|sequence| sequence.name.as_str())
+                .unwrap_or_default()
+                .into(),
             size: self.size as i32,
             rate: self.rate as i32,
             custom_width: width as f32,
@@ -231,17 +258,14 @@ impl ProjectPane {
     }
 }
 
-fn format_status(project: &concat_project::model::Project) -> String {
+fn format_status(project: &concat_doc::model::Model) -> String {
     use crate::i18n::{t, tf};
-    use concat_project::initial_format::{self, State};
-    let value = initial_format::read(project);
-    let mut status = match value.state {
+    use concat_doc::commands::initial_format::{self, State};
+    let mut status = match initial_format::state(project) {
         State::Waiting => t("project.formatWaiting"),
         State::Matched => {
-            let source = value
-                .media_id
-                .as_ref()
-                .and_then(|id| project.media_by_id(id))
+            let source = initial_format::matched_media(project)
+                .and_then(|id| project.media.get(id))
                 .map(|item| item.name.as_str())
                 .unwrap_or("");
             tf("project.formatMatched", &[&source])
@@ -249,7 +273,7 @@ fn format_status(project: &concat_project::model::Project) -> String {
         State::UserSet => t("project.formatUserSet"),
         State::Disabled => t("project.formatDisabled"),
     };
-    if value.used_default_rate {
+    if initial_format::used_default_rate(project) {
         status.push_str(&format!(" · {}", t("project.formatDefaultRate")));
     }
     status

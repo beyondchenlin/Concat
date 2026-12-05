@@ -197,7 +197,7 @@ pub fn run(dirs: &AppDirs, model_dir: &Path, request: &TranscribeRequest,
         check_cancel(cancel)?;
         let units = restore_punctuation(&units,&restored)?;
         for cue in segment(&units)? {
-            results.push(Segment {text:cue.text,start:cue.start,end:cue.end});
+            results.push(cue_segment(cue));
         }
         let done = 0.90+0.10*(i+1) as f32/length as f32;
         progress(JobStage::Working {done,next:(done+0.10/length as f32).min(1.0)});
@@ -205,9 +205,34 @@ pub fn run(dirs: &AppDirs, model_dir: &Path, request: &TranscribeRequest,
     Ok(results)
 }
 
+/// Convert the already timed Chinese cue without inventing confidence.
+fn cue_segment(cue:crate::caption_segmentation::Cue)->Segment{
+    let words=cue.units.into_iter().map(|unit|crate::words::Word{
+        start:unit.start,end:unit.end,text:unit.text,confidence:0.0,
+    }).collect();
+    Segment{text:cue.text,start:cue.start,end:cue.end,words}
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn timed_units_survive_the_new_segment_wire_format(){
+        let tokens=["你".to_owned(),"好".to_owned()];
+        let units=timed_units("你好",&tokens,&[0.2,0.6],&[],2.0,3.0).unwrap();
+        let punct=restore_punctuation(&units,"你好。").unwrap();
+        let cues=segment(&punct).unwrap();
+        let output:Vec<_>=cues.into_iter().map(cue_segment).collect();
+        assert_eq!(output.len(),1);
+        assert_eq!(output[0].text,"你好。");
+        assert_eq!(output[0].words.len(),2);
+        assert_eq!(output[0].words[0].start,units[0].start);
+        assert_eq!(output[0].words[1].end,units[1].end);
+        let json=serde_json::to_string(&output).unwrap();
+        let decoded:Vec<Segment>=serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded[0].words,output[0].words);
+    }
+
     #[test] fn spans_do_not_overlap_or_cross_cut() {
         assert_eq!(windows(16000,Some(vec![(0.1,0.4),(0.5,0.95),(1.2,1.4)])),vec![(0,16000)]);
         assert!(windows(16000,Some(vec![])).is_empty());

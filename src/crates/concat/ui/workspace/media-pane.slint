@@ -55,10 +55,6 @@ export struct MediaItemData {
     /// a file should look like itself wherever it is drawn.
     wave: string,
     selected: bool,
-    /// Where the file is in the order of the selection, from 1, or 0 when
-    /// it is not selected: the number a phone's pick wears, and the order
-    /// Add lays the picks down in.
-    pick: int,
     /// How far its scrub copy is, 0 to 1, while one is being written; -1
     /// once it is there, or for a file that gets none. Until then a scrub
     /// over it reads the file itself and lags; see concat_host::proxy.
@@ -419,10 +415,6 @@ component ImportButton inherits Rectangle {
 
 export component MediaCard inherits Rectangle {
     in property <MediaItemData> item;
-    /// The cross that takes the file out of the bin, shown while the card
-    /// is under the pointer. Off on a phone, where a finger on a card is a
-    /// hover for as long as it presses and the cross would sit under it.
-    in property <bool> removable: true;
 
     /// Faded while it is in the air, so the ghost on the timeline reads as
     /// this card moved rather than as a second copy of it.
@@ -581,7 +573,7 @@ export component MediaCard inherits Rectangle {
                     }
                 }
 
-                // Its scrub copy being written: what CapCut calls processing.
+                // Its scrub copy being written.
                 // Until it is there a scrub over the file reads the file itself
                 // and lags behind the hand, so the card says so, with how far
                 // it has got - a line along the foot of the tile, and the words
@@ -640,7 +632,7 @@ export component MediaCard inherits Rectangle {
 
                 // Hover-only: a permanent delete button on every card in a
                 // full bin is one bin's worth of invitations to lose work.
-                if card.has-hover && root.removable: Rectangle {
+                if card.has-hover: Rectangle {
                     x: parent.width - self.width - 4px;
                     y: 4px;
                     width: 18px;
@@ -1351,197 +1343,6 @@ export component ShelfSearch inherits HorizontalLayout {
     }
 }
 
-component CategoryPill inherits Rectangle {
-    in property <string> text;
-    in property <bool> selected;
-    callback clicked();
-    /// A finger went down on the pill, then slid `dx` across the window
-    /// since: the strip's to scroll by. A pill takes the press, so the
-    /// strip under it never hears a drag that starts on one (#415).
-    callback drag-started();
-    callback dragged(dx: length);
-
-    height: 24px;
-    border-radius: 12px;
-    background: root.selected ? Theme.accent
-        : touch.has-hover ? Theme.field-hover
-        : Theme.field;
-
-    animate background { duration: 120ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
-
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        alignment: center;
-
-        Text {
-            text: root.text;
-            color: root.selected ? Theme.on-accent
-                : touch.has-hover ? Theme.fg
-                : Theme.fg-muted;
-            font-size: Theme.fs-xs;
-            font-weight: root.selected ? Theme.weight-title : 400;
-            vertical-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        // Measured across the window, not the pill: the strip moves the
-        // pill along with the finger, and the pill's own coordinates would
-        // read the slide as no slide at all.
-        property <length> start;
-        property <bool> slid;
-        mouse-cursor: pointer;
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) {
-                self.start = root.absolute-position.x + self.mouse-x;
-                self.slid = false;
-                root.drag-started();
-            }
-        }
-        moved => {
-            if (self.pressed) {
-                let dx = root.absolute-position.x + self.mouse-x - self.start;
-                if (Math.abs(dx) > 8px) {
-                    self.slid = true;
-                }
-                if (self.slid) {
-                    root.dragged(dx);
-                }
-            }
-        }
-        clicked => {
-            if (!self.slid) {
-                root.clicked();
-            }
-        }
-    }
-}
-
-export component CategoryPillBar inherits Rectangle {
-    in property <[string]> categories: [
-        "All",
-        "Featured",
-        "Retro & Film",
-        "Optical & Lens",
-        "Distortion & Glitch",
-        "Shake & Motion",
-        "Party & Club",
-        "Light & Shadow",
-    ];
-    in property <string> current: "All";
-    callback picked(category: string);
-
-    height: 30px;
-    clip: true;
-
-    property <length> offset: 0px;
-    property <length> content-width: row.preferred-width;
-    property <length> max-scroll: Math.max(0px, root.content-width - root.width);
-    property <length> press-x: 0px;
-    property <length> press-offset: 0px;
-
-    touch := TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) {
-                root.press-x = touch.mouse-x;
-                root.press-offset = root.offset;
-            }
-        }
-        moved => {
-            if (touch.pressed) {
-                root.offset = Math.max(-root.max-scroll, Math.min(0px, root.press-offset + touch.mouse-x - root.press-x));
-            }
-        }
-        scroll-event(event) => {
-            root.offset = Math.max(-root.max-scroll, Math.min(0px, root.offset + event.delta-x + event.delta-y));
-            return EventResult.accept;
-        }
-
-        row := HorizontalLayout {
-            x: Math.max(-root.max-scroll, Math.min(0px, root.offset));
-            y: 3px;
-            height: 24px;
-            spacing: 6px;
-
-            for cat in root.categories: CategoryPill {
-                drag-started => { root.press-offset = root.offset; }
-                dragged(dx) => {
-                    root.offset = Math.max(-root.max-scroll, Math.min(0px, root.press-offset + dx));
-                }
-                text: cat;
-                selected: root.current == cat || (root.current == "" && cat == "All" && Library.view(1).group < 0);
-                clicked => {
-                    root.picked(cat);
-                }
-            }
-        }
-    }
-}
-
-// A kind's shelves as a strip of pills, All first: the phone's way to the
-// desktop's shelf strip. Without it a phone showed the first shelf alone,
-// and the first shelf of transitions holds a Dissolve and nothing else
-// (#415).
-export component GroupPillBar inherits Rectangle {
-    /// `Library.view`'s shelf: 0 filters, 1 effects, 2 audio, 3 transitions.
-    in property <int> shelf;
-    in property <[string]> groups;
-
-    height: 30px;
-    clip: true;
-
-    property <int> current: Library.view(root.shelf).group;
-    property <length> offset: 0px;
-    property <length> max-scroll: Math.max(0px, row.preferred-width - root.width);
-    property <length> press-x: 0px;
-    property <length> press-offset: 0px;
-
-    touch := TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) {
-                root.press-x = touch.mouse-x;
-                root.press-offset = root.offset;
-            }
-        }
-        moved => {
-            if (touch.pressed) {
-                root.offset = Math.max(-root.max-scroll, Math.min(0px, root.press-offset + touch.mouse-x - root.press-x));
-            }
-        }
-        scroll-event(event) => {
-            root.offset = Math.max(-root.max-scroll, Math.min(0px, root.offset + event.delta-x + event.delta-y));
-            return EventResult.accept;
-        }
-
-        row := HorizontalLayout {
-            x: Math.max(-root.max-scroll, Math.min(0px, root.offset));
-            y: 3px;
-            height: 24px;
-            spacing: 6px;
-
-            CategoryPill {
-                text: I18n.t("common.all");
-                selected: root.current < 0;
-                clicked => { Library.group-changed(root.shelf, -1); }
-                drag-started => { root.press-offset = root.offset; }
-                dragged(dx) => {
-                    root.offset = Math.max(-root.max-scroll, Math.min(0px, root.press-offset + dx));
-                }
-            }
-            for label[index] in root.groups: CategoryPill {
-                drag-started => { root.press-offset = root.offset; }
-                dragged(dx) => {
-                    root.offset = Math.max(-root.max-scroll, Math.min(0px, root.press-offset + dx));
-                }
-                text: label;
-                selected: root.current == index;
-                clicked => { Library.group-changed(root.shelf, index); }
-            }
-        }
-    }
-}
-
 // The Presets shelf: the same auto-fill arithmetic as the other grids.
 export component PresetGrid inherits Rectangle {
     in property <[TextPresetData]> items;
@@ -1670,7 +1471,7 @@ export component ShapeGrid inherits Rectangle {
     callback placed(shape: string, label: string);
 
     // The ids are written into project files, so they are stable for ever;
-    // see ShapeKind in concat-project.
+    // see ShapeKind in concat-doc.
     // A card that is a figure set a particular way - a rounded square, a
     // hexagon - carries an id of its own; see ShapeStyle::preset.
     property <[ShapeCardData]> shapes: [
@@ -1775,20 +1576,19 @@ export component MediaPane inherits Rectangle {
     /// See Editor.media-jump-token: turn to the Media page.
     in property <int> jump-token;
     changed jump-token => { root.tab = 0; }
-    /// Captions, on the Text & Captions page; see Editor.captions.
+    /// Captions, on the Captions page; see Editor.captions.
     in property <CaptionsSheetData> captions;
     in property <[string]> caption-models;
     in property <[string]> caption-languages;
-    /// See Editor.captions-jump-token: turn to Text & Captions > Captions.
+    /// See Editor.captions-jump-token: turn to the Captions page.
     in property <int> captions-jump-token;
     changed captions-jump-token => {
-        root.tab = 1;
+        root.tab = 9;
         root.captions-open = true;
-        root.text-category = 2;
     }
     /// The Captions page is up: Rust lists the clips with sound and the
     /// languages only while it is, as it does for the phone's sheet.
-    property <bool> showing-captions: root.tab == 1 && root.text-category == 2;
+    property <bool> showing-captions: root.tab == 9;
     changed showing-captions => { root.captions-shown(self.showing-captions); }
     init => {
         if (root.showing-captions) { root.captions-shown(true); }
@@ -1901,7 +1701,7 @@ export component MediaPane inherits Rectangle {
     property <bool> generated-open: true;
     property <bool> text-open: true;
     property <bool> captions-open: true;
-    /// 0 = Styles, 1 = Languages, 2 = Captions
+    /// The Text page's shelf: 0 = Styles, 1 = Languages.
     property <int> text-category;
     property <bool> stickers-open: true;
     property <bool> transitions-open: true;
@@ -2029,9 +1829,17 @@ export component MediaPane inherits Rectangle {
                         }
                         LibraryTab {
                             glyph: Glyph.text-mark;
-                            label: I18n.t("mediaPane.textAndCaptions");
+                            label: I18n.t("common.text");
                             current: root.tab == 1;
                             clicked => { root.tab = 1; }
+                        }
+                        // Beside Text: the page
+                        // number is the last one handed out, not the place.
+                        LibraryTab {
+                            glyph: Glyph.captions;
+                            label: I18n.t("captions.captions");
+                            current: root.tab == 9;
+                            clicked => { root.tab = 9; }
                         }
                         LibraryTab {
                             glyph: Glyph.sticker;
@@ -2294,8 +2102,13 @@ export component MediaPane inherits Rectangle {
                             current: root.text-category == 1;
                             clicked => { root.text-category = 1; }
                         }
-                        // Words from a clip's voice, or from a script, laid
-                        // down as titles; and SubRip in and out.
+                    }
+
+                    // Words from a clip's voice, or from a script, laid
+                    // down as titles; and SubRip in and out. The one shelf
+                    // there is, so its row is always the current one.
+                    if root.tab == 9: VerticalLayout {
+                        spacing: 1px;
                         CategoryHeading {
                             height: 26px;
                             title: I18n.t("captions.captions");
@@ -2305,8 +2118,8 @@ export component MediaPane inherits Rectangle {
                         if root.captions-open: CategoryRow {
                             height: 24px;
                             label: I18n.t("mediaPane.autoCaptions");
-                            current: root.text-category == 2;
-                            clicked => { root.text-category = 2; }
+                            current: true;
+                            clicked => { }
                         }
                     }
 
@@ -2687,7 +2500,7 @@ export component MediaPane inherits Rectangle {
                 // The looks. Each card is a title in that look, placed at
                 // the playhead on a click or dragged onto a lane; a preset
                 // that brings a font installs it on the way.
-                if root.tab == 1 && root.text-category == 2: HorizontalLayout {
+                if root.tab == 9: HorizontalLayout {
                     padding-top: 4px;
                     CaptionsForm {
                         horizontal-stretch: 1;
@@ -2707,7 +2520,7 @@ export component MediaPane inherits Rectangle {
                         export-srt => { root.captions-export-srt(); }
                     }
                 }
-                if root.tab == 1 && root.text-category != 2: HorizontalLayout {
+                if root.tab == 1: HorizontalLayout {
                     padding: 8px;
 
                     PresetGrid {

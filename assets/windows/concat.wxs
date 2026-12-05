@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Concat's Windows Installer package, the .msi beside the Inno Setup .exe.
+  BK CUT's Windows Installer package, the .msi beside the Inno Setup .exe.
 
   Built by build-app.yml with WiX from the staged folder the .exe is made
   of, so the two installers ship the same files. The .exe is the
@@ -8,9 +8,9 @@
   Group Policy, Intune, winget - and it installs for the machine, into
   Program Files, with a Start menu entry and a clean uninstall. Handed in:
 
-    wix build -arch x64 -d Version=0.2.12 -d Root=C:\...\Concat
-              -d Stage=C:\...\stage\Concat-0.2.12-windows-x86_64
-              -o stage\Concat-0.2.12-windows-x86_64.msi assets\windows\concat.wxs
+    wix build -arch x64 -d Version=0.2.13 -d Root="C:\...\bk-cut-source"
+              -d Stage="C:\...\stage\BK CUT-0.2.13-windows-x86_64"
+              -o "stage\BK CUT-0.2.13-windows-x86_64.msi" assets\windows\concat.wxs
 
   Root is the repository: WiX resolves a source path against where it is
   run from, not against this file.

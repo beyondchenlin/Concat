@@ -4,7 +4,8 @@
 use std::path::Path;
 
 use concat_host::{ProjectInfo, Session, project_identity, projects};
-use concat_project::{Command, DocumentSettings};
+use concat_doc::commands::Command;
+use concat_host::session::{ProjectSettings, write_save_with_receipt};
 use serde_json::Value;
 
 fn create(location: &Path, name: &str) -> ProjectInfo {
@@ -20,15 +21,8 @@ fn create(location: &Path, name: &str) -> ProjectInfo {
     .expect("creates a native project")
 }
 
-fn settings() -> DocumentSettings {
-    DocumentSettings {
-        name: "First save".into(),
-        width: 640,
-        height: 360,
-        rate_num: 24,
-        rate_den: 1,
-        canvas: [0, 0, 0, 255],
-    }
+fn settings() -> ProjectSettings {
+    ProjectSettings { name: "First save".into(), frame: concat_doc::model::Frame::hd() }
 }
 
 fn legacy(info: &ProjectInfo) -> Vec<u8> {
@@ -53,27 +47,26 @@ fn identity_replacement_refuses_pending_autosave_and_manual_save() {
     let mut session = Session::open_info(&first).unwrap();
     session.save(None).unwrap();
     let original = bytes(&first);
-    session.apply(Command::AddTrack { bottom: false }).unwrap();
+    session.apply(&Command::AddTrack { bottom: false }).unwrap();
     let unsaved = session.document();
-    let (path, document) = session.prepare_save(None).unwrap();
-    let ticket = projects::ticket();
-    let authority = session.save_authority();
+    let pending = session.prepare_save(None).unwrap();
 
     let replacement = create(scratch.path(), "Replacement");
     let mut other = Session::open_info(&replacement).unwrap();
-    other.apply(Command::AddTrack { bottom: false }).unwrap();
+    other.apply(&Command::AddTrack { bottom: false }).unwrap();
     other.save(None).unwrap();
     let other_document = other.document();
+    drop(other);
     let archived = scratch.path().join("Original moved");
     std::fs::rename(&first.path, &archived).unwrap();
     std::fs::rename(&replacement.path, &first.path).unwrap();
     // Also make the pending ticket older than the replacement's actual save
     // at this path. Identity refusal must precede the Superseded branch.
-    projects::save(&first.path, &other_document).unwrap();
+    let mut replacement_open = Session::open_info(&projects::open(&first.path).unwrap()).unwrap();
+    replacement_open.save(None).unwrap();
+    drop(replacement_open);
     let protected = bytes(&first);
-    let saved = std::thread::spawn(move || {
-        projects::save_ordered_with_authority(&path, &document, ticket, &authority)
-    })
+    let saved = std::thread::spawn(move || write_save_with_receipt(&pending))
     .join()
     .unwrap();
     assert!(
@@ -84,17 +77,14 @@ fn identity_replacement_refuses_pending_autosave_and_manual_save() {
         session.save(None).is_err(),
         "manual/close save must refuse too"
     );
-    assert!(projects::save_ordered(&first.path, &unsaved, ticket).is_err());
+    assert!(projects::save(&first.path, &serde_json::from_str(&concat_doc::file::write(&unsaved)).unwrap()).is_err());
+    assert!(concat_host::session::read_document(Path::new(&first.path)).unwrap().unwrap().same_content(&other_document));
     assert_eq!(bytes(&first), protected);
     assert_eq!(
         std::fs::read(archived.join("concat.json")).unwrap(),
         original
     );
-    assert_eq!(
-        session.document(),
-        unsaved,
-        "the unsaved native edit is kept"
-    );
+    assert!(session.document().same_content(&unsaved), "the unsaved native edit is kept");
 }
 
 #[test]
@@ -103,15 +93,18 @@ fn identified_session_refuses_removed_identity_and_damaged_manifests() {
     let info = create(scratch.path(), "Protected");
     let opened_document = bytes(&info);
     let mut session = Session::open_info(&info).unwrap();
-    let opened_copy = projects::opened_copy_path(Path::new(&info.path));
+    // Settings-only opens are read-only. The first paired write keeps the
+    // exact original manifest at its transaction backup path.
+    let opened_copy = Path::new(&info.path).join("concat.json.prev");
+    assert!(!opened_copy.exists());
     session.save(None).unwrap();
     assert_eq!(std::fs::read(&opened_copy).unwrap(), opened_document);
-    let mut no_identity = session.document();
+    let mut no_identity = projects::read_document(&info.path).unwrap().unwrap();
     no_identity
         .as_object_mut()
         .unwrap()
         .remove(project_identity::FIELD);
-    let mut bad_identity = session.document();
+    let mut bad_identity = projects::read_document(&info.path).unwrap().unwrap();
     bad_identity[project_identity::FIELD] = Value::Null;
     let corrupt_edit = serde_json::json!({
         "concat": "0.2.0", "name": "Damaged",
@@ -125,8 +118,9 @@ fn identified_session_refuses_removed_identity_and_damaged_manifests() {
             .map(|entry| entry.unwrap().path())
             .collect::<std::collections::BTreeSet<_>>()
     };
-    let expected_entries =
-        std::collections::BTreeSet::from([manifest.clone(), opened_copy.clone()]);
+    let expected_entries = directory_entries();
+    let native = Path::new(&info.path).join("project.concat");
+    let native_before = std::fs::read(&native).unwrap();
     assert_eq!(directory_entries(), expected_entries);
     for damaged in [
         serde_json::to_vec(&no_identity).unwrap(),
@@ -139,6 +133,7 @@ fn identified_session_refuses_removed_identity_and_damaged_manifests() {
         assert!(session.save(None).is_err());
         assert_eq!(std::fs::read(&manifest).unwrap(), damaged);
         assert_eq!(directory_entries(), expected_entries);
+        assert_eq!(std::fs::read(&native).unwrap(), native_before);
         assert_eq!(std::fs::read(&opened_copy).unwrap(), opened_document);
     }
     std::fs::remove_file(&manifest).unwrap();
@@ -147,10 +142,10 @@ fn identified_session_refuses_removed_identity_and_damaged_manifests() {
         !manifest.exists(),
         "a missing identified manifest is never recreated"
     );
-    assert_eq!(
-        directory_entries(),
-        std::collections::BTreeSet::from([opened_copy.clone()])
-    );
+    let mut expected_missing = expected_entries;
+    expected_missing.remove(&manifest);
+    assert_eq!(directory_entries(), expected_missing);
+    assert_eq!(std::fs::read(native).unwrap(), native_before);
     assert_eq!(std::fs::read(&opened_copy).unwrap(), opened_document);
 }
 
@@ -168,7 +163,7 @@ fn generic_saves_keep_legacy_support_without_minting_or_erasing_identity() {
     );
     let mut session = Session::open_info(&info).unwrap();
     let before = bytes(&info);
-    assert!(projects::save(&info.path, &session.document()).is_err());
+    assert!(projects::save(&info.path, &serde_json::from_str(&concat_doc::file::write(&session.document())).unwrap()).is_err());
     assert_eq!(
         bytes(&info),
         before,
@@ -179,7 +174,7 @@ fn generic_saves_keep_legacy_support_without_minting_or_erasing_identity() {
         .expect("the native source proof permits the first binding");
     let identified = bytes(&info);
     assert!(projects::save(&info.path, &old).is_err());
-    let mut malformed = session.document();
+    let mut malformed = projects::read_document(&info.path).unwrap().unwrap();
     malformed[project_identity::FIELD] = "bkcat-project:invalid".into();
     assert!(projects::save(&info.path, &malformed).is_err());
     assert_eq!(
@@ -225,21 +220,12 @@ fn legacy_permission_is_shared_and_cannot_be_reused_after_persistence() {
     let info = create(scratch.path(), "Legacy");
     let original = legacy(&info);
     let mut session = Session::open_info(&info).unwrap();
-    let mut snapshot = session.snapshot();
-    let authority = session.save_authority();
+    let old = session.prepare_save(None).unwrap();
     session.save(None).unwrap();
     let manifest = projects::manifest_path(Path::new(&info.path));
     std::fs::write(&manifest, &original).unwrap();
-    assert!(snapshot.save(None).is_err());
-    assert!(
-        projects::save_ordered_with_authority(
-            &info.path,
-            &session.document(),
-            projects::ticket(),
-            &authority,
-        )
-        .is_err()
-    );
+    assert!(write_save_with_receipt(&old).is_err());
+    assert!(session.save(None).is_err());
     assert_eq!(std::fs::read(&manifest).unwrap(), original);
     std::fs::remove_file(&manifest).unwrap();
     assert!(session.save(None).is_err());
@@ -247,46 +233,34 @@ fn legacy_permission_is_shared_and_cannot_be_reused_after_persistence() {
 }
 
 #[test]
-fn first_binding_authority_cannot_be_borrowed_by_another_identity_or_location() {
+fn first_binding_authority_cannot_follow_a_different_legacy_directory() {
     let scratch = tempfile::tempdir().unwrap();
     let first = create(scratch.path(), "First legacy");
     let first_bytes = legacy(&first);
     let second = create(scratch.path(), "Second legacy");
     let second_bytes = legacy(&second);
-    let first_session = Session::open_info(&first).unwrap();
-    let second_session = Session::open_info(&second).unwrap();
-    let authority = first_session.save_authority();
-    for (path, document) in [
-        (&first.path, second_session.document()),
-        (&second.path, first_session.document()),
-    ] {
-        assert!(
-            projects::save_ordered_with_authority(path, &document, projects::ticket(), &authority,)
-                .is_err()
-        );
-    }
-    assert_eq!(bytes(&first), first_bytes);
-    assert_eq!(bytes(&second), second_bytes);
+    let mut first_session = Session::open_info(&first).unwrap();
+    let pending = first_session.prepare_save(None).unwrap();
+    let moved = scratch.path().join("Moved");
+    std::fs::rename(&first.path,&moved).unwrap();
+    std::fs::rename(&second.path,&first.path).unwrap();
+    assert!(write_save_with_receipt(&pending).is_err());
+    assert_eq!(bytes(&first), second_bytes);
+    assert_eq!(std::fs::read(moved.join("concat.json")).unwrap(), first_bytes);
+    assert!(!Path::new(&first.path).join("project.concat").exists());
 }
 
 #[test]
-fn observing_the_persisted_identity_consumes_even_a_superseded_first_permission() {
+fn newer_native_binding_supersedes_older_capture_but_never_reuses_permission() {
     let scratch = tempfile::tempdir().unwrap();
     let info = create(scratch.path(), "Legacy");
     let original = legacy(&info);
     let mut session = Session::open_info(&info).unwrap();
-    let (path, document) = session.prepare_save(None).unwrap();
-    let older = projects::ticket();
-    let authority = session.save_authority();
+    let old = session.prepare_save(None).unwrap();
+    let proof = session.save_with_receipt(None).unwrap().unwrap();
+    assert!(proof.verify_current_pair().is_ok());
+    assert!(write_save_with_receipt(&old).unwrap().is_none());
     let manifest = projects::manifest_path(Path::new(&info.path));
-    // Simulate the same native identity having reached disk independently of
-    // this captured permission, then advance the normal write-order receipt.
-    std::fs::write(&manifest, serde_json::to_vec_pretty(&document).unwrap()).unwrap();
-    projects::save(&path, &document).unwrap();
-    assert_eq!(
-        projects::save_ordered_with_authority(&path, &document, older, &authority).unwrap(),
-        projects::Saved::Superseded
-    );
     std::fs::write(&manifest, &original).unwrap();
     assert!(session.save(None).is_err());
     assert_eq!(std::fs::read(&manifest).unwrap(), original);
@@ -302,11 +276,11 @@ fn identical_legacy_content_in_a_replaced_directory_is_not_first_save_authority(
     original.extend_from_slice(b"\n \t\n");
     std::fs::write(projects::manifest_path(Path::new(&info.path)), &original).unwrap();
     let mut session = Session::open_info(&info).unwrap();
-    assert_eq!(
-        std::fs::read(projects::opened_copy_path(Path::new(&info.path))).unwrap(),
-        original,
-        "the upstream backup preserves the exact bytes of the guarded open"
-    );
+    // A fresh settings-only open must not write a backup or bind identity.
+    // The captured authority nevertheless pins the exact existing bytes.
+    let pending = session.prepare_save(None).unwrap();
+    assert_eq!(pending.verify_current_storage().unwrap(), None);
+    assert!(!projects::opened_copy_path(Path::new(&info.path)).exists());
     let moved = scratch.path().join("Moved legacy");
     std::fs::rename(&info.path, &moved).unwrap();
     std::fs::create_dir(&info.path).unwrap();
@@ -314,40 +288,24 @@ fn identical_legacy_content_in_a_replaced_directory_is_not_first_save_authority(
     assert!(session.save(None).is_err());
     assert_eq!(bytes(&info), original);
     assert_eq!(std::fs::read(moved.join("concat.json")).unwrap(), original);
-    assert_eq!(
-        std::fs::read(projects::opened_copy_path(&moved)).unwrap(),
-        original,
-        "the backup stays with the original directory after a refused save"
-    );
+    assert!(pending.verify_current_storage().is_err());
+    assert!(write_save_with_receipt(&pending).is_err());
+    assert!(!projects::opened_copy_path(&moved).exists());
+    assert!(!moved.join("project.concat").exists());
+    assert!(!Path::new(&info.path).join("project.concat").exists());
     assert!(!projects::opened_copy_path(Path::new(&info.path)).exists());
 }
 
 #[test]
-fn first_save_can_create_its_missing_folder_but_cannot_adopt_a_new_or_replaced_one() {
+fn opening_missing_or_empty_folder_cannot_create_a_native_project() {
     let scratch = tempfile::tempdir().unwrap();
     let missing = scratch.path().join("new parent").join("First");
-    let mut session = Session::open(missing.to_str().unwrap(), settings()).unwrap();
-    session.save(None).unwrap();
-    assert_eq!(
-        project_identity::read_persisted(&missing)
-            .unwrap()
-            .as_deref(),
-        Some(session.project_identity())
-    );
-
-    let appeared = scratch.path().join("Appeared");
-    let mut session = Session::open(appeared.to_str().unwrap(), settings()).unwrap();
-    std::fs::create_dir(&appeared).unwrap();
-    assert!(session.save(None).is_err());
-    assert_eq!(std::fs::read_dir(&appeared).unwrap().count(), 0);
-
-    let replaced = scratch.path().join("Replaced empty");
-    std::fs::create_dir(&replaced).unwrap();
-    let mut session = Session::open(replaced.to_str().unwrap(), settings()).unwrap();
-    std::fs::rename(&replaced, scratch.path().join("Moved empty")).unwrap();
-    std::fs::create_dir(&replaced).unwrap();
-    assert!(session.save(None).is_err());
-    assert_eq!(std::fs::read_dir(replaced).unwrap().count(), 0);
+    assert!(Session::open(missing.to_str().unwrap(), settings()).is_err());
+    assert!(!missing.exists());
+    let empty = scratch.path().join("Empty");
+    std::fs::create_dir(&empty).unwrap();
+    assert!(Session::open(empty.to_str().unwrap(), settings()).is_err());
+    assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0);
 }
 
 #[test]

@@ -5,7 +5,7 @@ workspace's `[patch.crates-io]`. Each is the published version the
 `Cargo.lock` names, so an upgrade is: copy the new version in, re-apply
 the change, and read it again.
 
-## i-slint-renderer-skia 1.18.1
+## i-slint-renderer-skia 1.19.1
 
 Text on a 1x Windows screen read soft and grey (jub0t/concat#278). Three
 changes, all marked `Concat:` in the source:
@@ -38,24 +38,6 @@ And one for Android, marked the same way:
   it, the way `create_default_surface` falls back on every other platform.
 
 Nothing else differs from the published crate.
-
-## i-slint-backend-android-activity 1.18.1
-
-A mouse wheel on an Android phone or tablet - a USB or Bluetooth mouse, a
-desktop mode - closed the app on its first turn (jub0t/concat#800): the
-backend's motion events end in `MotionAction::Scroll => todo!()`, and the
-panic took the activity with it. One change, marked `Concat:` in
-`androidwindowadapter.rs`:
-
-- the scroll is dispatched as `WindowEvent::PointerScrolled` at the
-  pointer, its `AXIS_VSCROLL` and `AXIS_HSCROLL` scaled as the winit
-  backend scales a desktop wheel's line (60 logical pixels a notch, the
-  same signs), so the timeline and the lists scroll with a wheel as they
-  do on a desk.
-
-Slint 1.19.0 and its main branch still have the `todo!()`; drop the copy
-once a release handles the scroll. `Cargo.lock` and the crate's registry
-metadata files are left out.
 
 ## whisper-rs-sys 0.15.0
 

@@ -19,19 +19,12 @@ use crate::session::Session;
 /// A document with a label to tell it apart and some bulk, so a write takes
 /// long enough for a reader to catch one under way.
 fn page(label: &str, bulk: usize) -> Value {
-    // The native save guard accepts readable project documents. Keep
-    // these generic writer fixtures unidentified, with the original label
-    // and bulk as extra document fields, so their ordering assertions stay
-    // independent of session ownership.
-    let settings = concat_project::DocumentSettings {
-        name: "Save probe".to_owned(),
-        width: 1280,
-        height: 720,
-        rate_num: 25,
-        rate_den: 1,
-        canvas: [0, 0, 0, 255],
-    };
-    let mut document = concat_project::Editor::with_video(settings.video()).to_document(&settings);
+    // Compatibility writer tests use valid settings-only manifests.
+    // Native editing tests below always use a real document and authority.
+    let mut document = json!({
+        "concat": "0.2.13", "name": "Save probe",
+        "video": {"width":1280,"height":720,"rateNum":25,"rateDen":1,"canvas":[0,0,0,255]},
+    });
     document["label"] = label.into();
     document["bulk"] = json!(
         (0..bulk)
@@ -89,7 +82,11 @@ fn info_for(root: &Path) -> ProjectInfo {
 }
 
 fn track_count(session: &Session) -> usize {
-    session.project().active().tracks.len()
+    session.document().lanes.len()
+}
+
+fn add() -> concat_doc::commands::Command {
+    concat_doc::commands::Command::AddTrack { bottom: false }
 }
 
 // ── the write ──
@@ -412,28 +409,19 @@ fn a_capture_is_a_value_that_later_edits_do_not_reach() {
         [0, 0, 0, 255],
     )
     .expect("creates");
-    let mut session = Session::open_info(&info).expect("opens");
-    let before = track_count(&session);
-    let (path, captured) = session
-        .prepare_save(None)
-        .expect("captures the native snapshot");
-    let authority = session.save_authority();
-    let ticket = projects::ticket();
-    session
-        .apply(concat_project::Command::AddTrack { bottom: false })
-        .expect("adds a track");
-    assert_ne!(
-        session
-            .prepare_save(None)
-            .expect("captures the native snapshot")
-            .1,
-        captured
-    );
-
-    projects::save_ordered_with_authority(&path, &captured, ticket, &authority)
-        .expect("writes the capture with the originating session's authority");
-    let reopened = Session::open_info(&info).expect("reopens");
-    assert_eq!(track_count(&reopened), before);
+    let lock=ProjectLock::acquire(Path::new(&info.path),"test").expect("lock");
+    let mut session=Session::open_info(&info).expect("opens");
+    let before=track_count(&session);
+    let captured=session.prepare_save(None).expect("captures");
+    session.apply(&add()).expect("adds a track");
+    assert!(!session.document().same_content(captured.document()));
+    let receipt=crate::session::write_save_with_receipt(&captured).unwrap().unwrap();
+    assert_eq!(receipt.revision(),captured.revision());
+    assert!(receipt.document().same_content(captured.document()));
+    drop(session);drop(lock);
+    let _lock=ProjectLock::acquire(Path::new(&info.path),"reopen").expect("lock");
+    let reopened=Session::open_info(&info).expect("reopens");
+    assert_eq!(track_count(&reopened),before);
 }
 
 #[test]
@@ -449,56 +437,38 @@ fn autosaves_queued_before_a_close_never_land_after_it() {
         [0, 0, 0, 255],
     )
     .expect("creates");
-    let mut session = Session::open_info(&info).expect("opens");
-    let add = || concat_project::Command::AddTrack { bottom: false };
-    let authority = session.save_authority();
+    let lock=ProjectLock::acquire(Path::new(&info.path),"test").expect("lock");
+    let mut session=Session::open_info(&info).expect("opens");
+    let first=session.prepare_save(None).expect("first capture");
+    session.apply(&add()).expect("first edit");
+    let second=session.prepare_save(None).expect("second capture");
+    session.apply(&add()).expect("second edit");
+    let closing=session.prepare_save(None).expect("final capture");
+    let edited=track_count(&session);
+    let receipt=crate::session::write_save_with_receipt(&closing).unwrap().unwrap();
+    assert_eq!(receipt.revision(),closing.revision());
 
-    // Two autosaves are captured, each before another edit, and wait on a
-    // worker that is slow to start.
-    let (path, first) = session
-        .prepare_save(None)
-        .expect("captures the native snapshot");
-    let first_ticket = projects::ticket();
-    session.apply(add()).expect("an edit");
-    let (_, second) = session
-        .prepare_save(None)
-        .expect("captures the native snapshot");
-    let second_ticket = projects::ticket();
-    session.apply(add()).expect("another edit");
-    let edited = track_count(&session);
+    // A superseded capture still owned by the live session earns no receipt.
+    assert!(crate::session::write_save_with_receipt(&first).unwrap().is_none());
+    assert!(crate::session::write_save_with_receipt(&second).unwrap().is_none());
 
-    let (go, wait) = mpsc::channel::<()>();
-    let worker = {
-        let path = path.clone();
-        let authority = authority.clone();
-        std::thread::spawn(move || {
-            wait.recv().expect("released");
-            let a =
-                projects::save_ordered_with_authority(&path, &second, second_ticket, &authority);
-            let b = projects::save_ordered_with_authority(&path, &first, first_ticket, &authority);
-            (a, b)
-        })
-    };
-
-    // The close captures last and writes at once.
-    let (_, closing) = session
-        .prepare_save(None)
-        .expect("captures the native snapshot");
-    let closing_ticket = projects::ticket();
-    let closed = projects::save_ordered_with_authority(&path, &closing, closing_ticket, &authority);
-    go.send(()).expect("releases the worker");
-    let (late_second, late_first) = worker.join().expect("the worker ends");
-
-    assert_eq!(closed, Ok(Saved::Written));
-    assert_eq!(late_second, Ok(Saved::Superseded));
-    assert_eq!(late_first, Ok(Saved::Superseded));
-    drop(session);
-    let reopened = Session::open_info(&info).expect("reopens");
-    assert_eq!(
-        track_count(&reopened),
-        edited,
-        "the last edit is what is on disk"
-    );
+    // Hold the original captures on a worker until the actual owner closes.
+    let (go,wait)=mpsc::channel::<()>();
+    let worker=std::thread::spawn(move||{
+        wait.recv().expect("released");
+        (crate::session::write_save_with_receipt(&second).is_err(),
+         crate::session::write_save_with_receipt(&first).is_err())
+    });
+    let root=Path::new(&info.path);
+    let manifest=std::fs::read(projects::manifest_path(root)).unwrap();
+    let document=std::fs::read(crate::session::document_path(root)).unwrap();
+    drop(session);drop(lock);
+    go.send(()).unwrap();assert_eq!(worker.join().unwrap(),(true,true));
+    assert_eq!(std::fs::read(projects::manifest_path(root)).unwrap(),manifest);
+    assert_eq!(std::fs::read(crate::session::document_path(root)).unwrap(),document);
+    let _lock=ProjectLock::acquire(root,"reopen").expect("lock");
+    let reopened=Session::open_info(&info).expect("reopens");
+    assert_eq!(track_count(&reopened),edited,"the last edit is on disk");
 }
 
 // ── failures ──
@@ -590,7 +560,7 @@ fn opening_never_mistakes_a_broken_manifest_for_an_empty_project() {
     )
     .expect("creates");
     let session = Session::open_info(&fresh).expect("a settings-only project opens");
-    assert!(session.project().active().clips.is_empty());
+    assert!(session.document().items.is_empty());
 }
 
 // ── who holds a folder ──
@@ -642,4 +612,45 @@ fn a_second_taker_is_refused_and_told_who_holds_it() {
         }
         other => panic!("expected a refusal naming the holder, got {other:?}"),
     }
+}
+
+
+#[test]
+fn native_reader_and_paired_autosaves_never_observe_a_mixed_generation(){
+    use concat_doc::commands::Command;
+    let scratch=tempfile::tempdir().unwrap();
+    let info=projects::create(&text(scratch.path()),"Paired reader",640,360,30,1,[0,0,0,255]).unwrap();
+    let _lock=ProjectLock::acquire(Path::new(&info.path),"test").unwrap();
+    let mut session=Session::open_info(&info).unwrap();
+    session.save(None).unwrap();
+    let path=info.path.clone();
+    let running=Arc::new(AtomicBool::new(true));
+    let start=Arc::new(Barrier::new(2));
+    let reader={
+        let running=Arc::clone(&running);let start=Arc::clone(&start);
+        std::thread::spawn(move||{
+            start.wait();let mut seen=0;
+            while running.load(Ordering::Acquire){
+                let (manifest,source)=projects::read_for_session(&path).unwrap();
+                let manifest=manifest.unwrap();
+                let native=concat_doc::file::read(source.native_bytes().unwrap()).unwrap().document;
+                let frame=&native.sequences.get(native.view.showing.unwrap()).unwrap().frame;
+                assert_eq!(manifest["video"]["width"].as_u64(),Some(u64::from(frame.width.get())));
+                assert_eq!(manifest["video"]["height"].as_u64(),Some(u64::from(frame.height.get())));
+                seen+=1;
+                std::thread::yield_now();
+            }
+            seen
+        })
+    };
+    start.wait();
+    for width in [800,960,1280,1920,640,800,1280,640]{
+        let seq=session.showing().unwrap();
+        let mut frame=session.frame();
+        frame.width=width.try_into().unwrap();
+        session.apply(&Command::SetTimelineVideo{sequence:seq,frame}).unwrap();
+        session.save(None).unwrap();
+    }
+    running.store(false,Ordering::Release);
+    assert!(reader.join().unwrap()>0,"at least one paired read");
 }

@@ -6,8 +6,7 @@
 //!
 //! Two directories, named by the app identifier and following each
 //! platform's convention for configuration and data. On macOS they are the
-//! same folder. On an iPhone the settings are in the sandbox's
-//! `Application Support` and the rest in its `Caches`. On Windows the
+//! same folder. On Windows the
 //! settings roam (`%APPDATA%`) and the models and caches stay on the
 //! machine (`%LOCALAPPDATA%`), since gigabytes of model have no business
 //! following a domain profile to every PC it logs into. On Linux they
@@ -45,10 +44,7 @@ pub const IDENTIFIER: &str = if PRODUCT_IDENTITY_BUILD {
     "app.concat.editor"
 };
 
-/// The identifier builds of `main` used between 2026-10-26 and
-/// 2026-11-04, never released. Those builds moved the folder to it and
-/// left a link at the old name, which [`IDENTIFIER`] now finds again;
-/// [`adopt`] moves the folder back where there is no link.
+// Historical upstream identity used solely in isolated regression fixtures.
 #[cfg(test)]
 const FORMER_IDENTIFIER: &str = "org.standalones.concat";
 
@@ -177,16 +173,9 @@ impl AppDirs {
     }
 
     /// Where what the user made and cannot download again is kept - the
-    /// Audio page's own sounds, the voices they cloned: `data` everywhere
-    /// but an iPhone, whose `data` is `Caches`, which the phone may empty
-    /// when it runs short of space and does not back up. There it is
-    /// `config`, `Application Support`, which it keeps.
+    /// Audio page's own sounds, the voices they cloned: in `data`.
     pub fn library(&self) -> PathBuf {
-        if cfg!(target_os = "ios") {
-            self.config.clone()
-        } else {
-            self.data.clone()
-        }
+        self.data.clone()
     }
 }
 
@@ -377,110 +366,6 @@ fn android_private_dirs(application_id: &str) -> Result<AppDirs, String> {
     Ok(AppDirs::under(&folder))
 }
 
-/// The folders under `data`, each named where it is made: models, caches
-/// and logs. What is not listed is the settings', and stays in `config`.
-#[cfg(test)]
-const DATA_FOLDERS: [&str; 10] = [
-    "cutout-models",  // concat-vision, models.rs
-    "whisper-models", // concat-speech, transcribe.rs
-    "tts-models",     // concat-speech, tts.rs
-    "cards",          // concat, studio.rs
-    "titles",         // titles.rs
-    "updates",        // updates.rs
-    "logs",           // logs.rs
-    "audio",          // sounds.rs: the Audio page's own sounds; see `library`
-    "voices",         // voices.rs: saved cloned voices; see `library`
-    "sounds",         // sounds.rs: Concat's sounds, downloaded on first use
-];
-
-/// Moves what an older build kept under `from` - Windows kept models and
-/// settings in one roaming folder - into `to`, once: a folder already at
-/// `to` is left alone. A rename, so nothing is copied when both are on one
-/// volume, as %APPDATA% and %LOCALAPPDATA% are; a folder that will not move
-/// stays behind, and is downloaded or rebuilt again where it is now looked
-/// for.
-#[cfg(test)]
-fn move_data(from: &Path, to: &Path) {
-    if from == to {
-        return;
-    }
-    for name in DATA_FOLDERS {
-        let (old, new) = (from.join(name), to.join(name));
-        if old.is_dir() && !new.exists() {
-            let _ = std::fs::create_dir_all(to);
-            let _ = std::fs::rename(&old, &new);
-        }
-    }
-}
-
-/// Moves the folder the former identifier named, beside `folder`, to
-/// `folder`, once: the settings, recents, models and the user's own sounds
-/// and voices of every build before the rename, so an update does not
-/// open on an empty app and fetch every model again. Nothing happens when
-/// `folder` exists already or there is nothing to move.
-///
-/// A link is left where the old folder was, to the new one: a project
-/// that took a sound from the Audio page or a saved voice holds its path,
-/// under the old name, and finds it through the link. A symbolic link on
-/// a Mac and on Linux, a directory junction on Windows, which needs no
-/// rights a symbolic link would. A folder that will not move - another
-/// volume, something holding it open - is left where it is, and the app
-/// starts afresh beside it rather than not at all.
-#[cfg(test)]
-fn adopt(folder: &Path) {
-    let (Some(parent), Some(name)) = (folder.parent(), folder.file_name()) else {
-        return;
-    };
-    if name != IDENTIFIER || folder.exists() {
-        return;
-    }
-    let former = parent.join(FORMER_IDENTIFIER);
-    if !former.is_dir() || former.is_symlink() {
-        return;
-    }
-    if let Err(error) = std::fs::rename(&former, folder) {
-        log::warn!(
-            "could not move {} to {}: {error}",
-            former.display(),
-            folder.display()
-        );
-        return;
-    }
-    if let Err(error) = link(folder, &former) {
-        log::warn!("could not leave a link at {}: {error}", former.display());
-    }
-}
-
-#[cfg(all(test, unix))]
-fn link(target: &Path, at: &Path) -> std::io::Result<()> {
-    std::os::unix::fs::symlink(target, at)
-}
-
-#[cfg(all(test, windows))]
-fn link(target: &Path, at: &Path) -> std::io::Result<()> {
-    use std::os::windows::process::CommandExt;
-    /// No console window flashing up behind the app's for it.
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let status = std::process::Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(at)
-        .arg(target)
-        .creation_flags(CREATE_NO_WINDOW)
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(std::io::Error::other(format!(
-            "mklink /J answered {status}"
-        )))
-    }
-}
-
-#[cfg(all(test, not(any(unix, windows))))]
-fn link(_target: &Path, _at: &Path) -> std::io::Result<()> {
-    Ok(())
-}
-
 /// Which platform's rule names the directories.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Convention {
@@ -493,15 +378,9 @@ enum Convention {
 }
 
 /// The convention for `os`, as `std::env::consts::OS` names it.
-///
-/// An iPhone is Apple's, as a Mac is: its `HOME` is the app's sandbox,
-/// where `Library` is the app's own and the top of the container is not a
-/// place the app may make folders. It used to fall through to the XDG branch, and the
-/// settings, the recents and the log went to `~/.config` and
-/// `~/.local/share`. https://github.com/jub0t/Concat/issues/299
 fn convention(os: &str) -> Convention {
     match os {
-        "macos" | "ios" => Convention::Apple,
+        "macos" => Convention::Apple,
         "windows" => Convention::Windows,
         _ => Convention::Xdg,
     }
@@ -658,11 +537,10 @@ mod tests {
         assert!(dirs.config.is_absolute());
     }
 
-    /// A Mac and an iPhone keep their directories where Apple says to;
-    /// Android and Linux take the XDG bases.
+    /// A Mac keeps its directories where Apple says to; Android and Linux
+    /// take the XDG bases.
     #[test]
-    fn an_iphone_follows_apples_convention() {
-        assert_eq!(convention("ios"), Convention::Apple);
+    fn each_platform_follows_its_convention() {
         assert_eq!(convention("macos"), Convention::Apple);
         assert_eq!(convention("windows"), Convention::Windows);
         assert_eq!(convention("android"), Convention::Xdg);
@@ -670,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mac_keeps_one_folder_and_an_iphone_caches_the_rest() {
+    fn a_mac_keeps_one_folder() {
         let home = Path::new("/home");
         let mac = apple(home, false);
         let support = home
@@ -678,60 +556,57 @@ mod tests {
             .join("Application Support")
             .join(IDENTIFIER);
         assert_eq!((&mac.config, &mac.data), (&support, &support));
+    }
+
+    #[test]
+    fn a_phone_keeps_rebuildable_files_out_of_its_settings_directory() {
+        let home = Path::new("/home");
         let phone = apple(home, true);
-        assert_eq!(phone.config, support);
-        assert_eq!(
-            phone.data,
-            home.join("Library").join("Caches").join(IDENTIFIER)
-        );
+        assert_eq!(phone.config, home.join("Library/Application Support").join(IDENTIFIER));
+        assert_eq!(phone.data, home.join("Library/Caches").join(IDENTIFIER));
     }
 
-    /// A folder under the former identifier moves to the new name with
-    /// everything in it, once, and its old path still reaches it.
+    #[cfg(not(target_os = "android"))]
     #[test]
-    fn the_former_identifiers_folder_is_adopted() {
-        let root = std::env::temp_dir().join(format!("concat-adopt-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let former = root.join(FORMER_IDENTIFIER);
+    fn a_former_identity_is_never_adopted_even_if_the_product_already_exists() {
+        let root = tempfile::tempdir().unwrap();
+        let former = root.path().join(FORMER_IDENTIFIER);
         std::fs::create_dir_all(former.join("voices")).unwrap();
-        std::fs::write(former.join("settings.json"), b"{}").unwrap();
-        std::fs::write(former.join("voices").join("me.wav"), b"voice").unwrap();
-
-        let folder = root.join(IDENTIFIER);
-        adopt(&folder);
-        assert!(folder.join("settings.json").is_file());
-        assert!(folder.join("voices").join("me.wav").is_file());
-        // A project's path under the old name still finds the file.
-        assert_eq!(
-            std::fs::read(former.join("voices").join("me.wav")).unwrap(),
-            b"voice"
-        );
-
-        // Run again, nothing changes; and a folder already there is left be.
-        adopt(&folder);
-        assert!(folder.join("settings.json").is_file());
-        let _ = std::fs::remove_dir_all(&root);
+        std::fs::write(former.join("settings.json"), b"old settings").unwrap();
+        std::fs::write(former.join("voices/me.wav"), b"old voice").unwrap();
+        let target = root.path().join(PRODUCT_IDENTIFIER);
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("settings.json"), b"product settings").unwrap();
+        for _ in 0..2 {
+            let dirs = product_dirs_under(root.path(), root.path()).unwrap();
+            assert_eq!(dirs.config, target);
+            assert_eq!(std::fs::read(dirs.config.join("settings.json")).unwrap(), b"product settings");
+            assert_eq!(std::fs::read(former.join("settings.json")).unwrap(), b"old settings");
+            assert_eq!(std::fs::read(former.join("voices/me.wav")).unwrap(), b"old voice");
+            assert!(!target.join("voices").exists());
+            assert!(!std::fs::symlink_metadata(&former).unwrap().file_type().is_symlink());
+        }
     }
 
-    /// An older layout's models move to the new home once, and the settings
-    /// beside them stay where they were.
+    #[cfg(not(target_os = "android"))]
     #[test]
-    fn the_models_move_and_the_settings_stay() {
-        let root = std::env::temp_dir().join(format!("concat-dirs-{}", std::process::id()));
-        let (roaming, local) = (root.join("roaming"), root.join("local"));
-        std::fs::create_dir_all(roaming.join("whisper-models")).unwrap();
-        std::fs::write(roaming.join("whisper-models").join("base.bin"), b"model").unwrap();
-        std::fs::write(roaming.join("settings.json"), b"{}").unwrap();
-
-        move_data(&roaming, &local);
-        assert!(local.join("whisper-models").join("base.bin").is_file());
-        assert!(!roaming.join("whisper-models").exists());
-        assert!(roaming.join("settings.json").is_file());
-        assert!(!local.join("settings.json").exists());
-
-        // A second run finds them moved and changes nothing.
-        move_data(&roaming, &local);
-        assert!(local.join("whisper-models").join("base.bin").is_file());
-        let _ = std::fs::remove_dir_all(&root);
+    fn selecting_separate_data_does_not_move_old_models_or_settings() {
+        let root = tempfile::tempdir().unwrap();
+        let roaming = root.path().join("roaming");
+        let local = root.path().join("local");
+        let old = roaming.join(FORMER_IDENTIFIER);
+        std::fs::create_dir_all(old.join("whisper-models")).unwrap();
+        std::fs::create_dir(&local).unwrap();
+        std::fs::write(old.join("whisper-models/base.bin"), b"model").unwrap();
+        std::fs::write(old.join("settings.json"), b"old settings").unwrap();
+        for _ in 0..2 {
+            let selected = product_dirs_under(&roaming, &local).unwrap();
+            assert_eq!(selected.config, roaming.join(PRODUCT_IDENTIFIER));
+            assert_eq!(selected.data, local.join(PRODUCT_IDENTIFIER));
+            assert_eq!(std::fs::read(old.join("whisper-models/base.bin")).unwrap(), b"model");
+            assert_eq!(std::fs::read(old.join("settings.json")).unwrap(), b"old settings");
+            assert!(!selected.config.exists() && !selected.data.exists());
+        }
     }
+
 }

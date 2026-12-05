@@ -101,16 +101,12 @@ pub(crate) fn install(app: &crate::ui::App) {
     app.global::<crate::ui::ImportUi>().on_cancel_requested(|| {
         crate::host::Shell::with(|shell, app| {
             let mut studio = shell.studio.borrow_mut();
-            let copying = crate::platform::cancel_file_pick();
             studio.handle(crate::panes::Msg::Media(
                 crate::panes::media_bin::MediaMsg::CancelImport,
             ));
             studio.handle(crate::panes::Msg::Start(
                 crate::panes::start::StartMsg::CancelImport,
             ));
-            if copying {
-                studio.notify(&crate::i18n::t("import.cancelled"), false);
-            }
             app.global::<crate::ui::ImportUi>().set_active(false);
         });
     });

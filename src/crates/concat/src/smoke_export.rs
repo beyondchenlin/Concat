@@ -18,11 +18,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use concat_project::model::{Clip, MediaItem};
-
+use crate::doc_view;
 use crate::host::Shell;
 use crate::panes::Msg;
 use crate::panes::export::ExportMsg;
@@ -87,17 +85,13 @@ pub(crate) fn drive(clip: PathBuf) -> slint::Timer {
                         }
                         // On desktop use the isolated app profile, not the
                         // user's usual Documents folder, for smoke projects.
-                        if crate::platform::phone() {
-                            studio.handle(Msg::Start(StartMsg::Dropped(vec![clip.clone()])));
-                        } else {
-                            let location = studio.host.dirs.data.join("smoke-projects");
-                            let prior = studio.prefs.new_project_defaults.location.replace(
-                                location.to_string_lossy().into_owned(),
-                            );
-                            studio.prefs.empty_draft_path = None;
-                            studio.handle(Msg::Start(StartMsg::Dropped(vec![clip.clone()])));
-                            studio.prefs.new_project_defaults.location = prior;
-                        }
+                        let location = studio.host.dirs.data.join("smoke-projects");
+                        let prior = studio.prefs.new_project_defaults.location.replace(
+                            location.to_string_lossy().into_owned(),
+                        );
+                        studio.prefs.empty_draft_path = None;
+                        studio.handle(Msg::Start(StartMsg::Dropped(vec![clip.clone()])));
+                        studio.prefs.new_project_defaults.location = prior;
                         Some(Step::Make)
                     }
                     Step::Make => match project_ready(
@@ -111,8 +105,7 @@ pub(crate) fn drive(clip: PathBuf) -> slint::Timer {
                         Err(error) => fail(&error),
                     },
                     Step::Place => match first_import_ready(
-                        &studio.project().media,
-                        &studio.timeline().clips,
+                        studio.doc(),
                         &clip,
                     ) {
                         Ok(true) => Some(Step::Export),
@@ -123,12 +116,8 @@ pub(crate) fn drive(clip: PathBuf) -> slint::Timer {
                         studio.handle(Msg::Export(ExportMsg::Open));
                         studio.handle(Msg::Export(ExportMsg::Start));
                         // Left from a run before on the same device.
-                        if matches!(
-                            studio.confirm,
-                            Some(crate::studio::Confirm::ReplaceExport { .. })
-                        ) {
-                            studio.confirm = None;
-                            studio.handle(Msg::Export(ExportMsg::Overwrite));
+                        if let Some(crate::studio::Confirm::ReplaceExport { path }) = studio.confirm.take() {
+                            studio.handle(Msg::Export(ExportMsg::Overwrite(path)));
                         }
                         log::info!("smoke: export started");
                         *began.borrow_mut() = Some(Instant::now());
@@ -144,10 +133,6 @@ pub(crate) fn drive(clip: PathBuf) -> slint::Timer {
                                     log::info!(
                                         "smoke: export finished in {secs:.1} s · {written} · {bytes} bytes"
                                     );
-                                    crate::leave(0);
-                                }
-                                _ if written.is_empty() => {
-                                    log::info!("smoke: export finished in {secs:.1} s · {written}");
                                     crate::leave(0);
                                 }
                                 _ => fail(&format!(
@@ -206,27 +191,22 @@ fn project_ready(
 /// the same transaction. Do not manually add a second clip, or mask a
 /// regression that stopped automatic placement.
 fn first_import_ready(
-    media: &[MediaItem],
-    clips: &[Arc<Clip>],
+    doc: &concat_doc::model::Model,
     expected: &Path,
 ) -> Result<bool, &'static str> {
-    if media.is_empty() && clips.is_empty() {
-        return Ok(false);
-    }
-    let ([item], [clip]) = (media, clips) else {
+    let media = doc_view::bin(doc).collect::<Vec<_>>();
+    let clips = doc_view::items(doc);
+    if media.is_empty() && clips.is_empty() { return Ok(false); }
+    let ([(id, item)], [(_, clip)]) = (media.as_slice(), clips.as_slice()) else {
         return Err("first import did not atomically create exactly one media item and one clip");
     };
     let actual = Path::new(&item.path);
-    let same_path = actual == expected
-        || actual
-            .canonicalize()
-            .ok()
-            .zip(expected.canonicalize().ok())
-            .is_some_and(|(a, b)| a == b);
-    if !same_path || item.id.is_empty() || clip.media_id != item.id {
+    let same_path = actual == expected || actual.canonicalize().ok()
+        .zip(expected.canonicalize().ok()).is_some_and(|(a,b)| a == b);
+    if !same_path || !matches!(&clip.content, concat_doc::model::Content::Media(cut) if cut.media == *id) {
         return Err("the first timeline clip does not reference the smoke fixture");
     }
-    if clip.start != 0.0 || !clip.duration.is_finite() || clip.duration <= 0.0 {
+    if clip.start != concat_doc::Tick::ZERO || doc_view::len_s(clip) <= 0.0 {
         return Err("the first timeline clip has an invalid placement or duration");
     }
     Ok(true)
@@ -257,36 +237,31 @@ mod tests {
 
     #[test]
     fn first_import_must_land_once_without_manual_placement() {
-        let fixture = Path::new("fixture.mov");
-        let item = MediaItem {
-            id: "m1".into(),
-            path: fixture.to_string_lossy().into_owned(),
-            ..MediaItem::default()
-        };
-        let clip = Arc::new(Clip {
-            media_id: item.id.clone(),
-            start: 0.0,
-            duration: 2.0,
-            ..Clip::default()
+        use crate::doc_view::bench::Bench;
+        use concat_doc::model::MediaKind;
+        use concat_doc::commands::Command;
+        let fixture = Path::new("/media/fixture.mov");
+        let mut bench = Bench::new();
+        assert_eq!(first_import_ready(bench.doc(), fixture), Ok(false));
+        let media = bench.add_media("fixture.mov", MediaKind::Video, 2.0);
+        assert!(first_import_ready(bench.doc(), fixture).is_err());
+        bench.add_clip(media, bench.main_lane(), 0.0);
+        assert_eq!(first_import_ready(bench.doc(), fixture), Ok(true));
+        assert!(first_import_ready(bench.doc(), Path::new("/media/other.mov")).is_err());
+        bench.add_clip(media, bench.main_lane(), 2.0);
+        assert!(first_import_ready(bench.doc(), fixture).is_err());
+
+        let mut wrong = Bench::new();
+        wrong.add_media("fixture.mov", MediaKind::Video, 2.0);
+        wrong.apply(&Command::AddTextClip {
+            lane: None, above: true, start: concat_doc::Tick::ZERO,
+            title: None, len: Some(doc_view::len(2.0)), offset_y: None,
         });
-        let items = std::slice::from_ref(&item);
-        assert_eq!(first_import_ready(&[], &[], fixture), Ok(false));
-        assert!(first_import_ready(items, &[], fixture).is_err());
-        assert_eq!(
-            first_import_ready(items, std::slice::from_ref(&clip), fixture),
-            Ok(true)
-        );
-        assert!(first_import_ready(items, &[clip.clone(), clip.clone()], fixture).is_err());
-        let wrong = Arc::new(Clip {
-            media_id: "m2".into(),
-            ..(*clip).clone()
-        });
-        assert!(first_import_ready(items, &[wrong], fixture).is_err());
-        let shifted = Arc::new(Clip {
-            start: 1.0,
-            ..(*clip).clone()
-        });
-        assert!(first_import_ready(items, &[shifted], fixture).is_err());
-        assert!(first_import_ready(items, &[clip], Path::new("other.mov")).is_err());
+        assert!(first_import_ready(wrong.doc(), fixture).is_err());
+
+        let mut shifted = Bench::new();
+        let media = shifted.add_media("fixture.mov", MediaKind::Video, 2.0);
+        shifted.add_clip(media, shifted.main_lane(), 1.0);
+        assert!(first_import_ready(shifted.doc(), fixture).is_err());
     }
 }

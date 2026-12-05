@@ -14,7 +14,7 @@ use crate::project_identity;
 
 const STAGE_PREFIX: &str = ".bkcut-project-copy-";
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone,Debug, PartialEq, Eq)]
 enum Entry {
     Directory,
     File { bytes: u64, digest: [u8; 32] },
@@ -67,15 +67,43 @@ fn duplicate_with_hook(
     // Missing identity is a legacy project; malformed identity is refused.
     // Neither case gives this operation permission to alter the source.
     let source_identity = project_identity::from_document(&document)?;
-    if concat_project::from_document(&document).is_none() && !super::is_settings_only(&document) {
-        return Err("this build cannot read the project being copied".into());
+    let (captured,source_pair)=super::read_for_session(&source.to_string_lossy())?;
+    if source_pair.stored_bytes()!=Some(bytes.as_slice())||captured.as_ref()!=Some(&document){
+        return Err("Source manifest changed during copy.".into());
     }
+    super::describe_manifest(&source.to_string_lossy(),&document)?;
+    let native=source_pair.native_bytes().map(|b|b.to_vec());
+    let original_doc=if let Some(raw)=native.as_deref(){
+        if !super::is_settings_only(&document){return Err("Source has two edit models.".into());}
+        let opened=concat_doc::file::read(raw).map_err(|e|e.to_string())?;
+        if !opened.notes.is_empty()||project_identity::from_native(opened.document.tables())?!=source_identity{
+            return Err("Source native document requires explicit recovery.".into());
+        }
+        Some(opened.document)
+    }else{
+        if !super::is_settings_only(&document){
+            let mut value=document.clone();
+            if value.get("version").is_none(){value["version"]=1.into();}
+            if !matches!(value.get("version").and_then(Value::as_u64),Some(1|2)){return Err("Unsupported legacy project.".into());}
+            concat_import::import(&value.to_string()).map_err(|e|e.to_string())?;
+        }
+        None
+    };
     let identity = project_identity::new()?;
     if source_identity.as_deref() == Some(identity.as_str()) {
         return Err("could not generate a distinct project identity".into());
     }
     document["name"] = name.into();
-    document[project_identity::FIELD] = identity.into();
+    document[project_identity::FIELD] = identity.clone().into();
+    let native_encoded=original_doc.map(|doc|{
+        let doc=project_identity::without_native_identity(doc)?;
+        let doc=project_identity::bind_native(doc,&identity)?;
+        let encoded=concat_doc::file::write(&doc).into_bytes();
+        let opened=concat_doc::file::read(&encoded).map_err(|e|e.to_string())?;
+        if !opened.notes.is_empty()||!opened.document.same_content(&doc){return Err("Native copy failed round-trip.".into());}
+        Ok::<_,String>(encoded)
+    }).transpose()?;
+    if native_encoded.is_some(){document[super::NATIVE_FIELD]=1.into();}
     if let Some(draft) = document.get_mut(super::drafts::DRAFT_FIELD) {
         if draft.get("version").and_then(Value::as_u64) == Some(1) {
             // Copy is an explicit keep action, including an otherwise empty
@@ -97,7 +125,7 @@ fn duplicate_with_hook(
         let target = prepared.join(relative);
         match entry {
             Entry::Directory => fs::create_dir(&target).map_err(|error| at(&target, error))?,
-            Entry::File { .. } if relative == manifest_name => {}
+            Entry::File { .. } if relative == manifest_name || (native_encoded.is_some() && relative==Path::new("project.concat")) => {}
             Entry::File { .. } => copy_file(&source.join(relative), &target, entry)?,
         }
     }
@@ -112,10 +140,13 @@ fn duplicate_with_hook(
         .and_then(|()| output.sync_all())
         .map_err(|error| at(&target_manifest, error))?;
     drop(output);
+    if let Some(bytes)=native_encoded.as_ref(){
+        super::publication::write_new(&prepared.join("project.concat"),bytes)?;
+    }
     // Settings and the complete document have both been validated while the
     // target is private. Nothing after publication needs to open a session.
     let mut info = super::open(&prepared.to_string_lossy())?;
-    verify_copy(&prepared, manifest_name, &encoded, &original)?;
+    verify_copy(&prepared, manifest_name, &encoded, native_encoded.as_deref(), &original)?;
     before_check(&prepared)?;
     ensure_idle(&source)?;
     if checked_source(Path::new(path))? != source || snapshot(&source)? != original {
@@ -295,21 +326,15 @@ fn verify_copy(
     root: &Path,
     manifest: &Path,
     encoded: &[u8],
+    native: Option<&[u8]>,
     original: &Snapshot,
 ) -> Result<(), String> {
-    let mut copied = snapshot(root)?;
-    let expected_manifest = Entry::File {
-        bytes: encoded.len() as u64,
-        digest: Sha256::digest(encoded).into(),
-    };
-    if copied.remove(manifest) != Some(expected_manifest)
-        || copied.len() + 1 != original.len()
-        || copied
-            .iter()
-            .any(|(path, entry)| original.get(path) != Some(entry))
-    {
-        return Err("the prepared project copy did not match its source".into());
-    }
+    let copied=snapshot(root)?;
+    let entry=|bytes:&[u8]|Entry::File{bytes:bytes.len() as u64,digest:Sha256::digest(bytes).into()};
+    let mut expected=original.clone();
+    expected.insert(manifest.to_path_buf(),entry(encoded));
+    if let Some(bytes)=native{expected.insert(PathBuf::from("project.concat"),entry(bytes));}
+    if copied!=expected{return Err("Prepared project copy did not match its source.".into());}
     Ok(())
 }
 
@@ -336,7 +361,6 @@ fn sync_directories(root: &Path, entries: &Snapshot) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use concat_project::{DocumentSettings, Editor};
     use serde_json::json;
 
     fn source(parent: &Path) -> PathBuf {
@@ -353,26 +377,21 @@ mod tests {
         .unwrap();
         let root = PathBuf::from(info.path);
         let identity = project_identity::read_persisted(&root).unwrap().unwrap();
-        let settings = DocumentSettings {
-            name: "Original".into(),
-            width: 1280,
-            height: 720,
-            rate_num: 30,
-            rate_den: 1,
-            canvas: [0, 0, 0, 255],
-        };
-        let mut document = Editor::new().to_document(&settings);
-        document[project_identity::FIELD] = identity.into();
-        document["vendorExtension"] = json!({"nested": [1, {"keep": "opaque"}]});
-        document["media"] = json!([
-            {"id": "local", "path": "assets/clip.bin", "name": "Local", "duration": 2.0, "kind": "video", "hasAudio": true},
-            {"id": "external", "path": parent.join("external.bin").to_string_lossy(), "name": "External", "duration": 3.0, "kind": "video", "hasAudio": false}
-        ]);
-        let mut second = document["timelines"][0].clone();
-        second["id"] = "second-timeline".into();
-        second["name"] = "Second".into();
-        document["timelines"].as_array_mut().unwrap().push(second);
-        assert!(concat_project::from_document(&document).is_some());
+        // A literal historical fixture: the old editable crate is no longer linked.
+        let document=json!({
+            "concat":"0.2.13","version":2,"name":"Original",
+            "video":{"width":1280,"height":720,"rateNum":30,"rateDen":1,"canvas":[0,0,0,255]},
+            "bkCatProjectId":identity,
+            "vendorExtension":{"nested":[1,{"keep":"opaque"}]},
+            "media":[
+                {"id":"local","path":"assets/clip.bin","name":"Local","duration":2.0,"kind":"video","hasAudio":true},
+                {"id":"external","path":parent.join("external.bin").to_string_lossy(),"name":"External","duration":3.0,"kind":"video","hasAudio":false}
+            ],
+            "timelines":[{"id":"first","name":"First","tracks":[{"id":"T1"}],"clips":[]},
+                {"id":"second-timeline","name":"Second","tracks":[{"id":"T2"}],"clips":[]}],
+            "activeTimelineId":"first"
+        });
+        assert!(concat_import::import(&document.to_string()).is_ok());
         fs::write(
             super::super::manifest_path(&root),
             serde_json::to_vec_pretty(&document).unwrap(),
@@ -597,7 +616,7 @@ mod tests {
         let source = super::super::create_draft(
             &temp.path().to_string_lossy(),
             "Writing",
-            Default::default(),
+            concat_doc::model::Frame::hd(),
             true,
         )
         .unwrap();
@@ -674,4 +693,30 @@ mod tests {
         fs::remove_dir(junction).unwrap();
         assert_no_stage(temp.path());
     }
+    #[test]
+    fn native_copy_rebinds_both_files_and_preserves_source(){
+        let temp=tempfile::tempdir().unwrap();
+        let info=super::super::create_draft(temp.path().to_str().unwrap(),"Original",concat_doc::model::Frame::hd(),false).unwrap();
+        let mut session=crate::session::Session::open_info(&info).unwrap();
+        session.apply(&concat_doc::commands::Command::AddTrack{bottom:false}).unwrap();
+        session.save(None).unwrap();
+        let source=session.document();
+        let old_id=session.project_identity().to_owned();drop(session);
+        let original=Path::new(&info.path);
+        let manifest=fs::read(original.join("concat.json")).unwrap();
+        let bytes=fs::read(original.join("project.concat")).unwrap();
+        let copy=duplicate(&info.path,"Native copy").unwrap();
+        let mut session=crate::session::Session::open_info(&copy).unwrap();
+        assert_ne!(session.project_identity(),old_id);
+        assert!(project_identity::without_native_identity(source).unwrap().same_content(
+            &project_identity::without_native_identity(session.document()).unwrap()));
+        session.apply(&concat_doc::commands::Command::AddTrack{bottom:false}).unwrap();
+        session.save(None).unwrap();drop(session);
+        assert_eq!(fs::read(original.join("concat.json")).unwrap(),manifest);
+        assert_eq!(fs::read(original.join("project.concat")).unwrap(),bytes);
+        fs::remove_file(original.join("project.concat")).unwrap();
+        assert!(duplicate(&info.path,"Missing").is_err());
+        assert!(!temp.path().join("Missing").exists());
+    }
+
 }

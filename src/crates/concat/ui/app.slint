@@ -67,8 +67,6 @@ import {
     StartScreen,
 } from "start.slint";
 import { TitleBar } from "title-bar.slint";
-import { PhoneEditor, PhoneSheets } from "phone/editor.slint";
-import { PhoneAgentLauncher, PhoneAgentSheet } from "phone/agent-sheet.slint";
 import {
     AppliedEntryData,
     AppliedParamData,
@@ -223,25 +221,19 @@ export component App inherits Window {
     // a hook alone left GNOME drawing its bar above ours:
     // https://github.com/jub0t/Concat/issues/97
     // https://github.com/jub0t/Concat/issues/145
-    // Not for the phone shell on a desk, which draws no buttons of its own
-    // and keeps the platform's bar above the phone's screen; see platform.rs.
-    no-frame: root.own-window-buttons && !root.phone;
+    no-frame: root.own-window-buttons;
     background: Theme.page;
     default-font-family: Theme.font;
     default-font-size: Theme.fs;
     // One line rather than a weight on every Text: everything inherits the
     // compensated body weight, and only titles override it. See theme.slint.
     default-font-weight: Theme.weight-body;
-    // A phone's window is its screen, whatever these say; on a desk asked
-    // for the phone shell (CONCAT_PHONE, see platform.rs) they are a
-    // phone's shape, so the layout is seen as a phone would show it.
-    preferred-width: root.phone ? 420px : 1400px;
-    preferred-height: root.phone ? 880px : 900px;
+    preferred-width: 1400px;
+    preferred-height: 900px;
     // Below this the three columns cannot all hold their minimum and the panes
-    // start eating each other. The phone shell has no columns, and a phone
-    // is narrower than this on every side.
-    min-width: root.phone ? 320px : 900px;
-    min-height: root.phone ? 480px : 560px;
+    // start eating each other.
+    min-width: 900px;
+    min-height: 560px;
     // So the shortcuts work before anything has been clicked. Without it the
     // window opens with nothing focused, and a key would have nowhere to be
     // delivered from until the first press landed somewhere.
@@ -256,26 +248,10 @@ export component App inherits Window {
     // until a press lands on a pane's floor. Each of those teardowns hands
     // the focus back here on the way out.
     changed on-start => {
-        AgentUi.phone-sheet-state = 0;
-        AgentUi.phone-script = false;
-        AgentUi.phone-confirm-full-access = false;
-        if root.phone {
-            PhoneSheets.close-asked += 1;
-            PhoneSheets.open = false;
-        }
-        if (!root.on-start) {
-            AgentUi.view = root.phone ? AgentView.editor : AgentView.chat;
-            if !root.phone && root.width < 1200px { AgentUi.sidebar-open = false; }
+        if !root.on-start {
+            AgentUi.view = AgentView.chat;
+            if root.width < 1200px { AgentUi.sidebar-open = false; }
             keys.focus();
-        }
-    }
-    property <AgentView> agent-view: AgentUi.view;
-    changed agent-view => {
-        // The phone editor is always mounted. Desktop view changes keep
-        // the existing cleanup for phone-shell sheets left by a test host.
-        if (!root.phone && root.agent-view != AgentView.editor) {
-            PhoneSheets.close-asked += 1;
-            PhoneSheets.open = false;
         }
     }
     property <bool> sheet-open: root.export.open || root.settings.open || AgentSettingsUi.open
@@ -303,6 +279,14 @@ export component App inherits Window {
             keys.focus();
         }
     }
+    // Full screen lays the preview out alone and the panels come back
+    // after it, so whatever held the focus - the transport's own
+    // full-screen button, most of all - is torn down both ways. Without
+    // this, Escape and the chord that would leave are dead until a click.
+    changed preview-full-shown => {
+        keys.focus();
+    }
+    property <bool> preview-full-shown: Editor.preview-full && !root.on-start;
 
     // The editor's own state and actions live on the Editor global rather
     // than here — see editor.slint. What is left on the window is the window:
@@ -353,8 +337,6 @@ export component App inherits Window {
     in property <int> recents-total;
     /// "0.2.7", for the launch screen's version line.
     in property <string> app-version;
-    /// A file can be dragged in from the system: a desk, not a phone.
-    in property <bool> can-drop;
     /// CapCut keeps drafts on this machine; see `concat_host::capcut`.
     in property <bool> capcut;
 
@@ -364,34 +346,21 @@ export component App inherits Window {
     in property <string> project-name: I18n.t("common.untitledProject");
     in property <string> project-status: I18n.t("common.saved");
     in property <bool> macos;
-    /// The window is a phone's: one screen, held upright, driven by a
-    /// finger. The editor is then the phone shell (ui/phone/) - no title
-    /// strip, no dock - and the launch screen carries its own verbs, as it
-    /// does whenever it is narrow. Set once from Rust; see platform::phone.
-    in property <bool> phone;
     /// A sheet with pages of its own is the whole window, inside its safe
-    /// area, on a phone and in any window too narrow for it to float as a
-    /// card with room around it.
-    property <bool> sheets-fill: root.phone || root.width < 600px;
+    /// area in any window too narrow for it to float as a card with room
+    /// around it.
+    property <bool> sheets-fill: root.width < 600px;
     /// Where the sheets start. Under the strip wherever the strip carries
     /// the window's own buttons: a sheet over the whole window covered
     /// them, and an export left a window that could not be minimised,
     /// moved or closed until it was done (#751). Over it on a Mac, whose
-    /// traffic lights are the window's and float over any sheet, and on a
-    /// phone, which has no strip.
-    property <length> sheets-top: !root.phone && root.own-window-buttons ? 32px : 0px;
+    /// traffic lights are the window's and float over any sheet.
+    property <length> sheets-top: root.own-window-buttons ? 32px : 0px;
     /// A sheet is up. The strip keeps the window's buttons and its drag
     /// then, and nothing that acts on what the sheet covers.
     property <bool> sheet-up: root.start.composing || root.export.open || root.settings.open
         || root.project-sheet.open || root.new-voice.open || root.relink.open
         || root.confirm.open || AgentSettingsUi.open;
-    /// Only the assistant is moved above a docked keyboard; the editor
-    /// beneath it keeps its timeline, playhead and layout unchanged.
-    private property <length> phone-keyboard-inset:
-        root.phone && root.virtual-keyboard-size.height > 0px
-            && root.virtual-keyboard-position.y > 0px
-        ? Math.max(0px, root.height - root.virtual-keyboard-position.y - root.safe-area-insets.bottom)
-        : 0px;
     /// Which floating tool card is in front: "captions" or "speech". The
     /// one opened or grabbed last; Escape closes it first.
     property <string> front-tool: "captions";
@@ -420,7 +389,7 @@ export component App inherits Window {
     in-out property <bool> window-maximized;
     callback window-resized();
     changed width => {
-        if !root.phone && root.width > 0px {
+        if root.width > 0px {
             AgentUi.sidebar-width = AgentUi.bounded-sidebar-width(AgentUi.sidebar-width, root.width);
         }
         root.window-resized();
@@ -477,6 +446,8 @@ export component App inherits Window {
     callback settings-playhead-chosen(index: int);
     callback settings-scale-changed(index: int);
     callback settings-playhead-stops-changed(on: bool);
+    callback settings-click-moves-playhead-changed(on: bool);
+    callback settings-playhead-step-changed(index: int);
     callback settings-proxies-changed(on: bool);
     callback settings-remember-layout-changed(on: bool);
     callback settings-gpu-changed(on: bool);
@@ -657,25 +628,25 @@ export component App inherits Window {
         // the key, the menu row's label and the dispatch all follow it.
         KeyBinding {
             keys: @keys(F10);
-            enabled: !root.on-start && !root.macos && !root.phone;
+            enabled: !root.on-start && !root.macos;
             activated => { root.open-menu-from-keys(0); }
         }
 
         KeyBinding {
             keys: @keys(Alt + F);
-            enabled: !root.on-start && !root.macos && !root.phone;
+            enabled: !root.on-start && !root.macos;
             activated => { root.open-menu-from-keys(0); }
         }
 
         KeyBinding {
             keys: @keys(Alt + E);
-            enabled: !root.on-start && !root.macos && !root.phone;
+            enabled: !root.on-start && !root.macos;
             activated => { root.open-menu-from-keys(1); }
         }
 
         KeyBinding {
             keys: @keys(Alt + V);
-            enabled: !root.on-start && !root.macos && !root.phone;
+            enabled: !root.on-start && !root.macos;
             activated => { root.open-menu-from-keys(2); }
         }
         // Open and leaving work from the launch screen too: it opens
@@ -728,7 +699,7 @@ export component App inherits Window {
                 if (root.project-sheet.open) { root.project-closed(); return accept; }
                 if (root.settings.open) { root.settings-closed(); return accept; }
                 if (root.export.open) {
-                    if (!root.phone || root.export.phase != ExportPhase.running) { root.export-closed(); }
+                    root.export-closed();
                     return accept;
                 }
                 if (root.start.composing) {
@@ -737,8 +708,8 @@ export component App inherits Window {
                 }
                 // The tool cards, under the sheets: the one in front first.
                 // A floating card closes with its job running, which goes
-                // on and is there again when it is opened; a phone's sheet
-                // busy with a job keeps itself, as its × is gone.
+                // on and is there again when it is opened; a sheet that fills
+                // the window keeps itself while busy, as its × is gone.
                 if (Speech.data.open && (root.front-tool == "speech" || !root.captions.open)) {
                     if (!root.sheets-fill || !Speech.data.running) { Speech.closed(); }
                     return accept;
@@ -748,31 +719,16 @@ export component App inherits Window {
                     return accept;
                 }
                 // A look being shown over the picture, and nothing above it.
-                if (Editor.library-audition != "" && (!root.phone || AgentUi.phone-sheet-state == 0)) {
+                if Editor.library-audition != "" {
                     Editor.library-audition-filter(Editor.library-audition);
                     return accept;
                 }
-            }
-            if ((event.text == Key.Back || event.text == Key.Escape) && root.phone) {
-                if (AgentUi.phone-sheet-state > 0 && !AgentUi.phone-script
-                    && AgentUi.dismiss-phone-transient()) {
+                // The full-screen preview, under everything that can be put
+                // up over it: Escape gives the window back to the panels.
+                if (event.text == Key.Escape && Editor.preview-full && !root.on-start) {
+                    root.app-menu-selected("preview-full");
                     return accept;
                 }
-                if (root.phone-keyboard-inset > 0px) {
-                    keys.focus();
-                    return accept;
-                }
-                if (AgentUi.phone-sheet-state > 0) {
-                    AgentUi.phone-sheet-state = AgentUi.phone-sheet-state == 2 ? 1 : 0;
-                    keys.focus();
-                    return accept;
-                }
-            }
-            // The phone editor's own sheet - Effects, Text, a clip's tools -
-            // comes down before Back leaves the project.
-            if ((event.text == Key.Back || event.text == Key.Escape) && root.phone && PhoneSheets.open) {
-                PhoneSheets.close-asked += 1;
-                return accept;
             }
             // Back with nothing on top: the editor saves and goes back to
             // the launch screen, as a phone editor's Back returns to its
@@ -780,7 +736,7 @@ export component App inherits Window {
             // leaves the app.
             if (event.text == Key.Back) {
                 if (!root.on-start) {
-                    if (!root.phone && AgentUi.view != AgentView.chat) {
+                    if AgentUi.view != AgentView.chat {
                         if (SourcePreview.open) { SourcePreview.closed(); }
                         AgentUi.view = AgentView.chat;
                         keys.focus();
@@ -811,10 +767,9 @@ export component App inherits Window {
             padding-left: root.safe-area-insets.left;
             padding-right: root.safe-area-insets.right;
 
-            // No strip on a phone: its menus, its window buttons and its
-            // drag region are all a desk's, and the phone shell's top bar
-            // carries the two verbs that are not.
-            if !root.phone: TitleBar {
+            // No strip under the full-screen preview, which has the window
+            // to itself; Escape, its own button and its chord give it back.
+            if !(Editor.preview-full && !root.on-start): TitleBar {
                 macos: root.macos;
                 minimal: root.on-start;
                 deep: root.on-start;
@@ -859,9 +814,7 @@ export component App inherits Window {
                 query: root.start.query;
                 sort: root.start.sort;
                 busy: root.start.busy;
-                phone: root.phone;
                 version: root.app-version;
-                can-drop: root.can-drop;
                 capcut: root.capcut;
 
                 compose => { root.start-compose(); }
@@ -881,16 +834,16 @@ export component App inherits Window {
             // nothing is passed to it: it is a box with four seats in it, and
             // the views inside those seats reach the state directly. See
             // editor.slint.
-            if !root.on-start && !root.phone: HorizontalLayout {
+            if !root.on-start: HorizontalLayout {
                 vertical-stretch: 1;
                 Workspace { horizontal-stretch: 1; }
                 // Reuse the editor's proven draggable gutter. The editor's
                 // original dividers and timeline remain untouched.
-                if AgentUi.sidebar-open: ColSplitter {
+                if AgentUi.sidebar-open && !Editor.preview-full: ColSplitter {
                     min-width: 8px;
                     max-width: 8px;
                     preferred-width: 8px;
-                    pressed => { root.sidebar-drag-start = sidebar.width; }
+                    pressed => { root.sidebar-drag-start = AgentUi.sidebar-width; }
                     moved(delta) => {
                         // Leave a usable native editor instead of allowing Pi to
                         // cover all but its 64px recovery grip. On wide screens
@@ -902,7 +855,7 @@ export component App inherits Window {
                             root.sidebar-drag-start - delta, root.width);
                     }
                 }
-                sidebar := AgentSidebar {
+                if !Editor.preview-full: sidebar := AgentSidebar {
                     min-width: AgentUi.sidebar-open ? 320px : 36px;
                     // A preferred width alone lets HorizontalLayout stretch
                     // Pi across the remaining window and hide editor panes.
@@ -910,39 +863,6 @@ export component App inherits Window {
                     // the latter would create a layout-info cycle.
                     max-width: AgentUi.sidebar-open ? AgentUi.sidebar-width : 36px;
                     preferred-width: AgentUi.sidebar-open ? AgentUi.sidebar-width : 36px;
-                }
-            }
-
-            // The phone's editor reads the same global; only the shell round
-            // it differs. Its three verbs that are the window's - export,
-            // settings, closing the project - go where the strip's went.
-            if !root.on-start && root.phone: Rectangle {
-                vertical-stretch: 1;
-                phone-editor := PhoneEditor {
-                    width: parent.width;
-                    height: parent.height;
-                    project-name: root.project-name;
-                    status: root.project-status;
-                    export-clicked => { root.export-clicked(); }
-                    open-settings => { root.open-settings(); }
-                    close-project => { root.app-menu-selected("close-project"); }
-                }
-                PhoneAgentLauncher {
-                    viewport-width: parent.width;
-                    viewport-height: Math.max(0px, parent.height - root.phone-keyboard-inset);
-                    default-y: phone-editor.assistant-anchor-y;
-                    visible: AgentUi.phone-sheet-state == 0 && !PhoneSheets.open
-                        && !SourcePreview.open && !root.content-overlay-open;
-                    clicked => {
-                        AgentUi.phone-sheet-state = 1;
-                        AgentUi.assistant-open-requested();
-                        keys.focus();
-                    }
-                }
-                phone-assistant := PhoneAgentSheet {
-                    width: parent.width;
-                    height: parent.height;
-                    keyboard-inset: root.phone-keyboard-inset;
                 }
             }
         }
@@ -956,7 +876,6 @@ export component App inherits Window {
         y: 0;
         width: root.width;
         height: root.height;
-        phone: root.phone;
         inset-top: root.safe-area-insets.top;
         inset-bottom: root.safe-area-insets.bottom;
         inset-left: root.safe-area-insets.left;
@@ -983,9 +902,9 @@ export component App inherits Window {
     // desk, like the voiceover panel and under every sheet, so the
     // timeline, the playhead and the selection stay in reach while they
     // are open and a job runs. Whichever was opened or grabbed last is in
-    // front, and is the one Escape closes. On a phone, or a window too
-    // narrow for a card beside the work, they stay the sheets they were,
-    // over everything.
+    // front, and is the one Escape closes. In a window too narrow for a
+    // card beside the work, they stay the sheets they were, over
+    // everything.
     Rectangle {
         x: 0;
         y: 0;
@@ -1063,7 +982,6 @@ export component App inherits Window {
         width: root.width;
         height: root.height - root.sheets-top;
         data: root.start;
-        phone: root.phone;
         aspects: root.start-aspects;
         sizes: root.start-sizes;
         rates: root.start-rates;
@@ -1092,7 +1010,6 @@ export component App inherits Window {
         y: root.sheets-top;
         width: root.width;
         height: root.height - root.sheets-top;
-        phone: root.phone;
         data: root.export;
         preview-frame: Editor.preview-frame;
         playhead: Editor.playhead;
@@ -1126,7 +1043,6 @@ export component App inherits Window {
         y: root.sheets-top;
         width: root.width;
         height: root.height - root.sheets-top;
-        phone: root.phone;
         data: root.settings;
         transcribers: root.transcribers;
         voices: root.voices;
@@ -1155,6 +1071,8 @@ export component App inherits Window {
         playhead-chosen(index) => { root.settings-playhead-chosen(index); }
         scale-changed(index) => { root.settings-scale-changed(index); }
         playhead-stops-changed(on) => { root.settings-playhead-stops-changed(on); }
+        click-moves-playhead-changed(on) => { root.settings-click-moves-playhead-changed(on); }
+        playhead-step-changed(index) => { root.settings-playhead-step-changed(index); }
         proxies-changed(on) => { root.settings-proxies-changed(on); }
         remember-layout-changed(on) => { root.settings-remember-layout-changed(on); }
         gpu-changed(on) => { root.settings-gpu-changed(on); }
@@ -1287,7 +1205,6 @@ export component App inherits Window {
         width: root.width;
         height: root.height;
         data: root.toast;
-        phone: root.phone;
         inset-bottom: root.safe-area-insets.bottom;
         inset-left: root.safe-area-insets.left;
         inset-right: root.safe-area-insets.right;

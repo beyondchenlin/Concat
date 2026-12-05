@@ -8,8 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use concat_project::model::{Cover, CustomFont, MediaItem, MediaKind};
-use concat_project::{DocumentSettings, Project};
+use concat_doc::model::MediaKind;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -27,38 +26,21 @@ fn hash(bytes: &[u8]) -> String {
 }
 
 fn document() -> Value {
-    let settings = DocumentSettings {
-        name: "旧工程：片段一".into(),
-        width: 1920,
-        height: 1080,
-        rate_num: 30000,
-        rate_den: 1001,
-        canvas: [0, 0, 0, 255],
-    };
-    let mut project = Project::with_video(settings.video());
-    project.media.push(MediaItem {
-        id: "m1".into(),
-        path: "/old/movie/片段.mp4".into(),
-        name: "片段原名".into(),
-        kind: MediaKind::Video,
-        ..MediaItem::default()
-    });
-    project.fonts.push(CustomFont {
-        family: "Legacy Font".into(),
-        path: "/old/fonts/字体.ttf".into(),
-    });
-    project.cover = Some(Cover::Picture {
-        path: "/old/pictures/封面.png".into(),
-    });
-    let mut document = concat_project::to_document(&settings, &project);
-    // The host owns this field; the pure model writer omits it.
-    document["cover"] = serde_json::to_value(&project.cover).unwrap();
-    document["futureData"] = json!({
-        "path": "/not/a/known/dependency",
-        "nested": [{"uri": "content://unknown/keep", "amount": 1.25}],
-        "enabled": true
-    });
-    document
+    let tracks = json!([{"id":"T1"},{"id":"T2"},{"id":"T3"},{"id":"T4"}]);
+    json!({
+        "concat":"0.2.13",
+        "version":2,
+        "name":"旧工程：片段一",
+        "video":{"width":1920,"height":1080,"rateNum":30000,"rateDen":1001,"canvas":[0,0,0,255]},
+        "tracks":tracks.clone(),
+        "clips":[],
+        "timelines":[{"id":"TL1","name":"Timeline 1","tracks":tracks,"clips":[]}],
+        "activeTimelineId":"TL1",
+        "media":[{"id":"m1","path":"/old/movie/片段.mp4","name":"片段原名","kind":"video"}],
+        "fonts":[{"family":"Legacy Font","path":"/old/fonts/字体.ttf"}],
+        "cover":{"kind":"picture","path":"/old/pictures/封面.png"},
+        "futureData":{"path":"/not/a/known/dependency","nested":[{"uri":"content://unknown/keep","amount":1.25}],"enabled":true}
+    })
 }
 
 struct Fixture {
@@ -138,7 +120,12 @@ impl Fixture {
     }
 
     fn assert_no_outputs(&self) {
-        assert_eq!(fs::read_dir(&self.projects).unwrap().count(), 0);
+        crate::lock::ProjectLock::ensure_unheld(&self.projects).unwrap();
+        for entry in fs::read_dir(&self.projects).unwrap() {
+            let entry=entry.unwrap();
+            assert_eq!(entry.file_name(),crate::lock::FILE);
+            assert!(entry.file_type().unwrap().is_file());
+        }
     }
 }
 
@@ -211,7 +198,7 @@ fn publication_preserves_every_other_value_and_original_bytes() {
     let target = Path::new(&output.path);
     assert_eq!(fs::read(target.join(SOURCE)).unwrap(), fixture.original);
     let stored = fixture.read_target(&output.path);
-    assert!(concat_project::from_document(&stored).is_some());
+    assert!(concat_import::import(&stored.to_string()).is_ok());
     assert_eq!(
         crate::project_identity::read_persisted(target).unwrap(),
         Some(output.persistent_project_id.clone())
@@ -360,7 +347,10 @@ fn identity_conflict_checks_target_root_and_registered_locations() {
             publish(&context, &fixture.request, &AtomicBool::new(false)),
             ImportErrorCode::IdentityConflict,
         );
-        assert_eq!(files(fixture.directory.path()), before);
+        crate::lock::ProjectLock::ensure_unheld(&fixture.projects).unwrap();
+        let mut after=files(fixture.directory.path());
+        after.remove(&Path::new("projects").join(crate::lock::FILE));
+        assert_eq!(after,before);
     }
 }
 
@@ -449,9 +439,9 @@ fn unknown_and_unread_records_are_not_rewritten_as_dependencies() {
         .as_array_mut()
         .unwrap()
         .push(unread_font.clone());
-    let actual = concat_project::from_document(&source).unwrap();
-    assert_eq!(actual.unread_summary().media, 1);
-    assert!(!actual.unread_summary().is_empty());
+    let actual = concat_import::import(&source.to_string()).unwrap();
+    assert_eq!(actual.document.media.iter().filter(|(_,m)|matches!(m.kind, MediaKind::Unknown(_))).count(),1);
+    assert!(!actual.notes.is_empty());
     let fixture = Fixture::new(source);
     assert_eq!(fixture.request.bindings.len(), 3);
     let output = publish(
@@ -697,7 +687,10 @@ fn a_foreign_existing_destination_is_preserved() {
         publish(&context, &fixture.request, &AtomicBool::new(false)),
         ImportErrorCode::ReceiptMismatch,
     );
-    assert_eq!(files(&other_root), before);
+    crate::lock::ProjectLock::ensure_unheld(&other_root).unwrap();
+    let mut after=files(&other_root);
+    after.remove(Path::new(crate::lock::FILE));
+    assert_eq!(after,before);
 }
 
 #[test]
@@ -798,7 +791,7 @@ fn legacy_manifest_name_and_flat_version_one_use_the_real_migration_reader() {
     source.as_object_mut().unwrap().remove("activeTimelineId");
     let concat = source.as_object_mut().unwrap().remove("concat").unwrap();
     source["wolfcut"] = concat;
-    assert!(concat_project::from_document(&source).is_some());
+    assert!(concat_import::import(&source.to_string()).is_ok());
     let fixture = Fixture::named(source, "wolfcut.json");
     assert_eq!(
         inspect(&fixture.context()).unwrap().manifest_name,
@@ -826,7 +819,7 @@ fn future_duplicate_malformed_and_ambiguous_manifests_are_rejected() {
     let fixture = Fixture::new(document());
     let source_path = fixture.staging.join(&fixture.manifest_name);
     let mut future = document();
-    future["version"] = (concat_project::DOCUMENT_VERSION + 1).into();
+    future["version"] = 3.into();
     fs::write(&source_path, serde_json::to_vec(&future).unwrap()).unwrap();
     code(
         inspect(&fixture.context()),
@@ -1265,4 +1258,27 @@ fn recovery_returns_published_or_absent_without_deleting_complete_projects() {
         ImportErrorCode::ReceiptMismatch,
     );
     assert_eq!(files(&target), corrupt);
+}
+
+#[test]
+fn native_pair_cannot_be_imported_as_a_settings_only_legacy_transfer() {
+    let fixture=Fixture::new(document());
+    let mut source=json!({"concat":"0.2.13","name":"Native","video":{"width":640,"height":360,"rateNum":30,"rateDen":1},"bkCutNativeDocument":1});
+    fs::write(fixture.staging.join("concat.json"),serde_json::to_vec(&source).unwrap()).unwrap();
+    code(inspect(&fixture.context()),ImportErrorCode::UnsupportedDocument);
+    source.as_object_mut().unwrap().remove("bkCutNativeDocument");
+    fs::write(fixture.staging.join("concat.json"),serde_json::to_vec(&source).unwrap()).unwrap();
+    fs::write(fixture.staging.join("project.concat"),b"native companion").unwrap();
+    code(inspect(&fixture.context()),ImportErrorCode::UnsupportedDocument);
+    fixture.assert_no_outputs();
+}
+
+#[test]
+fn malformed_media_kind_cannot_authorize_a_default_native_video_binding() {
+    let fixture=Fixture::new(document());
+    let mut source=document();
+    source["media"][0]["kind"]=json!({"unknown":true});
+    fs::write(fixture.staging.join("concat.json"),serde_json::to_vec(&source).unwrap()).unwrap();
+    code(inspect(&fixture.context()),ImportErrorCode::UnsupportedDocument);
+    fixture.assert_no_outputs();
 }

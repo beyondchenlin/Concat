@@ -156,7 +156,7 @@ pub fn releases_from_json(json: &str) -> Result<Vec<Release>, String> {
             })
         })
         .collect();
-    releases.sort_by(|a, b| b.version.cmp(&a.version));
+    releases.sort_by_key(|r| std::cmp::Reverse(r.version));
     releases.dedup_by(|a, b| a.version == b.version);
     Ok(releases)
 }
@@ -263,6 +263,7 @@ pub enum Fixed {
 /// How this build was installed, or why it cannot be switched from here.
 /// Worked out once: on Linux it reads the package databases.
 pub fn installed_as() -> Result<PackageKind, Fixed> {
+    if AppDirs::is_isolated_build() { return Err(Fixed::NotFromPackage); }
     static KNOWN: OnceLock<Result<PackageKind, Fixed>> = OnceLock::new();
     *KNOWN.get_or_init(|| {
         if cfg!(target_os = "macos") {
@@ -277,12 +278,15 @@ pub fn installed_as() -> Result<PackageKind, Fixed> {
                 dir.as_deref().is_some_and(in_program_files),
             )
         } else if cfg!(target_os = "linux") {
+            let managed = std::env::current_exe().ok()
+                .and_then(|path| path.canonicalize().ok())
+                .is_some_and(|path| linux_managed_binary(&path));
             linux_kind(
                 std::env::var_os("APPIMAGE").is_some(),
                 std::env::var_os("FLATPAK_ID").is_some(),
-                Path::new("/var/lib/dpkg/info/concat.list").exists(),
-                pacman_has_concat(),
-                rpm_has_concat(),
+                managed && Path::new("/var/lib/dpkg/info/bk-cut.list").is_file(),
+                managed && pacman_has_bk_cut(),
+                managed && rpm_has_bk_cut(),
             )
         } else {
             Err(Fixed::Store)
@@ -338,25 +342,28 @@ fn linux_kind(
     }
 }
 
-/// Whether pacman's database lists the `concat` package: a folder named
-/// `concat-<version>-<release>` under its local store.
-fn pacman_has_concat() -> bool {
+/// The managed Linux payload belongs to BK CUT, not to the upstream package.
+fn linux_managed_binary(path: &Path) -> bool {
+    path == Path::new("/opt/bk-cut/concat")
+}
+
+/// Whether pacman's database lists our independently named package.
+fn pacman_has_bk_cut() -> bool {
     std::fs::read_dir("/var/lib/pacman/local").is_ok_and(|entries| {
         entries.flatten().any(|entry| {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            name.strip_prefix("concat-")
+            name.strip_prefix("bk-cut-")
                 .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
         })
     })
 }
 
-/// Whether the RPM database lists `concat`. Asked of `rpm` itself, and only
-/// where there is a database to ask about.
-fn rpm_has_concat() -> bool {
+/// Whether the RPM database lists BK CUT. Asked only where it exists.
+fn rpm_has_bk_cut() -> bool {
     Path::new("/var/lib/rpm").exists()
         && Command::new("rpm")
-            .args(["-q", "concat"])
+            .args(["-q", "bk-cut"])
             .output()
             .is_ok_and(|output| output.status.success())
 }
@@ -713,7 +720,7 @@ pub fn relaunch() -> Result<(), String> {
 /// its bundle, so the Dock shows the one Concat; a build from the tree,
 /// Linux and Windows start the executable itself. Nothing on a phone.
 pub fn restart(project: Option<&Path>) -> Result<(), String> {
-    if cfg!(any(target_os = "android", target_os = "ios")) {
+    if cfg!(target_os = "android") {
         return Err("a phone's app is started from its launcher".to_owned());
     }
     let mut args: Vec<std::ffi::OsString> = Vec::new();
@@ -939,6 +946,19 @@ mod tests {
         assert_eq!(manifest_arch("macos", "x86_64"), "x86_64");
         assert_eq!(manifest_arch("linux", "aarch64"), "aarch64");
         assert_eq!(manifest_arch("windows", "aarch64"), "aarch64");
+    }
+
+    #[test]
+    fn managed_linux_binary_does_not_claim_an_upstream_or_portable_executable() {
+        assert!(linux_managed_binary(Path::new("/opt/bk-cut/concat")));
+        for path in ["/opt/concat/concat", "/usr/bin/concat", "/tmp/bk-cut/concat",
+                     "/opt/bk-cut/concat-other", "/opt/bk-cut-other/concat"] {
+            assert!(!linux_managed_binary(Path::new(path)), "{path}");
+        }
+        assert!(require_update_permission().is_err());
+        if AppDirs::is_isolated_build() {
+            assert_eq!(installed_as(), Err(Fixed::NotFromPackage));
+        }
     }
 
     #[test]

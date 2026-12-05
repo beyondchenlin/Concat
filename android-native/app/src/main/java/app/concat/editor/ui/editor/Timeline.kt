@@ -562,7 +562,7 @@ private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, densi
         var y = RULER.toPx() + 10.dp.toPx()
         var offset = 0f
         if (total <= available) {
-            // Room for all: the block sits a little above the middle, as CapCut's does.
+            // Room for all: the block sits a little above the middle.
             y += (available - total) * 0.3f
         } else {
             val probe = LaneLayout(rowsFrom(view, heights, y, gap, mainIndex), gap)

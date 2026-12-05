@@ -4,6 +4,7 @@
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
+import { Focus } from "../util.slint";
 import { FocusRing } from "focus-ring.slint";
 import { Tip } from "tooltip.slint";
 import { ThinScrollbar } from "scrollbar.slint";
@@ -154,7 +155,6 @@ export component Select inherits Rectangle {
             root.changed(index);
         }
         list.close();
-        fs.focus();
     }
 
     function reveal() {
@@ -393,6 +393,7 @@ export component Select inherits Rectangle {
                     }
                     if (event.text == "\n" || event.text == " ") {
                         root.commit(root.active);
+                        fs.focus();
                         return EventResult.accept;
                     }
                     if (event.text == Key.Escape) {
@@ -524,6 +525,8 @@ export component Select inherits Rectangle {
                         }
                         clicked => {
                             root.commit(index);
+                            // Let Space reach the window shortcuts after a click.
+                            Focus.release();
                         }
                     }
                 }

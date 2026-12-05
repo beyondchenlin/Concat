@@ -42,10 +42,14 @@
 //! ripple closes up only the lanes it took clips from.
 
 mod clips;
+pub mod consolidation;
+mod guarded;
+pub mod initial_format;
 mod look;
 mod place;
 mod project;
 mod speed;
+pub mod single_main;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -56,12 +60,23 @@ use crate::id::{AnyId, MintError, RawId, TypedId, Writer};
 use crate::model::{
     Background, BeatMarks, CaptionLook, Color, ColorRange, Cover, Crop, CutIn, Cutout, Ease,
     Effect, Frame, Item, ItemId, LaneId, Mask, MaskId, Media, MediaId, Model, Motion, SequenceId,
-    ShapeStyle, Speed, Stabilize, Stroke, Title, Violation, VoiceMix,
+    ShapeStyle, Speed, SpeedPoint, Stabilize, Stroke, Title, Violation, VoiceMix,
 };
 use crate::table::TableError;
 use crate::time::{Tick, TickDur, TickLen};
 
-pub use speed::speed_from_decimal;
+pub use guarded::{GuardError, GuardScope, run_guarded};
+pub use single_main::{SingleMainPlan,TemplateMedia,TemplateText};
+pub use speed::{speed_from_decimal, speed_graph};
+
+/// A source-backed clip kind allowed by an exact edit plan.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ExactMediaKind {
+    /// A moving-picture source, including its existing sound.
+    Video,
+    /// An independent sound source.
+    Audio,
+}
 
 /// The shortest a trim, a split or a speed change leaves a clip: a
 /// sixtieth of a second.
@@ -188,19 +203,6 @@ pub enum Framing {
     Fill,
 }
 
-/// One point of a speed curve, as the speed graph draws it: `SpeedPoint`.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct SpeedPoint {
-    /// Where in the clip, as a share of its length on the timeline.
-    pub at: f64,
-    /// Source per timeline there.
-    pub speed: f64,
-    /// How fast the speed changes there, per unit of `at`. When every
-    /// point has one the curve bends through them; otherwise it runs
-    /// straight between them.
-    pub slope: Option<f64>,
-}
-
 /// One caption to place: `CaptionCue`.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Cue {
@@ -210,6 +212,8 @@ pub struct Cue {
     pub len: TickLen,
     /// What it says.
     pub words: String,
+    /// Original recognition output, if this cue was generated from speech.
+    pub original_text: Option<String>,
 }
 
 /// Where one clip of a drag is going: `ClipMove`.
@@ -385,6 +389,27 @@ pub enum Command {
         /// Make room rather than go to a lane of its own.
         ripple: bool,
     },
+    /// `addMediaClipExact`: place an already imported source on the specified
+    /// existing lane, without snapping, ripple, implicit tracks or clamping.
+    AddMediaClipExact {
+        /// The imported source.
+        media: MediaId,
+        /// The destination on the showing sequence.
+        lane: LaneId,
+        /// The declared source kind.
+        kind: ExactMediaKind,
+        /// The precise destination time.
+        start: Tick,
+        /// Inclusive source in-point.
+        source_start: Tick,
+        /// Exclusive source out-point.
+        source_end: Tick,
+    },
+    /// `applySingleMainTemplate`: a complete typed film on an empty timeline.
+    ApplySingleMainTemplate {
+        /// The bounded five-role plan.
+        plan: SingleMainPlan,
+    },
     /// `addClipAtFirstFree`: a clip on the lowest lane of the sequence
     /// showing that is free for its span, or a new lane on top.
     AddClipAtFirstFree {
@@ -493,6 +518,23 @@ pub enum Command {
         lane: LaneId,
         /// The look.
         look: Option<CaptionLook>,
+        /// Style-only edits keep the existing lane and item positions.
+        preserve_positions: bool,
+    },
+    /// Move one caption or every title on its caption lane as one edit.
+    SetCaptionPosition {
+        /// The timeline that was showing when the gesture began.
+        sequence: SequenceId,
+        /// The caption lane.
+        lane: LaneId,
+        /// The selected title; must still belong to that lane.
+        item: ItemId,
+        /// Whether to update the entire caption lane and its default position.
+        all: bool,
+        /// Absolute horizontal position.
+        offset_x: f64,
+        /// Absolute vertical position.
+        offset_y: f64,
     },
 
     // ----- Keys -----
@@ -781,11 +823,15 @@ pub enum Command {
         ripple: bool,
     },
     /// `setClipSpeedCurve`: a speed curve over the same source, or a
-    /// constant pace at the curve's mean.
+    /// constant pace at the curve's mean. The clip keeps the points as
+    /// they are given, for [`speed_graph`] to give back: those that are
+    /// numbers, each share held to 0 to 1 and each speed to the range, in
+    /// order.
     SetClipSpeedCurve {
         /// The clip.
         item: ItemId,
-        /// The points; none, or none usable, for a constant pace.
+        /// The points, at shares of the clip's length; none, or none
+        /// usable, for a constant pace.
         curve: Option<Vec<SpeedPoint>>,
         /// As [`Command::SetClipSpeed`]'s.
         ripple: bool,
@@ -948,7 +994,8 @@ impl Command {
                 [one] => return one.label(),
                 _ => "Edit",
             },
-            Command::AddClip { .. } | Command::AddClipAtFirstFree { .. } => "Add clip",
+            Command::AddClip { .. } | Command::AddMediaClipExact { .. } | Command::AddClipAtFirstFree { .. } => "Add clip",
+            Command::ApplySingleMainTemplate { .. } => "Apply film template",
             Command::AddClipsInSequence { .. } => "Add clips",
             Command::AddTextClip { .. } => "Add title",
             Command::AddShapeClip { .. } => "Add shape",
@@ -956,6 +1003,7 @@ impl Command {
             Command::AddTransitionClip { .. } => "Add transition",
             Command::PlaceCaptions { .. } => "Add captions",
             Command::SetCaptionLook { .. } => "Restyle captions",
+            Command::SetCaptionPosition { .. } => "Caption position",
             Command::SetClipKey { .. }
             | Command::SetEffectKey { .. }
             | Command::SetMaskKey { .. } => "Add key",
@@ -1136,15 +1184,37 @@ pub fn run(
     })
 }
 
+/// [`run`] with no history: the document the command makes, the one given
+/// when it changes nothing, and what it made. For whatever edits a
+/// document outside an editing session - a template filled, a test.
+pub fn made(
+    document: &Document<Model>,
+    command: &Command,
+) -> Result<(Document<Model>, Applied), CommandError> {
+    let outcome = run(document, command, Origin(0))?;
+    let after = match outcome.commit {
+        Some(commit) => commit.into_document(),
+        None => document.clone(),
+    };
+    Ok((after, outcome.applied))
+}
+
 /// Makes a command in a draft. The draft may be left half-made when this
 /// fails: drop it.
 pub fn apply(draft: &mut Draft<Model>, command: &Command) -> Result<Applied, CommandError> {
-    let mut ed = Ed {
-        d: draft,
-        out: Applied::default(),
-    };
+    let before = draft.tables().clone();
+    let applied = apply_without_hdr(draft, command)?;
+    initial_format::follow_first_hdr(&before, draft.tables_mut())?;
+    Ok(applied)
+}
+
+fn apply_without_hdr(draft: &mut Draft<Model>, command: &Command) -> Result<Applied, CommandError> {
+    let before = draft.tables().clone();
+    let mut ed = Ed { d: draft, out: Applied::default() };
     ed.apply(command)?;
-    Ok(ed.out)
+    let applied = ed.out;
+    initial_format::match_inserted(&before, draft.tables_mut())?;
+    Ok(applied)
 }
 
 /// A draft being edited by one command, and what the command gives back.
@@ -1199,6 +1269,12 @@ impl Ed<'_> {
                 self.created_item(id);
                 Ok(())
             }
+            C::AddMediaClipExact { media, lane, kind, start, source_start, source_end } => {
+                let id = self.add_media_clip_exact(*media, *lane, *kind, *start, *source_start, *source_end)?;
+                self.created_item(id);
+                Ok(())
+            }
+            C::ApplySingleMainTemplate { plan } => self.apply_single_main(plan),
             C::AddClipAtFirstFree { media, start } => {
                 let id = self.add_clip_first_free(*media, *start)?;
                 self.created_item(id);
@@ -1258,7 +1334,12 @@ impl Ed<'_> {
                 Ok(())
             }
             C::PlaceCaptions { cues, look, lane } => self.place_captions(cues, look, *lane),
-            C::SetCaptionLook { lane, look } => self.set_caption_look(*lane, look.as_ref()),
+            C::SetCaptionLook { lane, look, preserve_positions } => {
+                self.set_caption_look(*lane, look.as_ref(), *preserve_positions)
+            }
+            C::SetCaptionPosition { sequence, lane, item, all, offset_x, offset_y } => {
+                self.set_caption_position(*sequence, *lane, *item, *all, *offset_x, *offset_y)
+            }
             C::SetClipKey {
                 item,
                 property,
@@ -1390,7 +1471,11 @@ impl Ed<'_> {
             C::AddTimeline => self.add_timeline(),
             C::RemoveTimeline { sequence } => self.remove_timeline(*sequence),
             C::SetTimelineVideo { sequence, frame } => {
-                self.sequence_mut(*sequence, |s| s.frame = frame.clone())
+                let changed = self.d.sequences.get(*sequence).is_some_and(|old|
+                    old.frame.width != frame.width || old.frame.height != frame.height || old.frame.rate != frame.rate);
+                self.sequence_mut(*sequence, |s| s.frame = frame.clone())?;
+                if changed { initial_format::user_set(self.d.tables_mut())?; }
+                Ok(())
             }
             C::SetTimelineBackground {
                 sequence,

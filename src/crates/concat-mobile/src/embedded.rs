@@ -107,12 +107,7 @@ impl EmbeddedRuntime {
         if self.revoked.load(Ordering::Acquire) || !self.bridge.owns_written_save(receipt) {
             return;
         }
-        match self.bridge.record_saved(
-            receipt.path(),
-            receipt.session(),
-            receipt.revision(),
-            receipt.document(),
-        ) {
+        match self.bridge.record_native_saved(receipt) {
             Ok(_) => self.poll_saved(),
             Err(_) if self.revoked.load(Ordering::Acquire) => {}
             Err(error) => self.fail_live_work(&error),

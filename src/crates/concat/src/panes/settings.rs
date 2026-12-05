@@ -89,6 +89,12 @@ pub enum SettingsMsg {
     /// The log level's row: an index into [`LOG_LEVELS`].
     LogLevelChanged(i32),
     PlayheadStopsChanged(bool),
+    /// The switch over whether a click in the lanes moves the playhead; see
+    /// `Preferences::click_moves_playhead`.
+    ClickMovesPlayheadChanged(bool),
+    /// The playhead steps' row: an index into `PlayheadStep::ALL`; see
+    /// `Preferences::playhead_step`.
+    PlayheadStepChanged(i32),
     /// The scrub copies switch: whether every video gets a small copy that
     /// a scrub reads; see `Preferences::scrub_copies`.
     ProxiesChanged(bool),
@@ -579,6 +585,22 @@ impl SettingsPane {
                 // the switch goes on; seek does the clamp.
                 let at = studio.playhead;
                 studio.seek(at);
+            }
+            SettingsMsg::ClickMovesPlayheadChanged(on) => {
+                log::info!("settings: Click moves the playhead {}", on_off(on));
+                studio.prefs.click_moves_playhead = Some(on);
+                studio.prefs.save(&studio.host.dirs);
+            }
+            SettingsMsg::PlayheadStepChanged(index) => {
+                let Some(step) = usize::try_from(index)
+                    .ok()
+                    .and_then(crate::prefs::PlayheadStep::at)
+                else {
+                    return;
+                };
+                log::info!("settings: Playhead steps {step:?}");
+                studio.prefs.playhead_step = Some(step);
+                studio.prefs.save(&studio.host.dirs);
             }
             SettingsMsg::ProxiesChanged(on) => {
                 log::info!("settings: Scrub copies {}", on_off(on));
@@ -1207,10 +1229,22 @@ impl SettingsPane {
                 .map(|model| {
                     let (fetched, unpacking) =
                         downloading.get(&model.id).copied().unwrap_or((None, false));
+                    // The fast model is named for what it does, in the
+                    // reader's language; whisper's sizes by the engine's
+                    // table.
+                    let fast = model.id == concat_speech::parakeet::ID;
                     ModelState {
                         id: model.id.clone(),
-                        name: model.label.clone(),
-                        note: model.blurb.clone(),
+                        name: if fast {
+                            t("settings.fastCaptionsModel")
+                        } else {
+                            model.label.clone()
+                        },
+                        note: if fast {
+                            t("settings.fastCaptionsModelNote")
+                        } else {
+                            model.blurb.clone()
+                        },
                         megabytes: model.size_bytes as f32 / 1_000_000.0,
                         accuracy: if model.id.starts_with("tiny") {
                             2
@@ -1250,6 +1284,32 @@ impl SettingsPane {
                     }
                 })
                 .collect();
+        }
+        // With no voice model chosen, someone whose interface is in a
+        // language other than English that the many-voices model reads
+        // starts on it: the other models read English best.
+        if !self
+            .voices
+            .iter()
+            .any(|model| model.active && model.installed)
+        {
+            use concat_speech::tts::{Family, family_of};
+            let codes: Vec<&str> = studio
+                .speech
+                .speakers
+                .iter()
+                .filter(|speaker| speaker.family == Family::Kokoro)
+                .filter_map(|speaker| speaker.language.as_deref())
+                .collect();
+            let theirs = crate::panes::speech::language_for_locale(&crate::i18n::current(), &codes);
+            if theirs.is_some_and(|code| !code.starts_with("en"))
+                && let Some(kokoro) = self
+                    .voices
+                    .iter_mut()
+                    .find(|model| model.installed && family_of(&model.id) == Family::Kokoro)
+            {
+                kokoro.active = true;
+            }
         }
         // An engine with nothing chosen falls back to whatever is installed,
         // rather than silently having no model at all.
@@ -1327,7 +1387,7 @@ impl SettingsPane {
 
     /// The sheet as Slint shows it.
     pub fn data(&self, studio: &Studio) -> SettingsData {
-        let defaults = studio.prefs.new_project_defaults.video();
+        let defaults = studio.prefs.new_project_defaults.frame();
         let model_path = studio.host.dirs.data.to_string_lossy();
         let project_path = crate::panes::start::effective_location(studio);
         let (listen, token) = Self::server_applied(studio);
@@ -1364,9 +1424,11 @@ impl SettingsPane {
                 .position(|level| *level == log::max_level())
                 .unwrap_or(2) as i32,
             playhead_stops: self.playhead_stops,
+            click_moves_playhead: studio.prefs.click_moves_playhead(),
+            playhead_snap: studio.prefs.playhead_snaps(),
+            playhead_step: studio.prefs.playhead_step().index() as i32,
             proxies: studio.prefs.scrub_copies(),
             remember_layout: studio.prefs.remembers_layout(),
-            layout_switchable: !crate::platform::phone(),
             gpu: !studio.prefs.draws_in_software(),
             gpu_switchable: cfg!(any(windows, target_os = "linux", target_os = "macos")),
             magnetic: studio.prefs.magnetic(),
@@ -1378,9 +1440,9 @@ impl SettingsPane {
             default_project_location: project_path.into(),
             default_match_media: studio.prefs.new_project_defaults.match_media,
             default_project_max_side: concat_core::frame::MAX_SIDE as f32,
-            default_project_width: defaults.width as f32,
-            default_project_height: defaults.height as f32,
-            default_project_rate: crate::studio::fps_of(defaults.rate_num, defaults.rate_den)
+            default_project_width: defaults.width.get() as f32,
+            default_project_height: defaults.height.get() as f32,
+            default_project_rate: crate::studio::fps_of(i64::from(defaults.rate.num()), i64::from(defaults.rate.den()))
                 as f32,
             server_enabled: studio.prefs.server.enabled,
             server_host: server_host.as_str().into(),
@@ -1596,7 +1658,6 @@ mod tests {
                 let app = crate::ui::App::new().unwrap();
                 crate::i18n::install(&app);
                 app.set_on_start(true);
-                app.set_phone(false);
                 app.window().set_size(slint::LogicalSize::new(1400., 900.));
                 let project = r"D:\Projects\BK CUT\Projects";
                 let long = format!(
@@ -1694,12 +1755,10 @@ mod tests {
                 for locale in ["zh-Hans", "de"] {
                     crate::i18n::select(locale, &dirs);
                     app.global::<crate::ui::I18n>().set_lang(locale.into());
-                    for (width, height, phone) in [
-                        (1400., 900., false),
-                        (900., 1000., false),
-                        (390., 1800., true),
+                    for (width, height) in [
+                        (1400., 900.),
+                        (900., 1000.),
                     ] {
-                        app.set_phone(phone);
                         app.window().set_size(slint::LogicalSize::new(width, height));
                         let project_label = format!(
                             "{}: {}",
@@ -1948,6 +2007,7 @@ mod tests {
     fn a_failed_download_says_why_and_offers_the_way_round() {
         use concat_host::models::Failure;
         use concat_host::net::Cause;
+        let _english = crate::i18n::language_lock();
 
         let failed = |id: &str, failure| ModelState {
             id: id.into(),

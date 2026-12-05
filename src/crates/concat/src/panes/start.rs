@@ -109,8 +109,11 @@ pub fn shown<'a>(
     shown
 }
 
-/// The official site, which the guides and the developer docs are pages of.
-const SITE: &str = "https://concat.standalones.org";
+/// The official site, which the guides and the developer docs are pages of:
+/// the same site as [`HOME`], under its own paths.
+const SITE: &str = "https://concatapp.com";
+/// Concat's home on the web: its library and its forum.
+const HOME: &str = "https://concatapp.com/";
 /// The repository: the code, the issues, the releases.
 pub const REPOSITORY: &str = "https://github.com/beyondchenlin/Concat";
 
@@ -127,6 +130,8 @@ pub fn link(name: &str) -> Option<String> {
         // This development build must not claim an upstream release as
         // this product's change history or assume a published product tag.
         "news" => format!("{REPOSITORY}/releases"),
+        // The gradient card: Concat's home on the web.
+        "website" => HOME.to_owned(),
         // The invite the README carries.
         "discord" => "https://discord.gg/DVuPfpXfqP".to_owned(),
         // Product releases, including development builds with no published
@@ -197,46 +202,19 @@ impl Default for StartPane {
     }
 }
 
-/// Where a new project goes unless told otherwise; see [`location_on`].
-/// On an iPhone the folder is made here, so that the Files app shows it
-/// from the first launch and not only from the first project.
+/// Default project directory for the desktop. Android has its own
+/// native media picker and private project roots; the retired iOS editor
+/// no longer participates in this decision.
 fn default_location() -> String {
-    #[cfg(not(target_os = "ios"))]
-    let desktop = dirs::document_dir();
-    #[cfg(target_os = "ios")]
-    let desktop = None;
-    let location = location_on(std::env::consts::OS, desktop, home_folder);
-    if cfg!(target_os = "ios")
-        && !location.is_empty()
-        && let Err(error) = std::fs::create_dir_all(&location)
-    {
-        log::warn!(
-            "project: wanted the new-project folder {location} and could not make it: {error}; the first project makes it"
-        );
-    }
-    location
+    location_on(dirs::document_dir(), home_folder)
 }
 
-/// Where a new project goes on `os`: a Concat folder on the desktop. The
-/// desktop the system names, not `~/Desktop`: on Windows OneDrive often
-/// moves it, and on Linux it is called what the desktop's language calls
-/// it. A phone has no desk: an iPhone's live in the
-/// app's Documents, the one folder of its sandbox the Files app can show:
-/// `~/Desktop` there is a folder the app is not allowed to make, and every
-/// new project failed with EPERM. https://github.com/jub0t/Concat/issues/299
-fn location_on(os: &str, desktop: Option<PathBuf>, home: impl Fn(&str) -> String) -> String {
-    match os {
-        "ios" => home("Documents/Concat"),
-        _ => desktop
-            .map(|desktop| {
-                desktop
-                    .join("BK CUT")
-                    .join("Projects")
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .unwrap_or_else(|| home("Documents/BK CUT/Projects")),
-    }
+/// Use the Documents directory named by the OS, including redirections.
+/// Merely choosing a default never moves any existing project.
+fn location_on(documents: Option<PathBuf>, home: impl Fn(&str) -> String) -> String {
+    documents
+        .map(|folder| folder.join("BK CUT").join("Projects").to_string_lossy().into_owned())
+        .unwrap_or_else(|| home("Documents/BK CUT/Projects"))
 }
 
 /// What an unnamed project is called, in the interface's language: the name
@@ -543,21 +521,6 @@ impl StartPane {
         // Paths already supplied by the platform must not open another
         // picker. Phone drops use the same request and validation path as
         // an accepted selection, including cancellation and epoch checks.
-        if platform::phone() {
-            if self.busy || self.composing {
-                // Keep a phone selection bound to its own request. A
-                // second drop cannot silently survive cancellation and
-                // enter a later project without the initial probe.
-                studio.notify(&t("import.title"), false);
-                return;
-            }
-            self.dropped.clear();
-            self.error.clear();
-            self.busy = true;
-            self.request = self.request.wrapping_add(1);
-            self.prepare_initial_paths(self.request, crate::host::project_epoch(), media);
-            return;
-        }
         // A second desktop drop during a pending draft joins the queued import.
         for path in media {
             if !self.dropped.contains(&path) {
@@ -570,7 +533,6 @@ impl StartPane {
     }
 
     pub(crate) fn retire_imports(&mut self) {
-        platform::cancel_file_pick();
         self.retire_request();
         self.dropped.clear();
         self.composing = false;
@@ -586,45 +548,11 @@ impl StartPane {
 
     /// The normal entry: a desk enters a persistent draft; a phone first
     /// selects and validates sources without creating a project.
-    fn compose(&mut self, studio: &mut Studio, files: bool) {
+    fn compose(&mut self, studio: &mut Studio, _files: bool) {
         if self.busy {
             return;
         }
         self.error.clear();
-        if platform::phone() {
-            self.busy = true;
-            self.request = self.request.wrapping_add(1);
-            let request = self.request;
-            let epoch = crate::host::project_epoch();
-            let title = t("lib.importMedia");
-            let visual: &[&str] = &["mp4", "jpg", "png"];
-            platform::pick_files_async(
-                &title,
-                if files { None } else { Some(("Media", visual)) },
-                move |picked| {
-                    crate::host::on_ui(move |studio, _, _| {
-                        if studio.start.request != request || crate::host::project_epoch() != epoch
-                        {
-                            return;
-                        }
-                        let paths = match picked.accept() {
-                            Ok(Some(paths)) => paths,
-                            Ok(None) => {
-                                studio.start.busy = false;
-                                return;
-                            }
-                            Err(error) => {
-                                studio.start.busy = false;
-                                studio.notify(&crate::platform::pick_error_message(&error), true);
-                                return;
-                            }
-                        };
-                        studio.start.prepare_initial_paths(request, epoch, paths);
-                    });
-                },
-            );
-            return;
-        }
         if studio
             .session
             .as_ref()
@@ -666,45 +594,6 @@ impl StartPane {
         self.begin_draft(studio, Vec::new());
     }
 
-    /// Both an accepted picker result and an explicit platform media drop
-    /// must finish the same asynchronous probe before a phone makes a draft.
-    fn prepare_initial_paths(&mut self, request: u64, epoch: u64, paths: Vec<PathBuf>) {
-        if request != self.request || epoch != crate::host::project_epoch() {
-            return;
-        }
-        let failures = crate::panes::media_bin::take_platform_import_failures(&paths);
-        if paths.is_empty() && failures.is_empty() {
-            self.busy = false;
-            return;
-        }
-        let job = ImportJob::new(paths.len());
-        self.import_job = Some(job.clone());
-        crate::host::spawn_long(
-            move || {
-                let mut results = Vec::with_capacity(paths.len() + failures.len());
-                for (index, path) in paths.iter().enumerate() {
-                    if job.cancelled() {
-                        return Vec::new();
-                    }
-                    results.push(concat_host::media::probe(&path.to_string_lossy()));
-                    if job.cancelled() {
-                        return Vec::new();
-                    }
-                    job.progress(index + 1, paths.len());
-                }
-                results.extend(failures.into_iter().map(Err));
-                results
-            },
-            move |studio, _, _, results| {
-                studio.handle(crate::panes::Msg::Start(StartMsg::Prepared {
-                    request,
-                    epoch,
-                    results,
-                }));
-            },
-        );
-    }
-
     fn begin_draft(
         &mut self,
         studio: &mut Studio,
@@ -713,11 +602,7 @@ impl StartPane {
         if self.busy {
             return;
         }
-        if platform::phone() && imports.is_empty() {
-            self.compose(studio, true);
-            return;
-        }
-        if platform::phone() || self.location.trim().is_empty() {
+        if self.location.trim().is_empty() {
             self.location = effective_location(studio);
         }
         self.busy = true;
@@ -732,7 +617,7 @@ impl StartPane {
             move || {
                 if let Some(info) = projects::drafts::take_unopened(
                     &location,
-                    defaults.video(),
+                    defaults.frame(),
                     defaults.match_media,
                 )? {
                     return Ok(info);
@@ -752,7 +637,7 @@ impl StartPane {
                     }
                     number += 1;
                 };
-                projects::create_draft(&location, &name, defaults.video(), defaults.match_media)
+                projects::create_draft(&location, &name, defaults.frame(), defaults.match_media)
             },
             move |studio, _, _, result| {
                 studio.handle(crate::panes::Msg::Start(StartMsg::DraftReady {
@@ -921,9 +806,6 @@ impl StartPane {
 
 /// Mobile roots remain the installed application's existing persistent mapping.
 pub(crate) fn effective_location(studio: &Studio) -> String {
-    if platform::phone() {
-        return default_location();
-    }
     studio
         .prefs
         .new_project_defaults
@@ -989,25 +871,12 @@ fn local_stamp() -> String {
 mod tests {
     use super::*;
 
-    /// An iPhone's projects go in its Documents, whatever a desktop would
-    /// have said; a desktop's go on the desktop the system names.
     #[test]
-    fn each_platform_has_a_place_for_new_projects() {
+    fn new_projects_use_the_system_documents_directory_or_product_default() {
         let home = |name: &str| format!("/home/{name}");
-        let desktop = || Some(PathBuf::from("/desk"));
-        assert_eq!(
-            location_on("ios", desktop(), home),
-            "/home/Documents/Concat"
-        );
-        assert_eq!(location_on("ios", None, home), "/home/Documents/Concat");
-        assert_eq!(
-            PathBuf::from(location_on("macos", desktop(), home)),
-            Path::new("/desk").join("BK CUT").join("Projects")
-        );
-        assert_eq!(
-            location_on("linux", None, home),
-            "/home/Documents/BK CUT/Projects"
-        );
+        assert_eq!(PathBuf::from(location_on(Some(PathBuf::from("/documents")), home)),
+                   Path::new("/documents").join("BK CUT").join("Projects"));
+        assert_eq!(location_on(None, home), "/home/Documents/BK CUT/Projects");
     }
 
     /// The next untitled name skips every folder already there, and starts
@@ -1081,6 +950,7 @@ mod tests {
             "report",
             "github",
             "discord",
+            "website",
             "news",
             "release-notes",
         ] {
@@ -1093,6 +963,7 @@ mod tests {
             link("release-notes").unwrap(),
             format!("{REPOSITORY}/releases")
         );
+        assert_eq!(link("news"), link("release-notes"));
         assert_eq!(link("nowhere"), None);
     }
 

@@ -18,7 +18,7 @@ use concat_agent::operations::inspect_operations;
 use concat_agent::sqlite::inspect_storage;
 use concat_api::AppDirs;
 use concat_host::projects;
-use concat_project::Command;
+use concat_api::Command;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use slint::{ComponentHandle, Model};
@@ -322,7 +322,7 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
     let media_id = wait_for("actual media import", || {
         on_ui(|shell, app| {
             let studio = shell.studio.borrow();
-            let media = &studio.project().media;
+            let media = &studio.committed().media;
             if media.is_empty() {
                 return Ok(None);
             }
@@ -342,7 +342,7 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
                     == 1,
                 "imported attachment was not referenced",
             )?;
-            Ok(Some(media[0].id.clone()))
+            Ok(Some(media.ids().next().ok_or("No imported native media id")?.to_string()))
         })
     })?;
     step(
@@ -512,7 +512,7 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
         studio.handle(Msg::Media(MediaMsg::AddSelectedAtPlayhead));
         studio.publish(app, &shell.models);
         ensure(
-            studio.timeline().clips.len() == 1,
+            crate::doc_view::items(studio.committed()).len() == 1,
             "media was not added to the native timeline",
         )
     })?;
@@ -520,12 +520,12 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
         let mut studio = shell.studio.borrow_mut();
         studio.undo();
         ensure(
-            studio.timeline().clips.is_empty(),
+            crate::doc_view::items(studio.committed()).is_empty(),
             "undo did not remove the media clip",
         )?;
         studio.redo();
         ensure(
-            studio.timeline().clips.len() == 1,
+            crate::doc_view::items(studio.committed()).len() == 1,
             "redo did not restore the media clip",
         )?;
         studio.publish(app, &shell.models);
@@ -541,8 +541,8 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
         Ok(document)
     })?;
     wait_for("actual project save", || {
-        let saved = projects::read_document(&configuration.project)?;
-        Ok((saved.as_ref() == Some(&document)).then_some(()))
+        let saved = concat_host::session::read_document(std::path::Path::new(&configuration.project))?;
+        Ok(saved.as_ref().is_some_and(|saved| saved.same_content(&document)).then_some(()))
     })?;
     let project_path = configuration.project.clone();
     on_ui(move |shell, app| {
@@ -550,7 +550,7 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
         studio.close_project()?;
         studio.open_project(projects::open(&project_path)?)?;
         ensure(
-            studio.project().media.len() == 1 && studio.timeline().clips.len() == 1,
+            studio.committed().media.len() == 1 && crate::doc_view::items(studio.committed()).len() == 1,
             "reopened project did not preserve media and clip",
         )?;
         studio.publish(app, &shell.models);
@@ -838,10 +838,24 @@ fn current_view(
     )?)
 }
 
-fn clips(view: &Value) -> Result<&Vec<Value>, String> {
-    view.pointer("/project/timelines/0/clips")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "native view has no timeline clips".into())
+// These opt-in probes parse the same native file carried by the real
+// protocol view. Only diagnostic id/name rows are projected here; no legacy
+// writable project model is reconstructed.
+fn read_probe_doc(project:&Value)->Result<concat_doc::Document<concat_doc::model::Model>,String>{
+    let opened=concat_doc::file::read(project.to_string().as_bytes()).map_err(|e|e.to_string())?;
+    if !opened.notes.is_empty(){return Err("Probe view unexpectedly requires native recovery".into());}
+    Ok(opened.document)
+}
+fn view_document(view:&Value)->Result<concat_doc::Document<concat_doc::model::Model>,String>{
+    read_probe_doc(view.get("project").ok_or("Probe view has no native document")?)
+}
+fn first_track(view:&Value)->Result<String,String>{
+    let doc=view_document(view)?;
+    crate::doc_view::lanes(&doc).first().map(|id|id.to_string()).ok_or("No current native lane".into())
+}
+fn clips(view: &Value) -> Result<Vec<Value>, String> {
+    let doc=view_document(view)?;
+    Ok(crate::doc_view::items(&doc).iter().map(|(id,item)|json!({"id":id.to_string(),"name":item.name})).collect())
 }
 
 fn ui_view() -> Result<Value, String> {
@@ -851,7 +865,7 @@ fn ui_view() -> Result<Value, String> {
             .session
             .as_ref()
             .ok_or("native window has no project")?;
-        let mut view = serde_json::to_value(session.view()).map_err(|e| e.to_string())?;
+        let mut view = serde_json::to_value(concat_api::view_of(session,None)).map_err(|e| e.to_string())?;
         view["publishedClipRows"] = json!(shell.models.clips.row_count());
         Ok(view)
     })
@@ -903,16 +917,13 @@ fn save_and_ack(
         notification["saved"]["revision"].as_str() == Some(expected_revision_text.as_str()),
         "save credited a different native revision",
     )?;
-    let bytes = fs::read(PathBuf::from(path).join("concat.json")).map_err(|e| e.to_string())?;
-    let document: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    ensure(
-        document == expected,
-        "saved document differs from the captured native session",
-    )?;
-    ensure(
-        notification["saved"]["sha256"] == format!("{:x}", Sha256::digest(&bytes)),
-        "saved receipt did not hash the actual disk bytes",
-    )?;
+    let (pair, stored) = projects::read_native_pair_evidence(std::path::Path::new(path))?
+        .ok_or("Verified native save is missing its complete pair")?;
+    ensure(read_probe_doc(&stored)?.same_content(&expected),
+        "saved document differs from the captured native session")?;
+    ensure(notification["saved"]["sha256"] == pair.document_sha256
+        && notification["saved"]["manifestSha256"] == pair.manifest_sha256,
+        "saved receipt did not hash both actual native disk files")?;
     let journal = inspect_operations(&bridge.owner, &bridge.token).map_err(|e| e.to_string())?;
     ensure(
         journal.saved_not_notified == 1,
@@ -1304,11 +1315,7 @@ fn native_steps(
         clips(&initial)?.is_empty(),
         "isolated project did not start empty",
     )?;
-    let track = initial
-        .pointer("/project/timelines/0/tracks/0/id")
-        .and_then(Value::as_str)
-        .ok_or("no native track")?
-        .to_owned();
+    let track = first_track(&initial)?;
     let plan = |view: &Value| {
         json!({"path":configuration.project,"expectedSession":view["sessionId"],"expectedRevision":view["revision"],
         "command":{"op":"batch","commands":[
@@ -1495,8 +1502,10 @@ fn native_steps(
             json!({"op":"updateClip","clipId":manual_id,"patch":{"name":"Manual subtitle label"}}),
         )
         .map_err(|e| e.to_string())?;
-        shell.studio.borrow_mut().apply(command);
-        shell.studio.borrow().publish(app, &shell.models);
+        let mut studio = shell.studio.borrow_mut();
+        let native = concat_api::wire::to_doc(studio.committed(), &command)?;
+        studio.apply(native);
+        studio.publish(app, &shell.models);
         Ok(())
     })?;
     let manual = current_view(native, &lease, 15, &configuration.project)?;

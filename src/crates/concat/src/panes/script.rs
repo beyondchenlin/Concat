@@ -13,7 +13,9 @@ use concat_agent::scripts::{
     GenerationTicket, LegacyScriptInfo, ScriptCandidate, ScriptDraft, ScriptError, ScriptSnapshot,
     ScriptStore, ScriptVersion, VersionBinding,
 };
-use concat_host::{project_identity, projects};
+use concat_host::project_identity;
+#[cfg(test)]
+use concat_host::projects;
 use sha2::{Digest, Sha256};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -172,11 +174,7 @@ struct Loaded {
     legacy: Option<ScriptSnapshot>,
 }
 
-struct Opened {
-    saved: Option<Result<projects::Saved, String>>,
-    journal_error: Option<String>,
-    loaded: Result<Loaded, String>,
-}
+type Opened = crate::agent::project_save::IdentityOpened<Loaded>;
 
 fn at_project<T>(
     root: &std::path::Path,
@@ -907,40 +905,9 @@ fn load(root: PathBuf, path: String, project_id: String) -> Result<Loaded, Strin
 fn open_with_identity(
     root: PathBuf,
     native: NativeSnapshot,
-    record_written: impl FnOnce(&NativeSnapshot) -> Option<String>,
+    record_written: impl FnOnce(&concat_host::session::WrittenProjectSave) -> Option<String>,
 ) -> Result<Opened, String> {
-    // Resolve aliases for inspection, while keeping the Session's original
-    // path in the ordered save and journal evidence. The native save layer
-    // remains responsible for write ordering and final identity admission.
-    let actual_path =
-        std::fs::canonicalize(&native.path).map_err(|_| "script.locationCheck".to_owned())?;
-    let existing = project_identity::read_persisted(&actual_path)?;
-    if !projects::is_project(&actual_path) {
-        return Err("script.documentMissing".to_owned());
-    }
-    if let Some(existing) = existing {
-        if existing != native.project_id {
-            return Err("script.locationOther".to_owned());
-        }
-        return Ok(Opened {
-            saved: None,
-            journal_error: None,
-            loaded: load(root, native.path, native.project_id),
-        });
-    }
-
-    // Only a legacy manifest without native identity needs its full snapshot
-    // persisted before independent script data can be bound to that identity.
-    let (saved, journal_error) = native.save(record_written);
-    let loaded = match &saved {
-        Ok(_) => load(root, native.path, native.project_id),
-        Err(error) => Err(format!("script.identitySaveFailed\n{error}")),
-    };
-    Ok(Opened {
-        saved: Some(saved),
-        journal_error,
-        loaded,
-    })
+    native.open_identity(record_written, |path, id| load(root, path, id))
 }
 
 impl Studio {
@@ -987,7 +954,7 @@ impl Studio {
             move || {
                 with_local_io(&gate, || {
                     open_with_identity(root, native, |native| {
-                        native.record_written(agent.as_deref())
+                        agent.as_deref().and_then(|agent| agent.record_native_saved(native).err())
                     })
                 })
             },
@@ -2382,11 +2349,11 @@ mod tests {
         let manifest = projects::manifest_path(std::path::Path::new(&info.path));
         let before = std::fs::read(&manifest).unwrap();
         session
-            .apply(concat_project::Command::AddTrack { bottom: false })
+            .apply(&concat_doc::commands::Command::AddTrack { bottom: false })
             .unwrap();
-        let earlier_ticket = projects::ticket();
+        let earlier = session.prepare_save(None).unwrap();
         let native = NativeSnapshot::capture(&mut session).unwrap();
-        let pending_document = native.document.clone();
+        let pending_document = native.document().clone();
         let receipts = Cell::new(0);
         let opened = open_with_identity(root, native, |_| {
             receipts.set(receipts.get() + 1);
@@ -2402,12 +2369,12 @@ mod tests {
         assert_eq!(receipts.get(), 0);
         assert_eq!(std::fs::read(&manifest).unwrap(), before);
         assert_eq!(opened.loaded.unwrap().snapshot, Some(script));
-        assert_eq!(session.document(), pending_document);
+        assert!(session.document().same_content(&pending_document));
         // A write with the earlier ticket must still be admitted. Equal file
         // bytes alone would not detect an unwanted save of an equal snapshot.
         assert_eq!(
-            projects::save_ordered(&info.path, &pending_document, earlier_ticket).unwrap(),
-            projects::Saved::Written
+            concat_host::session::write_save_with_receipt(&earlier).unwrap().is_some(),
+            true
         );
     }
 
@@ -2417,7 +2384,7 @@ mod tests {
         let (info, mut session) = native_project(&fixture, true);
         let root = fixture.0.join("scripts");
         let native = NativeSnapshot::capture(&mut session).unwrap();
-        let expected = native.document.clone();
+        let expected = native.document().clone();
         let saved_session = native.session;
         let saved_revision = native.revision;
         let identity = session.project_identity().to_owned();
@@ -2429,21 +2396,19 @@ mod tests {
         // A newer edit stays outside the captured native save. The UI uses
         // this same session/revision check before clearing its unsaved flag.
         session
-            .apply(concat_project::Command::AddTrack { bottom: false })
+            .apply(&concat_doc::commands::Command::AddTrack { bottom: false })
             .unwrap();
         let receipts = Cell::new(0);
         let opened = open_with_identity(root.clone(), native, |saved| {
             receipts.set(receipts.get() + 1);
-            assert_eq!(saved.path, info.path);
-            assert_eq!(saved.session, saved_session);
-            assert_eq!(saved.revision, saved_revision);
-            assert_eq!(saved.document, expected);
+            assert_eq!(saved.path(), info.path);
+            assert_eq!(saved.session(), saved_session);
+            assert_eq!(saved.revision(), saved_revision);
+            assert!(saved.document().same_content(&expected));
+            assert!(concat_host::session::read_document(std::path::Path::new(saved.path()))
+                .unwrap().unwrap().same_content(&expected));
             assert_eq!(
-                projects::read_document(&saved.path).unwrap(),
-                Some(expected.clone())
-            );
-            assert_eq!(
-                project_identity::read_persisted(std::path::Path::new(&saved.path)).unwrap(),
+                project_identity::read_persisted(std::path::Path::new(saved.path())).unwrap(),
                 Some(identity.clone())
             );
             assert!(
@@ -2465,7 +2430,7 @@ mod tests {
                 .check_revision(saved_session, saved_revision)
                 .is_err()
         );
-        assert_ne!(session.document(), expected);
+        assert!(!session.document().same_content(&expected));
 
         let pane = ScriptPane::disk_draft_for_test(
             root,
@@ -2478,24 +2443,18 @@ mod tests {
     }
 
     #[test]
-    fn a_superseded_legacy_snapshot_cannot_bind_an_identity_absent_from_disk() {
+    fn a_changed_legacy_snapshot_cannot_bind_an_identity_absent_from_disk() {
         let fixture = DiskFixture::new();
         let (info, mut session) = native_project(&fixture, true);
-        let legacy = projects::read_document(&info.path).unwrap().unwrap();
         let native = NativeSnapshot::capture(&mut session).unwrap();
+        let mut legacy = projects::read_document(&info.path).unwrap().unwrap();
+        legacy["name"] = "Another legacy project".into();
+        projects::save_ordered(&info.path, &legacy, projects::ticket()).unwrap();
         let root = fixture.0.join("scripts");
-        assert_eq!(
-            projects::save_ordered(&info.path, &legacy, projects::ticket()).unwrap(),
-            projects::Saved::Written
-        );
         let receipts = Cell::new(0);
-        let opened = open_with_identity(root.clone(), native, |_| {
-            receipts.set(receipts.get() + 1);
-            None
-        })
-        .unwrap();
-        assert_eq!(opened.saved, Some(Ok(projects::Saved::Superseded)));
-        assert!(opened.loaded.is_err());
+        assert!(open_with_identity(root.clone(), native, |_| {
+            receipts.set(receipts.get() + 1); None
+        }).is_err());
         assert_eq!(receipts.get(), 0);
         assert_eq!(projects::read_document(&info.path).unwrap(), Some(legacy));
         assert!(!root.join("project-locations").exists());
@@ -2512,7 +2471,7 @@ mod tests {
             serde_json::Value::Null,
         ] {
             let native = NativeSnapshot::capture(&mut session).unwrap();
-            let mut replaced = session.document();
+            let mut replaced = projects::read_document(&info.path).unwrap().unwrap();
             replaced[project_identity::FIELD] = identity;
             let bytes = serde_json::to_vec_pretty(&replaced).unwrap();
             std::fs::write(&manifest, &bytes).unwrap();
@@ -2536,7 +2495,7 @@ mod tests {
         let (info, mut session) = native_project(&fixture, false);
         let root = fixture.0.join("scripts");
         let native = NativeSnapshot::capture(&mut session).unwrap();
-        let mut downgraded = session.document();
+        let mut downgraded = projects::read_document(&info.path).unwrap().unwrap();
         downgraded
             .as_object_mut()
             .unwrap()
@@ -2545,13 +2504,10 @@ mod tests {
         let manifest = projects::manifest_path(std::path::Path::new(&info.path));
         std::fs::write(&manifest, &bytes).unwrap();
         let receipts = Cell::new(0);
-        let opened = open_with_identity(root.clone(), native, |_| {
+        assert!(open_with_identity(root.clone(), native, |_| {
             receipts.set(receipts.get() + 1);
             None
-        })
-        .unwrap();
-        assert!(matches!(opened.saved, Some(Err(_))));
-        assert!(opened.loaded.is_err());
+        }).is_err());
         assert_eq!(receipts.get(), 0);
         assert_eq!(std::fs::read(&manifest).unwrap(), bytes);
         assert!(!root.exists());
@@ -2559,7 +2515,7 @@ mod tests {
 
     #[cfg(any(unix, windows))]
     #[test]
-    fn native_alias_inspection_preserves_the_original_save_and_receipt_path() {
+    fn native_alias_cannot_redirect_first_save_authority() {
         let fixture = DiskFixture::new();
         let (mut info, original) = native_project(&fixture, true);
         drop(original);
@@ -2577,39 +2533,11 @@ mod tests {
                 .unwrap();
             assert!(result.status.success(), "{:?}", result.status);
         }
+        let before = std::fs::read(actual_path.join("concat.json")).unwrap();
         info.path = alias.to_str().unwrap().to_owned();
-        let mut session = concat_host::Session::open_info(&info).unwrap();
-        let native = NativeSnapshot::capture(&mut session).unwrap();
-        let identity = native.project_id.clone();
-        let expected = native.document.clone();
-        let receipts = Cell::new(0);
-        let opened = open_with_identity(fixture.0.join("scripts"), native, |saved| {
-            receipts.set(receipts.get() + 1);
-            assert_eq!(saved.path, info.path);
-            assert_eq!(
-                projects::read_document(&saved.path).unwrap(),
-                Some(expected.clone())
-            );
-            None
-        })
-        .unwrap();
-        assert_eq!(opened.saved, Some(Ok(projects::Saved::Written)));
-        assert_eq!(receipts.get(), 1);
-        assert_eq!(opened.loaded.unwrap().project_path, actual_path);
-        assert_eq!(
-            project_identity::read_persisted(&actual_path).unwrap(),
-            Some(identity)
-        );
-        // Opening the already durable identity through the same alias now
-        // becomes a read and produces no second native receipt.
-        let opened = open_with_identity(
-            fixture.0.join("scripts"),
-            NativeSnapshot::capture(&mut session).unwrap(),
-            |_| panic!("the already durable alias must not save again"),
-        )
-        .unwrap();
-        assert!(opened.saved.is_none());
-        assert!(opened.loaded.is_ok());
+        assert!(concat_host::Session::open_info(&info).is_err());
+        assert_eq!(std::fs::read(actual_path.join("concat.json")).unwrap(), before);
+        assert!(!actual_path.join("project.concat").exists());
         #[cfg(windows)]
         std::fs::remove_dir(alias).unwrap();
         #[cfg(unix)]

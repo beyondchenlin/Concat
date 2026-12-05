@@ -115,7 +115,7 @@ fn ping(bridge: &AgentBridge) -> Result<Option<serde_json::Value>, String> {
 }
 
 fn tracks(session: &Session) -> usize {
-    session.project().active().tracks.len()
+    crate::doc_view::lanes(&session.document()).len()
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn real_project_switch_and_close_revoke_the_original_agents() {
         .session
         .as_mut()
         .unwrap()
-        .apply(Command::AddTrack { bottom: false })
+        .apply(&Command::AddTrack { bottom: false })
         .unwrap();
 
     studio.open_project(second.clone()).unwrap();
@@ -169,7 +169,7 @@ fn real_project_switch_and_close_revoke_the_original_agents() {
         .session
         .as_mut()
         .unwrap()
-        .apply(Command::AddTrack { bottom: false })
+        .apply(&Command::AddTrack { bottom: false })
         .unwrap();
     studio.close_project().unwrap();
     assert_eq!(current.status().unwrap().phase, Phase::Draining);
@@ -202,7 +202,7 @@ fn failed_real_close_and_switch_keep_the_ready_agent_and_unsaved_edit() {
         .session
         .as_mut()
         .unwrap()
-        .apply(Command::AddTrack { bottom: false })
+        .apply(&Command::AddTrack { bottom: false })
         .unwrap();
 
     // A real destination failure, independent of privileges and of the
@@ -273,7 +273,7 @@ fn complete_termination_refuses_a_replaced_project_and_preserves_both_unsaved_ed
         .session
         .as_mut()
         .unwrap()
-        .apply(Command::AddTrack { bottom: false })
+        .apply(&Command::AddTrack { bottom: false })
         .unwrap();
     studio.dirty = true;
 
@@ -348,7 +348,7 @@ fn explicit_discard_revokes_the_agent_without_saving_the_edit() {
         .session
         .as_mut()
         .unwrap()
-        .apply(Command::AddTrack { bottom: false })
+        .apply(&Command::AddTrack { bottom: false })
         .unwrap();
 
     studio.release_project();
@@ -432,7 +432,7 @@ fn saved_task_review_notice_uses_active_language_and_preserves_newer_dirty_state
         .session
         .as_mut()
         .unwrap()
-        .apply(Command::AddTrack { bottom: false })
+        .apply(&Command::AddTrack { bottom: false })
         .unwrap();
     studio.dirty = true;
     let notice_token = studio.toast.token;

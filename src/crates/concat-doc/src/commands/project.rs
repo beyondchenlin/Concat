@@ -5,7 +5,7 @@
 
 use crate::id::TypedId;
 use crate::model::{
-    Background, CaptionLook, Content, Cover, Frame, Item, ItemId, LaneId, Media, MediaId, Sequence,
+    Animated, Background, CaptionLook, Content, Cover, Frame, Item, ItemId, LaneId, Media, MediaId, Sequence,
     SequenceId,
 };
 use crate::time::Tick;
@@ -14,15 +14,38 @@ use super::place::{Stack, is_free, lanes, nearest_gap};
 use super::speed::with_in_point;
 use super::{CommandError, Cue, Ed, LaneFlag, first_line, refuse};
 
+// Keep the same offset domain as the document's key and transform commands.
+const CAPTION_POSITION_LIMIT: f64 = 3.0;
+
+fn checked_caption_shift(animated: &Animated<f64>, target: f64) -> bool {
+    let delta = target - animated.value;
+    animated.value.is_finite() && animated.keys.iter().all(|key| {
+        let moved = key.value + delta;
+        moved.is_finite() && (-CAPTION_POSITION_LIMIT..=CAPTION_POSITION_LIMIT).contains(&moved)
+    })
+}
+
+fn shift_caption_axis(animated: &mut Animated<f64>, target: f64) {
+    let delta = target - animated.value;
+    animated.value = target;
+    for key in &mut animated.keys {
+        key.value += delta;
+    }
+}
+
 /// A caption look as a lane holds it: no words or runs of its own.
 fn tidy_look(look: &CaptionLook) -> CaptionLook {
     let mut look = look.clone();
     look.title.content.clear();
     look.title.runs.clear();
+    if !look.offset_x.is_finite() {
+        look.offset_x = 0.0;
+    }
+    look.offset_x = look.offset_x.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
     if !look.offset_y.is_finite() {
         look.offset_y = 0.0;
     }
-    look.offset_y = look.offset_y.clamp(-2.0, 2.0);
+    look.offset_y = look.offset_y.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
     look
 }
 
@@ -128,6 +151,11 @@ impl Ed<'_> {
         look: &CaptionLook,
         lane: Option<LaneId>,
     ) -> Result<(), CommandError> {
+        let mut cues: Vec<&Cue> = cues.iter().filter(|c| !c.words.trim().is_empty()).collect();
+        if cues.is_empty() {
+            return Ok(());
+        }
+        cues.sort_by_key(|c| c.start);
         let (lane, look) = match lane {
             Some(lane) => {
                 let held = self
@@ -159,8 +187,6 @@ impl Ed<'_> {
                 (lane, look)
             }
         };
-        let mut cues: Vec<&Cue> = cues.iter().filter(|c| !c.words.trim().is_empty()).collect();
-        cues.sort_by_key(|c| c.start);
         for (n, cue) in cues.iter().enumerate() {
             let start = cue.start.max(Tick::ZERO);
             let mut end = start + cue.len;
@@ -184,6 +210,8 @@ impl Ed<'_> {
                 Content::Title(look.title_for(cue.words.clone(), Vec::new())),
             );
             item.name = first_line(&cue.words);
+            item.caption_source_text = cue.original_text.clone();
+            item.picture.offset_x.value = look.offset_x;
             item.picture.offset_y.value = look.offset_y;
             self.insert_item(item)?;
         }
@@ -196,11 +224,21 @@ impl Ed<'_> {
         &mut self,
         lane: LaneId,
         look: Option<&CaptionLook>,
+        preserve_positions: bool,
     ) -> Result<(), CommandError> {
         if !self.d.lanes.contains(lane) {
             return Ok(());
         }
-        let look = look.map(tidy_look);
+        let mut look = look.map(tidy_look);
+        if let (Some(next), Some(previous)) = (
+            look.as_mut(),
+            self.d.lanes.get(lane).and_then(|l| l.captions.as_ref()),
+        ) {
+            next.offset_x = previous.offset_x;
+            if preserve_positions {
+                next.offset_y = previous.offset_y;
+            }
+        }
         self.d
             .lanes
             .update(lane, |l| l.captions.clone_from(&look))?;
@@ -219,8 +257,75 @@ impl Ed<'_> {
                 if let Content::Title(title) = &item.content {
                     let restyled = look.title_for(title.content.clone(), title.runs.clone());
                     item.content = Content::Title(restyled);
-                    item.picture.offset_y.value = look.offset_y;
+                    if !preserve_positions {
+                        item.picture.offset_y.value = look.offset_y;
+                    }
                 }
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Move only the selected caption, or synchronize the real caption lane.
+    /// Preflight every animated key before touching the draft.
+    pub(crate) fn set_caption_position(
+        &mut self,
+        sequence: SequenceId,
+        lane: LaneId,
+        selected: ItemId,
+        all: bool,
+        offset_x: f64,
+        offset_y: f64,
+    ) -> Result<(), CommandError> {
+        if self.showing()? != sequence
+            || !self.d.lanes.get(lane).is_some_and(|track| {
+                track.sequence == sequence && track.captions.is_some()
+            })
+            || !self.d.items.get(selected).is_some_and(|item| {
+                item.lane == lane && matches!(item.content, Content::Title(_))
+            })
+        {
+            return refuse("The caption target has changed.");
+        }
+        if !offset_x.is_finite() || !offset_y.is_finite() {
+            return refuse("A caption position is not a finite number.");
+        }
+        let x = offset_x.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
+        let y = offset_y.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
+        let targets: Vec<ItemId> = if all {
+            self.d.items.index().on_lane(lane)
+                .filter_map(|(id, _, _)| {
+                    self.d.items.get(id)
+                        .filter(|item| matches!(item.content, Content::Title(_)))
+                        .map(|_| id)
+                })
+                .collect()
+        } else {
+            vec![selected]
+        };
+        for id in &targets {
+            let item = self.d.items.get(*id).ok_or(CommandError::Gone {
+                what: "caption",
+                id: id.any(),
+            })?;
+            if !checked_caption_shift(&item.picture.offset_x, x)
+                || !checked_caption_shift(&item.picture.offset_y, y)
+            {
+                return refuse("Moving these captions would put a position key out of range.");
+            }
+        }
+        if all {
+            self.d.lanes.update(lane, |track| {
+                if let Some(look) = track.captions.as_mut() {
+                    look.offset_x = x;
+                    look.offset_y = y;
+                }
+            })?;
+        }
+        for id in targets {
+            self.update(id, |item| {
+                shift_caption_axis(&mut item.picture.offset_x, x);
+                shift_caption_axis(&mut item.picture.offset_y, y);
             })?;
         }
         Ok(())

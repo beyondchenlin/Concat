@@ -11,9 +11,9 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The editor as the app holds it: the API's one JSON call, its events, and
- * a preview per open project. Two implementations: [FakeEngineBridge],
- * retained as an in-memory test reference, and `NativeEngineBridge`
- * (src/native/java) over the UniFFI `EditorApi`.
+ * a preview per open project. Only NativeEngineBridge (src/native/java)
+ * over the generated native EditorApi is shipped. The old simulator is
+ * retired; the runtime still refuses any bridge that claims to be simulated.
  *
  * Every method but [events] may block; call them off the main thread.
  * Surface attachment is coalesced on the preview surface worker. The

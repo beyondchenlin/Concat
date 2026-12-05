@@ -455,10 +455,7 @@ fn drive(configuration: &Configuration) -> Result<(), String> {
 }
 
 fn write_plan(configuration: &Configuration, view: &Value) -> Result<(), String> {
-    let track = view
-        .pointer("/project/timelines/0/tracks/0/id")
-        .and_then(Value::as_str)
-        .ok_or("current native track absent")?;
+    let track = super::first_track(view)?;
     write_json(
         &configuration.case.root.join("fixture-plan.json"),
         &json!({
@@ -490,26 +487,42 @@ fn review() -> Result<RecoveryReview, String> {
 }
 
 fn disk_document(configuration: &Configuration) -> Result<(Vec<u8>, Value), String> {
-    let bytes = ordinary_file(&projects::manifest_path(Path::new(
-        &configuration.case.project,
-    )))?;
-    let document = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    Ok((bytes, document))
+    let root=Path::new(&configuration.case.project);
+    let manifest_path=projects::manifest_path(root);
+    let manifest=ordinary_file(&manifest_path)?;
+    let mut framed=b"BK CUT native pair evidence v1\0".to_vec();
+    framed.extend_from_slice(&(manifest.len() as u64).to_le_bytes());
+    framed.extend_from_slice(&manifest);
+    match projects::read_native_pair_evidence(root)? {
+        Some((pair, document))=>{
+            let native=ordinary_file(&root.join("project.concat"))?;
+            ensure(pair.manifest_sha256==digest(&manifest)
+                &&pair.document_sha256==digest(&native)
+                &&pair.manifest_bytes==manifest.len() as u64
+                &&pair.document_bytes==native.len() as u64,
+                "Independent disk bytes differ from the captured complete pair")?;
+            framed.extend_from_slice(&(native.len() as u64).to_le_bytes());
+            framed.extend_from_slice(&native);
+            Ok((framed,document))
+        }
+        None=>{
+            let document:Value=serde_json::from_slice(&manifest).map_err(|e|e.to_string())?;
+            ensure(projects::is_settings_only(&document)
+                &&ordinary_file(&manifest_path)?==manifest,
+                "Expected unchanged settings-only manifest before first native save")?;
+            framed.extend_from_slice(&0u64.to_le_bytes());
+            Ok((framed,document))
+        }
+    }
 }
 
 fn document_clips(document: &Value) -> Result<usize, String> {
     let project = document.get("project").unwrap_or(document);
-    if projects::is_settings_only(project) {
-        return Ok(0);
+    if project.get("concat-project").is_some(){
+        return Ok(super::read_probe_doc(project)?.items.len());
     }
-    let timelines = project
-        .get("timelines")
-        .and_then(Value::as_array)
-        .ok_or("disk project has no native timelines")?;
-    Ok(timelines
-        .iter()
-        .map(|timeline| timeline["clips"].as_array().map_or(0, Vec::len))
-        .sum())
+    if projects::is_settings_only(project) { return Ok(0); }
+    Err("Whole-process probe did not find the expected native file".into())
 }
 
 /// Blocks only an explicitly configured isolated probe at the real mutation
@@ -599,7 +612,7 @@ pub(crate) fn checkpoint(
     let event = json!({"schema":1,"kind":KIND,"runId":configuration.case.run_id,"stage":configuration.case.stage,
         "pid":std::process::id(),"ownerGeneration":bridge.status()?.generation,
         "project":configuration.case.project,"memoryView":view,"diskDocument":document,
-        "diskSha256":digest(&bytes),"nativeReply":reply,"operationId":operation_id,
+        "diskSha256":digest(&bytes),"diskSha256Kind":"length-framed-manifest-and-native-v1","nativeReply":reply,"operationId":operation_id,
         "operations":inspected.operations,"operationFacts":inspected.facts(),
         "piWork":{"tasks":work.tasks,"submissions":work.submissions,"drainingSubmission":work.draining_submission},
         "fixtureModel":true,"fixtureOrigin":configuration.case.endpoint,
@@ -644,7 +657,8 @@ fn recover(
         "restart reused an old storage owner generation",
     )?;
     ensure(
-        digest(&before_bytes) == checkpoint["diskSha256"],
+        checkpoint["diskSha256Kind"] == "length-framed-manifest-and-native-v1"
+            && digest(&before_bytes) == checkpoint["diskSha256"],
         "restart changed the persisted project before a decision",
     )?;
     ensure(
@@ -689,7 +703,7 @@ fn recover(
         &configuration.case.root.join("recovery-before-choice.json"),
         &json!({
         "pid":std::process::id(),"view":before_view,"diskDocument":before_document,
-        "diskSha256":digest(&before_bytes),"snapshot":snapshot_value,"operations":original.operations,
+        "diskSha256":digest(&before_bytes),"diskSha256Kind":"length-framed-manifest-and-native-v1","snapshot":snapshot_value,"operations":original.operations,
         "server":server_before,"noAutomaticRequestOrEdit":true}),
         true,
     )?;
@@ -697,11 +711,7 @@ fn recover(
     // Locking the target before Continue proves the old decision does not
     // authorize a future plan through the current native track guard.
     let lock_probe = configuration.case.decision == "continue" && !configuration.case.stage.saved();
-    let track = before_view
-        .pointer("/project/timelines/0/tracks/0/id")
-        .and_then(Value::as_str)
-        .ok_or("native target track absent")?
-        .to_owned();
+    let track = super::first_track(&before_view)?;
     if lock_probe {
         super::lock_track(track.clone(), true)?;
     }
@@ -802,7 +812,7 @@ fn recover(
                 .ok_or("zero-change result does not belong to the resumed locked plan")?;
             let expected_error = concat_api::ApiError::new(
                 concat_api::ErrorCode::Refused,
-                concat_project::guard::GuardError::LockedTracks {
+                concat_doc::commands::GuardError::LockedTracks {
                     track_ids: vec![track.clone()],
                 }
                 .to_string(),
@@ -984,7 +994,7 @@ fn recover(
             "decision":configuration.case.decision,"oldPid":checkpoint["pid"],"newPid":std::process::id(),
             "oldOwnerGeneration":checkpoint["ownerGeneration"],"newOwnerGeneration":bridge.status()?.generation,
             "beforeSnapshot":snapshot_value,"afterView":after,"afterDiskDocument":after_document,
-            "afterDiskSha256":digest(&after_bytes),"operationFacts":review()?.facts(),
+            "afterDiskSha256":digest(&after_bytes),"diskSha256Kind":"length-framed-manifest-and-native-v1","operationFacts":review()?.facts(),
             "serverBeforeDecision":server_before,"serverAfterDecision":stats(configuration)?,
             "lockedFreshPlanRefused":locked_refusal_observed,"separateNativeApprovals":approved.len(),
             "unprovenOriginalOperationNotice":unproven_notice,

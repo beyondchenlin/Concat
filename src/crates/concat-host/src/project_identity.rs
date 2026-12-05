@@ -31,6 +31,47 @@ pub fn from_document(document: &Value) -> Result<Option<String>, String> {
     }
 }
 
+/// Read the identity carried by the native document. Missing is an unbound
+/// pre-migration document; duplicate, malformed, or invalid fields are errors.
+pub fn from_native(model: &concat_doc::model::Model) -> Result<Option<String>, String> {
+    let mut values = model.residual.fields.iter().filter(|(name, _)| name == FIELD);
+    let Some((_, raw)) = values.next() else { return Ok(None); };
+    if values.next().is_some() {
+        return Err("Duplicate native project identity; no save is allowed.".into());
+    }
+    let id: String = serde_json::from_str(raw.as_str())
+        .map_err(|_| "Invalid native project identity.".to_owned())?;
+    if !valid(&id) { return Err("Invalid native project identity.".into()); }
+    Ok(Some(id))
+}
+
+/// Bind a validated identity to the same native snapshot before its session
+/// history starts. Never replace a different identity or create a second field.
+pub(crate) fn bind_native(
+    document: concat_doc::Document<concat_doc::model::Model>,
+    identity: &str,
+) -> Result<concat_doc::Document<concat_doc::model::Model>, String> {
+    if !valid(identity) { return Err("Invalid project identity.".into()); }
+    match from_native(document.tables())? {
+        Some(existing) if existing == identity => return Ok(document),
+        Some(_) => return Err("Native document belongs to a different project.".into()),
+        None => {}
+    }
+    let mut draft = document.begin("Bind project identity", concat_doc::Origin(0));
+    let raw = serde_json::to_string(identity).map_err(|error| error.to_string())?;
+    draft.residual.fields.push((FIELD.to_owned(), concat_doc::model::Raw(raw)));
+    draft.commit().map(|commit| commit.into_document()).map_err(|error| error.to_string())
+}
+
+/// Strip the host identity only on a deliberately independent copy.
+pub(crate) fn without_native_identity(document:concat_doc::Document<concat_doc::model::Model>)
+ ->Result<concat_doc::Document<concat_doc::model::Model>,String>{
+    if from_native(document.tables())?.is_none(){return Ok(document);}
+    let mut draft=document.begin("Independent copy",concat_doc::Origin(0));
+    draft.residual.fields.retain(|(name,_)|name!=FIELD);
+    draft.commit().map(|c|c.into_document()).map_err(|e|e.to_string())
+}
+
 /// Mint one identity for a new/legacy native session; the normal save persists it.
 pub(crate) fn new() -> Result<String, String> {
     use std::fmt::Write;

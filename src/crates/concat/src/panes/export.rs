@@ -14,8 +14,16 @@
 //! fields.
 
 use concat_core::Halt;
+use concat_doc::model::{ColorSpace, Frame};
 use concat_host::export::{self, ExportSpec};
 use concat_media::ColorRange;
+
+use crate::doc_view;
+
+/// Whether a picture in this colour is HDR.
+fn is_hdr(color: &ColorSpace) -> bool {
+    matches!(color, ColorSpace::Hlg | ColorSpace::Pq)
+}
 
 use crate::format::{bytes, eta};
 use crate::host::{on_ui, spawn_export};
@@ -55,7 +63,7 @@ pub enum ExportMsg {
     Reveal,
     Start,
     /// Start over a file already there: the confirmation sheet's answer.
-    Overwrite,
+    Overwrite(String),
     Cancel,
     /// The render's worker reporting where it is.
     Progress {
@@ -66,15 +74,12 @@ pub enum ExportMsg {
     },
     /// The render's worker is done: the file written, or why not.
     Finished(Result<String, Halt>),
-    /// The phone has moved the file to where it shows it - the path under
-    /// the phone's storage - or could not, and the file is where it was.
-    Published(Result<String, String>),
 }
 
 /// A read-only native document capture. Rendering never merges it back.
 #[derive(Clone)]
 struct CapturedExport {
-    project: concat_project::model::Project,
+    project: concat_doc::Document<concat_doc::model::Model>,
     project_dir: std::path::PathBuf,
     session_id: u64,
     revision: u64,
@@ -115,14 +120,7 @@ impl Default for ExportPane {
         Self {
             open: false,
             name: "Untitled".into(),
-            // An iPhone's sandbox has no Movies the app may make, as it has
-            // no Desktop (#299); Documents is the folder Files shows, and a
-            // finished export goes on to Photos from there.
-            folder: home_folder(if cfg!(target_os = "ios") {
-                "Documents/Exports"
-            } else {
-                "Movies"
-            }),
+            folder: home_folder("Movies"),
             resolution: 2,
             long_edge: 1920,
             snapshot: None,
@@ -276,7 +274,7 @@ impl ExportPane {
                 }
             }
             ExportMsg::Start => self.start(studio),
-            ExportMsg::Overwrite => self.begin(studio, true),
+            ExportMsg::Overwrite(path) => self.begin(studio, Some(&path)),
             ExportMsg::Cancel => {
                 studio.host.exporter.cancel();
                 self.generation = self.generation.wrapping_add(1);
@@ -298,31 +296,8 @@ impl ExportPane {
             ExportMsg::Finished(Ok(written)) => {
                 self.phase = ExportPhase::Done;
                 self.progress = 1.0;
-                self.written = written.clone();
-                // A phone moves the file to where its gallery shows it, and
-                // the sheet says "finished" once it is there.
-                let generation = self.generation;
-                let epoch = crate::host::project_epoch();
-                let handed = platform::publish_export(written.into(), move |result| {
-                    on_ui(move |studio, _, _| {
-                        if studio.export.generation == generation
-                            && crate::host::project_epoch() == epoch
-                        {
-                            studio.handle(Msg::Export(ExportMsg::Published(result)));
-                        }
-                    });
-                });
-                if !handed {
-                    studio.notify(&t("export.exportFinished"), false);
-                }
-            }
-            ExportMsg::Published(Ok(path)) => {
-                self.written = path;
+                self.written = written;
                 studio.notify(&t("export.exportFinished"), false);
-            }
-            ExportMsg::Published(Err(error)) => {
-                let folder = platform::published_folder().unwrap_or_default();
-                studio.notify(&tf("export.couldNotPublish", &[&folder, &error]), true);
             }
             // Cancelled: nothing to say. Asked for through the sheet, it
             // already went back to idle; stopped any other way, it does
@@ -343,16 +318,23 @@ impl ExportPane {
         }
     }
 
-    fn timeline<'a>(&'a self, studio: &'a Studio) -> &'a concat_project::model::Timeline {
-        self.snapshot
-            .as_ref()
-            .map(|snapshot| snapshot.project.active())
-            .unwrap_or_else(|| studio.timeline())
+    fn source_document<'a>(&'a self, studio: &'a Studio) -> &'a concat_doc::model::Model {
+        self.snapshot.as_ref().map(|snapshot| &*snapshot.project)
+            .unwrap_or_else(|| studio.committed())
+    }
+
+    fn source_frame(&self, studio: &Studio) -> Frame {
+        doc_view::sequence(self.source_document(studio))
+            .map_or_else(Frame::hd, |sequence| sequence.frame.clone())
+    }
+
+    fn source_duration(&self, studio: &Studio) -> f64 {
+        doc_view::secs(doc_view::duration(self.source_document(studio)))
     }
 
     fn source_size(&self, studio: &Studio) -> (u32, u32) {
-        let video = self.timeline(studio).video;
-        (video.width, video.height)
+        let frame = self.source_frame(studio);
+        (frame.width.get(), frame.height.get())
     }
 
     /// The resolution ladder for this project: the standard short sides,
@@ -373,8 +355,8 @@ impl ExportPane {
     /// rate a project can be made at. A 25 fps cut used to export at 30
     /// unless someone noticed (audit 2026-10-04, #8).
     fn rates(&self, studio: &Studio) -> Vec<(i64, i64)> {
-        let video = self.timeline(studio).video;
-        Self::rates_around((video.rate_num, video.rate_den.max(1)))
+        let rate = self.source_frame(studio).rate;
+        Self::rates_around((i64::from(rate.num()), i64::from(rate.den()).max(1)))
     }
 
     /// [`ExportPane::rates`] for a timeline at `own`.
@@ -484,7 +466,7 @@ impl ExportPane {
     /// keeps to, so this is what is written, give or take.
     pub fn size_bytes(&self, studio: &Studio) -> f32 {
         let video = self.target_kbps(studio) as f32 * 1000.0;
-        (video + AUDIO_BPS) * (self.timeline(studio).duration() as f32).max(1.0) / 8.0
+        (video + AUDIO_BPS) * (self.source_duration(studio) as f32).max(1.0) / 8.0
     }
 
     /// The codec a sheet opens on follows the canvas (#456): a timeline
@@ -496,7 +478,7 @@ impl ExportPane {
     fn follow_canvas(&mut self, studio: &Studio) {
         use concat_media::VideoCodec;
         let chosen = VideoCodec::ALL[self.codec.min(VideoCodec::ALL.len() - 1)];
-        let see_through = self.timeline(studio).video.canvas[3] < 255;
+        let see_through = self.source_frame(studio).canvas.a < 255;
         let wanted = if see_through && !chosen.keeps_alpha() {
             [VideoCodec::ProRes4444, VideoCodec::Vp9Alpha]
                 .into_iter()
@@ -539,7 +521,7 @@ impl ExportPane {
         // An overlay that keeps its alpha is written SDR: the export
         // tone-maps an HDR timeline for it.
         !chosen.keeps_alpha()
-            && self.timeline(studio).video.color_space.is_hdr()
+            && is_hdr(&self.source_frame(studio).color)
             && !self.sdr
             && deep.ten_bit_available()
             && writable(deep)
@@ -554,16 +536,32 @@ impl ExportPane {
     /// Starts the render on a worker, once the name is a file's and no
     /// file is already there; its reports come back as messages.
     fn start(&mut self, studio: &mut Studio) {
-        self.begin(studio, false);
+        self.begin(studio, None);
     }
 
     /// [`ExportPane::start`], with `overwrite` saying the person has
     /// answered the sheet that asked about the file already there.
-    fn begin(&mut self, studio: &mut Studio, overwrite: bool) {
-        if studio.session.is_none() {
-            return;
+    fn begin(&mut self, studio: &mut Studio, overwrite: Option<&str>) {
+        if self.phase == ExportPhase::Running { return; }
+        studio.flush_commit();
+        let Some(session) = studio.session.as_ref() else { return; };
+        if let Some(snapshot) = &self.snapshot {
+            if snapshot.session_id != session.session_id()
+                || snapshot.project_dir != std::path::Path::new(session.path())
+            {
+                self.phase = ExportPhase::Failed;
+                self.message = "The captured export belongs to a different project session".to_owned();
+                return;
+            }
+        } else {
+            self.snapshot = Some(CapturedExport {
+                project: session.document(),
+                project_dir: std::path::PathBuf::from(session.path()),
+                session_id: session.session_id(),
+                revision: session.revision(),
+            });
         }
-        if self.timeline(studio).clips.is_empty() {
+        if doc_view::items(self.source_document(studio)).is_empty() {
             self.phase = ExportPhase::Failed;
             self.message = t("export.nothingTimelineExport");
             return;
@@ -585,7 +583,7 @@ impl ExportPane {
         // the confirmation sheet asks, and its answer comes back as
         // `Overwrite`. Nothing is written until then; the engine renders
         // beside the file and renames over it at the end.
-        if !overwrite && std::path::Path::new(&output).exists() {
+        if overwrite != Some(output.as_str()) && std::path::Path::new(&output).exists() {
             studio.confirm = Some(crate::studio::Confirm::ReplaceExport { path: output });
             return;
         }
@@ -597,17 +595,6 @@ impl ExportPane {
                 return;
             }
         };
-        let Some(session) = studio.session.as_ref() else {
-            return;
-        };
-        if self.snapshot.is_none() {
-            self.snapshot = Some(CapturedExport {
-                project: session.project().clone(),
-                project_dir: std::path::PathBuf::from(session.path()),
-                session_id: session.session_id(),
-                revision: session.revision(),
-            });
-        }
         let spec = ExportSpec {
             output: output.clone(),
             // Unused at an average bitrate; the quality the encoder falls
@@ -638,7 +625,6 @@ impl ExportPane {
         let (num, den) = self.rate(studio);
         let titles = std::sync::Arc::clone(&studio.host.titles);
         let monitor = studio.host.monitor.clone();
-        #[cfg(not(target_os = "ios"))]
         let source_dirs = studio.host.dirs.clone();
 
         studio.pause();
@@ -684,15 +670,13 @@ impl ExportPane {
                 // editor (#868, #824); a crash in the driver costs one
                 // try, drawn again on the CPU (#762). The
                 // titles are painted there too. Where no helper starts - a
-                // phone, a sandbox that forbids it - or when
-                // CONCAT_EXPORT_IN_PROCESS is set, the export runs here, as
-                // it always did.
-                #[cfg(not(target_os = "ios"))]
+                // sandbox that forbids it - or when CONCAT_EXPORT_IN_PROCESS
+                // is set, the export runs here.
                 if std::env::var_os("CONCAT_EXPORT_IN_PROCESS").is_none()
                     && let Ok(program) = std::env::current_exe()
                 {
                     let apart = concat_host::export_apart::Order::new(
-                        project.clone(),
+                        &project,
                         project_dir.clone(),
                         &spec,
                         width,
@@ -716,9 +700,7 @@ impl ExportPane {
                 // At the export's own frame, not the project's: a 4K export
                 // of an HD edit was its captions painted at HD and scaled
                 // up, soft. The API's export paints them so too.
-                let Some(titles) = titles.clips_unless(&project, width, height, cancel) else {
-                    return Err(Halt::Cancelled);
-                };
+                let titles = titles.clips_for_export(&project, width, height, cancel)?;
                 let titles = titles.into_iter().map(|title| title.clip).collect();
                 let mut request = export::request_for(&project, &project_dir, &spec, titles);
                 request.width = width;
@@ -764,32 +746,27 @@ impl ExportPane {
         let (width, height) = self.size(studio);
         let (num, den) = self.rate(studio);
         let rate = num as f32 / den as f32;
-        let clips = self.timeline(studio).clips.len();
-        let titles = self
-            .timeline(studio)
-            .clips
+        let placed = doc_view::items(self.source_document(studio));
+        let clips = placed.len();
+        let titles = placed
             .iter()
-            .filter(|clip| clip.kind == concat_project::model::ClipKind::Text)
+            .filter(|(_, item)| doc_view::title(item).is_some())
             .count();
+        let frame = self.source_frame(studio);
         let container = self.codec(studio).container();
         ExportData {
             open: self.open,
             name: self.name.as_str().into(),
-            // Where the file ends up: on a phone, the folder its gallery
-            // shows, not the app's own that the export writes into.
             // The name as it will be written: trimmed, as `begin` trims it.
-            path: match platform::published_folder() {
-                Some(folder) => format!("{folder}/{}.{container}", self.name.trim()),
-                None => format!(
-                    "{}/{}.{container}",
-                    self.folder.trim_end_matches('/'),
-                    self.name.trim()
-                ),
-            }
+            path: format!(
+                "{}/{}.{container}",
+                self.folder.trim_end_matches('/'),
+                self.name.trim()
+            )
             .into(),
             format: format!("{width} × {height} · {rate:.2} fps").into(),
             duration: {
-                let whole = (self.timeline(studio).duration() as f32).max(0.0) as i32;
+                let whole = (self.source_duration(studio) as f32).max(0.0) as i32;
                 format!("{}:{:02}", whole / 60, whole % 60).into()
             },
             contents: if titles > 0 {
@@ -884,17 +861,17 @@ impl ExportPane {
             av1_encodable: writable(concat_media::VideoCodec::Av1),
             prores_encodable: writable(concat_media::VideoCodec::ProRes4444),
             vp9_alpha_encodable: writable(concat_media::VideoCodec::Vp9Alpha),
-            see_through: self.timeline(studio).video.canvas[3] < 255,
+            see_through: frame.canvas.a < 255,
             keeps_alpha: self.codec(studio).keeps_alpha(),
             rate_controlled: self.codec(studio).rate_controlled(),
             ten_bit: self.ten_bit,
-            hdr_timeline: self.timeline(studio).video.color_space.is_hdr(),
+            hdr_timeline: is_hdr(&frame.color),
             hdr: self.hdr(studio),
             deep_available: concat_media::VideoCodec::ALL
                 .iter()
                 .any(|codec| codec.ten_bit_available()),
-            hdr_label: match self.timeline(studio).video.color_space {
-                concat_project::model::ColorSpace::Pq => "HDR (PQ)",
+            hdr_label: match frame.color {
+                ColorSpace::Pq => "HDR (PQ)",
                 _ => "HDR (HLG)",
             }
             .into(),
@@ -910,8 +887,8 @@ impl ExportPane {
                 }
                 if self.hdr(studio) {
                     words.push(
-                        match self.timeline(studio).video.color_space {
-                            concat_project::model::ColorSpace::Pq => "PQ",
+                        match frame.color {
+                            ColorSpace::Pq => "PQ",
                             _ => "HLG",
                         }
                         .to_owned(),
@@ -993,7 +970,7 @@ mod tests {
         let defaults = ExportPane::default();
         let mut pane = ExportPane {
             snapshot: Some(CapturedExport {
-                project: concat_project::Project::new(),
+                project: concat_doc::Document::new(),
                 project_dir: std::path::PathBuf::from("old-project"),
                 session_id: 7,
                 revision: 11,

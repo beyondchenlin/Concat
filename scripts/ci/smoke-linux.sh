@@ -154,12 +154,13 @@ inside() {
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends \
     "$deb" xvfb xauth libgl1-mesa-dri mesa-vulkan-drivers fonts-dejavu-core > /dev/null
+  [ "$(command -v bk-cut)" = /usr/bin/bk-cut ] || fail "BK CUT launcher missing"
 
   say "concat --version (the package)"
-  HOME=$(fresh_home) expect_ok "concat --version from the .deb" 60 concat --version
+  HOME=$(fresh_home) expect_ok "BK CUT --version from the .deb" 60 /usr/bin/bk-cut --version
   say "concat --smoke (the package)"
-  HOME=$(fresh_home) expect_ok "concat --smoke from the .deb" 180 \
-    xvfb-run -a -s "-screen 0 1920x1080x24" concat --smoke
+  HOME=$(fresh_home) expect_ok "BK CUT --smoke from the .deb" 180 \
+    xvfb-run -a -s "-screen 0 1920x1080x24" /usr/bin/bk-cut --smoke
 
   # No FUSE in a container: the AppImage unpacks itself and runs.
   export APPIMAGE_EXTRACT_AND_RUN=1

@@ -1,37 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 BK CAT contributors
 
-//! Real-file evidence for exact native agent additions. Paths come only from
-//! the current project's imported bin, never from a model-supplied pathname.
-//! Probe off the UI thread and outside the owner gate. The resulting proof is
-//! native-only, kept alive until the final current-session/revision/lock gate.
+//! Real-file evidence for reviewed native edits. The proof binds the exact
+//! normalized command and immutable document, not just a list of paths.
+//! The final owner/session/revision/track-lock gate is still mandatory.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
-use concat_project::Command;
-use concat_project::commands::ExactMediaKind;
-use concat_project::guard::{MAX_BATCH_DEPTH, MAX_BATCH_OPERATIONS};
-use concat_project::model::{MediaItem, Project};
+use concat_doc::{Document, Origin, Tick, TICKS_PER_SECOND};
+use concat_doc::commands::{self, Command, ExactMediaKind, GuardScope};
+use concat_doc::model::{Media, MediaId, Model};
 
-/// A real probe and live file handle for every source in this native plan.
-/// It is intentionally neither cloneable nor serializable and confers no
-/// editing permission: the caller still checks the actual native session.
-#[derive(Default)]
+/// Native-only evidence. No default/empty constructor, serialization or clone:
+/// every instance must have passed the actual reviewed command preflight.
 pub struct ExactMediaChecks {
+    document: Document<Model>,
+    command: Command,
     files: Vec<CheckedFile>,
 }
 
 struct Request {
-    item: MediaItem,
+    media: MediaId,
+    item: Arc<Media>,
     kind: ExactMediaKind,
-    source_end: f64,
+    source_end: Tick,
 }
 
 struct CheckedFile {
-    item: MediaItem,
+    media: MediaId,
+    item: Arc<Media>,
     canonical: PathBuf,
     file: File,
     stamp: Stamp,
@@ -52,61 +53,68 @@ type FileIdentity = (u64, [u8; 16]);
 type FileIdentity = ();
 
 impl ExactMediaChecks {
-    /// Probe source files of exact additions in a captured native project.
-    /// `check_active` checks cancellation before and after each potentially
-    /// slow probe; it must release its gate before returning. No part of this
-    /// method writes the project, imports media, or creates a private timeline.
+    /// Preflight the actual typed plan on a disposable native draft, then
+    /// probe every required source outside the editor and owner gate. No
+    /// live document, file metadata, import or history is modified here.
     pub fn probe(
-        project: &Project,
+        document: &Document<Model>,
         command: &Command,
         check_active: impl Fn() -> Result<(), String>,
     ) -> Result<Self, String> {
+        check_active()?;
+        let sequence = document.view.showing.ok_or("No current native timeline.")?;
+        commands::run_guarded(document, command, &GuardScope {
+            revision: document.revision(), sequence, locked_lanes: &HashSet::new(),
+        }, Origin(0)).map_err(|error| error.to_string())?;
         let mut requests = BTreeMap::new();
-        let mut remaining = MAX_BATCH_OPERATIONS;
-        collect(project, command, 0, &mut remaining, &mut requests)?;
+        collect(document.tables(), command, &mut requests)?;
         let mut files = Vec::with_capacity(requests.len());
         for request in requests.into_values() {
             check_active()?;
-            let file = CheckedFile::open(request.item)?;
+            let file = CheckedFile::open(request.media, request.item)?;
             let probed = crate::media::probe(&file.item.path)
                 .map_err(|_| "无法读取实际素材，精确剪辑已停止。".to_owned())?;
             check_active()?;
             file.recheck_file()?;
-            if probed.kind != request.kind.media_kind()
+            use crate::media::FileKind;
+            if !matches!((request.kind, probed.kind),
+                (ExactMediaKind::Video, FileKind::Video) | (ExactMediaKind::Audio, FileKind::Audio))
                 || (request.kind == ExactMediaKind::Video && probed.video.is_none())
                 || (request.kind == ExactMediaKind::Audio && probed.audio.is_none())
             {
                 return Err("实际素材类型与剪辑计划不一致，请重新导入后生成计划。".into());
             }
-            let duration = probed
-                .duration
-                .filter(|duration| duration.is_finite() && *duration > 0.0)
-                .ok_or_else(|| "实际素材时长无法确认，未使用默认时长执行剪辑。".to_owned())?;
-            if request.source_end > duration {
+            // The very same native mapper as import: do not invent duration
+            // from decoder cadence or use a display-rounded rate.
+            let length = probed.to_new_media().length
+                .ok_or("实际素材时长无法确认，未使用默认时长执行剪辑。")?;
+            let imported = file.item.length.ok_or("已导入素材没有有效时长，请重新导入。")?;
+            if request.source_end.get() > length.get() {
                 return Err("剪辑计划的源结束时间超出实际素材时长，未修改工程。".into());
             }
-            let imported_duration = file
-                .item
-                .duration
-                .filter(|duration| duration.is_finite() && *duration > 0.0)
-                .ok_or_else(|| "已导入素材没有有效时长，请重新导入。".to_owned())?;
-            // Native import and this probe use the same function. A changed
-            // duration is a changed source, not permission to rewrite bin data.
-            if (duration - imported_duration).abs() > 1e-6 {
+            // Preserve the prior one-microsecond tolerance in the native
+            // integer timebase; it does not permit a source interval overrun.
+            if length.get().abs_diff(imported.get()) > (TICKS_PER_SECOND / 1_000_000) as u64 {
                 return Err("素材时长已变化，请重新导入并重新生成剪辑计划。".into());
             }
             files.push(file);
         }
-        Ok(Self { files })
+        check_active()?;
+        Ok(Self { document: document.clone(), command: command.clone(), files })
     }
 
-    /// Recheck the captured imported items and actual file objects in the
-    /// final native callback. This performs metadata/identity checks only;
-    /// decoding and probing never run while the native owner gate is held.
-    pub fn recheck(&self, project: &Project) -> Result<(), String> {
+    /// Recheck the exact native snapshot, command and real file objects.
+    /// This is a metadata/identity gate only, never a second slow decode.
+    /// It must run immediately before applying the same normalized command.
+    pub fn recheck(&self, document: &Document<Model>, command: &Command) -> Result<(), String> {
+        if self.command != *command
+            || self.document.revision() != document.revision()
+            || self.document.mint() != document.mint()
+            || !self.document.same_content(document) {
+            return Err("剪辑计划或工程版本已变化，请重新核验。".into());
+        }
         for file in &self.files {
-            let mut current = project.media.iter().filter(|item| item.id == file.item.id);
-            if current.next() != Some(&file.item) || current.next().is_some() {
+            if document.media.get(file.media) != Some(&file.item) {
                 return Err("计划引用的素材已变更，请读取当前工程后重新生成计划。".into());
             }
             file.recheck_file()?;
@@ -115,82 +123,46 @@ impl ExactMediaChecks {
     }
 }
 
+// The native guard above proves the operation surface and all interval
+// bounds first. This exhaustive walk is only the actual source evidence
+// extraction; never collect caller-supplied paths or invent a source.
 fn collect(
-    project: &Project,
-    command: &Command,
-    depth: usize,
-    remaining: &mut usize,
-    requests: &mut BTreeMap<String, Request>,
+    model: &Model, command: &Command, requests: &mut BTreeMap<MediaId, Request>,
 ) -> Result<(), String> {
-    if depth > MAX_BATCH_DEPTH || *remaining == 0 {
-        return Err("剪辑计划超过允许的嵌套或操作数量，未读取素材。".into());
+    fn source(model:&Model, requests:&mut BTreeMap<MediaId,Request>,
+        media:MediaId, kind:ExactMediaKind, source_end:Tick) -> Result<(),String> {
+        let item = model.media.get(media).cloned().ok_or("计划引用的素材已不存在。")?;
+        if let Some(previous)=requests.get_mut(&media) {
+            if previous.kind!=kind {return Err("计划引用的素材类型不一致。".into());}
+            previous.source_end=previous.source_end.max(source_end);
+        } else {
+            requests.insert(media,Request{media,item,kind,source_end});
+        }
+        Ok(())
     }
-    *remaining -= 1;
     match command {
-        Command::ApplySingleMainTemplate { plan } => {
-            plan.validate().map_err(|error| error.to_string())?;
-            for media in plan.media_commands() {
-                collect(project, &media, depth + 1, remaining, requests)?;
+        Command::ApplySingleMainTemplate {plan} => {
+            for m in &plan.videos {
+                source(model,requests,m.media,ExactMediaKind::Video,m.source_end)?;
+            }
+            for m in plan.music.iter().chain(&plan.voice) {
+                source(model,requests,m.media,ExactMediaKind::Audio,m.source_end)?;
             }
         }
-        Command::Batch { commands } => {
-            for command in commands {
-                collect(project, command, depth + 1, remaining, requests)?;
-            }
+        Command::Batch {commands} => {
+            for command in commands { collect(model,command,requests)?; }
         }
-        Command::AddMediaClipExact {
-            media_id,
-            kind,
-            start,
-            source_start,
-            source_end,
-            ..
-        } => {
-            use concat_project::model::ranges::{MAX_TIME, MIN_CLIP_DURATION};
-            if ![start, source_start, source_end]
-                .iter()
-                .all(|time| time.is_finite())
-                || *start < 0.0
-                || *source_start < 0.0
-                || source_end - source_start < MIN_CLIP_DURATION
-                || *source_end > MAX_TIME
-                || start + source_end - source_start > MAX_TIME
-            {
-                return Err("精确剪辑时间范围无效，未读取素材。".into());
-            }
-            let mut candidates = project.media.iter().filter(|item| item.id == *media_id);
-            let item = candidates
-                .next()
-                .ok_or_else(|| "计划引用的素材已不存在。".to_owned())?;
-            if candidates.next().is_some() || item.placeholder || item.kind != kind.media_kind() {
-                return Err("计划引用的素材身份或类型不一致，未读取文件。".into());
-            }
-            if item
-                .duration
-                .is_none_or(|duration| !duration.is_finite() || *source_end > duration)
-            {
-                return Err("计划超过已导入素材时长，请重新读取素材。".into());
-            }
-            if let Some(request) = requests.get_mut(media_id) {
-                request.source_end = request.source_end.max(*source_end);
-            } else {
-                requests.insert(
-                    media_id.clone(),
-                    Request {
-                        item: item.clone(),
-                        kind: *kind,
-                        source_end: *source_end,
-                    },
-                );
-            }
-        }
-        _ => {}
+        Command::AddMediaClipExact {media,kind,source_end,..} =>
+            source(model,requests,*media,*kind,*source_end)?,
+        Command::AddTextClip {..} | Command::MoveClips {..}
+        | Command::UpdateClip {..} | Command::RemoveClips {ripple:false,..} => {}
+        _=>return Err("未审核的剪辑操作不能读取素材。".into()),
     }
     Ok(())
 }
 
 impl CheckedFile {
-    fn open(item: MediaItem) -> Result<Self, String> {
+    fn open(media: MediaId, item: Arc<Media>) -> Result<Self, String> {
         let path = Path::new(&item.path);
         if !path.is_absolute() {
             return Err("精确剪辑只使用已导入的本地绝对路径素材。".into());
@@ -201,6 +173,7 @@ impl CheckedFile {
             File::open(&canonical).map_err(|_| "素材文件不可读，精确剪辑已停止。".to_owned())?;
         let stamp = Stamp::read(&file)?;
         let checked = Self {
+            media,
             item,
             canonical,
             file,

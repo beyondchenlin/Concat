@@ -7,7 +7,7 @@ mod tests {
         script_workspace::{NativeScriptWorkspace, WritingRequest},
     };
     use concat_api::{Api, AppDirs, Reply, Request, Response};
-    use concat_project::Command;
+    use concat_api::Command;
     use std::{
         path::PathBuf,
         sync::{
@@ -62,15 +62,9 @@ mod tests {
             NativeScriptWorkspace::open(&self.root, self.capture(&self.path)).unwrap()
         }
         fn native_edit(&mut self) {
-            let track = self
-                .api
-                .native_window_session(&self.path)
-                .unwrap()
-                .project()
-                .active()
-                .tracks[0]
-                .id
-                .clone();
+            let session = self.api.native_window_session(&self.path).unwrap();
+            let doc = session.document();
+            let track = doc.lanes.index().of(session.showing().unwrap()).next().unwrap().0.to_string();
             assert!(matches!(
                 self.api.dispatch(Request::EditApply {
                     path: self.path.clone(),

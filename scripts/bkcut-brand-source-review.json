@@ -4,6 +4,14 @@
   "contexts": [
     {
       "path": ".github/workflows/build-app.yml",
+      "contextSha256": "012f36872f3ea2864e8219e291f465831f2c718c59f65a126a3f63701c36cb18",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Verified branded icon input; output icon is independently named.",
+      "phase": "2026-12-04 independent install identity source remediation"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
       "contextSha256": "05402a9da7b5db8cac7e33190b27846632e07cedd8071ca9a16c06eff20c352c",
       "count": 1,
       "status": "approved_compat",
@@ -17,15 +25,6 @@
       "status": "approved_compat",
       "reason": "Exact build input, temporary resource or executable filename. Formal bundle identity and signing remain blocked.",
       "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "0997841617adcffa697c2b3c742145ed237a8363c34369c4e5cf1724f2bd6ebf",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
     },
     {
       "path": ".github/workflows/build-app.yml",
@@ -53,41 +52,6 @@
     },
     {
       "path": ".github/workflows/build-app.yml",
-      "contextSha256": "1a2e0a116c60d7575a21ff2834c680ea7086f717348990496827858e08461485",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "1e511d247dfbbf4d8fcb3795f0951a695462fe48c842f900533138fc513c2f58",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "2115bca606f84eb61c8fcd61b9c598119c5ceb4d59b0f0152ea6697b9ee75ad7",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "22dd90c023ec630cc8459dfdf08a74037fcf5b5ba5c9e7ee105bc4ff878d5761",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact build input, temporary resource or executable filename. Formal bundle identity and signing remain blocked.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
       "contextSha256": "293e11ca3d968f6f9e2bc207d569d08ebf3629a92c04dbe21409e65a319a0147",
       "count": 1,
       "status": "approved_compat",
@@ -104,38 +68,11 @@
     },
     {
       "path": ".github/workflows/build-app.yml",
-      "contextSha256": "2f83fa38d6e5555d58485ae669973783def5ee4de79ce957453d6c6bf7ceb99b",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate macOS bundle identifier; establish independent product bundle identity before any formal release.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "48eb41c443ff633c36326e17c5911847cafc83da05546f405ba0cdf9660ff0ac",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
       "contextSha256": "49c8e062b4ea9361f9969e056176e0a4716a013799016f177669841b21d1890b",
       "count": 1,
       "status": "approved_compat",
       "reason": "Exact build input, temporary resource or executable filename. Formal bundle identity and signing remain blocked.",
       "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "567a1c97e18559c08550818e5d47d1a43e399611e8ce898157be2d8ae7e5105d",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
     },
     {
       "path": ".github/workflows/build-app.yml",
@@ -155,46 +92,11 @@
     },
     {
       "path": ".github/workflows/build-app.yml",
-      "contextSha256": "68c30869557683eda349c61ae597d5d4bcbeccd7e3004f600b9edf23422cd333",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
       "contextSha256": "72efa79b5b6bf9f932db548e3d7a4e1de39bb922dcac88b1ef3afc856c6a1856",
       "count": 1,
       "status": "approved_compat",
       "reason": "Exact approved branded icon raster source path; artwork independently verified.",
       "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "7ca314c16eb49194533ba61481399942b766c46d38f687ff77dd6b4faf815e90",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "84421b74d2d869775e3f2616ce21d3d1a4ca94708d70cd06331497ff439dc511",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact build input, temporary resource or executable filename. Formal bundle identity and signing remain blocked.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "90c6e0d5b13ae9e360c4a77ee2d56d3776119d33247ebbc87eadb73ee8d452b7",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
     },
     {
       "path": ".github/workflows/build-app.yml",
@@ -214,38 +116,11 @@
     },
     {
       "path": ".github/workflows/build-app.yml",
-      "contextSha256": "9853b0f7f5c25332df645bf91ad144b322cf3eba9f49e15face75f028cdabbaa",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
       "contextSha256": "9d2feb120f50af442a11d68483311450ce5cab9b78a09540e54d2641ebb21b38",
       "count": 1,
       "status": "approved_compat",
       "reason": "Exact approved branded icon raster source path; artwork independently verified.",
       "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "a13471c9815fd21e485a5329582b87bd77e9c1c87eb8473a9af76a771b83a719",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "a4758533f0a56fa1d8d48151386c36ff76a4f442608f5829e6caaf5283bb9971",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
     },
     {
       "path": ".github/workflows/build-app.yml",
@@ -281,15 +156,6 @@
     },
     {
       "path": ".github/workflows/build-app.yml",
-      "contextSha256": "b73b3361bf1c2c19677a57d69cc14584f9d930174d245212dd0dc60b08c3fb28",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
       "contextSha256": "bacd2f90fd908c8168716092e5392fc092d6f8bddbae40a3a4da419121d4a830",
       "count": 1,
       "status": "approved_compat",
@@ -298,12 +164,11 @@
     },
     {
       "path": ".github/workflows/build-app.yml",
-      "contextSha256": "cbd95a1ea2ab1f860d2990fc92d39869b31379b725762d410802b83d53aa006c",
+      "contextSha256": "c938656478a788857e0fb45cb46e5c24048b4e025f83d99edf3aee43ee70df53",
       "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
+      "status": "approved_compat",
+      "reason": "Internal build target copied to independent AppImage executable; verified fixture layout.",
+      "phase": "2026-12-04 independent install identity source remediation"
     },
     {
       "path": ".github/workflows/build-app.yml",
@@ -315,21 +180,11 @@
     },
     {
       "path": ".github/workflows/build-app.yml",
-      "contextSha256": "d44e1d19ad8ebab5482e73efc7df437b0b7f5e7def54d34dc8708e9f82d5ef8b",
+      "contextSha256": "ea8c29217185d573aea5f192128782e585ee765c5de1de8bdfc07b8ed87ebc4a",
       "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
-      "contextSha256": "e0041103f9a978d24f21f5638e508b8e0c4c9cc9565b0d3a6a75f1500b294981",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
+      "status": "approved_compat",
+      "reason": "Public bk-cut launcher points only to independently owned /opt/bk-cut payload; actual package fixture verified.",
+      "phase": "2026-12-04 independent install identity source remediation"
     },
     {
       "path": ".github/workflows/build-app.yml",
@@ -349,6 +204,14 @@
     },
     {
       "path": ".github/workflows/build-app.yml",
+      "contextSha256": "f0fc9d4f92286d3e58a00df1ebf2f87f8699ba9807f3a136465706dec4635756",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Independent desktop entry and public launcher; actual package fixture verified.",
+      "phase": "2026-12-04 independent install identity source remediation"
+    },
+    {
+      "path": ".github/workflows/build-app.yml",
       "contextSha256": "f27a26d7c9ca2641cb3a322c95222e15cca2d5ba029da82eb36bfdeecc2806f9",
       "count": 1,
       "status": "approved_compat",
@@ -365,15 +228,6 @@
     },
     {
       "path": ".github/workflows/build-app.yml",
-      "contextSha256": "f3c3f2522e0fdc9d1cc97c6222d9b4d156bf3130de35e72ccf7686175b2a0d71",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux package/desktop-launcher paths; migrate package identity, icon names and launcher together, preserve only reviewed command compatibility.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": ".github/workflows/build-app.yml",
       "contextSha256": "f79917611f2654f1d4db6262d7f36f48969062b8ce42822e344d22f58911d07e",
       "count": 1,
       "status": "approved_compat",
@@ -386,14 +240,6 @@
       "count": 1,
       "status": "approved_compat",
       "reason": "Exact build input, temporary resource or executable filename. Formal bundle identity and signing remain blocked.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": ".github/workflows/ci.yml",
-      "contextSha256": "1bc7d439d3fedd4aba13b8642fb6f215c1ce876c11c20e0c30d25c58cf94c34d",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact test/compiler invocation with existing package or hardware-test identifiers; not a display name.",
       "phase": "G3 scoped exact workflow/identity-reference review"
     },
     {
@@ -494,14 +340,6 @@
     },
     {
       "path": ".github/workflows/ci.yml",
-      "contextSha256": "b6226ee6c60d875d381052cbce90e80d51d3b40131360d2712c185982d8017b9",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact test/compiler invocation with existing package or hardware-test identifiers; not a display name.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": ".github/workflows/ci.yml",
       "contextSha256": "ccba64c92b515e48a9e679ff78b9194974ab338ad813310a9d4629a21772a315",
       "count": 1,
       "status": "approved_compat",
@@ -534,14 +372,6 @@
     },
     {
       "path": ".github/workflows/mobile.yml",
-      "contextSha256": "263ea87a065b754f51059d14a6ebfaa54dbf2d7c86f5e0c922e45f70716c5e5b",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact native test/source path or compiler target; no distribution authorization.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": ".github/workflows/mobile.yml",
       "contextSha256": "4aecb7f2ced5f4f229a5526bb0850b0b61d953c19e918e64b56ec498d601f556",
       "count": 1,
       "status": "approved_compat",
@@ -559,14 +389,6 @@
     {
       "path": ".github/workflows/mobile.yml",
       "contextSha256": "82dcd1b8c5783a924dfc2a447afff6927c79d737b5773718e5b5bf7e40ec570d",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact native test/source path or compiler target; no distribution authorization.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": ".github/workflows/mobile.yml",
-      "contextSha256": "8ee88a95fd717b4550f25ded7a4bdd6071c1c1e669e7eab00065e28ddf4bc117",
       "count": 1,
       "status": "approved_compat",
       "reason": "Exact native test/source path or compiler target; no distribution authorization.",
@@ -827,6 +649,14 @@
       "status": "approved_compat",
       "reason": "源码包声明或类型导入；旧名称只出现在编译期命名空间或生成绑定路径，不是可见产品文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ChineseCaptionRuntime.kt",
+      "contextSha256": "f1611d17facd63fe3e3800c004e9a2a42e74b60f3089082eb876fb6c08c88b2d",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/ConcatApplication.kt",
@@ -1267,180 +1097,6 @@
       "status": "approved_compat",
       "reason": "Exact reflection target for the genuine native bridge; verified by emulator startup.",
       "phase": "G3 exact Android internal namespace review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "0d45440d7a49d05a7a9326ab40bb9aeb633055f3e85cf4a6e6adf368b6a5b3e7",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "1945c99f442cb158533b25df426ea102bc4071316cba14c38dfe6f9d7a026a11",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "2e340134118ec88b17533184ba1da098f3f96333cc8cbeb729ca10aba562efa4",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "42977ea434fc3b712a33c465a4ea0a52b79e0b4a1050bf3cc377e7d7e24254d4",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "48e05b37306c3b7049d19dd926f53efe5fe1cb5dce93ef3a565bf0c66da81968",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact Kotlin internal package declaration; applicationId and label are independently configured.",
-      "phase": "G3 exact Android internal namespace review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "4becd3bd488f8f4bee4187cd2418baa7e0211a2da5d1a72d56c9f7342e54bdb9",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Stable built-in effect IDs in unused simulated bridge; real-only EngineFactory verified. Move or remove simulated bridge from product source set in native Android migration; do not ship it as an alternate engine.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G4"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "514a9119a87ddfa146c540ea54d85e75c7f3db93457986bb62f0e03b8ee0a2f7",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Stable built-in effect IDs in unused simulated bridge; real-only EngineFactory verified. Move or remove simulated bridge from product source set in native Android migration; do not ship it as an alternate engine.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G4"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "56cefdaf854d24b92115b5f996b16f10a93a9bab0a2f420603a137520f97f613",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Stable built-in effect IDs in unused simulated bridge; real-only EngineFactory verified. Move or remove simulated bridge from product source set in native Android migration; do not ship it as an alternate engine.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G4"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "84c15e907b2590b1c267bc3c1617c6f8d435f16004b21206ea124b77f0273a74",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact log category tag; keep existing native diagnostic and smoke contracts.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "8e4942b78ca857d92e0cc367849ec852f5fd0579b1e0ee0a24d89cee5cd4bb71",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "9df0a23aa8bd8f157c84fc4872560da2831a6a8a66664924fccd569725370dba",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Stable built-in effect IDs in unused simulated bridge; real-only EngineFactory verified. Move or remove simulated bridge from product source set in native Android migration; do not ship it as an alternate engine.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G4"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "b8c944344fec7626be97089ed51f2da20535ce5c7fc7e96dc21b3bdbcb54a18e",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Explicit simulated fixture protocol field; real engine factory cannot select it.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "c0e73135889316dfc9c0e47f1b3649ac30742d6b399fcd6f085eecc3187a9ba6",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "c37690dbbc706ce67d0847b3643d87f23763cba975f1460cf544be38adc9d6ba",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "c75f0a98e8ec2d4b2e9613ab28d847686272d60d476f2ef5e7a6c0174db0ab9b",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Stable built-in effect IDs in unused simulated bridge; real-only EngineFactory verified. Move or remove simulated bridge from product source set in native Android migration; do not ship it as an alternate engine.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G4"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "caec2b8afc968dff31cc4067358230057952e1f12b6420d6f277a3428a3c45a8",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "d1bdd1e8ae30997cf5e47ec7baa3c5a6e4bb84d120d275a77bd643beb52c0fd9",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "d2576a08fb39b93f583601cbb28a67102057aadb2d714883e95ac1fe0e6afe57",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "d69c74430a37a9fe66ea28241ef457871773499bd8faaeebc986bdcb4d13281a",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "f29083a30f20c143512c8f5ac1b4036b2ae76759a9f2e596fb96c5cdccf120f4",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Stable built-in effect IDs in unused simulated bridge; real-only EngineFactory verified. Move or remove simulated bridge from product source set in native Android migration; do not ship it as an alternate engine.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G4"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/engine/FakeEngineBridge.kt",
-      "contextSha256": "f711899e35b04d388467f8f631b4f33a81136571435e8f88d39ef933dc978194",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact effect identifier in retained test fixture; actual candidate engine factory prohibits fake fallback.",
-      "phase": "G3 scoped exact internal/fixture review"
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/engine/LegacyProjectImportAccess.kt",
@@ -6803,6 +6459,22 @@
       "phase": "G3 exact Android internal namespace review"
     },
     {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantComposerLogic.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantConnectionPresentation.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantDialog.kt",
       "contextSha256": "0de361541ca1dc82a2d05eba3aedb8d0fd117413e3f3ce2d9ca041a2ba46410e",
       "count": 1,
@@ -6812,11 +6484,43 @@
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantDialog.kt",
+      "contextSha256": "12981653a7213558eb3216d18e91d77845baa3b8f842b4f3046fcadb57c5a569",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantDialog.kt",
+      "contextSha256": "326bf206b0a1a2aac8846e5f74da2928d06cbd1a4e22152fb5e3d6a7d8cf9a5a",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantDialog.kt",
       "contextSha256": "4805c66b4cd84e0cf8495fd312f513cfe011a46cfe02a4dfde8147f0f8c0221c",
       "count": 1,
       "status": "approved_compat",
       "reason": "源码包声明或类型导入；旧名称只出现在编译期命名空间或生成绑定路径，不是可见产品文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantDialog.kt",
+      "contextSha256": "53e652f3346ab9fe9208fdfc0e7cc89910a7a9aec7704cf494cd62a5a628c2bf",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantDialog.kt",
+      "contextSha256": "a75666687a4854c20a9855308b710a8d1384a6134bd5ea83d0ecfc4bcee061c1",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantDialog.kt",
@@ -6851,6 +6555,38 @@
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
     },
     {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantLauncher.kt",
+      "contextSha256": "0de361541ca1dc82a2d05eba3aedb8d0fd117413e3f3ce2d9ca041a2ba46410e",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantLauncher.kt",
+      "contextSha256": "b9a0e3124021be4a0ce5fecc5b0f80f12550731bd45549539c6e6158c58c449b",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantLauncherGesture.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantOverlayGeometry.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/AssistantPanelModel.kt",
       "contextSha256": "0de361541ca1dc82a2d05eba3aedb8d0fd117413e3f3ce2d9ca041a2ba46410e",
       "count": 1,
@@ -6873,6 +6609,14 @@
       "status": "approved_compat",
       "reason": "源码包声明或类型导入；旧名称只出现在编译期命名空间或生成绑定路径，不是可见产品文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/CaptionDisplayText.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Captions.kt",
@@ -6932,14 +6676,6 @@
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Captions.kt",
-      "contextSha256": "578429036e34cd7d78e43c1c0382f00d0b8feaa5d3bec2a370802ca8f9d6572f",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "完整限定名用于访问本地化类型、当前语言或显示适配函数；此精确上下文中的旧名称位于源码符号，未出现在传入的显示字面量中。",
-      "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
-    },
-    {
-      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Captions.kt",
       "contextSha256": "5b4f7ab4016f47b9f7c78ccec1055abd356fb659b1607697ff0e2af842034d67",
       "count": 1,
       "status": "approved_compat",
@@ -6961,6 +6697,14 @@
       "status": "approved_compat",
       "reason": "Exact Kotlin import of the retained internal application namespace, not a product label.",
       "phase": "G3 exact Android internal namespace review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Captions.kt",
+      "contextSha256": "78a91d81715024e4664c5f2cdb94ebedb86473b4e2d6ac56b1d5e594642f3913",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Captions.kt",
@@ -7009,6 +6753,14 @@
       "status": "approved_compat",
       "reason": "Exact Kotlin import of the retained internal application namespace, not a product label.",
       "phase": "G3 exact Android internal namespace review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Captions.kt",
+      "contextSha256": "cc1a02aad1e8345eea4ab1e327797eb357f48f22c3216326e4ad1f53ddf9e8b1",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Captions.kt",
@@ -8172,6 +7924,14 @@
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/EditorViewModel.kt",
+      "contextSha256": "5b4f7ab4016f47b9f7c78ccec1055abd356fb659b1607697ff0e2af842034d67",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/EditorViewModel.kt",
       "contextSha256": "70caf8329db85135f5a01736fe2c8e0eb8c920ef436f61f566ac7df03619dbb4",
       "count": 1,
       "status": "approved_compat",
@@ -8257,6 +8017,14 @@
       "status": "approved_compat",
       "reason": "Exact Kotlin import of the retained internal application namespace, not a product label.",
       "phase": "G3 exact Android internal namespace review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/MobileSubtitleFile.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Panels.kt",
@@ -9321,6 +9089,14 @@
       "status": "approved_compat",
       "reason": "Exact Kotlin import of the retained internal application namespace, not a product label.",
       "phase": "G3 exact Android internal namespace review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/TimelineTrackVisibility.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Voiceover.kt",
@@ -10643,6 +10419,38 @@
       "phase": "G3 scoped exact internal/fixture review"
     },
     {
+      "path": "android-native/tests/AssistantComposerLogicTest.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/tests/AssistantConnectionPresentationTest.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/tests/AssistantLauncherGestureTest.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/tests/AssistantOverlayGeometryTest.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
       "path": "android-native/tests/BKCatRuntimeLifecycleReasonTest.java",
       "contextSha256": "3b47697f845d91cf9cb5756e85ba3b3aa871026ff94273dd365e605d93c8dfa0",
       "count": 1,
@@ -10657,6 +10465,22 @@
       "status": "approved_compat",
       "reason": "测试模块中的原格式文件名、技术标识、故意无效样例、反射类名或测试控制参数；用于验证兼容和拒绝行为，不是生产界面文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "android-native/tests/CaptionDisplayTextTest.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "android-native/tests/MobileSubtitleFileTest.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "android-native/tests/PhoneVoiceLifecycleTest.java",
@@ -10697,6 +10521,14 @@
       "status": "approved_compat",
       "reason": "源码包声明或类型导入；旧名称只出现在编译期命名空间或生成绑定路径，不是可见产品文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "android-native/tests/TimelineTrackVisibilityTest.java",
+      "contextSha256": "b758a63ed1f2cb207985689064ba07510740a2ec7977c1c16b63ac3cf8e617e2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal Kotlin/Java package, import or type access; not Android application identity or a display label. Preserve ABI and existing source namespace.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "assets/brand/bk-cut-assets.json",
@@ -10756,138 +10588,27 @@
     },
     {
       "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "1cf23d2e3f15f7d215da96ce8df58f6147066185a195cf5b04e89ee309e43ef3",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "25429df1ae3c62f81244cfdde93dc7827b91ce4bb779311140f4635306e70332",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "389a77f7ed76e97c8316d798f2069df0a6c6ab24fc14f51be5489441c57e7b14",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "43de2f94f5710e650d4a5368617dca335f75a7371888ae568a36dcb7cf4c9999",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "589b0f60144a03d1fda18f4a287e37db4596ec07f90a16d18f9a396e43c71d1f",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
       "contextSha256": "6420994d6e44bbeb61e3b603d007257363cc5e9d5b25f4414614c73c88b4510a",
       "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
+      "status": "approved_compat",
+      "reason": "Retained internal compiled binary filename only. New independently named package, destination and public launcher verified in actual package fixtures; no upstream install path is claimed.",
+      "phase": "2026-12-04 independent install identity source remediation"
     },
     {
       "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "770898bcd1dfe0419509d1d0bda4cff5c39e722923136adae1dd8d3134139a99",
+      "contextSha256": "cb732665c3f8be352b1cd3d36574e4605dd2d6a7b39fd2bceb8a130b7f5b5fa2",
       "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
+      "status": "approved_compat",
+      "reason": "Product repository URL, not display label; same product origin as existing updater.",
+      "phase": "2026-12-04 independent install identity source remediation"
     },
     {
       "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "7a11a174b39cade361748bc5a4b224085fed089d42b1dd44266c39e4da13f683",
+      "contextSha256": "f3b77b7abcf05846bb76afde3fe52845f0b48975d93dbc865f8fcc2e2e0b89cb",
       "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "88ca7806e2982844ce60b9eb27c4fb0fc8b0730290cb5a4091c2d4eda7b380f1",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "9f5bfa56715084c8279c38e291705736a3e08ce61aa777a04cacb071dca804b6",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "a2ec627f79509f6bb4da9ed2f3d64152ca33d2ae87ccc5f73b07a219cf24f8b2",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "b2b5b3dc78cc4727b2b9a86bc8afa3f47f027039a068fc90c3274291a7b7e8bd",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "e3b918dc490306203af0e275f4e4ed75a44a01fc92ac7c0774a386408ef4bcec",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "fae40a4ff0a37fab65dd0e326cd9581e5104f1b8d08b4442c479731a6308ae78",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/linux/nfpm.yaml",
-      "contextSha256": "fb4e580f94621aab94390141312c2c08b9fd4f826c0e913d7839a6fb5057bd19",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Blocked intermediate Linux packaging metadata and paths; independent product packaging must preserve upstream license notices while separating formal product identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
+      "status": "approved_compat",
+      "reason": "Executable payload under independent Linux product directory; actual deb and rpm fixture payload paths verified.",
+      "phase": "2026-12-04 independent install identity source remediation"
     },
     {
       "path": "assets/windows/concat.iss",
@@ -11219,30 +10940,11 @@
     },
     {
       "path": "assets/windows/concat.wxs",
-      "contextSha256": "24d928781edcb66371a28383df1612c66ffb9c8c5f2702be770e8e4f8267e06a",
+      "contextSha256": "8df55728a3b662dbabe70660167e95b42420df45de2e2cdb06216acb1f356226",
       "count": 1,
-      "status": "deferred_identity",
-      "reason": "Intermediate installer documentation and MSI install/registry identity; independent MSI identity, old-product coexistence and uninstall verified separately.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/windows/concat.wxs",
-      "contextSha256": "39e0d7525fdd5f88ddf99fd77bb8b3dd831092ac57510b66bead4faf1bcd1cf7",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Intermediate installer documentation and MSI install/registry identity; independent MSI identity, old-product coexistence and uninstall verified separately.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "assets/windows/concat.wxs",
-      "contextSha256": "98f2c6faa00f156b6d3a85709324a3127bed2115bf4f598d854763dc643fc14a",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Intermediate installer documentation and MSI install/registry identity; independent MSI identity, old-product coexistence and uninstall verified separately.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
+      "status": "approved_compat",
+      "reason": "Documentation of current product package name; retained internal source filename. Existing distinct UpgradeCode unchanged.",
+      "phase": "2026-12-04 independent install identity source remediation"
     },
     {
       "path": "assets/windows/concat.wxs",
@@ -11251,15 +10953,6 @@
       "status": "approved_compat",
       "reason": "本产品安装器的内部开始菜单登记键；键名保持既有技术命名，显示名称由安装器产品字段设置。该源码语义认可不代替真实安装升级及身份验收。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
-    },
-    {
-      "path": "assets/windows/concat.wxs",
-      "contextSha256": "ff49287e7cda5190b885a3fea1543875db0d4fc465943d19b0f2bc119395120a",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Intermediate installer documentation and MSI install/registry identity; independent MSI identity, old-product coexistence and uninstall verified separately.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
     },
     {
       "path": "assets/windows/install-directory-guard.iss",
@@ -11503,6 +11196,22 @@
     },
     {
       "path": "src/crates/concat-agent/src/operations.rs",
+      "contextSha256": "1ba0061dd878b221b5e6b13c83097c941323c8995d8d3ba00eb9b9e19cd2f456",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Exact machine-readable native/legacy project filename in paired-save and recovery evidence; renaming would break recovery or compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-agent/src/operations.rs",
+      "contextSha256": "1e66ae2f5c14809dc055c8ed35b74d079f02da3b51b913b75e8231ea88720b4b",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Exact machine-readable native/legacy project filename in paired-save and recovery evidence; renaming would break recovery or compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-agent/src/operations.rs",
       "contextSha256": "22fe84fe41ec02943bd84f12b9a984a8aa6b0522691d913666ed3324221896ab",
       "count": 1,
       "status": "approved_compat",
@@ -11527,11 +11236,51 @@
     },
     {
       "path": "src/crates/concat-agent/src/operations.rs",
-      "contextSha256": "fe14e4c29ed94d9c9e1f71e94644a33d81785cf2e7c3a8a01f22f24b20ee3d28",
+      "contextSha256": "6fd2a73785670a630cd56a1e62b17bc73d07eb946d4656b80c8b6c42d13e106b",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Exact existing project manifest filename; preserving old project load/save compatibility, not a display brand.",
-      "phase": "G3 expanded exact shared-source review"
+      "reason": "Exact machine-readable native/legacy project filename in paired-save and recovery evidence; renaming would break recovery or compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-agent/src/operations.rs",
+      "contextSha256": "b3dcf6a8f82df589f0300828fb5defb2bbe2c9b2529947271f3e690e6ce6e559",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Exact machine-readable native/legacy project filename in paired-save and recovery evidence; renaming would break recovery or compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-agent/src/operations.rs",
+      "contextSha256": "b4714627a222b6dab3ce823b0ac9b46a749bfa8c2888a23582eb2b6638f62f41",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Exact machine-readable native/legacy project filename in paired-save and recovery evidence; renaming would break recovery or compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-agent/src/operations.rs",
+      "contextSha256": "c3ddaf9684596a52741b24075ea81337dd4ea31d577382fd853da5e5e3e5bf30",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Exact machine-readable native/legacy project filename in paired-save and recovery evidence; renaming would break recovery or compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-agent/src/operations.rs",
+      "contextSha256": "c75fc018df8e649d865057edec7ac29748e9b8a521cd57ad67fcdbefbbec9916",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Exact machine-readable native/legacy project filename in paired-save and recovery evidence; renaming would break recovery or compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-agent/src/operations.rs",
+      "contextSha256": "fdd67177e0a49a4be5748268b15363e4be92bd708bf5399ae0d2de422cb398fe",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Exact machine-readable native/legacy project filename in paired-save and recovery evidence; renaming would break recovery or compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-agent/src/profile_migration.rs",
@@ -12087,18 +11836,18 @@
     },
     {
       "path": "src/crates/concat-api/src/contract.rs",
+      "contextSha256": "2fd33f04d87da1e45e787f6e06f62ad340281b1e8ca76cba094af7c7dd77b665",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Existing upstream schema identifier retained for schema-reference compatibility, not a product name or network request.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-api/src/contract.rs",
       "contextSha256": "3d2d63eaccf8f4f136d4a8cbb3bec9a275e18e890a9e0edc83687f74d31f4d27",
       "count": 1,
       "status": "approved_compat",
       "reason": "Machine-readable API contract version field; preserve existing clients.",
-      "phase": "G3 exact technical review batch 02"
-    },
-    {
-      "path": "src/crates/concat-api/src/contract.rs",
-      "contextSha256": "8e2c3a9e2709f787ff3df2ad652db060cdf42481636325889b302341952db02a",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Existing upstream schema identifier; preserve schema-reference compatibility.",
       "phase": "G3 exact technical review batch 02"
     },
     {
@@ -12124,6 +11873,14 @@
       "status": "approved_compat",
       "reason": "测试模块中的原格式文件名、技术标识、故意无效样例、反射类名或测试控制参数；用于验证兼容和拒绝行为，不是生产界面文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "src/crates/concat-api/src/initial_media_tests.rs",
+      "contextSha256": "cbb5d7a6603d4406cbdf1d4bd7ddf47b5730db3168750a6e1030645745feb666",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Native initial-media fixture reads actual canonical document filename.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-api/src/lib.rs",
@@ -12220,14 +11977,6 @@
       "status": "approved_compat",
       "reason": "Existing corpus retention flag and interrupted temporary-export file recognition.",
       "phase": "G3 exact technical review batch 03"
-    },
-    {
-      "path": "src/crates/concat-corpus/src/run.rs",
-      "contextSha256": "a2eaa84c720372fe4a47dc1df351c98c86ba5408a205ea357df3a73ee57c86ea",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact existing project manifest filename; preserving old project load/save compatibility, not a display brand.",
-      "phase": "G3 expanded exact shared-source review"
     },
     {
       "path": "src/crates/concat-doc/src/file/mod.rs",
@@ -12623,6 +12372,14 @@
     },
     {
       "path": "src/crates/concat-effects/src/lib.rs",
+      "contextSha256": "dc03a67ebd5abab66cf3ee1c16ae1c7e436f6cc6de04a0319bc1ea15f0e78dde",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Stable effect package IDs used by runtime or regression fixtures; persisted effects must keep their IDs.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-effects/src/lib.rs",
       "contextSha256": "f34c49ebc9c42aadcdb2cb83b5094c2c9156126d56fe7bd1701d8403bc760117",
       "count": 1,
       "status": "approved_compat",
@@ -12742,22 +12499,6 @@
       "phase": "G3 exact technical review batch 03"
     },
     {
-      "path": "src/crates/concat-export/src/flatten.rs",
-      "contextSha256": "7724950376d85783a26c27ff50ec7e95f1ee1c912394ef51396a4ff3717bd438",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-export/src/flatten.rs",
-      "contextSha256": "f06d3dce851cc18eb4f2400a64d3af1ef7c64a84f14342f8f8b50b19e8aa125f",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
       "path": "src/crates/concat-export/src/lib.rs",
       "contextSha256": "06b32c95be319d866742e45df84cf335a4ac14aa5d07f6457f4e76d644c465ee",
       "count": 1,
@@ -12799,11 +12540,11 @@
     },
     {
       "path": "src/crates/concat-export/src/lib.rs",
-      "contextSha256": "2e169ea0ef0e5678649fd25eda5e48fe7cf0788582c0c6e4a0c3301e4f2d7685",
+      "contextSha256": "2d54bee4d8f8c18008c95e85582fba8343925df59725eb2be72261552c307751",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
+      "reason": "Stable effect package IDs used by runtime or regression fixtures; persisted effects must keep their IDs.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-export/src/lib.rs",
@@ -12812,6 +12553,14 @@
       "status": "approved_compat",
       "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
       "phase": "G3 expanded exact shared-source review"
+    },
+    {
+      "path": "src/crates/concat-export/src/lib.rs",
+      "contextSha256": "3532e750773a22d376dcf2f932113b2d1b717c6ac0630327078009d6873b8d89",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Stable effect package IDs used by runtime or regression fixtures; persisted effects must keep their IDs.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-export/src/lib.rs",
@@ -12841,14 +12590,6 @@
       "path": "src/crates/concat-export/src/lib.rs",
       "contextSha256": "5b04276a98764ea10c2fe74cbe71ea414c430e47dc6e857bdb4679a5f1875f5c",
       "count": 2,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-export/src/lib.rs",
-      "contextSha256": "60e51ea1e0cc0a89f9819d7452267be3b8b1050146ff75fc3fe8d5e96a010bb9",
-      "count": 1,
       "status": "approved_compat",
       "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
       "phase": "G3 expanded exact shared-source review"
@@ -12919,6 +12660,14 @@
     },
     {
       "path": "src/crates/concat-export/src/lib.rs",
+      "contextSha256": "820cd2aacc3de7f033183f9afa3bb8e58c7b378b004e200f38cad3c6f79698a3",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Stable effect package IDs used by runtime or regression fixtures; persisted effects must keep their IDs.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-export/src/lib.rs",
       "contextSha256": "82d35b562ef58b9fed484b645bc88b311c8de6509958573b6e8b295a7dbd824c",
       "count": 1,
       "status": "approved_compat",
@@ -12959,14 +12708,6 @@
     },
     {
       "path": "src/crates/concat-export/src/lib.rs",
-      "contextSha256": "a4c4bfbbb08f82848785c24f416be3011b27458a8f48e1a3a2a3e9c2e8a882ea",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-export/src/lib.rs",
       "contextSha256": "a805fac8c0834436228b48a8efd3c8b1321d39ae0797765f8fef9ccd40b1d2ef",
       "count": 1,
       "status": "approved_compat",
@@ -12996,14 +12737,6 @@
       "status": "approved_compat",
       "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
       "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-export/src/lib.rs",
-      "contextSha256": "c0d25cba460604857c58b38a77a94bb85172f8b5368cc9433b601c35b2cb8c98",
-      "count": 2,
-      "status": "approved_compat",
-      "reason": "Existing serde module path, not user text.",
-      "phase": "G3 exact technical review batch 03"
     },
     {
       "path": "src/crates/concat-export/src/lib.rs",
@@ -13135,6 +12868,14 @@
     },
     {
       "path": "src/crates/concat-host/src/capcut.rs",
+      "contextSha256": "72f4239b5ae562537e95f25435be117d8e8524f7f8c926076d3ee21f004fde1e",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Regression assertion rejects old upstream product wording in the actual import diagnostic; never displayed.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/capcut.rs",
       "contextSha256": "c05f0a05022b4a96e8945ea97bdb263e07928d2ebdb22e24e06dfb6129a74ddb",
       "count": 1,
       "status": "approved_compat",
@@ -13247,27 +12988,11 @@
     },
     {
       "path": "src/crates/concat-host/src/dirs.rs",
-      "contextSha256": "195b255dabbabe1db764e4127ca33b6924c544ed5dc79b84b1abd6da6da70632",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Existing storage subfolder with implementation reference comment; does not select old shared root.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": "src/crates/concat-host/src/dirs.rs",
       "contextSha256": "1a4949bbc2f416c94e87e7dfde0cc8055ac1dcf41e646230d3a030bc311cda68",
       "count": 2,
       "status": "approved_compat",
       "reason": "同一精确字符串分别出现在隔离构建资料目录分支及其回归测试；正式分支使用独立产品标识。保留测试命名空间不等于认可正式身份已验收。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
-    },
-    {
-      "path": "src/crates/concat-host/src/dirs.rs",
-      "contextSha256": "1ed1ecfc563fae0229c2d8920b1081df508367d0741c8510f514d8dc2b077756",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact isolated filesystem regression fixture path.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
     },
     {
       "path": "src/crates/concat-host/src/dirs.rs",
@@ -13279,44 +13004,11 @@
     },
     {
       "path": "src/crates/concat-host/src/dirs.rs",
-      "contextSha256": "5b25eccfe3bb9ce550d8f2c471976b725c4166ac3a59aa01e10a820d6ed6e13d",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Existing storage subfolder with implementation reference comment; does not select old shared root.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": "src/crates/concat-host/src/dirs.rs",
-      "contextSha256": "63526a728b73ac65b7900b17594c6eaa5f74957ec5d961f4ad04326570962297",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact isolated filesystem regression fixture path.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": "src/crates/concat-host/src/dirs.rs",
-      "contextSha256": "75e690f3807f1c481cb13ce1fc9881aa0667ac31e3297b9877b49465049aec7e",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Existing storage subfolder with implementation reference comment; does not select old shared root.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": "src/crates/concat-host/src/dirs.rs",
-      "contextSha256": "907c7bde7809ef21b2613e79a44eab0dce3351d3dcab8ef5f5a54bf0c895e6b7",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Existing storage subfolder with implementation reference comment; does not select old shared root.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": "src/crates/concat-host/src/dirs.rs",
       "contextSha256": "935ecd1adb7175acecf2600a4db82445a5fac9df22fa50931cc6e3b1d58cdc33",
       "count": 1,
-      "status": "deferred_identity",
-      "reason": "Existing legacy data identities; locate() currently requires isolated marker. Review old-source ownership and migrate read-only before replacing formal identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
+      "status": "approved_compat",
+      "reason": "Test-only historical identity fixture; retired move/adopt implementation removed. Actual product directory selection tests demonstrate no source mutation or adoption.",
+      "phase": "2026-12-04 independent install identity source remediation"
     },
     {
       "path": "src/crates/concat-host/src/dirs.rs",
@@ -13327,12 +13019,124 @@
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
     },
     {
-      "path": "src/crates/concat-host/src/dirs.rs",
-      "contextSha256": "fd2b156b2ec25c5bf6299dc9d64d0d8602b437de3e14e19ae812b1ef170d438e",
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "00f1f5ad43fac8b331f6e96cd770319bbbe1e9b7dbcf05394822626c0805f5ee",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Existing storage subfolder with implementation reference comment; does not select old shared root.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "07dda5de7b8c2ed455e87eafd977de34a2c27f961fab7c87caf03b5bba287185",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "16951be05aa823d5951e53b8230b18ea01ecdc7fa8951fd76d03730a8a2b76fc",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "27e806b141d19d8abae7b146975c06fcbd73c6a223311bb300773ccbddc5d282",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "2ff1695fe1a198dd0e138135f593fc341b204f9d47dcb6e6185b1f9797e1618c",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "32f8571e12d92397c568e65aeb2d20aeda8755a8b6038f8762dc67fcc7051ba6",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "3ce90cb16233b0062a421c952c99b3caa5bb60fb9573ebe256d0cbe690a52621",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "4b908d7f1cdb4f3dacb856f7b7888f3e61b8b33882d4bad448dfa73c968713d8",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "525438ee291c9617a864ec4b2417b8764352d7009fe93d7f47cd1210b8fee784",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "6d681d32767f3bba717ba2adff725bc561a00675d951bcc03cdf518077c0b3ad",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "b8d160f78ee6f57660b09246b06a4d58ddeaff4eec14bcbe908554b10b3af8a1",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "d42b4139e19519616b0f47a28edfcb6fd94d678d6837471e9f1cc882baeb9bdb",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "ef4331e42cafd88ed9f37721105625aab38cbaec59843798d961d81ed9c450af",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "f3736c7bb9d24e5f252d74dffedf2ebda8901c2c84faff954be6b4663759b3b8",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/earlier_project_tests.rs",
+      "contextSha256": "fad3480b970d4037c41d8ad7f8b55f1c3bcdba7e4ad61ca2a6d8aad4ada97bde",
+      "count": 2,
+      "status": "approved_compat",
+      "reason": "Legacy-project import regression fixture paths, format tags, and source-format error assertion; accurate historical compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/enhance.rs",
@@ -13357,6 +13161,14 @@
       "status": "approved_compat",
       "reason": "Enhancement regression/benchmark temporary directory names.",
       "phase": "G3 exact technical review batch 03"
+    },
+    {
+      "path": "src/crates/concat-host/src/export_apart.rs",
+      "contextSha256": "02d2c98bf372898de0770f3fcd54d7419739d168507ac886ee2d92c7e2c28344",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Explicit test-only worker chatter environment and diagnostic identifier.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/export_apart.rs",
@@ -13389,6 +13201,14 @@
       "status": "approved_compat",
       "reason": "Exact existing technical environment setting or test override used by the build/runtime contract.",
       "phase": "G3 expanded exact shared-source review"
+    },
+    {
+      "path": "src/crates/concat-host/src/export_apart.rs",
+      "contextSha256": "51f7b5335807f8991f9d2d73f272a1d74e3a279b2981ff1c128fdb9b0037a3e3",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Explicit test-only worker chatter environment and diagnostic identifier.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/export_apart.rs",
@@ -13565,6 +13385,22 @@
       "status": "approved_compat",
       "reason": "Media regression temporary file/directory names.",
       "phase": "G3 exact technical review batch 03"
+    },
+    {
+      "path": "src/crates/concat-host/src/media.rs",
+      "contextSha256": "d1d13b3c5990bce87408c5eb7646ba573e986594cffef50e9c10cc296a93ea8b",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Isolated freeze-still regression fixture directory and legacy manifest.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/media.rs",
+      "contextSha256": "d2560021c92b3e9f1206508390ac0283fb3964340311f98a51235fb9632ef6fe",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Isolated freeze-still regression fixture directory and legacy manifest.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/media.rs",
@@ -13919,6 +13755,14 @@
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
     },
     {
+      "path": "src/crates/concat-host/src/project_import.rs",
+      "contextSha256": "6fd2a73785670a630cd56a1e62b17bc73d07eb946d4656b80c8b6c42d13e106b",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Reserved document/recovery paths excluded from project import replacement.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
       "path": "src/crates/concat-host/src/project_import_tests.rs",
       "contextSha256": "0321abd1b79c529580176755a357d587c38564dccea94047fac33d0eb19fcf69",
       "count": 4,
@@ -13949,6 +13793,22 @@
       "status": "approved_compat",
       "reason": "测试模块中的原格式文件名、技术标识、故意无效样例、反射类名或测试控制参数；用于验证兼容和拒绝行为，不是生产界面文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "src/crates/concat-host/src/project_import_tests.rs",
+      "contextSha256": "6deb6df288fbcf56bb9e48ab255fed27191e28186d25c25afed55709119698c4",
+      "count": 3,
+      "status": "approved_compat",
+      "reason": "Regression fixture legacy/native manifest and paired companion filenames.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/project_import_tests.rs",
+      "contextSha256": "82d5da29c2fbdab8fb74c1676821394ace139e3647a489ddf4f73f495fbc207e",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Regression fixture legacy/native manifest and paired companion filenames.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/project_import_tests.rs",
@@ -14000,6 +13860,14 @@
     },
     {
       "path": "src/crates/concat-host/src/project_import_tests.rs",
+      "contextSha256": "db86e6597a18b8837081de34798664b5967b9eab3b36ed9737f330bcc2b0efa7",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Regression fixture legacy/native manifest and paired companion filenames.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/project_import_tests.rs",
       "contextSha256": "dd8ca2c175cdf5b7d3da32b068c1c93aa0a8fc79e44736ee6c27a31d41fe1b76",
       "count": 1,
       "status": "approved_compat",
@@ -14029,6 +13897,14 @@
       "status": "approved_compat",
       "reason": "测试模块中的原格式文件名、技术标识、故意无效样例、反射类名或测试控制参数；用于验证兼容和拒绝行为，不是生产界面文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "src/crates/concat-host/src/project_import_tests.rs",
+      "contextSha256": "fd25626b6958189ae359c016eb6f007036174b942ff016f748cae64d0a16aa3d",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Regression fixture legacy/native manifest and paired companion filenames.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/project_save_tests.rs",
@@ -14077,6 +13953,14 @@
       "status": "approved_compat",
       "reason": "Exact existing project manifest filename; preserving old project load/save compatibility, not a display brand.",
       "phase": "G3 expanded exact shared-source review"
+    },
+    {
+      "path": "src/crates/concat-host/src/project_save_tests.rs",
+      "contextSha256": "992866b2d4d3a66a11ed292eef5ac3353fd9a540c08d9a9fedc7ddee99dc2d03",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Regression fixture legacy/native manifest and paired companion filenames.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/project_save_tests.rs",
@@ -14136,6 +14020,22 @@
     },
     {
       "path": "src/crates/concat-host/src/projects.rs",
+      "contextSha256": "16950679aa313f698734039bf920d7f06d44c7a35385ea64cc850e764d6b8ef3",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Paired-save test paths and actual document-file mutation assertions.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects.rs",
+      "contextSha256": "20cc4c48c612ef30f0043df80e85b720e80673c45f7b98566f619d291d23fb40",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Paired-save test paths and actual document-file mutation assertions.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects.rs",
       "contextSha256": "2160ae76edbb085a34f1f47b988325959ac434fda2e7b7eae55c76a73d2965b7",
       "count": 1,
       "status": "approved_compat",
@@ -14160,6 +14060,22 @@
     },
     {
       "path": "src/crates/concat-host/src/projects.rs",
+      "contextSha256": "65a88560b566af063c27443b5b5cb16c556c733423027f8378a120ce31397b07",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Paired-save test paths and actual document-file mutation assertions.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects.rs",
+      "contextSha256": "6febc1405b0707eaf07b883bf00e6cb3dba5e2af900b539ba2321e162d4d12eb",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Paired-save test paths and actual document-file mutation assertions.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects.rs",
       "contextSha256": "763595c7b7082c802968f47e8d23cc75478e36bf1350c54f527ee3af848460f9",
       "count": 1,
       "status": "approved_compat",
@@ -14169,10 +14085,10 @@
     {
       "path": "src/crates/concat-host/src/projects.rs",
       "contextSha256": "7799280ba3fa29d4b3e74107c0ad6bb717bcbea8639b488dc6bed15ae5149c91",
-      "count": 1,
+      "count": 2,
       "status": "approved_compat",
-      "reason": "Fallback stem for the private opened-manifest copy; preserve old document recovery naming.",
-      "phase": "G3 exact technical review batch 03"
+      "reason": "Stable legacy manifest/recovery stem and exact reserved native file path checks.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/projects.rs",
@@ -14192,6 +14108,38 @@
     },
     {
       "path": "src/crates/concat-host/src/projects.rs",
+      "contextSha256": "9f1c7835f3bcd446e23c5867c44e59423f6ed99487807ef1d308e5cf202ed9bd",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Stable legacy manifest/recovery stem and exact reserved native file path checks.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects.rs",
+      "contextSha256": "b15c4049daf76218a672cf1c161a75b10dd52857556c69643092f84bfd49b2e3",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Accurate attribution to earlier Concat input format when legacy structure is damaged; does not call current product Concat.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects.rs",
+      "contextSha256": "b3927194b63d57b75ca83cc8f006ca9ea1dee2de7b86942d26aedce26960bf0d",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Stable legacy manifest/recovery stem and exact reserved native file path checks.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects.rs",
+      "contextSha256": "ba4aecb38338a128d593e41dddac7fe76b674de432a33cb61a8be23fdc352887",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Stable legacy manifest/recovery stem and exact reserved native file path checks.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects.rs",
       "contextSha256": "bc6679e7bfffd9f5b080d7729d477e647292918ee3faa0f8a8766526aeaadb5e",
       "count": 1,
       "status": "approved_compat",
@@ -14200,19 +14148,59 @@
     },
     {
       "path": "src/crates/concat-host/src/projects.rs",
-      "contextSha256": "c0d25cba460604857c58b38a77a94bb85172f8b5368cc9433b601c35b2cb8c98",
+      "contextSha256": "ebf6cb4947057a15b4b1cb4d5465031a8bbceede52a70baa66ddcbb158108b8b",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Existing serde module paths.",
-      "phase": "G3 exact technical review batch 03"
+      "reason": "Serde codec paths are Rust symbols, not display names.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/projects.rs",
-      "contextSha256": "e515f3751dfa2184db8439fe8a96f2e8834354b57319f6123f6fbc55efa86da2",
+      "contextSha256": "f4d0c3ed3a834435508459ce1e8464d133e56de1d9313bfe5ac17b92c02a94c7",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Existing serde module paths.",
-      "phase": "G3 exact technical review batch 03"
+      "reason": "Serde codec paths are Rust symbols, not display names.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/drafts.rs",
+      "contextSha256": "64526548e05bba39462d76aedfb65a931900b85669918a379308497c9cc84acf",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Draft retention/corruption regression reads and mutates fixture document only.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/drafts.rs",
+      "contextSha256": "7436906805abfd8c4612c8bb2e9e588af0639fd56028ddad2b8932009d5c0524",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Draft retention/corruption regression reads and mutates fixture document only.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/drafts.rs",
+      "contextSha256": "98bc7757acdc6d0072608991cfe41962f8ccf2b08f124eb16984298df83c5940",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Draft retention/corruption regression reads and mutates fixture document only.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/drafts.rs",
+      "contextSha256": "b8969b5bd9bf6e36fbac1ce4cb850b13d881aa9c6eba438dbee8a9b345e4e9e7",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Draft retention/corruption regression reads and mutates fixture document only.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/drafts.rs",
+      "contextSha256": "e85ce21c6a4733e600f1b62fb36dcfb1bc2ba037283f6e61e51801f22143f2e3",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Canonical native document publication path in fresh project.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/projects/duplicate.rs",
@@ -14224,11 +14212,35 @@
     },
     {
       "path": "src/crates/concat-host/src/projects/duplicate.rs",
+      "contextSha256": "51e4ff601fd95ebae401d5d3cb3f029cad40cd389e992c16b90fab3a68256fa3",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Project duplication regression checks preserve both old source files and native companion.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/duplicate.rs",
       "contextSha256": "5521ff7f063ba10aead20f871ddc8ef802ea2e8232e7b249a68f45ccdecc2b31",
       "count": 2,
       "status": "approved_compat",
       "reason": "测试模块中的原格式文件名、技术标识、故意无效样例、反射类名或测试控制参数；用于验证兼容和拒绝行为，不是生产界面文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/duplicate.rs",
+      "contextSha256": "75ec239651f5040a01f8661a9e4af01412a33d49c03681eec0758a4d04465a83",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Project duplication regression checks preserve both old source files and native companion.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/duplicate.rs",
+      "contextSha256": "8ef3bba22a7fb64e2ba02a015d855755aee84796b0a2285278fc926a22fb35ff",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Preserve native companion name in duplicate-project file plan, publication and exact expected files.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/projects/duplicate.rs",
@@ -14240,11 +14252,51 @@
     },
     {
       "path": "src/crates/concat-host/src/projects/duplicate.rs",
+      "contextSha256": "95c0684ea2fce751fc576731326eda8fa11f6173ab99574a734599429c9c2390",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Project duplication regression checks preserve both old source files and native companion.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/duplicate.rs",
+      "contextSha256": "9aef8816555e9e49b0987ab6d5ad15cecce8ac2df98b4eb538c342a2dbb48ef1",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Preserve native companion name in duplicate-project file plan, publication and exact expected files.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/duplicate.rs",
+      "contextSha256": "ae8e0ad92f175da01065a7dd5ba8ead8033e509aa4592ace4cc596d75be9d8f9",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Project duplication regression checks preserve both old source files and native companion.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/duplicate.rs",
+      "contextSha256": "b660eefd60080ed25bcda32d54b487dc8f460b5de9e2b793873d30e0314c4ba2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Preserve native companion name in duplicate-project file plan, publication and exact expected files.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/duplicate.rs",
       "contextSha256": "dcbba15cd9b5482de374c723f9fa1ee76a3b0f71edc5b2b909b028e08068d6f4",
       "count": 1,
       "status": "approved_compat",
       "reason": "测试模块中的原格式文件名、技术标识、故意无效样例、反射类名或测试控制参数；用于验证兼容和拒绝行为，不是生产界面文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/duplicate.rs",
+      "contextSha256": "e74874f2afe8d83e0d2f10797f733a947384e2c5917071fdcf9dc39fb59bab40",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Project duplication regression checks preserve both old source files and native companion.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/projects/duplicate.rs",
@@ -14256,11 +14308,227 @@
     },
     {
       "path": "src/crates/concat-host/src/projects/duplicate.rs",
+      "contextSha256": "f735127f1e1c6677b913c4a72e878eda059669e08870bc0d1314ed183823cc26",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Project duplication regression checks preserve both old source files and native companion.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/duplicate.rs",
       "contextSha256": "f9aa68c1740e0a208a9d60ee6f25aea38da7a81d8e74aa89ef9ca5f6300354cb",
       "count": 1,
       "status": "approved_compat",
       "reason": "测试模块中的原格式文件名、技术标识、故意无效样例、反射类名或测试控制参数；用于验证兼容和拒绝行为，不是生产界面文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "01924135211a6348c38ca23668e4f8d0e5ea0e3101d1a32d69311c1ffd875cb5",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "082eb80cfdf1f0bbe54d82868b9e036ed021af068302a8269888ffefdc1df515",
+      "count": 2,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "145cca8a6f096a2fb129860c99a41cdb0a0174cc47e3f8bfde921846617753bf",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "2ecf17860608293fb676166fec6b21e24382117f476675855f3425e1f58f42a8",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Canonical native document path and accepted legacy manifest names are part of paired save contract.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "39acc603279723ded2b8d9a4b4f8589aa9c1b2fc20adb0b70960af0c8bb45ae7",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "42e8945975b88c9a6787281d04c6b3fe55373f0baac5db6ec4c6117ceb2298c7",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "456537d0553a0f84d090e874f723777f4b6e091af2e76228d65b9e22457cdf78",
+      "count": 4,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "4811672c83fb0bc21ee489241d8344eeda9f80094dcb700b9a7af46987c2ead0",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "4e7c1a9c0e836b7fd43ad904afa498e70051539c5ebea42ad6dde520a36b3084",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Canonical native document path and accepted legacy manifest names are part of paired save contract.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "512debcafd93a3852850d85aac5a987e47de072e2b46952c2509dd2a23b567fc",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "5bd2ea6e25cc3d8d1ce6c4d1220aaace900a80c56c20b98d300a28bc9f685553",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Canonical native document path and accepted legacy manifest names are part of paired save contract.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "6b6d27ec241f9464ecbf0525e4f21bf4ef2909663d8797aa7bd03e042594dd3a",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "716f8f64e2642b368f8a4c17d8c8b4ad8b86ff7a00548adabb41231895642acc",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Canonical native document path and accepted legacy manifest names are part of paired save contract.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "792cba6129089d2b58f245a4b61a57d8b22db9833a5ff1c84eb2f2fbcdeb2ce0",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "7c6a48e8a64673536ccad08756e0aa1fa51e3c36b025eba59dfbbd6f13b34537",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Canonical native document path and accepted legacy manifest names are part of paired save contract.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "93577fdb484e40b1561359fc5fb64406c12b5b32722ab5c458c94fc2669d6a05",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "99dee1b09c2475f8a2bd5515ef2073b0e71a1c27ff6266a3a5c3fbaa3808d054",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "a48aac050471698478804220e11dda0204467a09cb5cdb117cd184323c6ba842",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "a5426804e43efc6d7e8135f4318637e46c2ab50c9129eecf7cc1119ec7fa4de6",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "b21272bcc374cdaae0361f75bf040e99816077b537a0aef17284244e793b959f",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "c4d7030639242272020a4e068c65e8a576a2872b44e4cf8a9bd0211fd723e645",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "d0ce85debd505008e662787ba9b338b909a0e5aee7dfe4ad9b27742c1deb89f8",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Canonical native document path and accepted legacy manifest names are part of paired save contract.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "d24f8db794ad3e7662f4aa13daf7fe26e3cf330579669a716ce024850203ee53",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "e4538078724fe50c12032303067aef98105c511471c478b3e70b273d44dd57ec",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "f0b6dc7abdcd0197fd7b74d88d4336f3f9b31fe9727cc75f2f13eb8af7fc40eb",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-host/src/projects/paired_save.rs",
+      "contextSha256": "f34fe568c69b9af9e2059cf1f688bdf27d9180dff0c1b01931f6980b96e78a4d",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Synthetic recovery identities, exact manifest fields and paired-write/rollback test fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/proxy.rs",
@@ -14328,91 +14596,83 @@
     },
     {
       "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "1a6f84d5ede94c1d62e6c0abbbd4de6c309c6dc452df118fb7dc4b07e0710aa0",
+      "contextSha256": "02e198f4ea36782685893c8f18a2b92ad27433a9ff8ba0a4ae8ac6eaedc3e0ad",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Exact existing project manifest filename; preserving old project load/save compatibility, not a display brand.",
-      "phase": "G3 expanded exact shared-source review"
+      "reason": "Corrupted native file and migration/save safety regression fixture strings.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "24262e71ee69e6a92c13f9d3ac406af78462159d4704dd4dd31223dcf086fbfa",
+      "contextSha256": "082f34ba15bf7332ba74a4588e74dbad518525a242749d0f5d5529030c9ac890",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Exact existing project manifest filename; preserving old project load/save compatibility, not a display brand.",
-      "phase": "G3 expanded exact shared-source review"
+      "reason": "Corrupted native file and migration/save safety regression fixture strings.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "26cc2a473dd1dfcb7a073291d6c999eaf9b94a065d350d5c6604eb655be1c9cc",
+      "contextSha256": "0e4765208ac3e359bad5d4e2b02c02bfa26a1f1db16c819cee97a8f863e9e0ff",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Session recovery scratch names and opened-manifest copy regression.",
-      "phase": "G3 exact technical review batch 03"
+      "reason": "Stable canonical document and opened snapshot filenames used by native session storage.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "3993202dfb97cd1a676feaa1b889dadeb54886db94d8b295f3ce778e0af2c298",
+      "contextSha256": "686423a0593928e0e55c068de07bfd09ec3d7887aeeec1605b3a85242aa73209",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Session recovery scratch names and opened-manifest copy regression.",
-      "phase": "G3 exact technical review batch 03"
+      "reason": "Corrupted native file and migration/save safety regression fixture strings.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "591bb6b3a2f98f9e514f47180cfc1f43d5a45efbfa5b7f8ae59eaa1f922b4318",
-      "count": 1,
+      "contextSha256": "7ae63f4af1245cdbaeddb44711c0c7d68a84d1a2db292690f022828d489208e4",
+      "count": 2,
       "status": "approved_compat",
-      "reason": "Session recovery scratch names and opened-manifest copy regression.",
-      "phase": "G3 exact technical review batch 03"
+      "reason": "Corrupted native file and migration/save safety regression fixture strings.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "6c2eedde5c202ab6a709f7bf51d2c225e8af8b2c32d57b21530191c0f96b598b",
+      "contextSha256": "842b355bb6087d556838113a284c65cae4809f0b0e9ad1a705b993ab2262c8c7",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Exact existing project manifest filename; preserving old project load/save compatibility, not a display brand.",
-      "phase": "G3 expanded exact shared-source review"
+      "reason": "Corrupted native file and migration/save safety regression fixture strings.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "82ee8b16acb18e2979ab1810752e8f86e1742b62210e392f1ce1b6a3381d1d66",
+      "contextSha256": "a07127e5fcfba33ff942201c3f5a8e009fe1869456ce58bc171a7a5db49ad3cc",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Session recovery scratch names and opened-manifest copy regression.",
-      "phase": "G3 exact technical review batch 03"
+      "reason": "Corrupted native file and migration/save safety regression fixture strings.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "b1df440d085b6d59b994e8902a919bd1edc9bf4357fa6872ee67b2fcc1afcb6b",
+      "contextSha256": "b69b1a5a92c00b3a4438d7ec311f270b8c2fcea3dc194dd752a6a09a035a21e9",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Session recovery scratch names and opened-manifest copy regression.",
-      "phase": "G3 exact technical review batch 03"
+      "reason": "Corrupted native file and migration/save safety regression fixture strings.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "b8dc37d4634e0feb8807314eb17bbf6ce0b59d09ebd5de39f01c9c3a2381afc8",
+      "contextSha256": "bc647350ce3b74823f69a8d4b51ee7788a8ca0d8984e21212bba9d7656f72ae4",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Exact existing project manifest filename; preserving old project load/save compatibility, not a display brand.",
-      "phase": "G3 expanded exact shared-source review"
+      "reason": "Corrupted native file and migration/save safety regression fixture strings.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "ca1a41bdb95c45f5ce37a01e51de934a02d245b3757bb74cedd6648dc5177fd8",
+      "contextSha256": "c1cd34f52532cb5823bf17c75f20806fb6bfc5590e1e576dee8d1419ea069a76",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Exact existing project manifest filename; preserving old project load/save compatibility, not a display brand.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-host/src/session.rs",
-      "contextSha256": "f56b5c3004ae10816a662591981d7fc0f1c63694191a1185d681712b881ea7cd",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact existing project manifest filename; preserving old project load/save compatibility, not a display brand.",
-      "phase": "G3 expanded exact shared-source review"
+      "reason": "Stable canonical document and opened snapshot filenames used by native session storage.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/sounds.rs",
@@ -14424,27 +14684,11 @@
     },
     {
       "path": "src/crates/concat-host/src/templates.rs",
-      "contextSha256": "2be7caeb8089bf2a5c811b189d3ce6716323edbeef8843c51152c4da9cb741fe",
+      "contextSha256": "568f5ae5017e428e1c67c60f7afb470a4c7eb8f55ff08df567f5f06b1ba9efa5",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Historical template document marker and regression scratch paths.",
-      "phase": "G3 exact technical review batch 03"
-    },
-    {
-      "path": "src/crates/concat-host/src/templates.rs",
-      "contextSha256": "492a7e5f0cb462e8f080f5f74627a9233d3a9bf17daa829c425faf2ea0328f3c",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Historical template document marker and regression scratch paths.",
-      "phase": "G3 exact technical review batch 03"
-    },
-    {
-      "path": "src/crates/concat-host/src/templates.rs",
-      "contextSha256": "5ff4b22b503008dce828b4973468f69503f4c38cbffdc7c92563b0f8232e4021",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Historical template document marker and regression scratch paths.",
-      "phase": "G3 exact technical review batch 03"
+      "reason": "Stable template document filename.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-host/src/titles.rs",
@@ -14453,24 +14697,6 @@
       "status": "approved_compat",
       "reason": "Title regression temporary path.",
       "phase": "G3 exact technical review batch 03"
-    },
-    {
-      "path": "src/crates/concat-host/src/updates.rs",
-      "contextSha256": "028939ca28d9a1ef691715ae853566aa56319a48536a60540ba751d38c1c85f9",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Dormant legacy Linux package detection; update permission currently unconditionally refused. Complete independent update/package identity before enablement.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "src/crates/concat-host/src/updates.rs",
-      "contextSha256": "1603a0c974cb45e31ab16270f387c9c029d87f1653ab02da9eefb2c5027b4f5c",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Dormant legacy Linux package detection; update permission currently unconditionally refused. Complete independent update/package identity before enablement.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
     },
     {
       "path": "src/crates/concat-host/src/updates.rs",
@@ -14487,6 +14713,22 @@
       "status": "approved_compat",
       "reason": "Exact update-validation test fixture; preserve allow/refusal examples, not product identity.",
       "phase": "G3 scoped exact workflow/identity-reference review"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "2c6e80b3f89604a8c62b33888680038808846b53b4f0c0fbc4d56603f782fd6a",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Negative regression excludes upstream paths and portable executable.",
+      "phase": "2026-12-04 independent install identity source remediation"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "2e50e3f3d6292dde5ed12393266a8d827dfccfbcab9022215e1b43bda337c898",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Regression verifies own payload path.",
+      "phase": "2026-12-04 independent install identity source remediation"
     },
     {
       "path": "src/crates/concat-host/src/updates.rs",
@@ -14554,39 +14796,11 @@
     },
     {
       "path": "src/crates/concat-host/src/updates.rs",
-      "contextSha256": "6bd09def7ee621fcdef4d498bcd7e814f2ef8036d340e6767d9b15b358747025",
+      "contextSha256": "712b077bbd5e0ab75b1c1b8bb7c2f54a8345727f3d53a871a94734ee20db34f8",
       "count": 1,
-      "status": "deferred_identity",
-      "reason": "Dormant legacy Linux package detection; update permission currently unconditionally refused. Complete independent update/package identity before enablement.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "src/crates/concat-host/src/updates.rs",
-      "contextSha256": "72c9ff06ef4420fe33d4e28c7103e67d72d6e9e69fb033f06d07d55c245b94c3",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Dormant legacy Linux package detection; update permission currently unconditionally refused. Complete independent update/package identity before enablement.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "src/crates/concat-host/src/updates.rs",
-      "contextSha256": "7f3202f4a9480d628eb86b16d3992e6935027a88e639e55f3d52c274d2bca4b0",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Dormant legacy Linux package detection; update permission currently unconditionally refused. Complete independent update/package identity before enablement.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "src/crates/concat-host/src/updates.rs",
-      "contextSha256": "7f5d71a9f5cec2dab61cb71a32601140ccc8d138ceb37451e76706917e1cbff7",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Dormant legacy Linux package detection; update permission currently unconditionally refused. Complete independent update/package identity before enablement.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
+      "status": "approved_compat",
+      "reason": "Negative regression excludes similar but unowned paths.",
+      "phase": "2026-12-04 independent install identity source remediation"
     },
     {
       "path": "src/crates/concat-host/src/updates.rs",
@@ -14595,15 +14809,6 @@
       "status": "approved_compat",
       "reason": "Internal dependency or exact actual repository/temporary path. Intermediate automatic update remains disabled.",
       "phase": "G3 scoped exact workflow/identity-reference review"
-    },
-    {
-      "path": "src/crates/concat-host/src/updates.rs",
-      "contextSha256": "8c5043ba3390df2c197dc8d123bc6d069e3d9ed827d7f441dae8e8b2562ceac7",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Dormant legacy Linux package detection; update permission currently unconditionally refused. Complete independent update/package identity before enablement.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
     },
     {
       "path": "src/crates/concat-host/src/updates.rs",
@@ -14639,6 +14844,14 @@
     },
     {
       "path": "src/crates/concat-host/src/updates.rs",
+      "contextSha256": "ba48f68fdcf54c43ffdebf95503d02103f0347aa4bc1852695c322e1311cea5b",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Only the independently owned executable path qualifies for managed Linux package detection; update remains denied.",
+      "phase": "2026-12-04 independent install identity source remediation"
+    },
+    {
+      "path": "src/crates/concat-host/src/updates.rs",
       "contextSha256": "bac2e2cf275ddcbc624e8adc44fa54deed3d1fb3ff08e0c40705ebc2b783854b",
       "count": 1,
       "status": "approved_compat",
@@ -14668,6 +14881,30 @@
       "status": "approved_compat",
       "reason": "Voice regression temporary path.",
       "phase": "G3 exact technical review batch 03"
+    },
+    {
+      "path": "src/crates/concat-import/src/lib.rs",
+      "contextSha256": "6c29d0fbc06060d748f9053d8f25229c490428aba7247a0220ab95da8a045da3",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Accurate earlier-format importer error and recognized source writer names; no rebranding of file formats.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-import/src/lib.rs",
+      "contextSha256": "e9b7922cbac79354426bb4ada055ff3e8c0a8a7d8ca447a89903184c1bd12188",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Accurate earlier-format importer error and recognized source writer names; no rebranding of file formats.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-log/src/console.rs",
+      "contextSha256": "6ba2a4d38fb4d747451d42e2da187769388419e9d66ae48e355c34de0437df1f",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal console thread name, not a window title.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-log/src/file.rs",
@@ -15319,11 +15556,11 @@
     },
     {
       "path": "src/crates/concat-mcp/src/summary.rs",
-      "contextSha256": "e3aa00933d7a53a66d3500ac62d29e24a0a6334e8de380da7279d50aa51197f2",
+      "contextSha256": "d5567d9aac3ce6e8ceaed374860d79a26997f526bc966ff6b5ee65f3ca62510d",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
+      "reason": "Protocol summary fixture native format marker and stable effect package identifier.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-mcp/src/summary.rs",
@@ -15332,6 +15569,14 @@
       "status": "approved_compat",
       "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
       "phase": "G3 expanded exact shared-source review"
+    },
+    {
+      "path": "src/crates/concat-mcp/src/summary.rs",
+      "contextSha256": "faf9b4687dd218fbedc67bc7c6f6bf8af05e8a1d4566cef903987cd1c5cab556",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Protocol summary fixture native format marker and stable effect package identifier.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-mcp/src/tools.rs",
@@ -15943,6 +16188,22 @@
     },
     {
       "path": "src/crates/concat-mobile/src/api.rs",
+      "contextSha256": "059f264f0fdd151eb59a943c869c9657313e55c43b2ea29aeb78bc13bf2f99f3",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile regression fixture document filename, stable effect IDs and fixture path.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/api.rs",
+      "contextSha256": "061d7a4ba318e7e625153a86069de47c75e4098c1814ad090776119e83b627bc",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile regression fixture document filename, stable effect IDs and fixture path.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/api.rs",
       "contextSha256": "08c426a7c88f348cd4761004f54c8f61e4e8746e199c0bdb655f696ae20666d4",
       "count": 1,
       "status": "approved_compat",
@@ -15951,11 +16212,43 @@
     },
     {
       "path": "src/crates/concat-mobile/src/api.rs",
-      "contextSha256": "3413075c47f9adff4f9657bdcf8ce6eb24faa781cda61ccd28623f5d3eb6331a",
+      "contextSha256": "24396fd15af09ca1129cd54a34f1dc234230cebb431ae42fd71c86ecb7d6c769",
       "count": 1,
       "status": "approved_compat",
-      "reason": "测试模块中的原格式文件名、技术标识、故意无效样例、反射类名或测试控制参数；用于验证兼容和拒绝行为，不是生产界面文案。",
-      "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+      "reason": "Mobile regression fixture document filename, stable effect IDs and fixture path.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/api.rs",
+      "contextSha256": "3ce9c68d0c937bfa20328d0155d7ceada9706ec5df2d9250509b5fde56fce076",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile regression fixture document filename, stable effect IDs and fixture path.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/api.rs",
+      "contextSha256": "43591c083d54c3660afc22aa306f798aafcc71c6b698040b8a9a82cedc44f45d",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile regression fixture document filename, stable effect IDs and fixture path.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/api.rs",
+      "contextSha256": "5763255c0864f2d3d6d6067790471456544c4f9e03d130843ce6ca829466a932",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile regression fixture document filename, stable effect IDs and fixture path.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/api.rs",
+      "contextSha256": "5b9eb7690aba2747fc0e9d560c2f177a385c22ddc91295fb685909d5b0295581",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile regression fixture document filename, stable effect IDs and fixture path.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-mobile/src/api.rs",
@@ -15964,6 +16257,54 @@
       "status": "approved_compat",
       "reason": "Native mobile test scratch-directory template.",
       "phase": "G3 exact technical review batch 02"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/api.rs",
+      "contextSha256": "b218bbc1e10fe345c6f68741680c91987e00a6848ab0c03c75ff4f3cadc26073",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile regression fixture document filename, stable effect IDs and fixture path.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/api.rs",
+      "contextSha256": "b5aafd807fbf8da8c7ff7947900900dfd83207a367b7f1c1b5714eea788d8877",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile regression fixture document filename, stable effect IDs and fixture path.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/api.rs",
+      "contextSha256": "f2ac49c6d035e612274bf7dde14775b57dc841c368ceaa28230c925d6104a9ab",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile regression fixture document filename, stable effect IDs and fixture path.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/chinese_captions.rs",
+      "contextSha256": "0567b93492cb8504932992c5aa170adf71a70c53b95c0f469b69ef5df13f265d",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Exact JNI class paths and runtime lookup names; changing package without corresponding compiled bridge would break Chinese recognition.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/chinese_captions.rs",
+      "contextSha256": "0b75e00df105758d143016dfa697466e1063908ed88c1eeb42e527dc79326937",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Exact JNI class paths and runtime lookup names; changing package without corresponding compiled bridge would break Chinese recognition.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/chinese_captions.rs",
+      "contextSha256": "c2052d51df966ac718cf393b5ee64193b6190de9e1ef440039369fa4b09c3a3e",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Exact JNI class paths and runtime lookup names; changing package without corresponding compiled bridge would break Chinese recognition.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-mobile/src/credentials.rs",
@@ -15988,6 +16329,14 @@
       "status": "approved_compat",
       "reason": "Existing technical Android system-log tag; retain log filtering compatibility.",
       "phase": "G3 exact technical review batch 02"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/lib.rs",
+      "contextSha256": "8efe89543717b23521f42168572fc76f45ccb24dfaa6e0520b6f0e3db1f5b855",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile native regression fixture directory and legacy format field.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-mobile/src/mobile_assistant.rs",
@@ -16111,6 +16460,14 @@
     },
     {
       "path": "src/crates/concat-mobile/src/project_imports_tests.rs",
+      "contextSha256": "e78bcc62e61bf97d4137498a7d29a8aac656b72652d7f35d8816183a4a7d49d5",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Mobile native regression fixture directory and legacy format field.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-mobile/src/project_imports_tests.rs",
       "contextSha256": "e8b76f79d6ea8faaa3c1cde4b23311a30e5d947631fdd9c7cf543584bc1d9b45",
       "count": 1,
       "status": "approved_compat",
@@ -16196,214 +16553,6 @@
       "status": "approved_compat",
       "reason": "专用运行时探针的协议通道、合成工程标识或隔离资料路径；模块仅在安卓目标并启用运行时探针特征时编译，不是正式产品界面文案。",
       "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
-    },
-    {
-      "path": "src/crates/concat-project/src/capcut.rs",
-      "contextSha256": "150be430902fe72972b82758783fa33f555520c0b36957b314290864d21ac834",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/capcut.rs",
-      "contextSha256": "2bfc9aa74a5e79c647ba9abe8a1678226b5ca68290592b66431f753f743b5f6d",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/capcut.rs",
-      "contextSha256": "32f137d374befcfc7b21058c6b3ab15660b73b12d4c9dd4f659138caaa2cc68d",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/capcut.rs",
-      "contextSha256": "4cb880543b0b29d499c998cd578ed5e4c0c7a65a66ab70d0545dc2a24b44630f",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/capcut.rs",
-      "contextSha256": "94f7977c6ea20d4a3098074a05e2815ef86c0afba11ffeac6eec463202edeac5",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/capcut.rs",
-      "contextSha256": "a67abf7393a4fff397527330d5c0bc7e631b1ee802fc171d1c0d5e90de49c055",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/capcut.rs",
-      "contextSha256": "ac5e15e3dea9ffb878ba5b85459e935df11a8bbffd8ea49887f85efc35838c8a",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/capcut.rs",
-      "contextSha256": "b6284f6903d8cc1d446cfb44707d33ce8b2692d3bb909caf018b3515a09deb94",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/capcut.rs",
-      "contextSha256": "f443d2edc025ae4a259395d74ca568590cb4777ce0713682f7ee809e0c88a02f",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/capcut.rs",
-      "contextSha256": "f794e838b421532433104d00dcf6061ef1a3165b5207d96d30c460aa1f0b4b48",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/consolidate_tests.rs",
-      "contextSha256": "fbdf16f8ad414af40a422c5e995745414f51f2f556b95c89d95f1d5b8c8c77e0",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/doc.rs",
-      "contextSha256": "6bb6684aed7c446d2788234712f530c695b809845343715a593bb0643ed24901",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Existing legacy project document key and migration regression.",
-      "phase": "G3 exact technical review batch 03"
-    },
-    {
-      "path": "src/crates/concat-project/src/doc.rs",
-      "contextSha256": "d024606785b6f50de5b4c6df3b6356a9e65e0476428cb848e7d8b71c25025dd2",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Existing legacy project document key and migration regression.",
-      "phase": "G3 exact technical review batch 03"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "0d7841901c817e5286da3cb2d77f7172d4a96a5d167035bb2e7ff35c6cd8f023",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Historical project fixture and stable transition ID regression.",
-      "phase": "G3 exact technical review batch 03"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "1e8b96c04d5272c6f62c0156b96bf81ebe11046271a68e33a252b6c73223e96a",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Historical project fixture and stable transition ID regression.",
-      "phase": "G3 exact technical review batch 03"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "231415917a34034eac7258d37ee9d632a143904d387dd48ccfa4f2684e287e15",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "3af066c940de5c133ba4a46d4df8337e54a3f2161f8d387f9250c880b066b3c3",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Historical project fixture and stable transition ID regression.",
-      "phase": "G3 exact technical review batch 03"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "60e51ea1e0cc0a89f9819d7452267be3b8b1050146ff75fc3fe8d5e96a010bb9",
-      "count": 2,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "6de4c1047d94aa9c386110c9a610cb0f6db03d6dc7a7df6aa7897e94f8ae4ff7",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "780270e99747e3ba28e3b4bf4a81b493197925897ef9d4ae6ca55581c1a303c5",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "9ec7b9b8ec0fff588089c2feb2aeaa930c0a6e8bb6735e08367039d0fe02b1bf",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "a4c4bfbbb08f82848785c24f416be3011b27458a8f48e1a3a2a3e9c2e8a882ea",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "c7893f224349d61e2311b48be95e0954497c8c07e8b524a9b9739638e9fe4100",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "e07606e91b9c38df79b830e1a1265f5424cff5b64a89e794047ebf1c0f4b5c58",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "eb6d0c518bec7ce9e1656c242ad8ad4f16b41c3e598ac9232bdb7acf461a0ee3",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat-project/src/lib.rs",
-      "contextSha256": "ecf2f74fd641a53343c7ac72c997bd435edcda31ba76b241f5ff09b5d1eb588e",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect identifier with a real tracked manifest; changing it would break historical project effect references.",
-      "phase": "G3 expanded exact shared-source review"
     },
     {
       "path": "src/crates/concat-render/src/gpu.rs",
@@ -16862,30 +17011,6 @@
       "phase": "G3 exact technical review batch 03"
     },
     {
-      "path": "src/crates/concat-server/src/grpc.rs",
-      "contextSha256": "8396bfa4a559314a083b5c2ae93b2f44e064f6978b26c6b50c7fb1583a253aee",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Existing gRPC protobuf namespace; changing it breaks service compatibility.",
-      "phase": "G3 exact technical review batch 02"
-    },
-    {
-      "path": "src/crates/concat-server/src/grpc.rs",
-      "contextSha256": "8eee8cb5a300153aac75ba376b99a876827ea8eb372c0e995f5f68b6c3b878bb",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Internal service worker thread label.",
-      "phase": "G3 exact technical review batch 02"
-    },
-    {
-      "path": "src/crates/concat-server/src/grpc.rs",
-      "contextSha256": "af5c9e00a3df68a81f0b85a2d8a66c4ba3e29ac12c6543ca8311c83ed0203294",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Internal gRPC thread label.",
-      "phase": "G3 exact technical review batch 02"
-    },
-    {
       "path": "src/crates/concat-server/src/hub.rs",
       "contextSha256": "d66a31821cea2e8d8f7d33b1968e9e766bf19f13dec73cbc5885441b3d817987",
       "count": 1,
@@ -16934,20 +17059,20 @@
       "phase": "G3 exact technical review batch 02"
     },
     {
-      "path": "src/crates/concat-server/src/lib.rs",
-      "contextSha256": "87c24940f28d26e988cda54e4ef66a3aac316e91cd08e964003b8aef1a87f1a9",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Diagnostic names actual crate and compile feature.",
-      "phase": "G3 exact technical review batch 03"
-    },
-    {
       "path": "src/crates/concat-speech/src/apart.rs",
       "contextSha256": "2ce178c31ed05ccdb6fedad02ba8c04fb8c18d618f936b398af0304f6395d34a",
       "count": 1,
       "status": "approved_compat",
       "reason": "Internal transcription cancellation worker name.",
       "phase": "G3 exact technical review batch 03"
+    },
+    {
+      "path": "src/crates/concat-speech/src/apart.rs",
+      "contextSha256": "59327b21f4b91e2b03df5e121ef4524a12a7cafc695ddfdf6e616437bb0c7316",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Internal speech cancellation thread name.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-speech/src/beats.rs",
@@ -16996,6 +17121,46 @@
       "status": "approved_compat",
       "reason": "Exact existing technical environment setting or test override used by the build/runtime contract.",
       "phase": "G3 expanded exact shared-source review"
+    },
+    {
+      "path": "src/crates/concat-speech/src/kokoro/en.rs",
+      "contextSha256": "4b51ca79efa15f0b250e5d994e321a9f2402d16ce540c841b3b7e5968d8dbc2e",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Explicit ignored real-dictionary phonemizer test sentence, not application display copy. Real model test remains an independent gate.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-speech/src/kokoro/mod.rs",
+      "contextSha256": "39480c88350b3d59e72f8da3cf565a6f4d648061fae0ea8ff70ed8ee5bd6afe7",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Optional real model-test environment variables, test path and ignore reason; preserve existing developer invocation compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-speech/src/kokoro/mod.rs",
+      "contextSha256": "c5ac593ca4e9c80d9888520816af97f474c630d828025e55cbb8d010369958ff",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Optional real model-test environment variables, test path and ignore reason; preserve existing developer invocation compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-speech/src/parakeet.rs",
+      "contextSha256": "769890901e62556856e3522b6d1f4bc81aa2508f7882245497b7d1c58794cd8d",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Optional real model-test environment variables, test path and ignore reason; preserve existing developer invocation compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-speech/src/parakeet.rs",
+      "contextSha256": "7d030642ded3cb314107f01773a4bfe0d520d7371f28df6a286a59e206df9613",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Optional real model-test environment variables, test path and ignore reason; preserve existing developer invocation compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-speech/src/transcribe.rs",
@@ -17055,6 +17220,14 @@
     },
     {
       "path": "src/crates/concat-speech/src/transcribe.rs",
+      "contextSha256": "92b5fcd46feeb868b29336664cdb2094fe515a2e66b9e8da9a60849f59b120b1",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Optional real model-test environment variables, test path and ignore reason; preserve existing developer invocation compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-speech/src/transcribe.rs",
       "contextSha256": "96ebb03b3ee8c04f0efba2e8c6722afeeb83e704680796549dd5fed6b8d6cbd2",
       "count": 1,
       "status": "approved_compat",
@@ -17084,6 +17257,22 @@
       "status": "approved_compat",
       "reason": "Transcription regressions/optional quality benchmark flags, scratch paths and crate-target filters.",
       "phase": "G3 exact technical review batch 03"
+    },
+    {
+      "path": "src/crates/concat-speech/src/transcribe.rs",
+      "contextSha256": "b3937609b634fd9ee325b453dc1ebc23f1e377cd575f48660a5b35cbaf1d646b",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Optional real model-test environment variables, test path and ignore reason; preserve existing developer invocation compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-speech/src/transcribe.rs",
+      "contextSha256": "b5540184dfa5bd4fa4da056c02da1df6a8c90df296966a269ede609ffaae56cb",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Optional real model-test environment variables, test path and ignore reason; preserve existing developer invocation compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat-speech/src/transcribe.rs",
@@ -17119,6 +17308,14 @@
     },
     {
       "path": "src/crates/concat-speech/src/transcribe.rs",
+      "contextSha256": "dea91754437b7f96f128e36d529cbee6d22be0138c2eb1154503a4e2bab62172",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Optional real model-test environment variables, test path and ignore reason; preserve existing developer invocation compatibility.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat-speech/src/transcribe.rs",
       "contextSha256": "e359e11c3bfa2adb512190afeb4bbea9e01b383688f30f4c990588e32f4a384f",
       "count": 1,
       "status": "approved_compat",
@@ -17128,14 +17325,6 @@
     {
       "path": "src/crates/concat-speech/src/transcribe.rs",
       "contextSha256": "e751b4de85229ca8f91296245de664c8783fc103e8550152f860fe4eae1bd503",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Transcription regressions/optional quality benchmark flags, scratch paths and crate-target filters.",
-      "phase": "G3 exact technical review batch 03"
-    },
-    {
-      "path": "src/crates/concat-speech/src/transcribe.rs",
-      "contextSha256": "ea70c43adb9fffff6aac0177f3819ab12a9394ffed17f04f5d0efb1728cad21f",
       "count": 1,
       "status": "approved_compat",
       "reason": "Transcription regressions/optional quality benchmark flags, scratch paths and crate-target filters.",
@@ -17591,14 +17780,6 @@
     },
     {
       "path": "src/crates/concat/src/agent/probe.rs",
-      "contextSha256": "1f03d2b3db8dabe790c0250bfecfceced1850555e33d18dc65acd5aa75e8f625",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact existing storage, manifest, message-channel or protocol identifier; preserve historical projects and guarded runtime.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/agent/probe.rs",
       "contextSha256": "84378bbe7bc0ff7264e1b5f2790c7aeaa443f53f217f891f1b26fa0b18d3b32a",
       "count": 1,
       "status": "approved_compat",
@@ -17644,6 +17825,22 @@
       "status": "approved_compat",
       "reason": "Internal thread or save lane diagnostic name, not displayed product identity.",
       "phase": "G3 scoped exact internal/fixture review"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe/crash.rs",
+      "contextSha256": "0958f2f85ad37da767871b9be0ecdec20a9918b803a5da374100daf5906cba36",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Native crash-recovery probe compares canonical document filename and file marker.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat/src/agent/probe/crash.rs",
+      "contextSha256": "a928cb1ce0b9f85d0e3bbd963f27f6f1724dcc5d20ae58fa44263a043b7943c2",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Native crash-recovery probe compares canonical document filename and file marker.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat/src/agent/probe/crash.rs",
@@ -17937,14 +18134,6 @@
       "path": "src/crates/concat/src/embedded/mod.rs",
       "contextSha256": "650d295197a11e1fffaad0ebd5f36ac5c6bcfcfab91b7be2f32331a6be18fecc",
       "count": 4,
-      "status": "approved_compat",
-      "reason": "Existing compile-time acceptance probe feature identifier; not product display.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/embedded/mod.rs",
-      "contextSha256": "74e5f035189eb013bc0405c908e2b1b8c9b9d182d008807c59b8a9e22da65490",
-      "count": 1,
       "status": "approved_compat",
       "reason": "Existing compile-time acceptance probe feature identifier; not product display.",
       "phase": "G3 scoped exact internal/fixture review"
@@ -18319,6 +18508,14 @@
     },
     {
       "path": "src/crates/concat/src/panes/agent.rs",
+      "contextSha256": "2d4e14ea5b6fc7250dce36fb457e35c781d6c4d5cebb406ea382a501dfab76ef",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Native Rust model types in mapping to media kinds, not display copy.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat/src/panes/agent.rs",
       "contextSha256": "650d295197a11e1fffaad0ebd5f36ac5c6bcfcfab91b7be2f32331a6be18fecc",
       "count": 1,
       "status": "approved_compat",
@@ -18327,23 +18524,15 @@
     },
     {
       "path": "src/crates/concat/src/panes/agent.rs",
+      "contextSha256": "b80644b10aad64cc89bf13d77a9da4de9e6e3941c72aedeff4abd86f1a519521",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Native Rust model types in mapping to media kinds, not display copy.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat/src/panes/agent.rs",
       "contextSha256": "cea18d01b9dc537232158ddb65bf3ba540d142904c3c05da38bfe4213ef7d50b",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Rust internal crate or macro identifier; string literals contain no legacy brand.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/panes/agent.rs",
-      "contextSha256": "f06b2f101a356d7c3bfe5695fb640832c9c7e115f66313262a5540c2b4ce50eb",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Rust internal crate or macro identifier; string literals contain no legacy brand.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/panes/agent.rs",
-      "contextSha256": "f6afc5626228a3da74e23f0c3dc8d61b45068256e03898b17ec194f50dd6b56a",
       "count": 1,
       "status": "approved_compat",
       "reason": "Rust internal crate or macro identifier; string literals contain no legacy brand.",
@@ -18391,22 +18580,6 @@
     },
     {
       "path": "src/crates/concat/src/panes/export.rs",
-      "contextSha256": "41eea7f8a49c1e3d8b1d6333c86bacee60e72d6be7b8415bd5a71793fc5352f2",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Rust internal crate or macro identifier; string literals contain no legacy brand.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/panes/export.rs",
-      "contextSha256": "55404fcbb0103529ab5ffb20876df59fc98f3273eaaa37c16197d9d40dcc2a81",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Rust internal crate or macro identifier; string literals contain no legacy brand.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/panes/export.rs",
       "contextSha256": "d71f759776a95b4653fcf76a3a829ec06c84f134f5e98aea7648d4ad382e1d42",
       "count": 1,
       "status": "approved_compat",
@@ -18428,6 +18601,14 @@
       "status": "approved_compat",
       "reason": "Existing compile-time acceptance probe feature identifier; not product display.",
       "phase": "G3 scoped exact internal/fixture review"
+    },
+    {
+      "path": "src/crates/concat/src/panes/relink.rs",
+      "contextSha256": "51716b018140d545b54ab7ddac52b4ea506b6f233d744453990214796087c7fb",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Regression temp path and actual project-save fixture filename checks.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat/src/panes/script.rs",
@@ -18495,6 +18676,14 @@
     },
     {
       "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "76e5ed2cac8f082c9132d253b54571e5b5710c611560a6f6b0a013df32ba9b19",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Regression temp path and actual project-save fixture filename checks.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
       "contextSha256": "82b2b35261020ea82bfe316526c6f8d0e62ac13c8ce30ce8e05b65518ed3b6cd",
       "count": 1,
       "status": "approved_compat",
@@ -18508,6 +18697,22 @@
       "status": "approved_compat",
       "reason": "Exact isolated test scratch or bridge identifier; not application product display.",
       "phase": "G3 scoped exact internal/fixture review"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "8b71b24ff4400a09331cecaa841152c81d80206bd9f0dcac578d6d84da169cd1",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Regression temp path and actual project-save fixture filename checks.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat/src/panes/script.rs",
+      "contextSha256": "9960b3e000ac1e7dfdd1d6b5df9616368fbac28546fbd43b573f3e9ba67e5a7f",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Regression temp path and actual project-save fixture filename checks.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat/src/panes/script.rs",
@@ -18615,6 +18820,14 @@
     },
     {
       "path": "src/crates/concat/src/panes/speech.rs",
+      "contextSha256": "12791403bd23443bb682f401a09e7a5f11889d595a0659588648b38cc27fa04f",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Existing speech worker test/developer environment variable.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat/src/panes/speech.rs",
       "contextSha256": "18416db246bee082fdf4f424c283254207c9c7d0c219f4ab7bd9c4ef1e85dd77",
       "count": 1,
       "status": "approved_compat",
@@ -18663,32 +18876,6 @@
     },
     {
       "path": "src/crates/concat/src/panes/start.rs",
-      "contextSha256": "60c9bbc72525b1aec7b9f5530e1dd40320551aa6cb49f668ddf794a432372993",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Historical iOS Documents path and exact path regression; do not rename/migrate an unverified existing storage directory. Formal platform identity review required.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "src/crates/concat/src/panes/start.rs",
-      "contextSha256": "60e4a47385767902813c05b407c044d0bd3090b31bb407127b3fcabf859be57f",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Historical iOS Documents path and exact path regression; do not rename/migrate an unverified existing storage directory. Formal platform identity review required.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
-    },
-    {
-      "path": "src/crates/concat/src/panes/start.rs",
-      "contextSha256": "a8862278108e3b7687f8c2c99dfa1040c646117d1425416e8a163cc77992b6bb",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact original upstream documentation URL; preserve attribution, do not pretend it is a product-owned site.",
-      "phase": "G3 expanded exact shared-source review"
-    },
-    {
-      "path": "src/crates/concat/src/panes/start.rs",
       "contextSha256": "d35c7fb371a90b6e1d51daa0fa2ba009a2daa2a62360afede46fb6d7f198fcfd",
       "count": 1,
       "status": "approved_compat",
@@ -18702,15 +18889,6 @@
       "status": "approved_compat",
       "reason": "Exact isolated test scratch or bridge identifier; not application product display.",
       "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/panes/start.rs",
-      "contextSha256": "f53946b56cefe4f82ff152a51c71da19132baf3d13b4297fde4b5f4bb0d358bf",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Historical iOS Documents path and exact path regression; do not rename/migrate an unverified existing storage directory. Formal platform identity review required.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
     },
     {
       "path": "src/crates/concat/src/panes/voiceover.rs",
@@ -18738,28 +18916,11 @@
     },
     {
       "path": "src/crates/concat/src/platform.rs",
-      "contextSha256": "41e412a03a4accf603aa73d0362fff48c040259e0cbcf0331d37b81c7706fa8d",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact technical environment switch, retained for upstream build and runtime compatibility.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/platform.rs",
       "contextSha256": "5b90cd42243c10a07ab80c300ee6b3b5e0d7ac5562b699778395b9e1e34b1bdf",
       "count": 1,
       "status": "approved_compat",
       "reason": "Exact technical environment switch, retained for upstream build and runtime compatibility.",
       "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/platform.rs",
-      "contextSha256": "c2e82ee60ce4f69d4f5c3f3ff49798ff22fd61e61fa430f4a9de8d6060e3e75c",
-      "count": 1,
-      "status": "deferred_identity",
-      "reason": "Existing Linux desktop entry/Wayland/X11 application identifier; migrate in lockstep with package and launcher identity.",
-      "phase": "G3 exact intermediate identity disposition",
-      "requiredGate": "G3I"
     },
     {
       "path": "src/crates/concat/src/platform.rs",
@@ -18883,19 +19044,19 @@
     },
     {
       "path": "src/crates/concat/src/studio.rs",
-      "contextSha256": "231415917a34034eac7258d37ee9d632a143904d387dd48ccfa4f2684e287e15",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect catalogue identifier, validated against existing package manifest; not display brand.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/studio.rs",
       "contextSha256": "3aace4680e5038e1b3dd9ed1fe361f1090826e37c2656bfddc68e28d13324adc",
       "count": 1,
       "status": "approved_compat",
       "reason": "Exact regression sample or rejected historical brand marker; preserving assertions, not showing old brand.",
       "phase": "G3 scoped exact internal/fixture review"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "4971e5d07dd6e1256c3923c8a0aebe7e25a33d7fe6125efc30fb8bfd5b163976",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Rust native command module symbol, not display copy.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat/src/studio.rs",
@@ -18915,14 +19076,6 @@
     },
     {
       "path": "src/crates/concat/src/studio.rs",
-      "contextSha256": "7fbbcda1a96ad80a5c01219c8d5472cf0c856b6dd6d8579f45958a4e002357f0",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Exact built-in effect catalogue identifier, validated against existing package manifest; not display brand.",
-      "phase": "G3 scoped exact internal/fixture review"
-    },
-    {
-      "path": "src/crates/concat/src/studio.rs",
       "contextSha256": "91c4b2da9638bce19ae523f6a4f072beb71710e013be002f4edfeddc8840dd14",
       "count": 1,
       "status": "approved_compat",
@@ -18931,11 +19084,27 @@
     },
     {
       "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "9e4575d4cf4e23fac76295f597f819d84abcdecfcd06e066a947480e0d1bd778",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Stable effect package IDs in editor actions and regression fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
       "contextSha256": "9edad781da685b247caef7739031da2eb1139557fcc0edb2dae81973ffc4e611",
       "count": 1,
       "status": "approved_compat",
       "reason": "Exact built-in effect catalogue identifier, validated against existing package manifest; not display brand.",
       "phase": "G3 scoped exact internal/fixture review"
+    },
+    {
+      "path": "src/crates/concat/src/studio.rs",
+      "contextSha256": "a5cf32ddb8d942192c94f376a3961db5f7ae48179ffb8830730f8715b7352a18",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Stable effect package IDs in editor actions and regression fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat/src/studio.rs",
@@ -18955,19 +19124,27 @@
     },
     {
       "path": "src/crates/concat/src/studio/copy_tests.rs",
-      "contextSha256": "58924f95ea7383e1b81cd472929fd8ca4951599368eb89fd058c4996b8638604",
+      "contextSha256": "318e91c94cd2ae788f33026de3b0fc6c290eca65a4d186f00f73dabf663373fd",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Exact built-in effect catalogue identifier, validated against existing package manifest; not display brand.",
-      "phase": "G3 scoped exact internal/fixture review"
+      "reason": "Stable effect package IDs in editor actions and regression fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat/src/studio/copy_tests.rs",
-      "contextSha256": "ae8983aecf4530c04ce447ced7529166e7455a4027c8301865d8792ede2938d3",
+      "contextSha256": "441140eedf6cc2dd11161089c70103686722b9453b8666c5051bccf700beb7bd",
       "count": 1,
       "status": "approved_compat",
-      "reason": "Existing copy regression with historical arbitrary effect identifier; not current effect catalog claim.",
-      "phase": "G3 scoped exact workflow/identity-reference review"
+      "reason": "Stable effect package IDs in editor actions and regression fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
+    },
+    {
+      "path": "src/crates/concat/src/studio/copy_tests.rs",
+      "contextSha256": "7132448ec55333c2187d7f8232fdf314c6a4da0adbc29c092bcbe539a3278c00",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Stable effect package IDs in editor actions and regression fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat/src/studio/edit.rs",
@@ -18976,6 +19153,14 @@
       "status": "approved_compat",
       "reason": "Existing compile-time acceptance probe feature identifier; not product display.",
       "phase": "G3 scoped exact internal/fixture review"
+    },
+    {
+      "path": "src/crates/concat/src/studio/menus.rs",
+      "contextSha256": "4c66d329747f1cf3b0406fd52c570c08476dbe1303a19ba04a3ca903e764df85",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Stable effect package IDs in editor actions and regression fixtures.",
+      "phase": "2026-12-04 native integration exact delta review"
     },
     {
       "path": "src/crates/concat/src/studio/project_files/project_retirement_tests.rs",
@@ -19167,14 +19352,6 @@
       "count": 1,
       "status": "approved_compat",
       "reason": "Internal filter command identifier; not visible product label.",
-      "phase": "G3 exact scoped compatibility review"
-    },
-    {
-      "path": "src/crates/concat/ui/phone/editor.slint",
-      "contextSha256": "865061116e08575ceaba56e82729016f6df4068e49524892704d813389393d8f",
-      "count": 1,
-      "status": "approved_compat",
-      "reason": "Internal excluded filter identifiers.",
       "phase": "G3 exact scoped compatibility review"
     },
     {

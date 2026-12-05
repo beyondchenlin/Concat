@@ -1,280 +1,155 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026 BK CAT contributors
-
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::Path;
 
-use concat_project::DocumentSettings;
-use concat_project::commands::{Command, ExactMediaKind};
-use concat_project::model::{ClipKind, TextStyle};
-
+use concat_doc::{Document,Origin,Tick,TickLen,TICKS_PER_SECOND};
+use concat_doc::commands::{self,Command,ExactMediaKind,SingleMainPlan,TemplateMedia};
+use concat_doc::model::{Content,MediaId,MediaKind,Model,Title};
 use super::ExactMediaChecks;
-use crate::Session;
+use crate::session::Session;
 
-fn settings() -> DocumentSettings {
-    DocumentSettings {
-        name: "Exact native source test".into(),
-        width: 640,
-        height: 360,
-        rate_num: 30,
-        rate_den: 1,
-        canvas: [0, 0, 0, 255],
-    }
+fn tick(s:f64)->Tick{Tick::from_display_seconds(s).unwrap()}
+fn wave(path:&Path,seconds:u32){
+    let samples=8000*seconds;let len=samples*2;let mut b=Vec::new();
+    b.extend_from_slice(b"RIFF");b.extend_from_slice(&(36+len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&8000u32.to_le_bytes());b.extend_from_slice(&16000u32.to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");b.extend_from_slice(&len.to_le_bytes());
+    for i in 0..samples {let sample=if i%40<20 {2000i16}else{-2000i16};b.extend_from_slice(&sample.to_le_bytes());}
+    std::fs::write(path,b).unwrap();
 }
-
-// A real, well-formed mono PCM wave file. No probe replacement:
-// every test calling ExactMediaChecks::probe goes through the media library.
-fn wave(path: &Path, seconds: u32) {
-    let samples = 8_000 * seconds;
-    let data_len = samples * 2;
-    let mut bytes = Vec::with_capacity((44 + data_len) as usize);
-    bytes.extend_from_slice(b"RIFF");
-    bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
-    bytes.extend_from_slice(b"WAVEfmt ");
-    bytes.extend_from_slice(&16u32.to_le_bytes());
-    bytes.extend_from_slice(&1u16.to_le_bytes());
-    bytes.extend_from_slice(&1u16.to_le_bytes());
-    bytes.extend_from_slice(&8_000u32.to_le_bytes());
-    bytes.extend_from_slice(&16_000u32.to_le_bytes());
-    bytes.extend_from_slice(&2u16.to_le_bytes());
-    bytes.extend_from_slice(&16u16.to_le_bytes());
-    bytes.extend_from_slice(b"data");
-    bytes.extend_from_slice(&data_len.to_le_bytes());
-    for index in 0..samples {
-        let sample = if index % 40 < 20 { 2_000i16 } else { -2_000i16 };
-        bytes.extend_from_slice(&sample.to_le_bytes());
-    }
-    std::fs::write(path, bytes).unwrap();
+struct Fixture {
+    session:Session,
+    command:Command,
+    media:MediaId,
+    source:std::path::PathBuf,
+    info:crate::projects::ProjectInfo,
+    lock:crate::lock::ProjectLock,
+    scratch:tempfile::TempDir,
 }
-
-fn fixture() -> (tempfile::TempDir, Session, Command) {
-    let scratch = tempfile::tempdir().unwrap();
-    let path = scratch.path().join("source.wav");
-    wave(&path, 2);
-    let source = crate::media::probe(path.to_str().unwrap()).expect("real wave probe");
-    let mut session =
-        Session::open(scratch.path().join("project").to_str().unwrap(), settings()).unwrap();
-    let media_id = session
-        .apply(Command::AddMedia {
-            item: source.to_new_media(),
-        })
-        .unwrap()
-        .created_id
-        .unwrap();
-    let command = Command::AddMediaClipExact {
-        media_id,
-        track_id: "T1".into(),
-        kind: ExactMediaKind::Audio,
-        start: 3.25,
-        source_start: 0.5,
-        source_end: 1.75,
-    };
-    (scratch, session, command)
+fn fixture()->Fixture{
+    let scratch=tempfile::tempdir().unwrap();
+    let source=scratch.path().join("source.wav");wave(&source,2);
+    let summary=crate::media::probe(source.to_str().unwrap()).expect("actual PCM probe");
+    let info=crate::projects::create(scratch.path().to_str().unwrap(),"Proof",640,360,30,1,[0,0,0,255]).unwrap();
+    let lock=crate::lock::ProjectLock::acquire(Path::new(&info.path),"test").unwrap();
+    let mut session=Session::open_info(&info).unwrap();
+    let media:MediaId=session.apply(&Command::AddMedia{media:summary.to_new_media()}).unwrap().applied.created.unwrap().typed().unwrap();
+    let doc=session.document();
+    let lane=doc.lanes.index().of(doc.view.showing.unwrap()).next().unwrap().0;
+    let command=Command::AddMediaClipExact{media,lane,kind:ExactMediaKind::Audio,start:tick(3.25),source_start:tick(0.5),source_end:tick(1.75)};
+    Fixture{session,command,media,source,info,lock,scratch}
 }
-
+fn alter(doc:&Document<Model>,media:MediaId,edit:impl FnOnce(&mut concat_doc::model::Media))->Document<Model>{
+    let mut draft=doc.begin("External metadata change",Origin(0));draft.media.update(media,edit).unwrap();
+    draft.commit().unwrap().into_document()
+}
 #[test]
-fn real_source_exact_edit_uses_one_history_and_survives_native_save_reopen() {
-    let (_scratch, mut session, command) = fixture();
-    let text = Command::AddTextClip {
-        track_id: Some("T2".into()),
-        above: false,
-        start: 3.25,
-        duration: Some(1.25),
-        style: Some(TextStyle {
-            content: "可编辑字幕".into(),
-            ..TextStyle::default()
-        }),
-        offset_y: None,
-    };
-    let plan = Command::Batch {
-        commands: vec![command, text],
-    };
-    let before = session.project().clone();
-    let proof = ExactMediaChecks::probe(&before, &plan, || Ok(())).unwrap();
-    let id = session.session_id();
-    let revision = session.revision();
-    proof.recheck(session.project()).unwrap();
-    session
-        .apply_guarded(plan, &HashSet::new(), id, revision)
-        .unwrap();
-    let after = session.project().clone();
-    let audio = &after.active().clips[0];
-    assert_eq!(
-        (audio.start, audio.source_start, audio.duration, audio.kind),
-        (3.25, 0.5, 1.25, ClipKind::Audio)
-    );
-    assert_eq!(
-        after.active().clips[1].text.as_ref().unwrap().content,
-        "可编辑字幕"
-    );
-    session.undo();
-    assert_eq!(session.project(), &before);
-    session.redo();
-    assert_eq!(session.project(), &after);
-    session.save(None).expect("the real native durable save");
-    let reopened = Session::open(session.path(), session.settings()).unwrap();
-    assert_eq!(reopened.project(), &after);
-    assert_eq!(reopened.project_identity(), session.project_identity());
-    assert_ne!(reopened.session_id(), id);
-    assert!(reopened.check_revision(id, session.revision()).is_err());
+fn actual_file_exact_edit_uses_one_history_and_reopens_with_same_identity(){
+    let Fixture{mut session,command,info,lock,scratch,..}=fixture();
+    let before=session.document();
+    let lane=before.lanes.index().of(before.view.showing.unwrap()).nth(1).unwrap().0;
+    let plan=Command::Batch{commands:vec![command,Command::AddTextClip{
+        lane:Some(lane),above:false,start:tick(3.25),len:TickLen::new(tick(1.25).get()),
+        title:Some(Title{content:"可编辑字幕".into(),..Title::default()}),offset_y:None,
+    }]};
+    let proof=ExactMediaChecks::probe(&before,&plan,||Ok(())).unwrap();
+    let id=session.session_id();let rev=session.revision();
+    proof.recheck(&session.document(),&plan).unwrap();
+    session.apply_guarded(&plan,&HashSet::new(),id,rev).unwrap();
+    let after=session.document();
+    let audio=after.items.iter().find(|(_,item)|matches!(item.content,Content::Media(_))).unwrap().1;
+    assert_eq!(audio.start,tick(3.25));assert_eq!(audio.len.get(),tick(1.25).get());
+    let Content::Media(cut)=&audio.content else{panic!("media")};
+    assert_eq!(cut.time.source_at(Tick::ZERO),Some(tick(0.5)));
+    assert!(after.items.iter().any(|(_,i)|matches!(&i.content,Content::Title(title) if title.content=="可编辑字幕")));
+    session.undo().unwrap();assert!(session.document().same_content(&before));
+    session.redo().unwrap();assert!(session.document().same_content(&after));
+    let project_id=session.project_identity().to_owned();session.save(None).unwrap();
+    drop(session);drop(lock);
+    let lock=crate::lock::ProjectLock::acquire(Path::new(&info.path),"test-reopen").unwrap();
+    let reopened=Session::open_info(&info).unwrap();
+    assert!(reopened.document().same_content(&after));assert_eq!(reopened.project_identity(),project_id);
+    assert_ne!(reopened.session_id(),id);drop(reopened);drop(lock);drop(scratch);
 }
-
 #[test]
-fn probe_cannot_authorize_an_old_session_revision_or_a_newly_locked_lane() {
-    let (_scratch, mut session, command) = fixture();
-    let proof = ExactMediaChecks::probe(session.project(), &command, || Ok(())).unwrap();
-    let id = session.session_id();
-    let revision = session.revision();
-    let before = session.project().clone();
-    assert!(
-        session
-            .apply_guarded(command.clone(), &HashSet::from(["T1".into()]), id, revision)
-            .is_err()
-    );
-    assert_eq!(session.project(), &before);
-    assert_eq!(session.revision(), revision);
-    session.apply(Command::AddTrack { bottom: false }).unwrap();
-    session.undo();
-    assert_eq!(session.project(), &before);
-    proof.recheck(session.project()).unwrap();
-    assert!(
-        session
-            .apply_guarded(command, &HashSet::new(), id, revision)
-            .is_err()
-    );
-    assert_eq!(session.project(), &before);
+fn proof_cannot_authorize_changed_command_or_changed_revision_even_after_undo(){
+    let mut f=fixture();let before=f.session.document();let id=f.session.session_id();let rev=f.session.revision();
+    let proof=ExactMediaChecks::probe(&before,&f.command,||Ok(())).unwrap();
+    let mut changed=f.command.clone();
+    if let Command::AddMediaClipExact{source_end,..}=&mut changed{*source_end=tick(1.8);}
+    assert!(proof.recheck(&before,&changed).is_err());
+    let lane=before.lanes.index().of(before.view.showing.unwrap()).next().unwrap().0;
+    assert!(f.session.apply_guarded(&f.command,&HashSet::from([lane.to_string()]),id,rev).is_err());
+    f.session.apply(&Command::AddTrack{bottom:false}).unwrap();f.session.undo().unwrap();
+    assert!(f.session.document().same_content(&before));
+    assert!(f.session.check_revision(id,rev).is_err());
+    assert!(proof.recheck(&f.session.document(),&f.command).is_err());
 }
-
 #[test]
-fn real_probe_rejects_counterfeit_imported_duration_and_kind() {
-    let (_scratch, session, command) = fixture();
-    let mut stale = session.project().clone();
-    stale.media[0].duration = Some(9.0);
-    assert!(ExactMediaChecks::probe(&stale, &command, || Ok(())).is_err());
-    stale.media[0].duration = Some(2.0);
-    stale.media[0].kind = concat_project::model::MediaKind::Video;
-    let mut wrong_kind = command;
-    if let Command::AddMediaClipExact { kind, .. } = &mut wrong_kind {
-        *kind = ExactMediaKind::Video;
-    }
-    assert!(ExactMediaChecks::probe(&stale, &wrong_kind, || Ok(())).is_err());
+fn counterfeit_imported_duration_and_media_kind_are_refused_by_actual_probe(){
+    let f=fixture();let doc=f.session.document();
+    let changed=alter(&doc,f.media,|m|m.length=TickLen::new(9*TICKS_PER_SECOND));
+    assert!(ExactMediaChecks::probe(&changed,&f.command,||Ok(())).is_err());
+    let changed=alter(&doc,f.media,|m|m.kind=MediaKind::Video);
+    let mut wrong=f.command.clone();if let Command::AddMediaClipExact{kind,..}=&mut wrong{*kind=ExactMediaKind::Video;}
+    assert!(ExactMediaChecks::probe(&changed,&wrong,||Ok(())).is_err());
 }
-
 #[test]
-fn a_same_path_same_duration_file_replacement_invalidates_native_proof() {
-    let (scratch, session, command) = fixture();
-    let proof = ExactMediaChecks::probe(session.project(), &command, || Ok(())).unwrap();
-    let replacement = scratch.path().join("replacement.wav");
-    wave(&replacement, 2);
-    std::fs::remove_file(scratch.path().join("source.wav")).unwrap();
-    std::fs::rename(replacement, scratch.path().join("source.wav")).unwrap();
-    assert!(proof.recheck(session.project()).is_err());
-    assert!(session.project().active().clips.is_empty());
+fn same_path_same_length_replacement_invalidates_open_file_identity(){
+    let f=fixture();let doc=f.session.document();
+    let proof=ExactMediaChecks::probe(&doc,&f.command,||Ok(())).unwrap();
+    let replacement=f.scratch.path().join("replacement.wav");wave(&replacement,2);
+    std::fs::remove_file(&f.source).unwrap();std::fs::rename(replacement,&f.source).unwrap();
+    assert!(proof.recheck(&doc,&f.command).is_err());assert!(f.session.document().items.is_empty());
 }
-
 #[test]
-fn removal_and_in_place_changes_are_refused_before_the_batch() {
-    let (scratch, session, command) = fixture();
-    let proof = ExactMediaChecks::probe(session.project(), &command, || Ok(())).unwrap();
-    wave(&scratch.path().join("source.wav"), 3);
-    assert!(proof.recheck(session.project()).is_err());
-    std::fs::remove_file(scratch.path().join("source.wav")).unwrap();
-    assert!(ExactMediaChecks::probe(session.project(), &command, || Ok(())).is_err());
-    assert!(session.project().active().clips.is_empty());
+fn removed_or_modified_source_is_refused(){
+    let f=fixture();let doc=f.session.document();
+    let proof=ExactMediaChecks::probe(&doc,&f.command,||Ok(())).unwrap();
+    wave(&f.source,3);assert!(proof.recheck(&doc,&f.command).is_err());
+    std::fs::remove_file(&f.source).unwrap();
+    assert!(ExactMediaChecks::probe(&doc,&f.command,||Ok(())).is_err());
 }
-
 #[test]
-fn stop_during_a_real_probe_refuses_the_late_admission() {
-    let (_scratch, session, command) = fixture();
-    let calls = Cell::new(0);
-    let proof = ExactMediaChecks::probe(session.project(), &command, || {
-        calls.set(calls.get() + 1);
-        if calls.get() == 1 {
-            Ok(())
-        } else {
-            Err("stopped during source probe".into())
-        }
+fn stop_during_real_probe_refuses_late_admission(){
+    let f=fixture();let calls=Cell::new(0);let doc=f.session.document();
+    let result=ExactMediaChecks::probe(&doc,&f.command,||{
+        calls.set(calls.get()+1);
+        if calls.get()<3{Ok(())}else{Err("stopped after file probe".into())}
     });
-    assert!(proof.is_err());
-    assert_eq!(calls.get(), 2);
-    assert!(session.project().active().clips.is_empty());
+    assert!(result.is_err());assert_eq!(calls.get(),3);assert!(f.session.document().items.is_empty());
 }
-
 #[test]
-fn native_proof_cannot_be_reused_after_the_imported_item_changes() {
-    let (_scratch, session, command) = fixture();
-    let proof = ExactMediaChecks::probe(session.project(), &command, || Ok(())).unwrap();
-    let mut changed = session.project().clone();
-    changed.media[0].path = "/some-other-file.wav".into();
-    assert!(proof.recheck(&changed).is_err());
-    let mut ambiguous = session.project().clone();
-    ambiguous.media.push(ambiguous.media[0].clone());
-    assert!(proof.recheck(&ambiguous).is_err());
+fn different_imported_row_or_empty_proof_does_not_authorize_new_source(){
+    let f=fixture();let doc=f.session.document();
+    let proof=ExactMediaChecks::probe(&doc,&f.command,||Ok(())).unwrap();
+    let changed=alter(&doc,f.media,|m|m.path="another.wav".into());
+    assert!(proof.recheck(&changed,&f.command).is_err());
+    let empty=Command::Batch{commands:vec![]};
+    let none=ExactMediaChecks::probe(&doc,&empty,||Ok(())).unwrap();
+    assert!(none.recheck(&doc,&f.command).is_err());
 }
-
 #[test]
-fn typed_template_cannot_hide_a_forged_video_source_from_real_probe() {
-    use concat_project::commands::{SingleMainPlan, TemplateMedia};
-    let (_scratch, session, _) = fixture();
-    let mut project = session.project().clone();
-    // Metadata alone says video, but the real file is PCM audio.
-    project.media[0].kind = concat_project::model::MediaKind::Video;
-    let plan = Command::ApplySingleMainTemplate {
-        plan: SingleMainPlan {
-            start: 0.0,
-            videos: vec![TemplateMedia {
-                media_id: project.media[0].id.clone(),
-                start: 0.0,
-                source_start: 0.0,
-                source_end: 1.0,
-                volume: 1.0,
-            }],
-            subtitles: vec![],
-            overlays: vec![],
-            music: vec![],
-            voice: vec![],
-        },
-    };
-    let called = Cell::new(0);
-    let result = ExactMediaChecks::probe(&project, &plan, || {
-        called.set(called.get() + 1);
-        Ok(())
-    });
-    assert!(result.is_err());
-    assert!(
-        called.get() >= 2,
-        "must reach the actual media probe, not trust metadata"
-    );
+fn typed_template_cannot_hide_counterfeit_video(){
+    let f=fixture();let doc=alter(&f.session.document(),f.media,|m|m.kind=MediaKind::Video);
+    let plan=Command::ApplySingleMainTemplate{plan:SingleMainPlan{start:Tick::ZERO,
+        videos:vec![TemplateMedia{media:f.media,start:Tick::ZERO,source_start:Tick::ZERO,source_end:tick(1.0),volume:1.0}],
+        subtitles:vec![],overlays:vec![],music:vec![],voice:vec![]}};
+    let calls=Cell::new(0);
+    assert!(ExactMediaChecks::probe(&doc,&plan,||{calls.set(calls.get()+1);Ok(())}).is_err());
+    assert!(calls.get()>=3,"must reach the real decoder");
 }
-
 #[test]
-fn typed_template_preflight_rejects_invalid_plan_before_probing() {
-    use concat_project::commands::{SingleMainPlan, TemplateMedia};
-    let (_scratch, session, _) = fixture();
-    let plan = Command::ApplySingleMainTemplate {
-        plan: SingleMainPlan {
-            start: 0.0,
-            videos: vec![TemplateMedia {
-                media_id: "missing".into(),
-                start: 0.0,
-                source_start: 0.0,
-                source_end: 1.0,
-                volume: f64::INFINITY,
-            }],
-            subtitles: vec![],
-            overlays: vec![],
-            music: vec![],
-            voice: vec![],
-        },
-    };
-    let called = Cell::new(false);
-    assert!(
-        ExactMediaChecks::probe(session.project(), &plan, || {
-            called.set(true);
-            Ok(())
-        })
-        .is_err()
-    );
-    assert!(!called.get());
+fn invalid_and_nested_template_are_refused_before_source_probe(){
+    let f=fixture();let doc=f.session.document();
+    let plan=Command::ApplySingleMainTemplate{plan:SingleMainPlan{start:Tick::ZERO,
+        videos:vec![TemplateMedia{media:f.media,start:Tick::ZERO,source_start:Tick::ZERO,source_end:tick(1.0),volume:f64::INFINITY}],
+        subtitles:vec![],overlays:vec![],music:vec![],voice:vec![]}};
+    let calls=Cell::new(0);
+    assert!(ExactMediaChecks::probe(&doc,&plan,||{calls.set(calls.get()+1);Ok(())}).is_err());
+    assert_eq!(calls.get(),1,"only initial active check, no file probe");
 }

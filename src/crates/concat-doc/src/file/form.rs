@@ -31,16 +31,17 @@ use crate::id::TypedId;
 use crate::model::{
     Animated, Background, BeatMarks, Blend, BrushTool, CaptionLook, Color, ColorRange, ColorSpace,
     Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease, Effect, EffectId, Enhanced,
-    Entry, Font, Frame, Gradient, HeldId, Item, ItemId, Key, Lane, LaneId, LineHead, Link,
-    LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape, MaskSource, Media,
+    Entry, Font, Frame, Gradient, GraphFault, HeldId, Item, ItemId, Key, Lane, LaneId, LineHead,
+    Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape, MaskSource, Media,
     MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey, Param, Picture, Raw,
     Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size, Sound, SoundStream,
-    Speed, Stabilize, Stroke, StrokeAlign, StrokeDash, Subject, Take, TextAlign, TextCase, TextRun,
-    TimeCurve, TimeMap, TimePoint, Title, VoiceKind, VoiceMix,
+    Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash, Subject, Take,
+    TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, Title, VoiceKind, VoiceMix,
+    CaptionLayout,
 };
 use crate::time::{Rate, Tick, TickDur, TickLen};
 
-use super::input::{Cx, R, array, choice, fields, need, record, wrong};
+use super::input::{Bad, Cx, R, array, choice, fields, need, record, wrong};
 use super::json::{Kind, Node};
 use super::out::{Obj, Out};
 
@@ -485,6 +486,7 @@ names!(MaskShape {
     Heart = "heart",
     Star = "star",
 });
+names!(CaptionLayout { Bottom = "bottom", Middle = "middle", Top = "top" });
 names!(TextAlign { Left = "left", Center = "center", Right = "right" });
 names!(TextCase { Upper = "upper", Lower = "lower", Sentence = "sentence", Original = "original" });
 names!(ShapeKind {
@@ -656,6 +658,63 @@ fn put_point<'d>(out: &mut Out<'d>, point: TimePoint, curve: Option<&'d TimeCurv
     out.close(obj);
 }
 
+/// The position keys of a time map, each with how it is reached from the
+/// one before; the first's is not read.
+fn get_points(node: &Node<'_>, cx: &mut Cx) -> R<Vec<(TimeCurve, TimePoint)>> {
+    let mut points = Vec::new();
+    for (index, item) in array(node)?.iter().enumerate() {
+        let from = cx.fields.len();
+        let (mut at, mut source, mut curve) = (None, None, None);
+        fields(item, cx, |key, node, cx| {
+            match key {
+                "at" => at = Some(<Tick as Form>::get(node, cx)?),
+                "source" => source = Some(<Tick as Form>::get(node, cx)?),
+                "curve" if index > 0 => curve = Some(TimeCurve::get(node, cx)?),
+                _ => return Ok(false),
+            }
+            Ok(true)
+        })
+        .map_err(|bad| bad.at(&(index + 1).to_string()))?;
+        let point = TimePoint {
+            at: need(at, "at")?,
+            source: need(source, "source")?,
+        };
+        if cx.fields.len() > from {
+            cx.under(from, &point.at.get().to_string());
+        }
+        points.push((curve.unwrap_or(TimeCurve::Linear), point));
+    }
+    Ok(points)
+}
+
+/// The speed graph a keyed time map was drawn with. One that cannot be
+/// read, or that breaks a rule, is left out and said: the keys are what
+/// plays, and they stay.
+fn get_drawn(node: &Node<'_>, cx: &mut Cx) -> Option<SpeedGraph> {
+    let from = cx.fields.len();
+    let why = match Option::<SpeedGraph>::get(node, cx) {
+        Ok(None) => return None,
+        Ok(Some(graph)) => match graph.fault() {
+            None => return Some(graph),
+            Some(GraphFault::OutOfRange) => "it is more than a century from zero".to_owned(),
+            Some(GraphFault::Empty) => "it has no points".to_owned(),
+            Some(GraphFault::NotFinite) => "one of its numbers is not a finite number".to_owned(),
+            Some(GraphFault::OutOfBounds) => "one of its points is outside it".to_owned(),
+            Some(GraphFault::OutOfOrder) => "its points are out of order".to_owned(),
+            Some(GraphFault::SpeedNotAllowed) => {
+                "one of its speeds is slower than a sixteenth or faster than sixteen times"
+                    .to_owned()
+            }
+        },
+        Err(bad) => bad.words(),
+    };
+    cx.fields.truncate(from);
+    cx.note(format!(
+        "its speed graph was left out: {why}; it plays as it did, and the graph shows its keys"
+    ));
+    None
+}
+
 impl Form for TimeMap {
     fn put<'d>(&'d self, out: &mut Out<'d>) {
         match self {
@@ -665,24 +724,31 @@ impl Form for TimeMap {
                 field(out, &mut obj, "speed", speed, &Speed::NORMAL);
                 out.close(obj);
             }),
-            TimeMap::Keyed { first, rest } => put_choice(out, "keyed", |out| {
-                let points = std::iter::once((*first, None))
-                    .chain(rest.iter().map(|(curve, point)| (*point, Some(curve))));
-                out.text.push('[');
-                for (at, (point, curve)) in points.enumerate() {
-                    if at > 0 {
-                        out.text.push(',');
-                    }
-                    // A key is named by its tick, as an animated number's.
-                    if out.tracking() {
-                        out.within(&point.at.get().to_string(), |out| {
+            TimeMap::Keyed { first, rest, drawn } => put_choice(out, "keyed", |out| {
+                let mut obj = out.open();
+                out.part(&mut obj, "keys", |out| {
+                    let points = std::iter::once((*first, None))
+                        .chain(rest.iter().map(|(curve, point)| (*point, Some(curve))));
+                    out.text.push('[');
+                    for (at, (point, curve)) in points.enumerate() {
+                        if at > 0 {
+                            out.text.push(',');
+                        }
+                        // A key is named by its tick, as an animated number's.
+                        if out.tracking() {
+                            out.within(&point.at.get().to_string(), |out| {
+                                put_point(out, point, curve);
+                            });
+                        } else {
                             put_point(out, point, curve);
-                        });
-                    } else {
-                        put_point(out, point, curve);
+                        }
                     }
+                    out.text.push(']');
+                });
+                if let Some(graph) = drawn {
+                    always(out, &mut obj, "drawn", graph);
                 }
-                out.text.push(']');
+                out.close(obj);
             }),
             TimeMap::Unknown(raw) => out.raw(raw.as_str()),
         }
@@ -702,36 +768,23 @@ impl Form for TimeMap {
                 Ok(TimeMap::Linear { src_in, speed })
             }),
             Some(("keyed", value)) => get_choice("keyed", value, cx, |value, cx| {
-                let mut points = Vec::new();
-                for (index, item) in array(value)?.iter().enumerate() {
-                    let from = cx.fields.len();
-                    let (mut at, mut source, mut curve) = (None, None, None);
-                    fields(item, cx, |key, node, cx| {
-                        match key {
-                            "at" => at = Some(<Tick as Form>::get(node, cx)?),
-                            "source" => source = Some(<Tick as Form>::get(node, cx)?),
-                            "curve" if index > 0 => curve = Some(TimeCurve::get(node, cx)?),
-                            _ => return Ok(false),
-                        }
-                        Ok(true)
-                    })
-                    .map_err(|bad| bad.at(&(index + 1).to_string()))?;
-                    let point = TimePoint {
-                        at: need(at, "at")?,
-                        source: need(source, "source")?,
-                    };
-                    if cx.fields.len() > from {
-                        cx.under(from, &point.at.get().to_string());
+                let (mut keys, mut drawn) = (None, None);
+                fields(value, cx, |key, node, cx| {
+                    match key {
+                        "keys" => keys = Some(get_points(node, cx)?),
+                        "drawn" => drawn = get_drawn(node, cx),
+                        _ => return Ok(false),
                     }
-                    points.push((curve.unwrap_or(TimeCurve::Linear), point));
-                }
-                let mut points = points.into_iter();
+                    Ok(true)
+                })?;
+                let mut points = need(keys, "keys")?.into_iter();
                 let Some((_, first)) = points.next() else {
-                    return wrong("has no keys");
+                    return wrong("has no keys").map_err(|bad: Bad| bad.at("keys"));
                 };
                 Ok(TimeMap::Keyed {
                     first,
                     rest: points.collect(),
+                    drawn,
                 })
             }),
             _ => Ok(TimeMap::Unknown(cx.raw(node))),
@@ -1043,6 +1096,8 @@ part!(ShapeShadow {
     blur
 });
 part!(Font { family, path });
+part!(SpeedPoint { at, speed, slope = None });
+part!(SpeedGraph { from, len, points });
 part!(Stroke { tool, size, points, at = None });
 part!(Cutout { mode, subject, feather, strokes = Vec::new() });
 part!(MediaCut { media, take = Take::Whole, stream = None, time = TimeMap::default(), enhanced = None });
@@ -1076,7 +1131,7 @@ over!(Picture = Picture::default();
 over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,
     opacity, align, case, line_height, tracking, max_width, max_height, stroke_color,
-    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, runs);
+    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, caption_layout, runs);
 over!(ShapeStyle = ShapeStyle::default();
     kind, width, height, corner_radius, sides, points, inner_radius, fill, gradient, stroke,
     stroke_width, stroke_align, dash, trim_start, trim_end, start_head, end_head, shadow);
@@ -1099,6 +1154,7 @@ impl Form for CaptionLook {
                 self.title.put_over(out, &base.title)
             });
         }
+        field(out, &mut obj, "offset_x", &self.offset_x, &base.offset_x);
         field(out, &mut obj, "offset_y", &self.offset_y, &base.offset_y);
         out.close(obj);
     }
@@ -1107,6 +1163,7 @@ impl Form for CaptionLook {
         fields(node, cx, |key, node, cx| {
             match key {
                 "title" => look.title = Title::get_over(node, cx, CaptionLook::default().title)?,
+                "offset_x" => look.offset_x = f64::get(node, cx)?,
                 "offset_y" => look.offset_y = f64::get(node, cx)?,
                 _ => return Ok(false),
             }
@@ -1502,6 +1559,7 @@ impl Form for Item {
         always(out, obj, "len", &self.len);
         field(out, obj, "offset", &self.offset, &Tick::ZERO);
         always(out, obj, "content", &self.content);
+        field(out, obj, "caption_source_text", &self.caption_source_text, &None);
         field(out, obj, "name", &self.name, &String::new());
         if self.picture != Picture::default() || out.holds_under("picture") {
             out.part(obj, "picture", |out| self.picture.put(out));
@@ -1519,6 +1577,7 @@ impl Form for Item {
     }
     fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
         let (mut lane, mut start, mut len, mut content) = (None, None, None, None);
+        let mut caption_source_text = None;
         let mut offset = Tick::ZERO;
         let mut name = String::new();
         let mut picture = Picture::default();
@@ -1533,6 +1592,7 @@ impl Form for Item {
                 "len" => len = Some(<TickLen as Form>::get(node, cx)?),
                 "offset" => offset = <Tick as Form>::get(node, cx)?,
                 "content" => content = Some(Content::get(node, cx)?),
+                "caption_source_text" => caption_source_text = Option::get(node, cx)?,
                 "name" => name = String::get(node, cx)?,
                 "picture" => picture = Picture::get(node, cx)?,
                 "sound" => sound = Sound::get(node, cx)?,
@@ -1552,6 +1612,7 @@ impl Form for Item {
             len: need(len, "len")?,
             offset,
             content: need(content, "content")?,
+            caption_source_text,
             name,
             picture,
             sound,

@@ -1684,8 +1684,7 @@ component EmptyProjects inherits Rectangle {
 }
 
 // The links, and the words on them, in one place: the wide page has them
-// at the foot of its sidebar, the narrow one as a list at its own foot. The
-// phone has no Shortcuts page in its Settings, so it has no line for one.
+// at the foot of its sidebar, the narrow one as a list at its own foot.
 global Links {
     out property <HomeLink> docs: {
         name: "guides", glyph: Glyph.book, external: true,
@@ -1708,7 +1707,6 @@ global Links {
         title: I18n.t("start.reportProblem"),
     };
     out property <[HomeLink]> desk: [docs, keys, code, chat, report];
-    out property <[HomeLink]> phone: [docs, code, chat, report];
 }
 
 // A soft light of colour behind the news card: a radial fade from `tint`
@@ -1720,10 +1718,10 @@ component Glow inherits Rectangle {
     background: @radial-gradient(circle, root.tint 0%, root.tint.with-alpha(0.55) 34%, root.tint.with-alpha(0) 70%);
 }
 
-// What is new in Concat, as a card of warm light: orange running into
+// Concat's home on the web, as a card of warm light: orange running into
 // rose, magenta and a deep violet, with the line in large white type over
 // it. Its own colours in either theme - it is a picture, not a surface -
-// and a press opens the post that tells the rest.
+// and a press opens the site.
 component NewsCard inherits Pressable {
     in property <string> title;
     in property <string> note;
@@ -1813,7 +1811,6 @@ component WideHome inherits Rectangle {
     in property <int> sort;
     in property <bool> busy;
     in property <string> version;
-    in property <bool> can-drop;
     /// CapCut has drafts on this machine, which can come in as projects.
     in property <bool> capcut;
 
@@ -1889,9 +1886,9 @@ component WideHome inherits Rectangle {
             if side.news: NewsCard {
                 height: side.news-h;
                 small: true;
-                title: I18n.t1("start.whatsNew", root.version);
-                note: I18n.t("start.newsNote");
-                clicked => { root.link("news"); }
+                title: I18n.t("start.onTheWeb");
+                note: I18n.t("start.onTheWebNote");
+                clicked => { root.link("website"); }
             }
 
             VerticalLayout {
@@ -2063,10 +2060,6 @@ component NarrowHome inherits Rectangle {
     in property <string> query;
     in property <bool> busy;
     in property <string> version;
-    /// A phone: no folder picker, so no Open; projects live in the app's
-    /// own folder, which the page already lists. See platform::pick_folder.
-    /// https://github.com/jub0t/Concat/issues/222
-    in property <bool> phone;
     in property <bool> capcut;
 
     callback compose();
@@ -2115,7 +2108,7 @@ component NarrowHome inherits Rectangle {
                     wrap: word-wrap;
                 }
 
-                if !root.phone: VerticalLayout {
+                VerticalLayout {
                     layout-order: I18n.rtl ? -(1) : 0;
                     alignment: center;
                     BarAction {
@@ -2126,7 +2119,7 @@ component NarrowHome inherits Rectangle {
                     }
                 }
 
-                if root.capcut && !root.phone: VerticalLayout {
+                if root.capcut: VerticalLayout {
                     layout-order: I18n.rtl ? -(2) : 0;
                     alignment: center;
                     BarAction {
@@ -2170,20 +2163,9 @@ component NarrowHome inherits Rectangle {
                 primary: true;
                 glyph: Glyph.plus;
                 title: I18n.t("start.newProject");
-                note: root.phone ? I18n.t("start.selectMediaNote") : I18n.t("start.newProjectNote");
+                note: I18n.t("start.newProjectNote");
                 enabled: !root.busy;
                 clicked => { root.compose(); }
-            }
-
-            if root.phone: Rectangle { height: 10px; }
-            if root.phone: CreateTile {
-                height: 64px;
-                primary: false;
-                glyph: Glyph.folder;
-                title: I18n.t("start.newFromFiles");
-                note: I18n.t("start.filesNote");
-                enabled: !root.busy;
-                clicked => { root.new-files(); }
             }
 
             Rectangle { height: 32px; }
@@ -2227,9 +2209,9 @@ component NarrowHome inherits Rectangle {
             NewsCard {
                 height: 150px;
                 compact: true;
-                title: I18n.t1("start.whatsNew", root.version);
-                note: I18n.t("start.newsNote");
-                clicked => { root.link("news"); }
+                title: I18n.t("start.onTheWeb");
+                note: I18n.t("start.onTheWebNote");
+                clicked => { root.link("website"); }
             }
 
             Rectangle { height: 12px; }
@@ -2244,7 +2226,7 @@ component NarrowHome inherits Rectangle {
                 list := VerticalLayout {
                     padding: 6px;
 
-                    for item in (root.phone ? Links.phone : Links.desk): SideLink {
+                    for item in Links.desk: SideLink {
                         height: 44px;
                         item: item;
                         clicked => { root.link(item.name); }
@@ -2270,9 +2252,6 @@ export component StartScreen inherits Rectangle {
     in property <bool> busy;
     /// "0.2.7"
     in property <string> version;
-    /// A file can be dragged in from the system here.
-    in property <bool> can-drop;
-    in property <bool> phone;
     /// CapCut has drafts on this machine.
     in property <bool> capcut;
 
@@ -2292,7 +2271,7 @@ export component StartScreen inherits Rectangle {
     /// One of the page's links, by name; see `start::link` in Rust.
     callback link(name: string);
 
-    property <bool> narrow: root.phone || root.width < 680px;
+    property <bool> narrow: root.width < 680px;
 
     background: Theme.launch-page;
     clip: true;
@@ -2306,7 +2285,6 @@ export component StartScreen inherits Rectangle {
         sort: root.sort;
         busy: root.busy;
         version: root.version;
-        can-drop: root.can-drop;
         capcut: root.capcut;
         compose => { root.compose(); }
         new-files => { root.new-files(); }
@@ -2328,7 +2306,6 @@ export component StartScreen inherits Rectangle {
         query: root.query;
         busy: root.busy;
         version: root.version;
-        phone: root.phone;
         capcut: root.capcut;
         compose => { root.compose(); }
         new-files => { root.new-files(); }
@@ -2376,14 +2353,8 @@ export component NewProjectDialog inherits Modal {
     callback create();
     callback dismiss-error();
 
-    /// A phone held upright: every label over its value, every chip row
-    /// across the width, the button across the width with its line under
-    /// it.
-    /// A phone: no folder picker, so no Open and no Choose - projects live
-    /// in the app's own folder, which the page already lists, and the
-    /// location is shown rather than typed. See platform::pick_folder.
-    /// https://github.com/jub0t/Concat/issues/222
-    in property <bool> phone;
+    /// A narrow window: every label over its value, every chip row across
+    /// the width, the button across the width with its line under it.
     property <bool> narrow: root.width < 680px;
     /// A project needs somewhere to go. Everything else has a default.
     property <bool> can-create: !root.data.busy && root.data.location != "";
@@ -2467,10 +2438,7 @@ export component NewProjectDialog inherits Modal {
             }
         }
 
-        // A desk's question. A phone keeps its projects in the app's own
-        // folder, as every phone editor does, and a path there is nothing
-        // anybody can browse to, so the row is not shown.
-        if !root.phone: FormRow {
+        FormRow {
             label: I18n.upper("start.location");
             stacked: root.narrow;
 

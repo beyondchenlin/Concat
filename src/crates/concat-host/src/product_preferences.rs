@@ -43,19 +43,29 @@ impl Default for NewProjectDefaults {
 }
 
 impl NewProjectDefaults {
-    /// Checked creation-time video defaults.
-    pub fn video(&self) -> concat_project::model::VideoSettings {
-        let defaults = concat_project::model::VideoSettings::default();
-        let mut video = concat_project::model::VideoSettings {
-            width: self.width.clamp(2, concat_core::frame::MAX_SIDE),
-            height: self.height.clamp(2, concat_core::frame::MAX_SIDE),
-            ..defaults
-        };
-        if concat_core::time::FrameRate::checked(self.rate_num, self.rate_den).is_some() {
-            video.rate_num = self.rate_num;
-            video.rate_den = self.rate_den;
+    /// Checked creation-time frame defaults for the single native document.
+    /// Invalid stored values fall back for this new project only; no preference
+    /// file or existing project is rewritten.
+    pub fn frame(&self) -> concat_doc::model::Frame {
+        use std::num::NonZeroU32;
+        let mut frame = concat_doc::model::Frame::hd();
+        frame.width = NonZeroU32::new(self.width.clamp(2, concat_core::frame::MAX_SIDE)).unwrap();
+        frame.height = NonZeroU32::new(self.height.clamp(2, concat_core::frame::MAX_SIDE)).unwrap();
+        if let Some(rate) = concat_core::time::FrameRate::checked(self.rate_num, self.rate_den)
+            .and_then(|rate| {
+                let fps = rate.fps();
+                if fps.numerator() > 1000 * fps.denominator() {
+                    return None;
+                }
+                concat_doc::Rate::new(
+                    u32::try_from(fps.numerator()).ok()?,
+                    u32::try_from(fps.denominator()).ok()?,
+                ).ok()
+            })
+        {
+            frame.rate = rate;
         }
-        video
+        frame
     }
 }
 
@@ -237,7 +247,7 @@ mod tests {
         .unwrap();
         let before = ProductPreferences::load(dir.path()).unwrap();
         assert_eq!(before.downloads().unwrap().0, SourcePreference::Auto);
-        assert_eq!(before.new_projects().unwrap().video().width, 1280);
+        assert_eq!(before.new_projects().unwrap().frame().width.get(), 1280);
         assert!(!before.new_projects().unwrap().match_media);
         let saved =
             ProductPreferences::save_downloads(dir.path(), &before.revision, "modelscope", "")

@@ -173,6 +173,18 @@ impl AgentBridge {
         }
     }
 
+    /// Trusted native save callback. The receipt carries both file digests
+    /// and cannot be constructed by the model or transport.
+    pub(crate) fn record_native_saved(
+        &self, proof: &concat_host::session::WrittenProjectSave,
+    ) -> Result<u64, String> {
+        let journal = self.journal.lock().map_err(|_| "native journal state failed".to_owned())?.clone();
+        match journal {
+            Some(journal) => journal.record_native_saved(proof).map_err(|error| error.to_string()),
+            None => Ok(0),
+        }
+    }
+
     /// Connections and their permits must close before ownership is released.
     fn close_journal(&self) -> Result<(), String> {
         self.journal

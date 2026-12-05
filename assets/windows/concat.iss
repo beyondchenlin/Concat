@@ -5,8 +5,8 @@
 ; person double-clicks, and it puts Concat in the Start menu and can take
 ; it out again. Everything it needs is handed in on the command line:
 ;
-;   iscc /DVersion=0.2.12 /DArch=x64compatible /DSuffix=x86_64 ^
-;        /DStage=C:\...\stage\Concat-0.2.12-windows-x86_64 /DOut=C:\...\stage ^
+;   iscc /DVersion=0.2.13 /DArch=x64compatible /DSuffix=x86_64 ^
+;        /DStage=C:\...\stage\Concat-0.2.13-windows-x86_64 /DOut=C:\...\stage ^
 ;        assets\windows\concat.iss
 ;
 ; Arch is Inno's own word for the machine: x64compatible for the x86_64
@@ -30,6 +30,9 @@
 #endif
 
 [Setup]
+; Uninstall removes installed program files only. Model/cache/log/profile data
+; remain under the original user-owned directories; do not recursively delete
+; another product profile or follow user-controlled directory redirections.
 ; The existing BK product identity is preserved from the installed 0.2.12
 ; release. The upstream Concat install has its own identity and is untouched.
 AppId={{A8DCE4CA-3E70-4263-9ED8-319D23851DC4}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
-//! The monitor, playback, the phone's throw and the preview axis.
+//! The monitor, playback and the preview axis.
 
 use super::*;
 
@@ -22,18 +22,15 @@ impl Studio {
 
     /// What the monitor draws at the playhead: the document flattened with
     /// its titles, plus the frame's own additions - a look being shown, a
-    /// cutout being painted - and the session's settings. None without a
-    /// project.
+    /// cutout being painted - and the frame they are drawn to. None without
+    /// a project.
     pub fn preview_clips(
         &mut self,
-    ) -> Option<(
-        std::sync::Arc<Vec<concat_export::ExportClip>>,
-        concat_project::DocumentSettings,
-    )> {
+    ) -> Option<(std::sync::Arc<Vec<concat_export::ExportClip>>, model::Frame)> {
         let session = self.session.as_ref()?;
         // A library file on the monitor: its clip alone, flattened once.
         if let Some(source) = self.source.as_ref() {
-            return Some((std::sync::Arc::clone(&source.clips), session.settings()));
+            return Some((std::sync::Arc::clone(&source.clips), session.frame()));
         }
         // The echo when there is one: a picture being dragged on the stage
         // is drawn where the pointer has it, not where the document last
@@ -55,11 +52,7 @@ impl Studio {
         let clips = if cached {
             std::sync::Arc::clone(&self.flat.as_ref().expect("checked").3)
         } else {
-            let mut clips = concat_export::flatten::flatten_timeline_in(
-                self.project(),
-                None,
-                Some(&project_dir),
-            );
+            let mut clips = doc_view::flattened(self.doc(), Some(&project_dir));
             // Titles, painted to pictures and rejoined; see concat-host's
             // titles. Always at the output's own size, whatever the
             // monitor's quality: a title is painted once, the monitor
@@ -73,17 +66,17 @@ impl Studio {
                 // timeline not painted yet is left to the painter below.
                 self.host
                     .titles
-                    .clips_live_within(self.project(), width, height, LIVE_AT_ONCE)
+                    .clips_live_within(self.doc(), width, height, LIVE_AT_ONCE)
             } else {
                 // The titles painted already; the rest are painted on a
                 // thread of their own and the frame asked for again when
                 // they are in. A transcribed interview is hundreds of
                 // captions, and painting them here held the window.
-                self.host.titles.ready_live(self.project(), width, height)
+                self.host.titles.ready_live(self.doc(), width, height)
             };
             for title in titles {
                 self.title_blocks
-                    .insert(title.clip_id, (title.block, title.offset));
+                    .insert(title.clip_id.to_string(), (title.block, title.offset));
                 if let Some(held) = title.held {
                     self.host
                         .monitor
@@ -107,7 +100,7 @@ impl Studio {
         // frame only, as the layer it would be: over every track, the
         // whole way along, at full strength. The timeline is as it was.
         if let Some(filter_id) = self.audition.clone() {
-            let effects = vec![AppliedFilter::new(filter_id)];
+            let effects = vec![concat_effects::AppliedFilter::new(filter_id)];
             let track = clips
                 .iter()
                 .map(|flat| flat.track)
@@ -132,9 +125,9 @@ impl Studio {
         // stroke shows what it grabbed against what it left.
         if self.painting
             && let Some(target) = self.paint_target()
-            && let Some(media) = self.project().media_by_id(&target.media_id)
+            && let Some(media) = doc_view::media_of(self.doc(), target)
         {
-            let (path, start) = (media.path.clone(), target.start);
+            let (path, start) = (media.path.clone(), doc_view::start_s(target));
             if let Some(flat) = own
                 .get_or_insert_with(|| (*clips).clone())
                 .iter_mut()
@@ -144,7 +137,7 @@ impl Studio {
             }
         }
         let clips = own.map(std::sync::Arc::new).unwrap_or(clips);
-        let settings = session.settings();
+        let settings = session.frame();
         if !painted_all {
             self.paint_titles(width, height);
         }
@@ -166,7 +159,7 @@ impl Studio {
         self.titles_painting = true;
         self.titles_tried = Some(attempt);
         let titles = std::sync::Arc::clone(&self.host.titles);
-        let project = self.project().clone();
+        let project = Doc::clone(self.doc());
         crate::host::spawn_in_project_publishing(
             move || {
                 titles.paint_live_all(&project, width, height);
@@ -183,7 +176,6 @@ impl Studio {
     // ── playback ──
 
     pub fn play_toggle(&mut self) {
-        self.stop_glide();
         // A voiceover take owns the transport while it runs: Space, the
         // monitor's button and the keymap's play pause or resume the take
         // and the picture together, never the picture alone.
@@ -230,7 +222,7 @@ impl Studio {
                         let mut studio = shell.studio.borrow_mut();
                         let end = studio.duration();
                         let position = studio.host.playback.position_now() as f32;
-                        let fps = studio.project().active().video.rate();
+                        let fps = doc_view::rate(studio.doc());
                         let frame = (f64::from(position) * fps + 1e-6).floor() as i64;
                         if position < end && shown == Some(frame) {
                             return;
@@ -240,12 +232,7 @@ impl Studio {
                         // The view follows: a playhead that runs off the
                         // right edge, or sits off the left, pages the lanes
                         // to it, the way every editor keeps the cut in view.
-                        // A phone's lanes glide instead, the playhead held
-                        // at their middle.
-                        if studio.lanes.centred {
-                            let playhead = studio.playhead;
-                            studio.lanes.recentre(playhead);
-                        } else if let Some((low, high)) = studio.lanes.published_span() {
+                        if let Some((low, high)) = studio.lanes.published_span() {
                             let screen = (high - low) / 3.0;
                             let left = studio.lanes.scroll_left;
                             if screen > 0.0
@@ -322,101 +309,14 @@ impl Studio {
         if self.prefs.playhead_stops_at_end {
             self.playhead = self.playhead.min(self.duration().max(0.0));
         }
-        // A phone's lanes move under a playhead held at their middle.
-        self.lanes.recentre(self.playhead);
         self.host.playback.seek(f64::from(self.playhead));
         self.request_preview();
     }
 
-    // ── the phone's throw ──
-
-    /// A finger landed on the phone's lanes, or two began a pinch: a glide
-    /// still running stops where it is, the way a list does under a
-    /// thumb, and the scrubs from here are the new gesture's samples.
-    pub fn finger_held(&mut self) {
-        self.stop_glide();
-        self.coast.tracker.clear();
-        self.coast.tracking = true;
-    }
-
-    /// A scrub: the playhead goes to `seconds`, and while a finger is on
-    /// the phone's lanes, where it went is a sample of how fast they move.
+    /// A scrub: the playhead goes to `seconds`, snapped as Settings says.
     pub fn scrub(&mut self, seconds: f32) {
-        self.seek(seconds.max(0.0));
-        if self.coast.tracking {
-            let at = self.coast.clock();
-            self.coast.tracker.push(at, f64::from(self.playhead));
-        }
-    }
-
-    /// The finger that dragged the phone's lanes along the cut has let go:
-    /// they carry on at its speed and run down, scrubbing as they go.
-    /// Nothing while playing - the transport owns the playhead then - and
-    /// nothing for a finger that stopped before it lifted.
-    pub fn finger_lifted(&mut self) {
-        let tracking = std::mem::replace(&mut self.coast.tracking, false);
-        if !tracking || self.playing || !self.lanes.centred {
-            return;
-        }
-        // Thrown in pixels, so the friction and the thresholds mean the
-        // same at every zoom; each step goes back to seconds at the zoom
-        // of the moment.
-        let per_pixel = f64::from(self.lanes.seconds_per_pixel.max(1e-6));
-        let speed = self.coast.tracker.velocity(self.coast.clock()) / per_pixel;
-        let Some(glide) = crate::panes::glide::Glide::thrown(speed) else {
-            return;
-        };
-        let limit = self.duration().max(self.playhead);
-        self.coast.glide = Some((glide, std::time::Instant::now(), limit));
-        // A beat a frame, only while it moves: nothing is drawn for a glide
-        // that is not running.
-        self.glide_beat.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(16),
-            || {
-                crate::host::Shell::with(|shell, app| {
-                    shell.studio.borrow_mut().glide_step();
-                    if cfg!(target_os = "android") {
-                        // A phone glide ticks every 16ms. Keep its position
-                        // responsive, but coalesce artwork/model regeneration.
-                        shell
-                            .studio
-                            .borrow()
-                            .publish_lanes_view(&app, &shell.models);
-                    } else {
-                        shell.studio.borrow_mut().refresh_art();
-                        shell.studio.borrow().publish_lanes(&app, &shell.models);
-                    }
-                });
-            },
-        );
-    }
-
-    /// One beat of a glide: as far as it has run since the last, never
-    /// before the start of the cut or past `limit`, and the end of it
-    /// when it has slowed to nothing or reached either.
-    fn glide_step(&mut self) {
-        let Some((mut glide, since, limit)) = self.coast.glide else {
-            self.glide_beat.stop();
-            return;
-        };
-        let (moved, going) = glide.step(since.elapsed().as_secs_f64());
-        let per_pixel = f64::from(self.lanes.seconds_per_pixel);
-        let wanted = f64::from(self.playhead) + moved * per_pixel;
-        let limit = f64::from(limit);
-        let reached = wanted <= 0.0 || wanted >= limit;
-        self.seek(wanted.clamp(0.0, limit) as f32);
-        if going && !reached {
-            self.coast.glide = Some((glide, since, limit as f32));
-        } else {
-            self.stop_glide();
-        }
-    }
-
-    /// Ends a glide, if one is running.
-    pub fn stop_glide(&mut self) {
-        self.coast.glide = None;
-        self.glide_beat.stop();
+        let seconds = self.playhead_snapped(seconds.max(0.0));
+        self.seek(seconds);
     }
 
     // ── the preview axis ──

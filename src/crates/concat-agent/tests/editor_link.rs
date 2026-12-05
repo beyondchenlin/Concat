@@ -5,8 +5,8 @@ use concat_agent::{
     Reconciliation, RecoveryDecision, SessionOwner, editor_link::NativeProjectLink,
 };
 use concat_api::{Api, AppDirs, ErrorCode, Holder, Reply, Request, Response, WindowLink};
-use concat_host::{Session, session::EditorView};
-use concat_project::Command;
+use concat_host::Session;
+use concat_api::{EditorView, Command};
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
@@ -52,7 +52,7 @@ impl Fixture {
         let (id, revision, track) = (
             session.session_id(),
             session.revision(),
-            session.project().active().tracks[0].id.clone(),
+            session.document().lanes.index().of(session.showing().unwrap()).next().unwrap().0.to_string(),
         );
         let storage = temp.path().join("owner");
         std::fs::create_dir_all(&storage).unwrap();
@@ -144,23 +144,23 @@ fn current_editor_and_agent_share_exact_session_and_undo_history() {
         f.session
     );
     assert_eq!(err(agent.dispatch(f.edit(f.revision))), ErrorCode::Refused);
-    assert_eq!(f.read(Session::document), original);
+    assert!(f.read(Session::document).same_content(&original));
     f.approve(&link);
     let updated = view(agent.dispatch(f.edit(f.revision)));
     assert_eq!(updated.session_id, f.session);
     assert_eq!(updated.revision, f.revision + 1);
     assert_eq!(link.current_project().unwrap().revision, updated.revision);
     let changed = f.read(Session::document);
-    assert_ne!(changed, original);
+    assert!(!changed.same_content(&original));
     assert!(updated.can_undo && f.read(Session::can_undo));
     view(f.editor.lock().unwrap().dispatch(Request::EditUndo {
         path: f.path.clone(),
     }));
-    assert_eq!(f.read(Session::document), original);
+    assert!(f.read(Session::document).same_content(&original));
     view(f.editor.lock().unwrap().dispatch(Request::EditRedo {
         path: f.path.clone(),
     }));
-    assert_eq!(f.read(Session::document), changed);
+    assert!(f.read(Session::document).same_content(&changed));
     assert_eq!(
         err(agent.dispatch(f.edit(updated.revision))),
         ErrorCode::Refused
@@ -194,7 +194,7 @@ fn locked_track_and_unguarded_requests_preserve_the_real_project() {
         })),
         ErrorCode::Refused
     );
-    assert_eq!(f.read(Session::document), original);
+    assert!(f.read(Session::document).same_content(&original));
     assert_eq!(f.read(Session::revision), f.revision);
     assert!(
         link.replace_locks_from_native_ui(
@@ -263,7 +263,7 @@ fn stop_revokes_reads_and_edits_without_releasing_the_native_project() {
     assert!(link.current_project().is_err());
     assert_eq!(err(agent.dispatch(f.edit(f.revision))), ErrorCode::Refused);
     assert_eq!(link.open_projects().holder(&f.path), Some(Holder::Window));
-    assert_eq!(f.read(Session::document), original);
+    assert!(f.read(Session::document).same_content(&original));
     // Manual editing continues even while the retired agent cannot run.
     view(f.editor.lock().unwrap().dispatch(Request::EditApply {
         path: f.path.clone(),
@@ -281,7 +281,8 @@ fn ordinary_api_cannot_use_the_native_owned_guarded_route() {
         name: "Headless".into(),
         video: None,
     }));
-    let track = created.project.active().tracks[0].id.clone();
+    let doc = created.document().unwrap();
+    let track = doc.lanes.index().of(doc.view.showing.unwrap()).next().unwrap().0.to_string();
     let command = Command::AddTextClip {
         track_id: Some(track),
         above: false,
@@ -290,6 +291,8 @@ fn ordinary_api_cannot_use_the_native_owned_guarded_route() {
         duration: Some(2.0),
         offset_y: None,
     };
+    let command = concat_api::wire::to_guarded_doc(&doc, &command).unwrap();
+    let media = concat_host::agent_media::ExactMediaChecks::probe(&doc, &command, || Ok(())).unwrap();
     assert!(api.native_window_session(&path).is_err());
     assert!(
         api.apply_native_window_guarded(
@@ -298,7 +301,7 @@ fn ordinary_api_cannot_use_the_native_owned_guarded_route() {
             created.revision,
             command,
             &HashSet::new(),
-            &Default::default()
+            &media
         )
         .is_err()
     );
@@ -410,11 +413,7 @@ fn native_approval_journal_and_actual_editor_are_one_chain() {
             );
             thread::yield_now();
         };
-        assert_eq!(
-            f.read(Session::document),
-            original,
-            "waiting for consent cannot edit"
-        );
+        assert!(f.read(Session::document).same_content(&original), "waiting for consent cannot edit");
         gate.decide_from_ui(&id, approved).unwrap();
         let result = worker.join().unwrap();
         if approved {
@@ -426,7 +425,7 @@ fn native_approval_journal_and_actual_editor_are_one_chain() {
     };
     let (_, ticket) = decide("denied", false);
     assert!(ticket.is_none());
-    assert_eq!(f.read(Session::document), original);
+    assert!(f.read(Session::document).same_content(&original));
     let (approved, ticket) = decide("accepted", true);
     let ticket = ticket.unwrap();
     gate.consume(&frame, Some(&approved), &ticket).unwrap();
@@ -462,7 +461,7 @@ fn native_approval_journal_and_actual_editor_are_one_chain() {
         ]
     );
     assert!(points.iter().all(|p| p.1 == points[0].1));
-    assert_ne!(f.read(Session::document), original);
+    assert!(!f.read(Session::document).same_content(&original));
     assert_eq!(
         inspect_operations(&f.owner, &token)
             .unwrap()
@@ -491,7 +490,7 @@ fn native_approval_journal_and_actual_editor_are_one_chain() {
     assert!(matches!(response, Response::Result(_)));
     let proof = proof.expect("actual native Written proof");
     assert!(link.owns_written_save(&proof));
-    assert_eq!(proof.document(), &f.read(Session::document));
+    assert!(proof.document().same_content(&f.read(Session::document)));
     assert_eq!(proof.revision(), f.revision + 1);
     assert_eq!(
         journal
@@ -499,12 +498,7 @@ fn native_approval_journal_and_actual_editor_are_one_chain() {
             .unwrap()
             .as_ref()
             .unwrap()
-            .record_saved_document(
-                proof.path(),
-                proof.session(),
-                proof.revision(),
-                proof.document()
-            )
+            .record_native_saved(&proof)
             .unwrap(),
         1
     );
@@ -542,12 +536,12 @@ fn protected_native_link_rechecks_task_at_the_final_editor_gate() {
         err(borrower.dispatch(f.edit(f.revision))),
         ErrorCode::Refused
     );
-    assert_eq!(f.read(Session::document), original);
+    assert!(f.read(Session::document).same_content(&original));
     assert_eq!(f.read(Session::revision), f.revision);
     allowed.store(true, std::sync::atomic::Ordering::Release);
     let updated = view(borrower.dispatch(f.edit(f.revision)));
     assert_eq!(updated.revision, f.revision + 1);
-    assert_ne!(f.read(Session::document), original);
+    assert!(!f.read(Session::document).same_content(&original));
 }
 
 #[test]
@@ -597,12 +591,16 @@ fn actual_close_write_carries_the_saved_revision_but_headless_and_failed_calls_d
     assert!(link.owns_written_save(&proof));
     assert_eq!(proof.session(), f.session);
     assert_eq!(proof.revision(), f.revision);
-    assert_eq!(
-        concat_host::projects::read_document(&f.path)
-            .unwrap()
-            .unwrap(),
-        *proof.document()
-    );
+    assert!(concat_host::session::read_document(std::path::Path::new(&f.path))
+            .unwrap().unwrap().same_content(proof.document()));
+    assert!(proof.verify_current_pair().is_ok());
+    let manifest = concat_host::projects::manifest_path(std::path::Path::new(&f.path));
+    let bytes = std::fs::read(&manifest).unwrap();
+    let mut altered = bytes.clone(); altered.push(b' ');
+    std::fs::write(&manifest, altered).unwrap();
+    assert!(proof.verify_current_pair().is_err(), "same edit with altered manifest cannot credit a stale pair");
+    std::fs::write(&manifest, bytes).unwrap();
+    assert!(proof.verify_current_pair().is_ok());
     let (reply, failed) = editor.dispatch_with_native_save(Request::ProjectSave {
         path: f.path.clone(),
         name: None,

@@ -758,20 +758,14 @@ pub(crate) fn project_opened() {
     let previously_active = ASSISTANT_ACTIVE_SESSION.with(|active| active.replace(None));
     let mut previous = None;
     let mut connect_now = false;
-    Shell::with(|shell, app| {
+    Shell::with(|shell, _app| {
         let (path, session_id) = match shell.studio.borrow().session.as_ref() {
             Some(session) => (session.path().to_owned(), session.session_id()),
             None => return,
         };
-        let manual_phone = app.get_phone() && !cfg!(feature = "bk-cat-native-probe");
         let runtime = shell.embedded.borrow().clone();
         match runtime {
             None => {
-                if app.get_phone() {
-                    let ui = app.global::<crate::ui::AgentUi>();
-                    ui.set_phone_sheet_state(0);
-                    ui.set_phone_script(false);
-                }
                 connect_now = !cfg!(all(
                     any(target_os = "windows", target_os = "android"),
                     not(feature = "bk-cat-native-probe")
@@ -807,14 +801,7 @@ pub(crate) fn project_opened() {
                     ASSISTANT_ACTIVE_SESSION.with(|active| active.set(previously_active));
                     return;
                 }
-                if app.get_phone() {
-                    // A new phone project starts with its native editor visible.
-                    // Ownership still retires through actual platform close.
-                    let ui = app.global::<crate::ui::AgentUi>();
-                    ui.set_phone_sheet_state(0);
-                    ui.set_phone_script(false);
-                }
-                if !manual_phone && previously_active.is_some() {
+                if previously_active.is_some() {
                     ASSISTANT_ACTIVE_SESSION.with(|active| active.set(Some(session_id)));
                     ASSISTANT_CONNECTION_REQUEST.with(|pending| pending.set(Some(session_id)));
                 }
@@ -938,43 +925,7 @@ pub(crate) fn activate_from_user_intent() {
 }
 
 fn assistant_is_visible(app: &crate::ui::App) -> bool {
-    let ui = app.global::<crate::ui::AgentUi>();
-    if app.get_phone() {
-        ui.get_phone_sheet_state() > 0
-    } else {
-        ui.get_sidebar_open()
-    }
-}
-
-/// Called only by the native Android Activity observer. Foreground restoration
-/// requests a new component for an already open assistant; it never resurrects
-/// a retired component or resumes model/tool work. Both event orders are valid:
-/// resume before destruction waits for publish(), and resume after it connects.
-pub fn platform_foreground_changed(foreground: bool) {
-    PLATFORM_FOREGROUND.store(foreground, Ordering::Release);
-    if !foreground {
-        return;
-    }
-    let _ = slint::invoke_from_event_loop(|| {
-        if !PLATFORM_FOREGROUND.load(Ordering::Acquire) {
-            return;
-        }
-        Shell::with(|shell, app| {
-            if !app.get_phone() || app.global::<crate::ui::AgentUi>().get_phone_sheet_state() == 0 {
-                return;
-            }
-            let lifecycle_retired = shell
-                .embedded
-                .borrow()
-                .as_ref()
-                .is_some_and(|runtime| runtime.foreground_reconnect.load(Ordering::Acquire));
-            if lifecycle_retired && let Some(session) = shell.studio.borrow().session.as_ref() {
-                ASSISTANT_CONNECTION_REQUEST
-                    .with(|pending| pending.set(Some(session.session_id())));
-            }
-        });
-        finish_assistant_connection();
-    });
+    app.global::<crate::ui::AgentUi>().get_sidebar_open()
 }
 
 /// Resume only an assistant already used in this native project. A settings
@@ -1009,9 +960,6 @@ fn finish_assistant_connection() {
             || ASSISTANT_ACTIVE_SESSION.with(|active| active.get()) != Some(requested_session)
         {
             ASSISTANT_CONNECTION_REQUEST.with(|pending| pending.set(None));
-            return;
-        }
-        if app.get_phone() && !PLATFORM_FOREGROUND.load(Ordering::Acquire) {
             return;
         }
         let settings = app.global::<crate::ui::AgentSettingsUi>();
@@ -2171,7 +2119,7 @@ mod tests {
             // Slint's event proxy is process-global. Keep this actual Shell
             // test isolated even under cargo test's shared-process runner. Both
             // production window surfaces exercise the same owner and send path.
-            for surface in ["desktop", "desktop-first-send", "phone"] {
+            for surface in ["desktop", "desktop-first-send"] {
                 let output_dir = std::env::temp_dir().join(format!(
                     "bk-cat-startup-{surface}-ui-output-{}",
                     random_capability().unwrap()
@@ -2232,7 +2180,7 @@ mod tests {
                 use slint::platform::software_renderer::{
                     MinimalSoftwareWindow, RepaintBufferType,
                 };
-                use slint::platform::{EventLoopProxy, Key, Platform, WindowAdapter, WindowEvent};
+                use slint::platform::{EventLoopProxy, Platform, WindowAdapter};
                 use std::cell::RefCell;
                 use std::collections::VecDeque;
                 use std::rc::Rc;
@@ -2437,13 +2385,11 @@ mod tests {
                 }))
                 .unwrap();
                 let surface = std::env::var(CHILD).unwrap();
-                let phone = surface == "phone";
                 let first_send_only = surface == "desktop-first-send";
                 let app = crate::ui::App::new().unwrap();
                 crate::i18n::install(&app);
-                app.set_phone(phone);
                 app.window().set_size(slint::LogicalSize::new(
-                    if phone { 600. } else { 1400. },
+                    1400.,
                     800.,
                 ));
                 app.set_on_start(false);
@@ -2589,11 +2535,6 @@ mod tests {
                 shell.studio.borrow_mut().open_project(first).unwrap();
                 pump(&jobs, || true);
                 start_for_window();
-                if phone {
-                    platform_foreground_changed(false);
-                    platform_foreground_changed(true);
-                    pump(&jobs, || true);
-                }
                 assert!(
                     shell.embedded.borrow().is_none(),
                     "actual project-open and startup callbacks must keep manual editing silent"
@@ -2623,7 +2564,7 @@ mod tests {
                 }
                 let agent = app.global::<crate::ui::AgentUi>();
                 agent.set_composer_mode(0);
-                if !phone && !first_send_only {
+                if !first_send_only {
                     click_accessible_control(&app, crate::i18n::t("agent.collapseAssistant").as_str());
                     assert!(shell.embedded.borrow().is_none());
                     click_accessible_control(&app, crate::i18n::t("agent.expandAssistant").as_str());
@@ -2639,96 +2580,8 @@ mod tests {
                     assert_eq!(callbacks.lock().unwrap().len(), 1);
                     assert_eq!(shell.embedded.borrow().as_ref().unwrap().component(), opened.component());
                 }
-                if phone {
-                    let clip = {
-                        let mut studio = shell.studio.borrow_mut();
-                        let clip = studio.apply(concat_project::Command::AddTextClip {
-                            track_id: None,
-                            start: 0.,
-                            style: None,
-                            duration: Some(2.),
-                            offset_y: None,
-                            above: true,
-                        }).unwrap();
-                        studio.selection = vec![clip.clone()];
-                        studio.publish(&app, &shell.models);
-                        clip
-                    };
-                    let revision = shell.studio.borrow().session.as_ref().unwrap().revision();
-                    let key = |text: slint::SharedString| {
-                        app.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-                        app.window().dispatch_event(WindowEvent::KeyReleased { text });
-                    };
-                    let delete: slint::SharedString = char::from(Key::Delete).to_string().into();
-                    assert_eq!(agent.get_view(), crate::ui::AgentView::Editor);
-                    assert_eq!(agent.get_phone_sheet_state(), 0);
-                    click_accessible_control_at(&app, crate::i18n::t("agent.phoneOpen").as_str(), 0.1);
-                    assert_eq!(agent.get_phone_sheet_state(), 1);
-                    let opened = shell.embedded.borrow().clone().unwrap();
-                    assert_eq!(callbacks.lock().unwrap().len(), 1);
-                    assert!(!opened.view().task_running);
-                    assert!(opened.submission.lock().unwrap().is_none());
-                    assert!(posted.lock().unwrap().is_empty());
-                    assert!(!shell.agent_pane.borrow().readiness.calls_authorized);
-                    assert_eq!(opened.tool_permission_view().unwrap().mode, 0);
-                    assert!(!crate::typing(&app), "the launcher leaves focus on the native root");
-                    for level in [1, 2] {
-                        agent.set_phone_sheet_state(level);
-                        key(delete.clone());
-                        key(" ".into());
-                        let studio = shell.studio.borrow();
-                        assert!(studio.clip(&clip).is_some());
-                        assert!(!studio.playing);
-                        assert_eq!(studio.session.as_ref().unwrap().revision(), revision);
-                        assert!(menu_actions.borrow().is_empty());
-                    }
-                    // The existing save exception still reaches the real
-                    // project while the assistant owns foreground input.
-                    app.window().dispatch_event(WindowEvent::KeyPressed {
-                        text: char::from(Key::Control).to_string().into(),
-                    });
-                    key("s".into());
-                    app.window().dispatch_event(WindowEvent::KeyReleased {
-                        text: char::from(Key::Control).to_string().into(),
-                    });
-                    assert_eq!(&*menu_actions.borrow(), &["save"]);
-                    click_accessible_control_at(&app, crate::i18n::t("agent.collapseAssistant").as_str(), 0.9);
-                    assert_eq!(agent.get_phone_sheet_state(), 0);
-                    assert!(!opened.revoked.load(Ordering::Acquire));
-                    assert_eq!(closes.load(Ordering::Acquire), 0);
-                    key(" ".into());
-                    assert!(shell.studio.borrow().playing, "manual playback resumes after collapse");
-                    key(" ".into());
-                    assert!(!shell.studio.borrow().playing);
-                    key(delete);
-                    assert!(shell.studio.borrow().clip(&clip).is_none());
-                    assert_eq!(&*menu_actions.borrow(), &["save", "delete"]);
-                    // Let the authorized delete finish its real autosave before
-                    // taking the later approval-isolation disk baseline.
-                    let deleted_revision =
-                        shell.studio.borrow().session.as_ref().unwrap().revision();
-                    assert_eq!(
-                        app.get_project_status().as_str(),
-                        crate::i18n::t("common.unsavedChanges").as_str()
-                    );
-                    pump(&jobs, || {
-                        app.get_project_status().as_str()
-                            == crate::i18n::t("common.saved").as_str()
-                    });
-                    assert_eq!(
-                        shell.studio.borrow().session.as_ref().unwrap().revision(),
-                        deleted_revision
-                    );
-                    click_accessible_control_at(&app, crate::i18n::t("agent.phoneOpen").as_str(), 0.9);
-                    assert_eq!(callbacks.lock().unwrap().len(), 1);
-                    assert_eq!(
-                        shell.embedded.borrow().as_ref().unwrap().component(),
-                        opened.component(),
-                        "reopening a panel must reuse its current native component"
-                    );
-                }
                 agent.set_draft("明确首次发送并等待".into());
-                click_accessible_control_at(&app, crate::i18n::t("agent.send").as_str(), if phone { 0.1 } else { 0.5 });
+                click_accessible_control_at(&app, crate::i18n::t("agent.send").as_str(), 0.5);
                 let first_runtime = shell.embedded.borrow().clone().unwrap();
                 pump(&jobs, || agent.get_status().busy);
                 assert!(first_runtime.waiting.lock().unwrap().is_some());
@@ -2740,7 +2593,7 @@ mod tests {
                     "agent.alreadyWaiting"
                 );
                 assert!(agent.get_draft() == "明确首次发送并等待");
-                click_accessible_control_at(&app, crate::i18n::t("agent.stop").as_str(), if phone { 0.9 } else { 0.5 });
+                click_accessible_control_at(&app, crate::i18n::t("agent.stop").as_str(), 0.5);
                 assert!(first_runtime.waiting.lock().unwrap().is_none());
                 assert!(!shell.agent_pane.borrow().readiness.calls_authorized);
                 frame(
@@ -2752,25 +2605,14 @@ mod tests {
                 pump(&jobs, || first_runtime.view().closed);
                 assert_eq!(callbacks.lock().unwrap().len(), 1,
                     "stopping a task must not itself create a replacement");
-                if phone {
-                    agent.set_phone_sheet_state(0);
-                    click_accessible_control(&app, crate::i18n::t("agent.phoneOpen").as_str());
-                    assert_eq!(
-                        callbacks.lock().unwrap().len(),
-                        2,
-                        "opening the phone assistant must reconnect without a separate control"
-                    );
-                    agent.set_phone_sheet_state(2);
-                } else {
-                    resume_assistant_connection_after_settings();
-                    pump(&jobs, || true);
-                    assert_eq!(callbacks.lock().unwrap().len(), 1,
-                        "a late settings event after explicit stop must not reconnect");
-                    click_accessible_control(&app, crate::i18n::t("agent.collapseAssistant").as_str());
-                    click_accessible_control(&app, crate::i18n::t("agent.expandAssistant").as_str());
-                    assert_eq!(callbacks.lock().unwrap().len(), 2,
-                        "a fresh desktop open reconnects without a separate control");
-                }
+                resume_assistant_connection_after_settings();
+                pump(&jobs, || true);
+                assert_eq!(callbacks.lock().unwrap().len(), 1,
+                    "a late settings event after explicit stop must not reconnect");
+                click_accessible_control(&app, crate::i18n::t("agent.collapseAssistant").as_str());
+                click_accessible_control(&app, crate::i18n::t("agent.expandAssistant").as_str());
+                assert_eq!(callbacks.lock().unwrap().len(), 2,
+                    "a fresh desktop open reconnects without a separate control");
                 let runtime = shell.embedded.borrow().clone().unwrap();
                 let draft = "\u{1}".repeat(200_000);
                 agent.set_draft(draft.clone().into());
@@ -2870,24 +2712,8 @@ mod tests {
                     "native-window-approval-next",
                     "native-window-approval-focused-script",
                 ] {
-                    let focused_script = phone && response_id.ends_with("focused-script");
-                    if phone {
-                        agent.set_phone_sheet_state(if focused_script { 2 } else { 0 });
-                        agent.set_phone_script(true);
-                        if focused_script {
-                            app.global::<crate::ui::ScriptUi>().set_ready(true);
-                            click_accessible_item_at(
-                                &app,
-                                crate::i18n::t("script.editorHint").as_str(),
-                                slint::private_unstable_api::re_exports::AccessibleRole::TextInput,
-                                0.2,
-                            );
-                            assert!(crate::typing(&app), "the production script field must really own focus");
-                        }
-                    } else {
-                        agent.set_sidebar_open(false);
-                        agent.set_view(crate::ui::AgentView::Script);
-                    }
+                    agent.set_sidebar_open(false);
+                    agent.set_view(crate::ui::AgentView::Script);
                     let mut approval_frame = json!({
                         "jsonrpc":"2.0","method":"tools/call","params":{
                             "name":"edit_apply_guarded","arguments":{
@@ -3020,45 +2846,13 @@ mod tests {
                         pump(&jobs, || true);
                         assert_eq!(posted.lock().unwrap().len(), sent_before);
                     }
-                    if phone {
-                        assert_eq!(agent.get_phone_sheet_state(), if focused_script { 2 } else { 1 });
-                        assert!(!agent.get_phone_script());
-                        assert_eq!(agent.get_view(), crate::ui::AgentView::Editor);
-                        if focused_script {
-                            app.window().take_snapshot().unwrap();
-                            assert!(!crate::typing(&app), "a real native approval must release the replaced script field");
-                            let back: slint::SharedString = char::from(Key::Back).to_string().into();
-                            app.window().dispatch_event(WindowEvent::KeyPressed { text: back.clone() });
-                            app.window().dispatch_event(WindowEvent::KeyReleased { text: back });
-                            assert_eq!(agent.get_phone_sheet_state(), 1);
-                            assert!(agent.get_tool_pending(), "Back only changes presentation of a real pending operation");
-                        }
-                        // Once this exact request has appeared, a native
-                        // refresh must respect both reading the script and
-                        // collapsing the drawer. Only a new request reveals it.
-                        agent.set_phone_script(true);
-                        crate::agent::window::refresh_tool_permission();
-                        assert!(agent.get_phone_script());
-                        assert_eq!(agent.get_phone_sheet_state(), 1);
-                        click_accessible_control_at(&app, crate::i18n::t("agent.collapseAssistant").as_str(), 0.1);
-                        crate::agent::window::refresh_tool_permission();
-                        assert_eq!(agent.get_phone_sheet_state(), 0);
-                        assert!(agent.get_phone_script());
-                        assert!(agent.get_tool_pending());
-                        assert_eq!(agent.get_tool_request_id().as_str(), request_id.as_str());
-                        click_accessible_control_at(&app, crate::i18n::t("agent.phoneOpen").as_str(), 0.9);
-                        assert!(agent.get_phone_script());
-                        click_accessible_control_at(&app, crate::i18n::t("agent.phoneChat").as_str(), 0.1);
-                        assert!(!agent.get_phone_script());
-                    } else {
-                        assert!(agent.get_sidebar_open());
-                        assert_eq!(agent.get_view(), crate::ui::AgentView::Chat);
-                        agent.set_sidebar_open(false);
-                        agent.set_view(crate::ui::AgentView::Script);
-                        crate::agent::window::refresh_tool_permission();
-                        assert!(agent.get_sidebar_open());
-                        assert_eq!(agent.get_view(), crate::ui::AgentView::Chat);
-                    }
+                    assert!(agent.get_sidebar_open());
+                    assert_eq!(agent.get_view(), crate::ui::AgentView::Chat);
+                    agent.set_sidebar_open(false);
+                    agent.set_view(crate::ui::AgentView::Script);
+                    crate::agent::window::refresh_tool_permission();
+                    assert!(agent.get_sidebar_open());
+                    assert_eq!(agent.get_view(), crate::ui::AgentView::Chat);
                     assert_eq!(shell.agent_pane.borrow().readiness.calls_authorized, authorized_before);
                     assert_eq!(runtime.tool_permission_view().unwrap().mode, 0);
                     assert_eq!(std::fs::read(&manifest).unwrap(), project_before);
@@ -3127,7 +2921,7 @@ mod tests {
                             .session
                             .as_mut()
                             .unwrap()
-                            .apply(concat_project::Command::AddTrack { bottom: false })
+                            .apply(&concat_doc::commands::Command::AddTrack { bottom: false })
                             .unwrap();
                         "runtime.stateChanged".into()
                     };
@@ -3159,29 +2953,10 @@ mod tests {
                 submit_chat_from_ui(agent.get_draft().to_string(), false).unwrap();
                 shell.studio.borrow_mut().open_project(second).unwrap();
                 pump(&jobs, || switching.revoked.load(Ordering::Acquire));
-                if phone {
-                    assert_eq!(agent.get_phone_sheet_state(), 0);
-                    assert!(!agent.get_phone_script());
-                }
                 assert!(switching.waiting.lock().unwrap().is_none());
                 let components_before_close = callbacks.lock().unwrap().len();
-                if phone {
-                    click_accessible_control(&app, crate::i18n::t("agent.phoneOpen").as_str());
-                    assert_eq!(callbacks.lock().unwrap().len(), components_before_close);
-                    assert_eq!(shell.embedded.borrow().as_ref().unwrap().component(), switching.component());
-                    click_accessible_control(&app, crate::i18n::t("agent.collapseAssistant").as_str());
-                }
                 frame(&switching, json!({"event":"runtime.phase","phase":"ready"}));
                 (callbacks.lock().unwrap().last().unwrap().closed)("lifecycle.windowsClosed".into());
-                if phone {
-                    pump(&jobs, || switching.view().closed);
-                    assert_eq!(callbacks.lock().unwrap().len(), components_before_close,
-                        "finishing the old component must not silently activate the new phone project");
-                    assert_eq!(agent.get_phone_sheet_state(), 0);
-                    assert!(!shell.agent_pane.borrow().readiness.calls_authorized);
-                    click_accessible_control(&app, crate::i18n::t("agent.phoneOpen").as_str());
-                    assert_eq!(callbacks.lock().unwrap().len(), components_before_close + 1);
-                }
                 pump(&jobs, || {
                     shell
                         .embedded
@@ -3197,79 +2972,6 @@ mod tests {
                 assert!(!shell.agent_pane.borrow().readiness.calls_authorized);
                 assert!(agent.get_draft() == "等待中的原稿不能跨工程执行");
                 let mut replacement = replacement;
-                if phone {
-                    // These are real native lifecycle/ownership paths with a
-                    // controlled platform, not a claim about Android hardware.
-                    for resume_before_close in [true, false] {
-                        let retired = Arc::clone(&replacement);
-                        let count = callbacks.lock().unwrap().len();
-                        let draft = format!("后台前的原稿 {resume_before_close}");
-                        agent.set_draft(draft.clone().into());
-                        submit_chat_from_ui(draft.clone(), false).unwrap();
-                        assert!(retired.waiting.lock().unwrap().is_some());
-                        platform_foreground_changed(false);
-                        (callbacks.lock().unwrap().last().unwrap().stopping)(
-                            "lifecycle.activityPaused".into(),
-                        );
-                        assert!(retired.revoked.load(Ordering::Acquire));
-                        assert!(retired.waiting.lock().unwrap().is_none());
-                        assert_eq!(retired.bridge.status().unwrap().phase,
-                            concat_agent::Phase::Draining);
-                        if resume_before_close {
-                            platform_foreground_changed(true);
-                            pump(&jobs, || true);
-                            assert_eq!(callbacks.lock().unwrap().len(), count,
-                                "foreground resume is not proof of platform destruction");
-                        }
-                        (callbacks.lock().unwrap().last().unwrap().closed)(
-                            "lifecycle.activityPaused".into(),
-                        );
-                        pump(&jobs, || retired.view().closed);
-                        if !resume_before_close {
-                            assert_eq!(callbacks.lock().unwrap().len(), count,
-                                "a background app must not start a replacement");
-                            platform_foreground_changed(true);
-                        }
-                        pump(&jobs, || callbacks.lock().unwrap().len() == count + 1);
-                        assert_eq!(retired.bridge.status().unwrap().phase,
-                            concat_agent::Phase::Released);
-                        assert!(retired.view().error.is_empty());
-                        replacement = shell.embedded.borrow().clone().unwrap();
-                        assert_ne!(replacement.component(), retired.component());
-                        assert!(replacement.waiting.lock().unwrap().is_none());
-                        assert!(replacement.submission.lock().unwrap().is_none());
-                        assert!(!replacement.view().task_running);
-                        assert!(!shell.agent_pane.borrow().readiness.calls_authorized);
-                        assert_eq!(replacement.tool_permission_view().unwrap().mode, 0);
-                        assert_eq!(agent.get_draft().as_str(), draft.as_str());
-                        let commands = posted.lock().unwrap().len();
-                        frame(&retired, json!({"event":"runtime.phase","phase":"ready"}));
-                        platform_foreground_changed(true);
-                        platform_foreground_changed(true);
-                        pump(&jobs, || true);
-                        assert_eq!(callbacks.lock().unwrap().len(), count + 1,
-                            "duplicate resume notifications reuse the new connection");
-                        assert_eq!(posted.lock().unwrap().len(), commands,
-                            "a late old callback cannot replay an interrupted send");
-                    }
-                    agent.set_phone_sheet_state(0);
-                    let count = callbacks.lock().unwrap().len();
-                    platform_foreground_changed(false);
-                    (callbacks.lock().unwrap().last().unwrap().stopping)(
-                        "lifecycle.activityPaused".into(),
-                    );
-                    (callbacks.lock().unwrap().last().unwrap().closed)(
-                        "lifecycle.activityPaused".into(),
-                    );
-                    pump(&jobs, || replacement.view().closed);
-                    platform_foreground_changed(true);
-                    pump(&jobs, || true);
-                    assert_eq!(callbacks.lock().unwrap().len(), count,
-                        "returning to the manual editor keeps the assistant quiet");
-                    click_accessible_control(&app, crate::i18n::t("agent.phoneOpen").as_str());
-                    assert_eq!(callbacks.lock().unwrap().len(), count + 1);
-                    replacement = shell.embedded.borrow().clone().unwrap();
-                }
                 // Real model-settings close callback reconnects only after
                 // its dialog is gone; no separate connection button exists.
                 let settings = app.global::<crate::ui::AgentSettingsUi>();
@@ -3300,13 +3002,8 @@ mod tests {
                 assert!(replacement.waiting.lock().unwrap().is_some());
                 assert!(!replacement.view().task_running);
                 let reopen = || {
-                    if phone {
-                        click_accessible_control(&app, crate::i18n::t("agent.collapseAssistant").as_str());
-                        click_accessible_control(&app, crate::i18n::t("agent.phoneOpen").as_str());
-                    } else {
-                        click_accessible_control(&app, crate::i18n::t("agent.collapseAssistant").as_str());
-                        click_accessible_control(&app, crate::i18n::t("agent.expandAssistant").as_str());
-                    }
+                    click_accessible_control(&app, crate::i18n::t("agent.collapseAssistant").as_str());
+                    click_accessible_control(&app, crate::i18n::t("agent.expandAssistant").as_str());
                 };
                 for cancel in [false, true] {
                     let retired = Arc::clone(&replacement);
@@ -3383,11 +3080,10 @@ mod tests {
                 .unwrap();
                 let app = crate::ui::App::new().unwrap();
                 crate::i18n::install(&app);
-                app.set_phone(true);
                 app.set_on_start(false);
-                app.window().set_size(slint::LogicalSize::new(600., 800.));
+                app.window().set_size(slint::LogicalSize::new(1400., 800.));
                 app.show().unwrap();
-                app.global::<crate::ui::AgentUi>().set_phone_sheet_state(2);
+                app.global::<crate::ui::AgentUi>().set_sidebar_open(true);
                 let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
                 let received = std::rc::Rc::clone(&sent);
                 app.global::<crate::ui::AgentUi>()
@@ -3540,11 +3236,10 @@ mod tests {
                 .unwrap();
                 let app = crate::ui::App::new().unwrap();
                 crate::i18n::install(&app);
-                app.set_phone(true);
                 app.set_on_start(false);
-                app.window().set_size(slint::LogicalSize::new(600., 800.));
+                app.window().set_size(slint::LogicalSize::new(1400., 800.));
                 app.show().unwrap();
-                app.global::<crate::ui::AgentUi>().set_phone_sheet_state(2);
+                app.global::<crate::ui::AgentUi>().set_sidebar_open(true);
                 let connects = std::rc::Rc::new(std::cell::Cell::new(0));
                 let reviews = std::rc::Rc::new(std::cell::Cell::new(0));
                 let received = std::rc::Rc::clone(&connects);

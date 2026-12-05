@@ -23,6 +23,11 @@ pub mod drafts;
 pub use drafts::create_draft;
 mod duplicate;
 pub use duplicate::duplicate;
+mod directory_identity;
+mod publication;
+/// A native edit exists; losing its companion must never mean a fresh project.
+pub(crate) const NATIVE_FIELD:&str="bkCutNativeDocument";
+mod paired_save;
 mod save_identity;
 pub use save_identity::SaveAuthority;
 pub(crate) use save_identity::read_for_session;
@@ -83,7 +88,7 @@ pub struct ProjectInfo {
     /// entry written before there was one.
     #[serde(
         default = "opaque_black",
-        deserialize_with = "concat_project::model::rgba_array"
+        deserialize_with = "concat_export::rgba::array"
     )]
     pub canvas: [u8; 4],
     /// Milliseconds since the epoch.
@@ -118,17 +123,17 @@ struct Video {
     #[serde(
         default = "opaque_black",
         skip_serializing_if = "is_black",
-        with = "concat_project::model::hex_rgba"
+        with = "concat_export::rgba::hex"
     )]
     canvas: [u8; 4],
 }
 
 fn opaque_black() -> [u8; 4] {
-    concat_project::model::OPAQUE_BLACK
+    concat_export::rgba::OPAQUE_BLACK
 }
 
 fn is_black(rgba: &[u8; 4]) -> bool {
-    *rgba == concat_project::model::OPAQUE_BLACK
+    *rgba == concat_export::rgba::OPAQUE_BLACK
 }
 
 fn now_millis() -> u64 {
@@ -151,18 +156,9 @@ pub fn create(
     rate_den: i64,
     canvas: [u8; 4],
 ) -> Result<ProjectInfo, String> {
-    let root = Path::new(location).join(folder_name(name));
-    let manifest = root.join(MANIFEST);
-
-    // Any name counts as an existing project - a legacy folder must be
-    // just as safe from being clobbered as a new one.
-    if is_project(&root) {
-        return Err(format!("a project already exists at {}", root.display()));
+    if width==0||height==0||rate_num<=0||rate_den<=0{
+        return Err("Invalid project frame.".into());
     }
-
-    std::fs::create_dir_all(&root)
-        .map_err(|error| format!("could not create {}: {error}", root.display()))?;
-
     // Settings only: a fresh project has no edit yet. The full document -
     // timelines included - is written by the session's save from the first
     // change.
@@ -184,18 +180,10 @@ pub fn create(
 
     let encoded = serde_json::to_vec_pretty(&document)
         .map_err(|error| format!("could not encode the manifest: {error}"))?;
-    std::fs::write(&manifest, encoded)
-        .map_err(|error| format!("could not write {}: {error}", manifest.display()))?;
-
-    Ok(ProjectInfo {
-        path: root.to_string_lossy().into_owned(),
-        name: name.to_owned(),
-        width,
-        height,
-        rate_num,
-        rate_den,
-        canvas,
-        opened_at: now_millis(),
+    publication::publish(location,name,|root,_|{
+        publication::write_new(&root.join(MANIFEST),&encoded)?;
+        let value:serde_json::Value=serde_json::from_slice(&encoded).map_err(|e|e.to_string())?;
+        describe_manifest(&root.to_string_lossy(),&value)
     })
 }
 
@@ -275,9 +263,8 @@ fn write_state(key: &Path) -> Arc<Writes> {
 /// Writes the whole project document to the project's manifest, now.
 ///
 /// The document is passed through as opaque JSON rather than being mirrored
-/// into Rust types: the engine (`concat-project`) owns the canonical model and
-/// produced this document. The host checks that the destination remains the
-/// same native project and preserves unknown document fields unchanged.
+/// into a second editable model. The remaining legacy manifest entry
+/// refuses all writes once a native document or paired journal exists.
 ///
 /// The write is ordered like [`save_ordered`], with its ticket minted here: a
 /// caller that captured the document and writes it at once - the API, a
@@ -343,7 +330,13 @@ fn save_ordered_inner(
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     // Validate before even reporting Superseded: a delayed snapshot for a
     // replaced project is a refusal, never a successful save receipt.
-    let manifest = save_identity::validate(&root, document, authority)?;
+    if paired_save::pending(&root)? || paired_save::read_native(&root)?.is_some() {
+        return Err("The native project must use its paired document save, not the legacy writer.".into());
+    }
+    // A missing native companion is not permission for the legacy writer.
+    validate_native_presence(&root,save_identity::read_manifest_as_stored(&root)?.1.as_ref().map(|(v,_)|v),false)?;
+    if document.get(NATIVE_FIELD).is_some(){return Err("Only paired native saves may declare a native edit.".into());}
+    let (manifest, _) = save_identity::validate(&root, document, authority)?;
     if ticket.0 < state.written.load(Ordering::Acquire) {
         return Ok(Saved::Superseded);
     }
@@ -374,11 +367,14 @@ impl Temporary {
     /// symlink someone planted and fails rather than sharing a temporary
     /// with another save; a leftover from a crashed run makes it try another
     /// name.
-    fn open(root: &Path) -> Result<Temporary, String> {
+    ///
+    /// Named after the file it will replace, `name`, in the folder `dir`
+    /// that file is in: a rename only stays atomic within one file system.
+    fn open(dir: &Path, name: &str) -> Result<Temporary, String> {
         let mut attempts = 0;
         loop {
             let nonce = NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed);
-            let path = root.join(format!("{MANIFEST}.saving.{}.{nonce}", std::process::id()));
+            let path = dir.join(format!("{name}.saving.{}.{nonce}", std::process::id()));
             match std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -467,7 +463,7 @@ static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 /// interrupted halfway is worse than no save at all - a truncated manifest
 /// loses the project, while a failed rename leaves the previous one intact.
 fn write_manifest(root: &Path, manifest: &Path, encoded: &[u8]) -> Result<(), String> {
-    let mut temporary = Temporary::open(root)?;
+    let mut temporary = Temporary::open(root, MANIFEST)?;
     temporary.write(encoded)?;
     temporary.commit(manifest)
 }
@@ -481,6 +477,27 @@ pub fn is_settings_only(document: &serde_json::Value) -> bool {
         && ["timelines", "tracks", "clips", "media"]
             .iter()
             .all(|key| document.get(key).is_none())
+}
+
+/// Refuse damaged legacy containers before either ordinary open or the
+/// read-only import protocol can interpret them as an empty edit.
+pub(crate) fn validate_legacy_edit_structure(document: &serde_json::Value) -> Result<(), String> {
+    let bad = || "The earlier Concat project's edit structure is damaged; its folder was left as it was.".to_owned();
+    for field in ["timelines", "tracks", "clips", "media", "fonts"] {
+        if document.get(field).is_some_and(|v| !v.is_array()) { return Err(bad()); }
+    }
+    let timelines = document.get("timelines").and_then(serde_json::Value::as_array);
+    if timelines.is_none_or(|v| v.is_empty()) && document.get("tracks").is_none() {
+        return Err(bad());
+    }
+    if let Some(timelines) = timelines {
+        for timeline in timelines {
+            if !timeline.is_object() || ["tracks", "clips"].iter().any(|field| timeline.get(field).is_some_and(|v| !v.is_array())) {
+                return Err(bad());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Reads the whole project document back: `None` when the folder has no
@@ -526,39 +543,304 @@ pub fn opened_copy_path(root: &Path) -> PathBuf {
 /// Written like the manifest: a temporary of its own, flushed, renamed.
 pub fn keep_opened_copy(path: &str, bytes: &[u8]) -> Result<(), String> {
     let root = Path::new(path);
-    let mut temporary = Temporary::open(root)?;
+    let mut temporary = Temporary::open(root, MANIFEST)?;
     temporary.write(bytes)?;
     temporary.commit(&opened_copy_path(root))
 }
 
+/// Where the manifest of an earlier Concat's project is kept as it was
+/// once its document has been made from it: beside the manifest, under its
+/// name with `.earlier` before the extension (`concat.earlier.json`).
+/// Never a manifest itself, so nothing that looks for projects takes it
+/// for one.
+pub fn earlier_copy_path(root: &Path) -> PathBuf {
+    let manifest = manifest_path(root);
+    let stem = manifest
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "concat".to_owned());
+    root.join(format!("{stem}.earlier.json"))
+}
+
+/// Keeps `bytes` - the manifest of an earlier Concat's project exactly as
+/// it was read - at [`earlier_copy_path`], and returns where. A copy that
+/// is already there is never replaced: the same bytes are left as they
+/// are, and different bytes go beside it under the next free number
+/// (`concat.earlier.2.json`), so no original is ever lost. Written like
+/// the manifest: a temporary of its own, flushed, renamed.
+pub fn keep_earlier_copy(path: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let root = Path::new(path);
+    let first = earlier_copy_path(root);
+    let stem = first
+        .file_name()
+        .map(|name| name.to_string_lossy().trim_end_matches(".json").to_owned())
+        .unwrap_or_else(|| "concat.earlier".to_owned());
+    let mut copy = first;
+    for number in 2.. {
+        match std::fs::read(&copy) {
+            Ok(kept) if kept == bytes => return Ok(copy),
+            Ok(_) => copy = root.join(format!("{stem}.{number}.json")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => return Err(format!("could not read {}: {error}", copy.display())),
+        }
+    }
+    let mut temporary = Temporary::open(root, MANIFEST)?;
+    temporary.write(bytes)?;
+    temporary.commit(&copy)?;
+    Ok(copy)
+}
+
 /// Reads an existing project's settings.
 pub fn open(path: &str) -> Result<ProjectInfo, String> {
-    let root = PathBuf::from(path);
-    let manifest = manifest_path(&root);
+    let (_, bytes) = read_document_as_stored(path)?.ok_or("Project manifest is missing.")?;
+    let value = serde_json::from_slice(&bytes).map_err(|error|error.to_string())?;
+    describe_manifest(path, &value)
+}
 
-    let bytes = std::fs::read(&manifest)
-        .map_err(|error| format!("could not read {}: {error}", manifest.display()))?;
-    let document: Manifest = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("{} is not a supported project: {error}", manifest.display()))?;
-
-    if document.video.rate_den == 0 {
-        return Err(format!("{} has an invalid frame rate", manifest.display()));
+/// Describe the exact manifest captured with the native file.
+pub(crate) fn describe_manifest(path: &str, value: &serde_json::Value) -> Result<ProjectInfo,String> {
+    let document: Manifest = serde_json::from_value(value.clone())
+        .map_err(|error| format!("{path} is not a supported project: {error}"))?;
+    if document.video.width==0 || document.video.height==0 ||
+        document.video.rate_num<=0 || document.video.rate_den<=0 {
+        return Err(format!("{path} has invalid frame settings"));
     }
-
     Ok(ProjectInfo {
-        path: root.to_string_lossy().into_owned(),
-        name: document.name,
-        width: document.video.width,
-        height: document.video.height,
-        canvas: document.video.canvas,
-        rate_num: document.video.rate_num,
-        rate_den: document.video.rate_den,
-        opened_at: now_millis(),
+        path: path.to_owned(), name: document.name,
+        width: document.video.width,height:document.video.height,canvas:document.video.canvas,
+        rate_num:document.video.rate_num,rate_den:document.video.rate_den,opened_at:now_millis(),
     })
+}
+
+/// Refuse missing native companions and malformed declarations. Old
+/// unmarked settings-only projects remain readable unless a native backup
+/// proves that an edit already existed there.
+fn validate_native_presence(root:&Path,manifest:Option<&serde_json::Value>,native:bool)->Result<(),String>{
+    let marker=manifest.and_then(|m|m.get(NATIVE_FIELD));
+    if marker.is_some_and(|v|v.as_u64()!=Some(1)){
+        return Err("Unknown native project companion format.".into());
+    }
+    if native&&manifest.is_none(){return Err("Native project manifest is missing.".into());}
+    if !native{
+        if marker.is_some(){return Err("Native project document is missing; restore the saved edit before opening.".into());}
+        for name in ["project.concat.prev","project.opened.concat"]{
+            match std::fs::symlink_metadata(root.join(name)){
+                Ok(_)=>return Err("A native edit backup exists but the primary document is missing.".into()),
+                Err(e)if e.kind()==std::io::ErrorKind::NotFound=>{},
+                Err(e)=>return Err(e.to_string()),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Preserve the exact native file as opened, without following a redirection.
+pub(crate) fn keep_native_opened_copy(root:&Path, bytes:&[u8])->Result<(),String>{
+    paired_save::keep_opened(root,bytes)
+}
+
+/// The writer identity differentiates recovery of a current-process ticket
+/// from a ticket left by a previous process (whose counter is unrelated).
+fn save_writer() -> Result<&'static str, String> {
+    static WRITER: OnceLock<Result<String,String>> = OnceLock::new();
+    WRITER.get_or_init(crate::project_identity::new).as_deref().map_err(Clone::clone)
+}
+
+/// Replay an interrupted paired save under the current project lock and
+/// ordered-save mutex. Call on the owning open path before reading either
+/// manifest or native document into a new session.
+pub(crate) fn recover_native_save(root: &Path) -> Result<(), String> {
+    if std::fs::symlink_metadata(root).is_ok_and(|m|crate::project_identity::redirected(&m)){
+        return Err("Project folder is redirected.".into());
+    }
+    let root = project_key(root)?;
+    let state = write_state(&root);
+    let _writing = state.writing.lock().unwrap_or_else(|p|p.into_inner());
+    if let Some(done) = paired_save::recover(&root)? {
+        if done.writer == save_writer()? {
+            state.written.fetch_max(done.ticket, Ordering::Release);
+        }
+    }
+    Ok(())
+}
+
+/// Close the authority under the very mutex that runs its disk writes.
+/// The caller still holds the native project lock until this returns.
+pub(crate) fn revoke_native_authority(authority: &SaveAuthority) {
+    let state = write_state(authority.key());
+    let _writing = state.writing.lock().unwrap_or_else(|p|p.into_inner());
+    authority.revoke();
+}
+
+/// Saves one authoritative native document plus its settings manifest. The
+/// capture must carry the owning session's authority, never a path-only
+/// permission. Older completed tickets are skipped after ownership checks;
+/// a partial save is not a successful receipt.
+#[allow(clippy::too_many_arguments)]
+pub fn save_document_ordered(
+    root: &Path,
+    document_file: &Path,
+    name: &str,
+    frame: &concat_doc::model::Frame,
+    document: &concat_doc::Document<concat_doc::model::Model>,
+    ticket: Ticket,
+    authority: &SaveAuthority,
+    draft_retained: Option<bool>,
+) -> Result<Saved, String> {
+    save_document_ordered_evidence(root, document_file, name, frame, document, ticket, authority, draft_retained)
+        .map(|evidence| if evidence.is_some() { Saved::Written } else { Saved::Superseded })
+}
+
+/// Digests of the exact bytes of a completed native pair.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativePairEvidence {
+    /// Native editing document byte count.
+    pub document_bytes: u64,
+    /// Native editing document SHA-256.
+    pub document_sha256: String,
+    /// Settings manifest byte count.
+    pub manifest_bytes: u64,
+    /// Settings manifest SHA-256.
+    pub manifest_sha256: String,
+}
+impl NativePairEvidence {
+    fn from_bytes(document: &[u8], manifest: &[u8]) -> Self {
+        use sha2::{Sha256, Digest};
+        Self {
+            document_bytes: document.len() as u64,
+            document_sha256: format!("{:x}", Sha256::digest(document)),
+            manifest_bytes: manifest.len() as u64,
+            manifest_sha256: format!("{:x}", Sha256::digest(manifest)),
+        }
+    }
+}
+
+/// Read-only evidence of the current complete native project pair. This
+/// never recovers a pending save, repairs data, or opens an editing session.
+pub fn read_native_pair_evidence(root: &Path) -> Result<Option<(NativePairEvidence, serde_json::Value)>, String> {
+    read_native_pair_evidence_for(root, None)
+}
+
+pub(crate) fn read_native_pair_evidence_for(root: &Path, authority: Option<&SaveAuthority>)
+    -> Result<Option<(NativePairEvidence, serde_json::Value)>, String> {
+    let (manifest, source) = read_for_session(&root.to_string_lossy())?;
+    if let Some(authority) = authority {
+        authority.check_receipt_source(&source)?;
+    }
+    let Some(native) = source.native_bytes() else { return Ok(None); };
+    let manifest = manifest.ok_or("Native manifest is missing.")?;
+    let stored = source.stored_bytes().ok_or("Native manifest bytes are missing.")?;
+    let opened = concat_doc::file::read(native).map_err(|e| e.to_string())?;
+    let identity = crate::project_identity::from_native(opened.document.tables())?
+        .ok_or("Native project identity is missing.")?;
+    if crate::project_identity::from_document(&manifest)?.as_deref() != Some(identity.as_str()) {
+        return Err("Native pair identity mismatch.".into());
+    }
+    let value = serde_json::from_slice(native).map_err(|e| e.to_string())?;
+    Ok(Some((NativePairEvidence::from_bytes(native, stored), value)))
+}
+
+pub(crate) fn verify_save_target(root: &Path, authority: &SaveAuthority, identity: &str)
+    -> Result<Option<String>, String> {
+    let (manifest, source) = read_for_session(&root.to_string_lossy())?;
+    authority.check_receipt_source(&source)?;
+    let manifest = manifest.ok_or("Native project manifest is missing.")?;
+    let stored = source.stored_bytes().ok_or("Native project manifest bytes are missing.")?;
+    authority.check_native(authority.key(), identity, source.native_bytes(), stored)?;
+    let persisted = crate::project_identity::from_document(&manifest)?;
+    if persisted.as_deref().is_some_and(|id| id != identity) {
+        return Err("Native project identity changed.".into());
+    }
+    if let Some(native) = source.native_bytes() {
+        let opened = concat_doc::file::read(native).map_err(|e|e.to_string())?;
+        if crate::project_identity::from_native(opened.document.tables())? != persisted {
+            return Err("Native project companion identity changed.".into());
+        }
+    }
+    Ok(persisted)
+}
+
+pub(crate) fn save_document_ordered_evidence(
+    root: &Path,
+    document_file: &Path,
+    name: &str,
+    frame: &concat_doc::model::Frame,
+    document: &concat_doc::Document<concat_doc::model::Model>,
+    ticket: Ticket,
+    authority: &SaveAuthority,
+    draft_retained: Option<bool>,
+) -> Result<Option<NativePairEvidence>, String> {
+    if document_file != root.join("project.concat") {
+        return Err("Native save destination is not the project document.".into());
+    }
+    let root = project_key(root)?;
+    let state = write_state(&root);
+    let _writing = state.writing.lock().unwrap_or_else(|p|p.into_inner());
+    if paired_save::pending(&root)? {
+        return Err("Previous native save must be reconciled before a new save.".into());
+    }
+    let id = crate::project_identity::from_native(document.tables())?
+        .ok_or("Native save snapshot has no project identity.")?;
+    let native = paired_save::read_native(&root)?;
+    // Retain the known host-owned metadata. Legacy editing fields have
+    // already been carried by the native document importer and original
+    // manifest backup; never keep a second writable timeline in the manifest.
+    let old = read_document_as_stored(&root.to_string_lossy())?
+        .ok_or_else(|| format!("Native project's original manifest is missing: {}", root.display()))?;
+    authority.check_native(&root, &id, native.as_deref(), &old.1)?;
+    let old_value = old.0;
+    let mut rest = if is_settings_only(&old_value) {
+        serde_json::from_value::<Manifest>(old_value.clone())
+            .map_err(|error| error.to_string())?.rest
+    } else {
+        let mut rest = serde_json::Map::new();
+        if let Some(draft) = old_value.get("bkCutDraft") {
+            rest.insert("bkCutDraft".into(), draft.clone());
+        }
+        rest
+    };
+    rest.insert(crate::project_identity::FIELD.to_owned(), id.clone().into());
+    rest.insert(NATIVE_FIELD.into(),1.into());
+    if let Some(retained) = draft_retained {
+        if let Some(draft) = rest.get_mut("bkCutDraft") {
+            let object = draft.as_object_mut().ok_or("Native draft metadata is malformed.")?;
+            object.insert("retained".into(), retained.into());
+        }
+    }
+    let canvas = frame.canvas;
+    let manifest = Manifest {
+        concat: env!("CARGO_PKG_VERSION").to_owned(),
+        name: name.to_owned(),
+        video: Video {
+            width: frame.width.get(), height: frame.height.get(),
+            rate_num: i64::from(frame.rate.num()), rate_den: i64::from(frame.rate.den()),
+            canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
+        },
+        rest,
+    };
+    let incoming = serde_json::to_value(&manifest).map_err(|error| error.to_string())?;
+    let (manifest_path, checked_bytes) = save_identity::validate(&root,&incoming,Some(authority))?;
+    authority.check_manifest(&manifest_path)?;
+    let checked_bytes = checked_bytes.ok_or("Native save cannot create an unrelated manifest.")?;
+    if checked_bytes != old.1 { return Err("Manifest changed during save preflight.".into()); }
+    if ticket.0 < state.written.load(Ordering::Acquire) { return Ok(None); }
+    let encoded = serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
+    let doc_bytes = concat_doc::file::write(document);
+    let old_manifest = std::str::from_utf8(&checked_bytes).map_err(|error|error.to_string())?;
+    let old_doc = native.as_deref().map(std::str::from_utf8).transpose().map_err(|error|error.to_string())?;
+    let done = paired_save::write(&root,&manifest_path,old_manifest,old_doc,
+        encoded.clone(),doc_bytes.clone(),&id,save_writer()?,ticket.0)?;
+    if done.ticket != ticket.0 || done.writer != save_writer()? {
+        return Err("Paired save receipt does not match its captured ticket.".into());
+    }
+    authority.native_written(doc_bytes.as_bytes(),encoded.as_bytes());
+    state.written.store(ticket.0, Ordering::Release);
+    Ok(Some(NativePairEvidence::from_bytes(doc_bytes.as_bytes(), encoded.as_bytes())))
 }
 
 /// Moves a project to the front of the recents list.
 pub fn remember(config: &Path, project: &ProjectInfo) -> Result<(), String> {
+    let _changing = recents_lock();
     let mut entries = read_recents(config);
     entries.retain(|entry| !same_path(&entry.path, &project.path));
     entries.insert(0, project.clone());
@@ -621,6 +903,7 @@ pub fn recents(config: &Path) -> Vec<Recent> {
 
 /// Removes one project from the list. The folder itself is left alone.
 pub fn forget(config: &Path, path: &str) -> Result<(), String> {
+    let _changing = recents_lock();
     let mut entries = read_recents(config);
     entries.retain(|entry| !same_path(&entry.path, path));
     write_recents(config, &entries)
@@ -635,15 +918,13 @@ fn read_recents(config: &Path) -> Vec<ProjectInfo> {
         .unwrap_or_default()
 }
 
-// Use the same owned temporary and atomic replacement as project saves.
-// Preparing never truncates the old list. A failure after replacement can still
-// follow publication; callers must reconcile instead of assuming no write.
+// Prepare the exact list without truncating the existing file.
 fn prepare_recents(config: &Path, entries: &[ProjectInfo]) -> Result<Temporary, String> {
     std::fs::create_dir_all(config)
         .map_err(|error| format!("could not create {}: {error}", config.display()))?;
     let encoded = serde_json::to_vec_pretty(entries)
         .map_err(|error| format!("could not encode the recents list: {error}"))?;
-    let mut temporary = Temporary::open(config)?;
+    let mut temporary = Temporary::open(config, RECENTS)?;
     temporary.write(&encoded)?;
     Ok(temporary)
 }
@@ -656,6 +937,12 @@ fn write_recents(config: &Path, entries: &[ProjectInfo]) -> Result<(), String> {
         .and_then(|directory| directory.sync_all())
         .map_err(|error| format!("could not flush the recents list directory: {error}"))?;
     Ok(())
+}
+
+/// Serialize list reads and updates so simultaneous opens cannot drop entries.
+fn recents_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Compares paths case-insensitively, because Windows does, and on Windows
@@ -715,35 +1002,124 @@ fn is_device_name(name: &str) -> bool {
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || port("COM") || port("LPT")
 }
 
-/// Removes all cached artwork and waveforms from a project folder.
-///
-/// The cache is entirely regenerable, so the whole folder goes, subfolders
-/// (`art/`, peaks and all) included. `remove_file` alone would skip them:
-/// it refuses directories.
+/// Removes regenerable cached artwork, waveforms, proxies and scratch data
+/// from a project folder while keeping derived media (`freeze-*`, `enhance-*`,
+/// `reverse-*`) and any file in `cache/` referenced by the saved document.
 pub fn clear_cache(path: &str) -> Result<usize, String> {
-    let cache_dir = Path::new(path).join("cache");
+    let root = Path::new(path);
+    let cache_dir = root.join("cache");
     if !cache_dir.exists() {
         return Ok(0);
     }
-    let count = count_files(&cache_dir);
-    std::fs::remove_dir_all(&cache_dir)
-        .map_err(|error| format!("cannot remove {}: {error}", cache_dir.display()))?;
-    Ok(count)
+    let referenced = referenced_paths(root);
+    let (removed, empty) = sweep_dir(&cache_dir, &cache_dir, &referenced)?;
+    if empty {
+        std::fs::remove_dir(&cache_dir)
+            .map_err(|error| format!("cannot remove {}: {error}", cache_dir.display()))?;
+    }
+    Ok(removed)
 }
 
-/// Recursively counts the files under a directory, for the clear-cache toast.
-fn count_files(dir: &Path) -> usize {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
+/// Paths inside the project's saved document (`media` and `fonts`) that must
+/// not be swept if they live inside `cache/`.
+fn referenced_paths(root: &Path) -> Vec<PathBuf> {
+    let Ok(Some(document)) = crate::session::read_document(root) else {
+        return Vec::new();
     };
-    entries
-        .filter_map(|entry| entry.ok())
-        .map(|entry| {
-            let path = entry.path();
-            if path.is_dir() { count_files(&path) } else { 1 }
-        })
-        .sum()
+    let resolve = |raw: &str| {
+        let path = Path::new(raw);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            root.join(path)
+        }
+    };
+    let mut paths: Vec<PathBuf> = document
+        .media
+        .iter()
+        .filter(|(_, media)| !media.path.is_empty())
+        .map(|(_, media)| resolve(&media.path))
+        .collect();
+    paths.extend(
+        document
+            .fonts
+            .iter()
+            .filter(|font| !font.path.is_empty())
+            .map(|font| resolve(&font.path)),
+    );
+    paths
 }
+
+/// Whether a top-level filename in `cache/` is project-owned derived media
+/// rather than regenerable cache data. Preserved even when an edit has not
+/// been saved to disk yet.
+fn is_derived_media(name: &str) -> bool {
+    !name.ends_with(".part")
+        && (name.starts_with("freeze-")
+            || name.starts_with("enhance-")
+            || name.starts_with("reverse-"))
+}
+
+/// Whether `file` inside `cache_dir` should be spared by [`clear_cache`].
+fn is_kept(file: &Path, cache_dir: &Path, referenced: &[PathBuf]) -> bool {
+    if file.parent() == Some(cache_dir)
+        && file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_derived_media)
+    {
+        return true;
+    }
+    let file_str = file.to_string_lossy();
+    let canonical = std::fs::canonicalize(file).ok();
+    referenced.iter().any(|target| {
+        if same_path(&file_str, &target.to_string_lossy()) {
+            return true;
+        }
+        let Some(canon) = canonical.as_ref() else {
+            return false;
+        };
+        std::fs::canonicalize(target).ok().as_ref() == Some(canon)
+    })
+}
+
+/// Recursively removes regenerable files under `dir`, returning how many files
+/// were removed and whether `dir` is now empty.
+fn sweep_dir(
+    dir: &Path,
+    cache_dir: &Path,
+    referenced: &[PathBuf],
+) -> Result<(usize, bool), String> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+    let mut removed = 0;
+    let mut kept_any = false;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+        let entry_path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|error| format!("cannot inspect {}: {error}", entry_path.display()))?;
+        if file_type.is_dir() {
+            let (sub_removed, empty) = sweep_dir(&entry_path, cache_dir, referenced)?;
+            removed += sub_removed;
+            if empty {
+                std::fs::remove_dir(&entry_path)
+                    .map_err(|error| format!("cannot remove {}: {error}", entry_path.display()))?;
+            } else {
+                kept_any = true;
+            }
+        } else if is_kept(&entry_path, cache_dir, referenced) {
+            kept_any = true;
+        } else {
+            std::fs::remove_file(&entry_path)
+                .map_err(|error| format!("cannot remove {}: {error}", entry_path.display()))?;
+            removed += 1;
+        }
+    }
+    Ok((removed, !kept_any))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -858,6 +1234,45 @@ mod tests {
         assert_eq!(read[1].canvas, [0, 0, 0, 0]);
     }
 
+    /// Projects remembered from many threads at once leave a list that
+    /// reads and holds every one of them, and no temporary behind.
+    #[test]
+    fn recents_remembered_at_once_all_land_and_still_read() {
+        let config = PathBuf::from(scratch("recents-at-once"));
+        let threads: Vec<_> = (0..8)
+            .map(|thread| {
+                let config = config.clone();
+                std::thread::spawn(move || {
+                    for round in 0..10 {
+                        let info = ProjectInfo {
+                            path: format!("/projects/{thread}-{round}-{}", "x".repeat(thread * 40)),
+                            name: format!("{thread}-{round}"),
+                            width: 8,
+                            height: 8,
+                            rate_num: 30,
+                            rate_den: 1,
+                            canvas: [0, 0, 0, 255],
+                            opened_at: round,
+                        };
+                        remember(&config, &info).expect("remembers");
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().expect("a thread");
+        }
+        let bytes = std::fs::read(config.join(RECENTS)).expect("a list");
+        let read: Vec<ProjectInfo> = serde_json::from_slice(&bytes).expect("reads");
+        assert_eq!(read.len(), 80.min(MAX_RECENTS));
+        let left: Vec<_> = std::fs::read_dir(&config)
+            .expect("the folder")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".saving."))
+            .collect();
+        assert!(left.is_empty(), "no temporary is left behind");
+    }
+
     #[test]
     fn sanitises_names_windows_would_reject() {
         assert_eq!(folder_name("My: Project?"), "My- Project-");
@@ -929,6 +1344,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
+    #[test]
+    fn new_project_publication_never_adopts_existing_folders(){
+        let temp=tempfile::tempdir().unwrap();let location=temp.path().to_str().unwrap();
+        std::fs::create_dir(temp.path().join("Occupied")).unwrap();
+        std::fs::write(temp.path().join("Occupied/keep.txt"),b"other owner").unwrap();
+        assert!(create(location,"Occupied",640,360,30,1,[0,0,0,255]).is_err());
+        assert_eq!(std::fs::read(temp.path().join("Occupied/keep.txt")).unwrap(),b"other owner");
+        let barrier=std::sync::Barrier::new(2);
+        let results=std::thread::scope(|scope|{
+            let a=scope.spawn(||{barrier.wait();create(location,"One",640,360,30,1,[0,0,0,255])});
+            let b=scope.spawn(||{barrier.wait();create(location,"One",800,600,25,1,[0,0,0,255])});
+            [a.join().unwrap(),b.join().unwrap()]
+        });
+        assert_eq!(results.iter().filter(|x|x.is_ok()).count(),1);
+        let winner=results.into_iter().find_map(Result::ok).unwrap();
+        let disk=open(&winner.path).unwrap();
+        assert_eq!((disk.width,disk.height,disk.rate_num),(winner.width,winner.height,winner.rate_num));
+        assert!(std::fs::read_dir(temp.path()).unwrap().all(|e|!e.unwrap().file_name().to_string_lossy().starts_with(".bkcut-new-project-")));
+    }
     #[test]
     fn a_fresh_manifest_is_settings_only_and_a_saved_edit_is_not() {
         // Exactly what `create` writes: settings, no edit state.
@@ -1121,5 +1555,177 @@ mod tests {
 
         let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_cache_preserves_derived_media_and_referenced_files() {
+        use crate::test_doc::Doc;
+        use concat_doc::model::{Media, MediaKind, Size};
+
+        let root = scratch("clear-cache-keeps");
+        let root_path = Path::new(&root);
+        std::fs::write(root_path.join(MANIFEST), b"{}").expect("manifest");
+        let cache = root_path.join("cache");
+        std::fs::create_dir_all(cache.join("art")).expect("art dir");
+        std::fs::create_dir_all(cache.join("audio")).expect("audio dir");
+
+        let custom_still = cache.join("custom-still.png");
+        let mut doc = Doc::new();
+        doc.media(Media {
+            path: custom_still.to_string_lossy().into_owned(),
+            name: "custom-still.png".to_owned(),
+            kind: MediaKind::Image,
+            size: Size::new(16, 9),
+            ..Media::default()
+        });
+        concat_doc::save::save_document(&crate::session::document_path(root_path), &doc.0)
+            .expect("saves document");
+
+        let kept = [
+            cache.join("freeze-c1-500.png"),
+            cache.join("freeze-c2-1000.jpg"),
+            cache.join("enhance-deadbeef-2x.png"),
+            cache.join("reverse-deadbeef-0-1000.mp4"),
+            custom_still,
+        ];
+        let swept = [
+            cache.join("poster.jpg"),
+            cache.join("abc-b1000.peaks"),
+            cache.join("art").join("thumb.jpg"),
+            cache.join("audio").join("clip.pcm"),
+            cache.join(".freeze-c1-0.png.1.0.part"),
+            cache.join("freeze-partial.png.part"),
+        ];
+        for file in kept.iter().chain(swept.iter()) {
+            std::fs::write(file, b"data").expect("writes file");
+        }
+
+        let removed = clear_cache(&root).expect("clears");
+        assert_eq!(removed, swept.len());
+        for file in &kept {
+            assert!(
+                file.is_file(),
+                "expected {} to be preserved",
+                file.display()
+            );
+        }
+        for file in &swept {
+            assert!(!file.exists(), "expected {} to be removed", file.display());
+        }
+        assert!(!cache.join("art").exists());
+        assert!(!cache.join("audio").exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_cache_removes_empty_cache_folder_when_nothing_is_kept() {
+        let root = scratch("clear-cache-empty");
+        let cache = Path::new(&root).join("cache");
+        std::fs::create_dir_all(cache.join("art")).expect("art dir");
+        std::fs::write(cache.join("poster.jpg"), b"poster").expect("poster");
+        std::fs::write(cache.join("art").join("thumb.jpg"), b"thumb").expect("thumb");
+
+        assert_eq!(clear_cache(&root).expect("clears"), 2);
+        assert!(!cache.exists());
+        assert_eq!(clear_cache(&root).expect("idempotent"), 0);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+
+#[cfg(test)]
+mod native_pair_tests {
+    use super::*;
+    use concat_doc::{Document, Origin};
+    use concat_doc::commands::{self,Command};
+    use concat_doc::model::{Model,Frame};
+
+    fn fixture() -> (tempfile::TempDir, ProjectInfo, SaveAuthority, Document<Model>, String) {
+        let scratch=tempfile::tempdir().unwrap();
+        let info=create(scratch.path().to_str().unwrap(),"Native",1920,1080,30,1,[0,0,0,255]).unwrap();
+        let (stored,source)=read_for_session(&info.path).unwrap();
+        let id=crate::project_identity::from_document(&stored.unwrap()).unwrap().unwrap();
+        assert!(source.native_bytes().is_none());
+        let authority=SaveAuthority::opened(id.clone(),source,true);
+        let (doc,_)=commands::made(&Document::<Model>::new(),&Command::AddTimeline).unwrap();
+        let doc=crate::project_identity::bind_native(doc,&id).unwrap();
+        (scratch,info,authority,doc,id)
+    }
+
+    fn save(info:&ProjectInfo,authority:&SaveAuthority,doc:&Document<Model>,name:&str,ticket:Ticket)->Result<Saved,String>{
+        let root=Path::new(&info.path);
+        save_document_ordered(root,&root.join("project.concat"),name,&Frame::hd(),doc,ticket,authority,None)
+    }
+
+    fn disk(info:&ProjectInfo)->(Vec<u8>,Vec<u8>){
+        let root=Path::new(&info.path);
+        (std::fs::read(manifest_path(root)).unwrap(),std::fs::read(root.join("project.concat")).unwrap())
+    }
+
+    #[test]
+    fn native_ordered_save_keeps_identity_and_rejects_late_snapshots(){
+        let (_scratch,info,authority,doc,id)=fixture();
+        let older=ticket();
+        let (newer,_)=commands::made(&doc,&Command::AddTrack{bottom:false}).unwrap();
+        let latest=ticket();
+        assert_eq!(save(&info,&authority,&newer,"New name",latest).unwrap(),Saved::Written);
+        let before=disk(&info);
+        assert_eq!(save(&info,&authority,&doc,"Old name",older).unwrap(),Saved::Superseded);
+        assert_eq!(disk(&info),before);
+        let manifest:serde_json::Value=serde_json::from_slice(&before.0).unwrap();
+        assert_eq!(crate::project_identity::from_document(&manifest).unwrap().as_deref(),Some(id.as_str()));
+        assert_eq!(manifest["name"],"New name");
+        assert!(is_settings_only(&manifest));
+        let opened=concat_doc::file::read(&before.1).unwrap().document;
+        assert!(opened.same_content(&newer));
+        // The retired manifest writer cannot overwrite a native document.
+        assert!(save_ordered(&info.path,&manifest,ticket()).is_err());
+        assert_eq!(disk(&info),before);
+    }
+
+    #[test]
+    fn native_save_refuses_replaced_document_even_when_identity_is_the_same(){
+        let (_scratch,info,authority,doc,_id)=fixture();
+        save(&info,&authority,&doc,"First",ticket()).unwrap();
+        let (external,_)=commands::made(&doc,&Command::AddTrack{bottom:false}).unwrap();
+        let root=Path::new(&info.path);
+        std::fs::write(root.join("project.concat"),concat_doc::file::write(&external)).unwrap();
+        let before=disk(&info);
+        assert!(save(&info,&authority,&doc,"Old",ticket()).is_err());
+        assert_eq!(disk(&info),before);
+    }
+
+    #[test]
+    fn native_save_refuses_revoked_session_and_different_project(){
+        let (_scratch,info,authority,doc,_id)=fixture();
+        save(&info,&authority,&doc,"First",ticket()).unwrap();
+        let before=disk(&info);
+        authority.revoke();
+        assert!(save(&info,&authority,&doc,"Late",ticket()).is_err());
+        assert_eq!(disk(&info),before);
+        let (_other,other_info,other_authority,other_doc,_)=fixture();
+        assert!(save(&info,&other_authority,&other_doc,"Wrong",ticket()).is_err());
+        assert_eq!(disk(&info),before);
+        assert!(!Path::new(&other_info.path).join("project.concat").exists());
+    }
+
+    #[test]
+    fn native_open_source_captures_same_bytes_and_reopened_authority_can_save(){
+        let (_scratch,info,authority,doc,id)=fixture();
+        save(&info,&authority,&doc,"First",ticket()).unwrap();
+        let before=disk(&info);
+        let (manifest,source)=read_for_session(&info.path).unwrap();
+        assert_eq!(source.native_bytes(),Some(before.1.as_slice()));
+        assert_eq!(source.stored_bytes(),Some(before.0.as_slice()));
+        assert_eq!(crate::project_identity::from_document(&manifest.unwrap()).unwrap().as_deref(),Some(id.as_str()));
+        let opened=concat_doc::file::read(source.native_bytes().unwrap()).unwrap().document;
+        let new_authority=SaveAuthority::opened(id,source,true);
+        authority.revoke();
+        let (after,_)=commands::made(&opened,&Command::AddTrack{bottom:false}).unwrap();
+        assert_eq!(save(&info,&new_authority,&after,"Reopened",ticket()).unwrap(),Saved::Written);
+        assert!(concat_doc::file::read(&disk(&info).1).unwrap().document.same_content(&after));
+        assert!(save(&info,&authority,&doc,"Late",ticket()).is_err());
     }
 }

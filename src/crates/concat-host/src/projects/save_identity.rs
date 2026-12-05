@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Native save authority: a persistent identity, or one exact first binding.
 
-use std::fs::File;
+use super::directory_identity::Directory;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -18,11 +19,16 @@ pub struct SaveAuthority(Arc<Authority>);
 struct Authority {
     identity: String,
     key: PathBuf,
+    manifest: PathBuf,
     initial: Mutex<Option<Initial>>,
+    directory: Option<Arc<Directory>>,
+    native_hash: Mutex<Option<[u8;32]>>,
+    manifest_hash: Mutex<Option<[u8;32]>>,
+    revoked: AtomicBool,
 }
 
 struct Initial {
-    directory: Option<Directory>,
+    directory: Option<Arc<Directory>>,
     document: Option<[u8; 32]>,
 }
 
@@ -30,16 +36,24 @@ struct Initial {
 /// No later read can silently become proof for a previously opened session.
 pub(crate) struct Source {
     key: PathBuf,
-    directory: Option<Directory>,
+    manifest: PathBuf,
+    directory: Option<Arc<Directory>>,
     document: Option<[u8; 32]>,
     // Kept only until the opened-copy backup is made, never in save authority.
     stored: Option<Vec<u8>>,
+    native: Option<Vec<u8>>,
 }
 
 impl Source {
+    pub(super) fn manifest(&self) -> &Path { &self.manifest }
     /// Exact bytes from the same guarded read that established this source.
     pub(crate) fn stored_bytes(&self) -> Option<&[u8]> {
         self.stored.as_deref()
+    }
+
+    /// The exact native document bytes read alongside the manifest.
+    pub(crate) fn native_bytes(&self) -> Option<&[u8]> {
+        self.native.as_deref()
     }
 }
 
@@ -48,6 +62,11 @@ impl SaveAuthority {
         Self(Arc::new(Authority {
             identity,
             key: source.key,
+            manifest: source.manifest,
+            directory: source.directory.clone(),
+            native_hash: Mutex::new(source.native.as_deref().map(|bytes| Sha256::digest(bytes).into())),
+            manifest_hash: Mutex::new(source.stored.as_deref().map(|bytes| Sha256::digest(bytes).into())),
+            revoked: AtomicBool::new(false),
             initial: Mutex::new((!already_identified).then_some(Initial {
                 directory: source.directory,
                 document: source.document,
@@ -63,10 +82,63 @@ impl SaveAuthority {
     }
 
     fn check_target(&self, key: &Path, identity: Option<&str>) -> Result<(), String> {
-        if key != self.0.key || identity != Some(self.0.identity.as_str()) {
+        if self.0.revoked.load(Ordering::Acquire) || key != self.0.key || identity != Some(self.0.identity.as_str()) {
             return Err("保存快照与原生会话的工程归属不一致，未写入工程。".into());
         }
         Ok(())
+    }
+
+    /// Invalidate all delayed snapshots when the owning session is closed.
+    pub(crate) fn revoke(&self) {
+        self.0.revoked.store(true, Ordering::Release);
+    }
+
+    /// Verify the original directory object and actual native bytes under
+    /// the same ordered write mutex that will publish the pair.
+    pub(super) fn key(&self) -> &Path { &self.0.key }
+
+    /// A proof may be inspected after the session has closed; it cannot
+    /// authorize another write or follow a byte-identical replacement folder.
+    pub(super) fn check_receipt_source(&self, source: &Source) -> Result<(), String> {
+        if self.0.key != source.key || self.0.manifest != source.manifest ||
+            !matches!((&self.0.directory, &source.directory), (Some(a), Some(b)) if a.same_object(b))
+        {
+            return Err("The original native project directory or manifest was replaced.".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_manifest(&self, path: &Path) -> Result<(), String> {
+        if self.0.manifest != path {
+            return Err("The original project manifest name changed.".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_native(&self, root: &Path, identity: &str, actual: Option<&[u8]>, manifest: &[u8]) -> Result<(), String> {
+        self.check_target(root, Some(identity))?;
+        let directory = self.0.directory.as_ref().ok_or("Native save has no captured directory object.")?;
+        if !directory.matches(root)? {
+            return Err("The original native project directory was replaced.".into());
+        }
+        let expected = self.0.native_hash.lock().unwrap_or_else(|p|p.into_inner());
+        let found = actual.map(|bytes| -> [u8;32] { Sha256::digest(bytes).into() });
+        if *expected != found {
+            return Err("Native document changed outside its owning session; reopen before saving.".into());
+        }
+        let expected_manifest = self.0.manifest_hash.lock().unwrap_or_else(|p|p.into_inner());
+        let actual_manifest: [u8;32] = Sha256::digest(manifest).into();
+        if *expected_manifest != Some(actual_manifest) {
+            return Err("Project manifest changed outside its owning session; reopen before saving.".into());
+        }
+        Ok(())
+    }
+
+    /// Advance the authority only after both actual files were verified.
+    pub(super) fn native_written(&self, bytes: &[u8], manifest: &[u8]) {
+        *self.0.native_hash.lock().unwrap_or_else(|p|p.into_inner()) = Some(Sha256::digest(bytes).into());
+        *self.0.manifest_hash.lock().unwrap_or_else(|p|p.into_inner()) = Some(Sha256::digest(manifest).into());
+        self.persisted();
     }
 
     /// Called under the ordinary per-project write lock. A session which
@@ -88,7 +160,7 @@ impl SaveAuthority {
             .map_err(|error| format!("无法独占创建首次保存的工程目录：{error}"))?;
         // Retain the newly created object even if a later write fails. A retry
         // may use this directory, but cannot adopt its replacement.
-        initial.directory = Some(Directory::open(root)?);
+        initial.directory = Some(Arc::new(Directory::open(root)?));
         Ok(())
     }
 
@@ -143,40 +215,47 @@ pub(super) fn target_key(root: &Path) -> Result<PathBuf, String> {
 }
 
 pub(crate) fn read_for_session(path: &str) -> Result<(Option<Value>, Source), String> {
-    let key = target_key(Path::new(path))?;
-    // Capture before reading, but require object identity only for a first
-    // binding. An identified project does not gain a new filesystem support
-    // requirement merely because the initial-binding check needs this API.
+    let root = Path::new(path);
+    if let Ok(metadata) = std::fs::symlink_metadata(root)
+        && crate::project_identity::redirected(&metadata) {
+        return Err("Project folder is redirected.".into());
+    }
+    let key = target_key(root)?;
+    let state=super::write_state(&key);
+    let _reading=state.writing.lock().unwrap_or_else(|p|p.into_inner());
+    if super::paired_save::pending(&key)? {
+        return Err("A prepared paired save must be recovered on the owning thread first.".into());
+    }
+    // Capture the exact directory object before reading either file.
     let directory = match std::fs::symlink_metadata(&key) {
-        Ok(_) => Directory::open(&key).map(Some),
+        Ok(_) => Directory::open(&key).map(|directory| Some(Arc::new(directory))),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("无法读取工程目录：{error}")),
     };
-    let (_, stored) = read_manifest_as_stored(&key)?;
+    let native = super::paired_save::read_native(&key)?;
+    let (manifest, stored) = read_manifest_as_stored(&key)?;
     let (document, stored) = match stored {
         Some((document, bytes)) => (Some(document), Some(bytes)),
         None => (None, None),
     };
+    super::validate_native_presence(&key,document.as_ref(),native.is_some())?;
+    // A paired writer publishes two names. A read must not accept a mixed
+    // capture just because both happen to carry the same project identity.
+    // The mutex excludes our own writers; the journal and exact repeat
+    // detect publication or outside interference during the captured read.
+    let (confirmed_manifest, confirmed_stored) = read_manifest_as_stored(&key)?;
+    if super::paired_save::pending(&key)?
+        || super::paired_save::read_native(&key)? != native
+        || confirmed_manifest != manifest
+        || confirmed_stored.as_ref().map(|(_,bytes)|bytes) != stored.as_ref()
+        || super::paired_save::pending(&key)? {
+        return Err("Project files changed during capture; reopen after saving completes.".into());
+    }
     if target_key(Path::new(path))? != key {
         return Err("读取期间工程目录已被替换，请重新打开工程。".into());
     }
-    let identified = document
-        .as_ref()
-        .map(crate::project_identity::from_document)
-        .transpose()?
-        .flatten()
-        .is_some();
-    if identified {
-        return Ok((
-            document,
-            Source {
-                key,
-                directory: None,
-                document: None,
-                stored,
-            },
-        ));
-    }
+    // Invalid manifest identity is an error even before a new session exists.
+    document.as_ref().map(crate::project_identity::from_document).transpose()?;
     let directory = directory?;
     let unchanged = match &directory {
         Some(directory) => directory.matches(&key)?,
@@ -189,9 +268,11 @@ pub(crate) fn read_for_session(path: &str) -> Result<(Option<Value>, Source), St
     }
     let source = Source {
         key,
+        manifest,
         directory,
         document: fingerprint(document.as_ref())?,
         stored,
+        native,
     };
     Ok((document, source))
 }
@@ -203,7 +284,7 @@ pub(super) fn validate(
     root: &Path,
     document: &Value,
     authority: Option<&SaveAuthority>,
-) -> Result<PathBuf, String> {
+) -> Result<(PathBuf, Option<Vec<u8>>), String> {
     let incoming = crate::project_identity::from_document(document)?;
     if let Some(authority) = authority {
         authority.check_target(root, incoming.as_deref())?;
@@ -219,7 +300,11 @@ pub(super) fn validate(
         },
         Err(error) => return Err(format!("无法核对工程目录：{error}")),
     }
-    let (manifest, current) = read_manifest(root)?;
+    let (manifest, stored) = read_manifest_as_stored(root)?;
+    let (current, stored_bytes) = match stored {
+        Some((value,bytes)) => (Some(value),Some(bytes)),
+        None => (None,None),
+    };
     let existing = current
         .as_ref()
         .map(crate::project_identity::from_document)
@@ -244,7 +329,7 @@ pub(super) fn validate(
         require_readable(current, &manifest)?;
     }
     require_readable(document, &manifest)?;
-    Ok(manifest)
+    Ok((manifest, stored_bytes))
 }
 
 fn fingerprint(document: Option<&Value>) -> Result<Option<[u8; 32]>, String> {
@@ -258,30 +343,31 @@ fn fingerprint(document: Option<&Value>) -> Result<Option<[u8; 32]>, String> {
 }
 
 fn require_readable(document: &Value, manifest: &Path) -> Result<(), String> {
-    let readable = concat_project::document_version(document) <= concat_project::DOCUMENT_VERSION
-        && if super::is_settings_only(document) {
-            serde_json::from_value::<super::Manifest>(document.clone())
-                .is_ok_and(|manifest| manifest.video.rate_den != 0)
-        } else {
-            concat_project::from_document(document).is_some()
-        };
-    if readable {
-        Ok(())
+    let known_version = match document.get("version") {
+        None => true,
+        Some(value) => matches!(value.as_u64(), Some(1 | 2)),
+    };
+    let settings = serde_json::from_value::<super::Manifest>(document.clone())
+        .is_ok_and(|m| m.video.width > 0 && m.video.height > 0 &&
+            m.video.rate_num > 0 && m.video.rate_den > 0);
+    let readable = known_version && settings && if super::is_settings_only(document) {
+        true
     } else {
-        Err(format!(
-            "{} 的工程文档无法安全读取，保存已停止，原文件保持不变。",
-            manifest.display()
-        ))
+        let mut earlier = document.clone();
+        if earlier.get("version").is_none() { earlier["version"] = Value::from(1); }
+        // The importer is read-only. Original bytes are retained before
+        // conversion, including fields it cannot interpret.
+        concat_import::import(&earlier.to_string()).is_ok()
+    };
+    if readable { Ok(()) } else {
+        Err(format!("{} is not a safely readable project; nothing was overwritten.", manifest.display()))
     }
-}
-
-fn read_manifest(root: &Path) -> Result<(PathBuf, Option<Value>), String> {
-    read_manifest_as_stored(root).map(|(path, stored)| (path, stored.map(|(document, _)| document)))
 }
 
 type StoredManifest = (Value, Vec<u8>);
 
-fn read_manifest_as_stored(root: &Path) -> Result<(PathBuf, Option<StoredManifest>), String> {
+pub(super) fn read_manifest_as_stored(root: &Path) -> Result<(PathBuf, Option<StoredManifest>), String> {
+    let mut found = None;
     for name in std::iter::once(super::MANIFEST).chain(super::LEGACY_MANIFESTS.iter().copied()) {
         let manifest = root.join(name);
         match std::fs::symlink_metadata(&manifest) {
@@ -300,94 +386,8 @@ fn read_manifest_as_stored(root: &Path) -> Result<(PathBuf, Option<StoredManifes
             .map_err(|error| format!("无法读取工程清单 {}：{error}", manifest.display()))?;
         let document = serde_json::from_slice(&bytes)
             .map_err(|error| format!("工程清单 {} 已损坏，未覆盖：{error}", manifest.display()))?;
-        return Ok((manifest, Some((document, bytes))));
+        if found.is_some() { return Err("More than one project manifest exists.".into()); }
+        found = Some((manifest, Some((document, bytes))));
     }
-    Ok((root.join(super::MANIFEST), None))
-}
-
-struct Directory {
-    // Keep the object alive while its identity is evidence for initialization.
-    _file: File,
-    identity: DirectoryIdentity,
-}
-
-#[cfg(unix)]
-type DirectoryIdentity = (u64, u64);
-#[cfg(windows)]
-type DirectoryIdentity = (u64, [u8; 16]);
-#[cfg(not(any(unix, windows)))]
-type DirectoryIdentity = ();
-
-impl Directory {
-    fn open(root: &Path) -> Result<Self, String> {
-        open_directory(root)
-            .map(|(file, identity)| Self {
-                _file: file,
-                identity,
-            })
-            .map_err(|error| format!("无法核对工程目录对象 {}：{error}", root.display()))
-    }
-
-    fn matches(&self, root: &Path) -> Result<bool, String> {
-        Ok(self.identity == Self::open(root)?.identity)
-    }
-}
-
-#[cfg(unix)]
-fn open_directory(root: &Path) -> std::io::Result<(File, DirectoryIdentity)> {
-    use std::os::unix::fs::MetadataExt;
-    let file = File::open(root)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_dir() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "工程位置不是目录",
-        ));
-    }
-    let identity = (metadata.dev(), metadata.ino());
-    Ok((file, identity))
-}
-
-#[cfg(windows)]
-fn open_directory(root: &Path) -> std::io::Result<(File, DirectoryIdentity)> {
-    use std::os::windows::fs::OpenOptionsExt;
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
-        FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdInfo, GetFileInformationByHandleEx,
-    };
-    let file = std::fs::OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES)
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
-        .open(root)?;
-    if !file.metadata()?.is_dir() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "工程位置不是目录",
-        ));
-    }
-    let mut info = FILE_ID_INFO::default();
-    // SAFETY: file owns a live handle; info is writable, aligned storage of
-    // the exact FILE_ID_INFO size selected by FileIdInfo. Neither is retained.
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            file.as_raw_handle(),
-            FileIdInfo,
-            (&mut info as *mut FILE_ID_INFO).cast(),
-            std::mem::size_of::<FILE_ID_INFO>() as u32,
-        )
-    };
-    if ok == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok((file, (info.VolumeSerialNumber, info.FileId.Identifier)))
-}
-
-#[cfg(not(any(unix, windows)))]
-fn open_directory(_root: &Path) -> std::io::Result<(File, DirectoryIdentity)> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "当前平台无法核对工程目录对象",
-    ))
+    Ok(found.unwrap_or_else(|| (root.join(super::MANIFEST), None)))
 }

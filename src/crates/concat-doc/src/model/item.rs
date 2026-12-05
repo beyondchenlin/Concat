@@ -38,6 +38,8 @@ pub struct Item {
     pub offset: Tick,
     /// What it shows.
     pub content: Content,
+    /// Original recognition text, independent of edits to displayed words.
+    pub caption_source_text: Option<String>,
     /// What the lane calls it.
     pub name: String,
     /// How its picture is placed and treated.
@@ -72,6 +74,7 @@ impl Item {
             len,
             offset: Tick::ZERO,
             content,
+            caption_source_text: None,
             name: String::new(),
             picture: Picture::default(),
             sound: Sound::default(),
@@ -638,6 +641,7 @@ impl Weigh for Item {
         });
         std::mem::size_of::<Item>()
             + self.name.len()
+            + self.caption_source_text.as_ref().map_or(0, String::len)
             + keys
             + content
             + strokes

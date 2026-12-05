@@ -46,6 +46,8 @@ TABLES = {
     "cutout": CRATES / "concat-vision" / "src" / "models.rs",
     "chatterbox": CRATES / "concat-speech" / "src" / "chatterbox.rs",
     "whisper": CRATES / "concat-speech" / "src" / "transcribe.rs",
+    "parakeet": CRATES / "concat-speech" / "src" / "parakeet.rs",
+    "kokoro": CRATES / "concat-speech" / "src" / "kokoro" / "mod.rs",
 }
 
 # The bundles a release publishes, as build-app.yml and mobile.yml name
@@ -68,7 +70,6 @@ BUNDLES = [
     ("windows", "aarch64", "setup", "BK CUT-{v}-windows-aarch64-setup.exe"),
     ("windows", "aarch64", "msi", "BK CUT-{v}-windows-aarch64.msi"),
     ("android", "arm64", "apk", "BK CUT-{v}-android-arm64.apk"),
-    ("ios", "arm64", "ipa", "BK CUT-{v}-ios-arm64.ipa"),
 ]
 
 

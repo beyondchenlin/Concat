@@ -194,9 +194,7 @@ fn pause_transcript_follow_for_wheel(
     }
     let agent = app.global::<AgentUi>();
     if app.get_on_start()
-        || (app.get_phone() && (agent.get_phone_sheet_state() == 0 || agent.get_phone_script()))
-        || (!app.get_phone()
-            && (agent.get_view() == ui::AgentView::Script || !agent.get_sidebar_open()))
+        || agent.get_view() == ui::AgentView::Script || !agent.get_sidebar_open()
     {
         target.item = None;
         agent.set_native_scroll_up_pending(false);
@@ -297,11 +295,6 @@ pub(crate) fn refresh_tool_permission() {
         };
         let pending = permission.pending_summary.is_some();
         let request_id = permission.pending_id.unwrap_or_default();
-        let reveal_pending = pending
-            && ready
-            && (!ui.get_tool_pending()
-                || !ui.get_tool_connected()
-                || ui.get_tool_request_id().as_str() != request_id.as_str());
         ui.set_tool_mode(permission.mode);
         ui.set_tool_connected(ready);
         ui.set_tool_request_id(request_id.into());
@@ -324,9 +317,9 @@ pub(crate) fn refresh_tool_permission() {
                         &[
                             id,
                             &name,
-                            &clip.track_id,
-                            &format!("{:.3}", clip.start),
-                            &format!("{:.3}", clip.start + clip.duration),
+                            &clip.lane.to_string(),
+                            &format!("{:.3}", crate::doc_view::start_s(clip)),
+                            &format!("{:.3}", crate::doc_view::start_s(clip) + crate::doc_view::len_s(clip)),
                         ],
                     ));
                 } else {
@@ -336,17 +329,8 @@ pub(crate) fn refresh_tool_permission() {
         }
         ui.set_tool_summary(summary.into());
         if pending && ready {
-            if app.get_phone() {
-                if reveal_pending {
-                    // A pending native decision reveals the assistant without
-                    // replacing the live timeline or changing operation authority.
-                    ui.set_phone_script(false);
-                    ui.set_phone_sheet_state(ui.get_phone_sheet_state().max(1));
-                }
-            } else {
-                ui.set_view(ui::AgentView::Chat);
-                ui.set_sidebar_open(true);
-            }
+            ui.set_view(ui::AgentView::Chat);
+            ui.set_sidebar_open(true);
         }
     });
 }
@@ -450,12 +434,11 @@ pub(crate) mod tests {
                 slint::platform::set_platform(Box::new(NativeTestPlatform(window))).unwrap();
                 let app = App::new().unwrap();
                 crate::i18n::install(&app);
-                app.set_phone(true);
                 app.set_on_start(false);
-                app.window().set_size(slint::LogicalSize::new(600., 800.));
+                app.window().set_size(slint::LogicalSize::new(1400., 800.));
                 app.show().unwrap();
                 let agent = app.global::<AgentUi>();
-                agent.set_phone_sheet_state(2);
+                agent.set_sidebar_open(true);
                 agent.set_tool_connected(true);
                 agent.set_tool_summary("审批手势回归".into());
                 agent.set_tool_request_id("request-a".into());
@@ -591,7 +574,6 @@ pub(crate) mod tests {
                 slint::platform::set_platform(Box::new(NativeTestPlatform(window))).unwrap();
                 let app = App::new().unwrap();
                 crate::i18n::install(&app);
-                app.set_phone(false);
                 app.set_on_start(false);
                 app.window().set_size(slint::LogicalSize::new(1100., 800.));
                 app.global::<AgentUi>().set_sidebar_open(false);
@@ -816,24 +798,6 @@ pub(crate) mod tests {
             }
         }
 
-        #[cfg(not(target_os = "android"))]
-        mod phone_approval {
-            slint::slint! {
-                import { PhoneAgentSheet } from "../../ui/phone/agent-sheet.slint";
-                import { AgentUi } from "../../ui/agent.slint";
-                import { I18n } from "../../ui/i18n.slint";
-                export { AgentUi, I18n }
-                export component PhoneApprovalWindow inherits Window {
-                    in-out property <length> keyboard-inset;
-                    preferred-width: 320px; preferred-height: 640px;
-                    min-width: 0px; min-height: 0px;
-                    PhoneAgentSheet {
-                        width: root.width; height: root.height;
-                        keyboard-inset: root.keyboard-inset;
-                    }
-                }
-            }
-        }
 
         #[cfg(not(target_os = "android"))]
         #[derive(Clone, Copy, Debug)]
@@ -1051,48 +1015,6 @@ pub(crate) mod tests {
             [reject, approve, stop, input, details, history]
         }
 
-        #[cfg(not(target_os = "android"))]
-        fn phone_approval_controls(window: &slint::Window) -> [Bounds; 5] {
-            render_window(window);
-            let reject = fully_visible_control(
-                window,
-                crate::i18n::t("agent.reject").as_str(),
-                AccessibleRole::Button,
-            );
-            let approve = fully_visible_control(
-                window,
-                crate::i18n::t("agent.approveOnce").as_str(),
-                AccessibleRole::Button,
-            );
-            let stop = fully_visible_control(
-                window,
-                crate::i18n::t("agent.stop").as_str(),
-                AccessibleRole::Button,
-            );
-            let input = fully_visible_control(
-                window,
-                crate::i18n::t("agent.inputRegion").as_str(),
-                AccessibleRole::Groupbox,
-            );
-            let content = fully_visible_control(
-                window,
-                crate::i18n::t("agent.transcript").as_str(),
-                AccessibleRole::List,
-            );
-            assert!(reject.height >= 43.9 && approve.height >= 43.9 && stop.height >= 43.9);
-            assert!((reject.y - approve.y).abs() < 1. && reject.x + reject.width <= approve.x + 1.);
-            assert!(
-                content.bottom() <= reject.y + 1.
-                    && reject.bottom() <= input.y + 1.
-                    && input.bottom() <= stop.y + 1.
-            );
-            assert!(input.height >= 55.9 && input.height <= 150.1);
-            assert!(
-                content.height >= 39.9,
-                "the actual phone approval text must retain a readable, draggable viewport: {content:?}"
-            );
-            [reject, approve, stop, input, content]
-        }
 
         #[derive(Clone, Copy, Debug)]
         struct ScrollView {
@@ -1135,9 +1057,8 @@ pub(crate) mod tests {
                         app.invoke_blur();
                     }
                 });
-                app.set_phone(true);
                 app.set_on_start(false);
-                app.window().set_size(slint::LogicalSize::new(600., 900.));
+                app.window().set_size(slint::LogicalSize::new(1400., 900.));
                 let agent = app.global::<AgentUi>();
                 let mut status = agent.get_status();
                 status.can_send = true;
@@ -1160,11 +1081,8 @@ pub(crate) mod tests {
                 chat.messages.push(message("初始最新消息"));
                 chat.publish();
                 chat.app.show().unwrap();
-                // Entering a project resets the phone to manual editing in
-                // a deferred on-start handler. Drain that transition before
-                // explicitly opening the assistant, just as a user does.
                 chat.render();
-                chat.app.global::<AgentUi>().set_phone_sheet_state(2);
+                chat.app.global::<AgentUi>().set_sidebar_open(true);
                 chat.render();
                 chat
             }
@@ -1419,7 +1337,6 @@ pub(crate) mod tests {
             }
 
             fn desktop_layout(&self) {
-                self.app.set_phone(false);
                 self.app
                     .window()
                     .set_size(slint::LogicalSize::new(1600., 900.));
@@ -1789,210 +1706,6 @@ pub(crate) mod tests {
                 .unwrap();
         }
 
-        #[cfg(not(target_os = "android"))]
-        mod phone_launcher {
-            use super::*;
-
-            fn bounds(chat: &Chat) -> Bounds {
-                chat.render();
-                fully_visible_control(
-                    chat.app.window(),
-                    crate::i18n::t("agent.phoneOpen").as_str(),
-                    AccessibleRole::Button,
-                )
-            }
-
-            fn assert_position(actual: Bounds, x: f32, y: f32) {
-                assert!(
-                    (actual.x - x).abs() < 1. && (actual.y - y).abs() < 1.,
-                    "the actual launcher must stay at ({x}, {y}): {actual:?}"
-                );
-            }
-
-            fn press(chat: &Chat) -> slint::LogicalPosition {
-                let position = bounds(chat).center();
-                chat.app
-                    .window()
-                    .dispatch_event(WindowEvent::PointerMoved { position });
-                chat.app
-                    .window()
-                    .dispatch_event(WindowEvent::PointerPressed {
-                        position,
-                        button: PointerEventButton::Left,
-                    });
-                position
-            }
-
-            fn release(chat: &Chat, position: slint::LogicalPosition) {
-                chat.app
-                    .window()
-                    .dispatch_event(WindowEvent::PointerReleased {
-                        position,
-                        button: PointerEventButton::Left,
-                    });
-                chat.render();
-            }
-
-            fn drag_to(chat: &Chat, destination: slint::LogicalPosition) -> Bounds {
-                let start = press(chat);
-                // Consecutive native moves expose feedback errors when an
-                // absolute pointer is mistakenly mixed with the moving chip.
-                for step in 1..=4 {
-                    let progress = step as f32 / 4.;
-                    let position = slint::LogicalPosition::new(
-                        start.x + (destination.x - start.x) * progress,
-                        start.y + (destination.y - start.y) * progress,
-                    );
-                    chat.app
-                        .window()
-                        .dispatch_event(WindowEvent::PointerMoved { position });
-                    chat.advance(16);
-                    chat.render();
-                }
-                release(chat, destination);
-                assert_eq!(
-                    chat.app.global::<AgentUi>().get_phone_sheet_state(),
-                    0,
-                    "releasing a real launcher drag must not open the assistant"
-                );
-                bounds(chat)
-            }
-
-            fn text_color(chat: &Chat) -> slint::Brush {
-                let root = WindowInner::from_pub(chat.app.window())
-                    .window_item_rc()
-                    .unwrap();
-                let mut colors = Vec::new();
-                root.visit_descendants::<()>(|item| {
-                    if item.is_visible() {
-                        if let Some(text) = item.downcast::<SimpleText>() {
-                            let pin = text.as_pin_ref();
-                            if SimpleText::FIELD_OFFSETS.text().apply_pin(pin).get() == "AI" {
-                                colors.push(SimpleText::FIELD_OFFSETS.color().apply_pin(pin).get());
-                            }
-                        } else if let Some(text) = item.downcast::<ComplexText>() {
-                            let pin = text.as_pin_ref();
-                            if ComplexText::FIELD_OFFSETS.text().apply_pin(pin).get() == "AI" {
-                                colors
-                                    .push(ComplexText::FIELD_OFFSETS.color().apply_pin(pin).get());
-                            }
-                        }
-                    }
-                    ControlFlow::Continue(())
-                });
-                assert_eq!(colors.len(), 1, "one visible AI label in the real editor");
-                colors.pop().unwrap()
-            }
-
-            #[test]
-            fn defaults_left_follows_theme_and_keeps_a_free_position_after_opening() {
-                let _language = crate::i18n::language_lock();
-                with_chat(|chat| {
-                    let app = chat.app.clone_strong();
-                    let agent = app.global::<AgentUi>();
-                    agent.set_phone_sheet_state(0);
-                    let opened = Rc::new(Cell::new(0));
-                    let observed = Rc::clone(&opened);
-                    agent.on_assistant_open_requested(move || observed.set(observed.get() + 1));
-                    let initial = bounds(chat);
-                    assert!(
-                        (initial.x - 12.).abs() < 1.,
-                        "default is the left edge: {initial:?}"
-                    );
-                    assert!((initial.width - 52.).abs() < 1. && (initial.height - 52.).abs() < 1.);
-
-                    let theme = app.global::<ui::Theme>();
-                    for (dark, choice) in [(true, 0), (true, 2), (false, 2)] {
-                        theme.set_dark(dark);
-                        theme.set_accent_choice(choice);
-                        chat.render();
-                        assert_eq!(
-                            text_color(chat),
-                            slint::Brush::from(theme.get_accent()),
-                            "the visible launcher must follow the live theme/accent selection"
-                        );
-                    }
-
-                    let horizontal =
-                        drag_to(chat, slint::LogicalPosition::new(215., initial.center().y));
-                    assert_position(horizontal, 189., initial.y);
-                    let vertical = drag_to(chat, slint::LogicalPosition::new(215., 245.));
-                    assert_position(vertical, 189., 219.);
-                    let placed = drag_to(chat, slint::LogicalPosition::new(325., 300.));
-                    assert_position(placed, 299., 274.);
-                    assert_eq!(opened.get(), 0);
-
-                    // A small real tap jitter must still open exactly once,
-                    // without replacing the user's free position.
-                    let start = press(chat);
-                    let position = slint::LogicalPosition::new(start.x + 3., start.y - 2.);
-                    app.window()
-                        .dispatch_event(WindowEvent::PointerMoved { position });
-                    release(chat, position);
-                    assert_eq!(agent.get_phone_sheet_state(), 1);
-                    assert_eq!(opened.get(), 1);
-                    chat.click(crate::i18n::t("agent.collapseAssistant").as_str());
-                    assert_eq!(agent.get_phone_sheet_state(), 0);
-                    assert_position(bounds(chat), placed.x, placed.y);
-                    chat.click(crate::i18n::t("agent.phoneOpen").as_str());
-                    assert_eq!(opened.get(), 2);
-                    chat.click(crate::i18n::t("agent.collapseAssistant").as_str());
-                    assert_position(bounds(chat), placed.x, placed.y);
-                });
-            }
-
-            #[test]
-            fn clamps_both_axes_and_cancels_pointer_or_resize_without_opening() {
-                let _language = crate::i18n::language_lock();
-                with_chat(|chat| {
-                    let app = chat.app.clone_strong();
-                    let agent = app.global::<AgentUi>();
-                    agent.set_phone_sheet_state(0);
-                    let opened = Rc::new(Cell::new(0));
-                    let observed = Rc::clone(&opened);
-                    agent.on_assistant_open_requested(move || observed.set(observed.get() + 1));
-                    // Keep the finger inside the actual window while the
-                    // chip's requested bounds cross its two outer edges.
-                    let bottom_right = drag_to(chat, slint::LogicalPosition::new(599., 899.));
-                    assert_position(bottom_right, 548., 848.);
-                    app.window().set_size(slint::LogicalSize::new(320., 640.));
-                    assert_position(bounds(chat), 268., 588.);
-                    app.window().set_size(slint::LogicalSize::new(600., 900.));
-                    assert_position(bounds(chat), bottom_right.x, bottom_right.y);
-                    let top_left = drag_to(chat, slint::LogicalPosition::new(1., 1.));
-                    assert_position(top_left, 0., 0.);
-
-                    drag_to(chat, slint::LogicalPosition::new(200., 250.));
-                    let start = press(chat);
-                    let position = slint::LogicalPosition::new(start.x + 30., start.y + 30.);
-                    app.window()
-                        .dispatch_event(WindowEvent::PointerMoved { position });
-                    chat.render();
-                    app.window().dispatch_event(WindowEvent::PointerExited);
-                    let cancelled = bounds(chat);
-                    let position = slint::LogicalPosition::new(400., 450.);
-                    app.window()
-                        .dispatch_event(WindowEvent::PointerMoved { position });
-                    release(chat, position);
-                    assert_position(bounds(chat), cancelled.x, cancelled.y);
-                    assert_eq!(opened.get(), 0, "cancel must not become a tap");
-
-                    let start = press(chat);
-                    app.window().set_size(slint::LogicalSize::new(600., 800.));
-                    chat.render();
-                    release(chat, start);
-                    assert_eq!(agent.get_phone_sheet_state(), 0);
-                    assert_eq!(opened.get(), 0, "resize must cancel the in-flight press");
-                    chat.click(crate::i18n::t("agent.phoneOpen").as_str());
-                    assert_eq!(agent.get_phone_sheet_state(), 1);
-                    assert_eq!(
-                        opened.get(),
-                        1,
-                        "a fresh tap after cancellation still works"
-                    );
-                });
-            }
-        }
 
         #[test]
         fn script_picker_opens_the_correct_native_workspace_and_preserves_the_draft() {
@@ -2005,86 +1718,20 @@ pub(crate) mod tests {
                 app.global::<ui::ScriptUi>()
                     .on_open_requested(move || observed.set(observed.get() + 1));
                 agent.set_draft("保留尚未发送的剪辑要求".into());
+                agent.set_sidebar_open(true);
+                agent.set_view(ui::AgentView::Chat);
                 agent.set_script_picker(true);
                 chat.click_script_picker();
                 chat.render();
                 assert_eq!(opened.get(), 1);
                 assert!(!agent.get_script_picker());
-                assert!(agent.get_phone_script());
-                assert_eq!(agent.get_phone_sheet_state(), 2);
-                assert_eq!(agent.get_view(), ui::AgentView::Editor);
-                assert_eq!(agent.get_draft(), "保留尚未发送的剪辑要求");
-                chat.click(crate::i18n::t("agent.phoneChat").as_str());
-                assert!(!agent.get_phone_script());
-                assert_eq!(agent.get_draft(), "保留尚未发送的剪辑要求");
-
-                app.set_phone(false);
-                app.window().set_size(slint::LogicalSize::new(1400., 900.));
-                agent.set_sidebar_open(true);
-                agent.set_view(ui::AgentView::Chat);
-                agent.set_script_picker(true);
-                chat.click_script_picker();
-                assert_eq!(opened.get(), 2);
+                assert_eq!(opened.get(), 1);
                 assert_eq!(agent.get_view(), ui::AgentView::Script);
                 assert!(!agent.get_phone_script());
                 assert_eq!(agent.get_draft(), "保留尚未发送的剪辑要求");
             });
         }
 
-        #[test]
-        fn phone_back_dismisses_transient_choices_after_the_header_restores_root_focus() {
-            let _language = crate::i18n::language_lock();
-            with_chat(|chat| {
-                let app = chat.app.clone_strong();
-                let agent = app.global::<AgentUi>();
-                let modes = Rc::new(RefCell::new(Vec::new()));
-                let observed = Rc::clone(&modes);
-                agent.on_tool_mode_requested(move |mode| observed.borrow_mut().push(mode));
-                let key = |text: slint::SharedString| {
-                    app.window()
-                        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-                    app.window()
-                        .dispatch_event(WindowEvent::KeyReleased { text });
-                };
-                let back = || key(char::from(slint::platform::Key::Back).to_string().into());
-                agent.set_phone_sheet_state(1);
-                agent.set_script_picker(true);
-                chat.click(crate::i18n::t("agent.phoneFull").as_str());
-                assert_eq!(agent.get_phone_sheet_state(), 2);
-                assert!(agent.get_script_picker());
-                back();
-                chat.render();
-                assert!(!agent.get_script_picker());
-                assert_eq!(agent.get_phone_sheet_state(), 2);
-
-                agent.set_phone_sheet_state(1);
-                chat.click_role(
-                    crate::i18n::t("agent.permissionAsk").as_str(),
-                    AccessibleRole::Combobox,
-                );
-                key(char::from(slint::platform::Key::End).to_string().into());
-                key("\n".into());
-                chat.render();
-                assert!(agent.get_phone_confirm_full_access());
-                assert_eq!(agent.get_tool_mode(), 0);
-                assert!(modes.borrow().is_empty());
-                chat.click(crate::i18n::t("agent.phoneFull").as_str());
-                assert_eq!(agent.get_phone_sheet_state(), 2);
-                back();
-                chat.render();
-                assert!(!agent.get_phone_confirm_full_access());
-                assert_eq!(agent.get_phone_sheet_state(), 2);
-                assert_eq!(agent.get_tool_mode(), 0);
-                assert!(
-                    modes.borrow().is_empty(),
-                    "dismissing a permission explanation cannot grant authority"
-                );
-                back();
-                assert_eq!(agent.get_phone_sheet_state(), 1);
-                back();
-                assert_eq!(agent.get_phone_sheet_state(), 0);
-            });
-        }
 
         #[test]
         fn chat_follows_streamed_content_and_viewport_reflow() {
@@ -2262,288 +1909,7 @@ pub(crate) mod tests {
             }).unwrap().join().unwrap();
         }
 
-        #[cfg(not(target_os = "android"))]
-        #[test]
-        fn phone_sheet_keyboard_keeps_native_approval_and_input_fully_reachable() {
-            let _language = crate::i18n::language_lock();
-            std::thread::Builder::new()
-                .stack_size(32 << 20)
-                .spawn(|| {
-                    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-                    let clock = Rc::new(Cell::new(Duration::from_secs(1)));
-                    slint::platform::set_platform(Box::new(ChatPlatform { window, clock })).unwrap();
-                    let app = phone_approval::PhoneApprovalWindow::new().unwrap();
-                    let words = app.global::<phone_approval::I18n>();
-                    words.on_lookup(|_, key| crate::i18n::t(&key).into());
-                    words.on_lookup1(|_, key, a| crate::i18n::tf(&key, &[&a]).into());
-                    words.on_lookup2(|_, key, a, b| crate::i18n::tf(&key, &[&a, &b]).into());
-                    words.set_lang(crate::i18n::current().into());
-                    app.window().set_size(slint::LogicalSize::new(320., 640.));
-                    let agent = app.global::<phone_approval::AgentUi>();
-                    agent.set_phone_sheet_state(2);
-                    agent.set_draft("保留输入高度偏好和未发送草稿".into());
-                    agent.set_models(slint::ModelRc::new(slint::VecModel::from(vec![
-                        slint::SharedString::from("真实模型选择控件"),
-                    ])));
-                    let mut status = agent.get_status();
-                    status.missing = "".into();
-                    status.needs_model_setup = false;
-                    status.can_send = true;
-                    status.title = "就绪".into();
-                    status.detail = "".into();
-                    agent.set_status(status.clone());
-                    app.show().unwrap();
 
-                    // An empty conversation exposes an inherited transcript
-                    // height cap that a long approval summary would conceal.
-                    // Measure the production surface's clipping edge rather
-                    // than reproducing its half/full-height calculation.
-                    let assert_sheet_edges = |level, available_bottom: f32, action: &str| {
-                        render_window(app.window());
-                        let label = crate::i18n::t(if level == 1 { "agent.phoneFull" } else { "agent.phoneHalf" });
-                        let header = control_geometry(app.window(), &label, AccessibleRole::Button);
-                        fully_visible_control(app.window(), &label, AccessibleRole::Button);
-                        assert!((header.bounds.y - header.clip.y).abs() < 1.,
-                            "the title bar must start at the actual sheet surface top: {header:?}");
-                        let close = fully_visible_control(app.window(), crate::i18n::t("agent.collapseAssistant").as_str(), AccessibleRole::Button);
-                        let inside_header = intersection(close, header.bounds);
-                        assert!(close.width >= 43.9 && close.height >= 43.9
-                            && (inside_header.width - close.width).abs() < 1.
-                            && (inside_header.height - close.height).abs() < 1.,
-                            "the full collapse target must remain inside the top title bar: {close:?}, {header:?}");
-                        let content = fully_visible_control(app.window(), crate::i18n::t("agent.transcript").as_str(), AccessibleRole::List);
-                        assert!(header.bounds.bottom() <= content.y + 1.,
-                            "the transcript must start below the title bar, never cover it: {header:?}, {content:?}");
-                        let input = fully_visible_control(app.window(), crate::i18n::t("agent.inputRegion").as_str(), AccessibleRole::Groupbox);
-                        let action = fully_visible_control(app.window(), action, AccessibleRole::Button);
-                        let gap = available_bottom - action.bottom();
-                        assert!(action.height >= 43.9 && (-1.0..=16.0).contains(&gap),
-                            "the action row must stay at the available bottom with only its padding: bottom={available_bottom}, action={action:?}");
-                        assert!(input.bottom() <= action.y + 1. && action.y - input.bottom() <= 8.,
-                            "input and action must remain adjacent and fully reachable: input={input:?}, action={action:?}");
-                    };
-                    for height in [640., 800.] {
-                        app.window().set_size(slint::LogicalSize::new(320., height));
-                        for level in [1, 2] {
-                            for inset in [0., height - 320.] {
-                                agent.set_phone_sheet_state(level);
-                                app.set_keyboard_inset(inset);
-                                assert_sheet_edges(level, height - inset, crate::i18n::t("agent.send").as_str());
-                                // Real pointer dispatch also detects a header
-                                // whose bounds are correct but another item
-                                // intercepts its title or collapse button.
-                                let height_label = crate::i18n::t(if level == 1 {
-                                    "agent.phoneFull"
-                                } else {
-                                    "agent.phoneHalf"
-                                });
-                                click_visible_button(app.window(), &height_label);
-                                assert_eq!(agent.get_phone_sheet_state(), 3 - level,
-                                    "clicking the actual title bar must change sheet height");
-                                click_visible_button(app.window(), crate::i18n::t("agent.collapseAssistant").as_str());
-                                assert_eq!(agent.get_phone_sheet_state(), 0,
-                                    "the actual header collapse button must close the sheet");
-                                assert_eq!(agent.get_draft(), "保留输入高度偏好和未发送草稿");
-                            }
-                        }
-                    }
-
-                    app.window().set_size(slint::LogicalSize::new(320., 640.));
-                    app.set_keyboard_inset(0.);
-                    agent.set_phone_sheet_state(2);
-                    status.busy = true;
-                    status.can_send = false;
-                    status.can_stop = true;
-                    status.title = "等待批准".into();
-                    agent.set_status(status);
-                    agent.set_tool_connected(true);
-                    agent.set_tool_request_id("phone-keyboard-request".into());
-                    agent.set_tool_summary("逐项核对当前工程的真实操作摘要。\n".repeat(40).into());
-                    agent.set_tool_pending(true);
-                    let decisions = Rc::new(RefCell::new(Vec::new()));
-                    let observed = Rc::clone(&decisions);
-                    agent.on_tool_decision_requested(move |id, approved| {
-                        observed.borrow_mut().push((id.to_string(), approved));
-                    });
-                    render_window(app.window());
-                    drag_composer(app.window(), 100.);
-                    let preferred = phone_approval_controls(app.window())[3].height;
-                    assert!((preferred - 150.).abs() < 1.);
-                    for level in [1, 2] {
-                        agent.set_phone_sheet_state(level);
-                        for inset in [0., 320.] {
-                            app.set_keyboard_inset(inset);
-                            let controls = phone_approval_controls(app.window());
-                            assert_sheet_edges(level, 640. - inset, crate::i18n::t("agent.stop").as_str());
-                            assert!(controls[2].bottom() <= 640. - inset + 1.,
-                                "the real sheet header, clipping and keyboard inset must keep stop above the keyboard");
-                            if inset == 320. {
-                                assert!(controls[3].height < preferred - 1.,
-                                    "the input preference must yield before the real approval reading viewport disappears");
-                            }
-                            assert_eq!(agent.get_draft(), "保留输入高度偏好和未发送草稿");
-                            assert!(decisions.borrow().is_empty());
-                        }
-                    }
-                    click_visible_button(app.window(), crate::i18n::t("agent.reject").as_str());
-                    assert_eq!(&*decisions.borrow(), &[("phone-keyboard-request".to_owned(), false)]);
-                    app.set_keyboard_inset(0.);
-                    assert!((phone_approval_controls(app.window())[3].height - preferred).abs() < 1.,
-                        "closing the keyboard restores the person's actual input height preference");
-                    app.hide().unwrap();
-                })
-                .unwrap()
-                .join()
-                .unwrap();
-        }
-
-        #[cfg(not(target_os = "android"))]
-        #[test]
-        fn chat_phone_approval_details_drag_without_deciding_or_moving_controls() {
-            let _language = crate::i18n::language_lock();
-            std::thread::Builder::new()
-                .stack_size(32 << 20)
-                .spawn(|| {
-                    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-                    let clock = Rc::new(Cell::new(Duration::from_secs(1)));
-                    slint::platform::set_platform(Box::new(ChatPlatform { window, clock }))
-                        .unwrap();
-                    let app = tight_approval::TightApprovalWindow::new().unwrap();
-                    let words = app.global::<tight_approval::I18n>();
-                    words.on_lookup(|_, key| crate::i18n::t(&key).into());
-                    words.on_lookup1(|_, key, a| crate::i18n::tf(&key, &[&a]).into());
-                    words.on_lookup2(|_, key, a, b| crate::i18n::tf(&key, &[&a, &b]).into());
-                    words.set_lang(crate::i18n::current().into());
-                    app.set_phone(true);
-                    app.window().set_size(slint::LogicalSize::new(320., 480.));
-                    let agent = app.global::<tight_approval::AgentUi>();
-                    let mut status = agent.get_status();
-                    status.missing = "".into();
-                    status.needs_model_setup = false;
-                    status.busy = true;
-                    status.can_send = false;
-                    status.can_stop = true;
-                    status.title = "等待批准".into();
-                    agent.set_status(status);
-                    agent.set_tool_request_id("phone-drag-approval".into());
-                    agent.set_tool_summary(
-                        "完整剪辑摘要必须允许在手机上逐项滑动阅读。\n"
-                            .repeat(40)
-                            .into(),
-                    );
-                    agent.set_tool_pending(true);
-                    let decisions = Rc::new(RefCell::new(Vec::new()));
-                    let observed = Rc::clone(&decisions);
-                    agent.on_tool_decision_requested(move |id, approved| {
-                        observed.borrow_mut().push((id.to_string(), approved));
-                    });
-                    let stops = Rc::new(Cell::new(0));
-                    let observed = Rc::clone(&stops);
-                    agent.on_stop_requested(move || observed.set(observed.get() + 1));
-                    app.show().unwrap();
-                    let controls = phone_approval_controls(app.window());
-                    let title_y = || {
-                        let root = WindowInner::from_pub(app.window())
-                            .window_item_rc()
-                            .unwrap();
-                        let mut positions = Vec::new();
-                        root.visit_descendants::<()>(|item| {
-                            // Include clipped text: its real position proves that
-                            // the production detail body moved under the viewport.
-                            let matches =
-                                item.downcast::<SimpleText>().is_some_and(|text| {
-                                    SimpleText::FIELD_OFFSETS
-                                        .text()
-                                        .apply_pin(text.as_pin_ref())
-                                        .get()
-                                        == crate::i18n::t("agent.approveQuestion").as_str()
-                                }) || item.downcast::<ComplexText>().is_some_and(|text| {
-                                    ComplexText::FIELD_OFFSETS
-                                        .text()
-                                        .apply_pin(text.as_pin_ref())
-                                        .get()
-                                        == crate::i18n::t("agent.approveQuestion").as_str()
-                                });
-                            if matches {
-                                positions.push(item.map_to_window(item.geometry().origin).y);
-                            }
-                            ControlFlow::Continue(())
-                        });
-                        assert_eq!(positions.len(), 1, "one real approval title");
-                        positions[0]
-                    };
-                    let details = controls[4];
-                    // A new phone request follows the combined content to its
-                    // end. Read back to the real detail title before testing a
-                    // finger drag on the detail body, not on empty padding.
-                    app.window().dispatch_event(WindowEvent::PointerScrolled {
-                        position: details.center(),
-                        delta_x: 0.,
-                        delta_y: 100_000.,
-                    });
-                    render_window(app.window());
-                    let before = title_y();
-                    assert!(before >= details.y && before + 40. < details.bottom());
-                    let start =
-                        slint::LogicalPosition::new(details.x + details.width / 2., before + 40.);
-                    app.window()
-                        .dispatch_event(WindowEvent::PointerMoved { position: start });
-                    app.window().dispatch_event(WindowEvent::PointerPressed {
-                        position: start,
-                        button: PointerEventButton::Left,
-                    });
-                    for delta in [25., 50., 75.] {
-                        app.window().dispatch_event(WindowEvent::PointerMoved {
-                            position: slint::LogicalPosition::new(start.x, start.y - delta),
-                        });
-                        render_window(app.window());
-                    }
-                    app.window().dispatch_event(WindowEvent::PointerReleased {
-                        position: slint::LogicalPosition::new(start.x, start.y - 75.),
-                        button: PointerEventButton::Left,
-                    });
-                    render_window(app.window());
-                    assert!(
-                        title_y() < before - 50.,
-                        "phone pointer dragging must scroll the actual long approval details"
-                    );
-                    assert!(
-                        decisions.borrow().is_empty() && stops.get() == 0,
-                        "reading the details must not approve, reject or stop the task"
-                    );
-                    let after = phone_approval_controls(app.window());
-                    for index in 0..3 {
-                        assert!(
-                            (after[index].x - controls[index].x).abs() < 1.
-                                && (after[index].y - controls[index].y).abs() < 1.,
-                            "reading must leave the visible decisions and stop in place"
-                        );
-                    }
-                    click_visible_button(app.window(), crate::i18n::t("agent.reject").as_str());
-                    click_visible_button(
-                        app.window(),
-                        crate::i18n::t("agent.approveOnce").as_str(),
-                    );
-                    click_visible_button(app.window(), crate::i18n::t("agent.stop").as_str());
-                    assert_eq!(
-                        *decisions.borrow(),
-                        vec![
-                            ("phone-drag-approval".to_owned(), false),
-                            ("phone-drag-approval".to_owned(), true),
-                        ],
-                        "visible decision controls must retain the displayed request identity"
-                    );
-                    assert_eq!(
-                        stops.get(),
-                        1,
-                        "the visible stop must still fire exactly once"
-                    );
-                    app.hide().unwrap();
-                })
-                .unwrap()
-                .join()
-                .unwrap();
-        }
 
         #[cfg(not(target_os = "android"))]
         #[test]
@@ -3368,20 +2734,32 @@ pub(crate) mod tests {
 
                     set_sheet_open(chat, kind, false);
                     chat.render();
-                    chat.advance(60);
-                    chat.render();
-                    // The moving header now covers the transcript. A wheel
-                    // here exercises the page's fallback, not PaneScroll.
-                    let (closing_item, header) = overlay_title(chat);
-                    assert!(
-                        closing_item == title_item,
-                        "the same title must animate closed"
-                    );
-                    let position = header.center();
-                    assert!(
-                        header.y > 0. && chat.scroll_view().bounds.contains(position),
-                        "the real closing header must still cover the wheel point: {title}, header={header:?}"
-                    );
+                    // The whole moving page header spans the desktop, but
+                    // its title text is centred while the transcript is a
+                    // right-hand sidebar. Sample the real animated title's
+                    // vertical span at the transcript's x coordinate.
+                    // Require a genuine geometry intersection; the actual
+                    // overlay hit-test is still independently asserted by
+                    // wheel_on_overlay below.
+                    let mut closing_point = None;
+                    for _ in 0..20 {
+                        chat.advance(10);
+                        chat.render();
+                        let (closing_item, header) = overlay_title(chat);
+                        assert!(closing_item == title_item, "the same title must animate closed");
+                        let transcript = chat.scroll_view().bounds;
+                        let position = slint::LogicalPosition::new(
+                            transcript.center().x,
+                            header.center().y,
+                        );
+                        if header.y > 0. && transcript.contains(position) {
+                            closing_point = Some(position);
+                            break;
+                        }
+                    }
+                    let position = closing_point.unwrap_or_else(|| {
+                        panic!("the closing header never overlapped the actual transcript: {title}")
+                    });
                     wheel_on_overlay(chat, position, 120., title);
                     chat.append(&format!("{title} [{kind}] 关闭动画期间也不能暂停后台跟随"));
                     chat.assert_latest_visible();
@@ -3428,16 +2806,24 @@ pub(crate) mod tests {
                 chat.app.set_confirm(confirm.clone());
                 chat.render();
                 let header = chat.overlay_text_bounds("真实确认组件回归", true);
-                assert!(
-                    chat.scroll_view().bounds.contains(header.center()),
-                    "the actual card must cover the transcript"
-                );
+                // A desktop centered card need not intersect the right-hand
+                // transcript. Verify the real card itself, then separately
+                // verify the visible scrim over the actual transcript.
                 wheel_on_overlay(chat, header.center(), 120., "确认卡片");
                 let view = chat.scroll_view();
-                // ConfirmDialog has a 400px centered card in this 600px
-                // window. This real point is on its outside scrim.
-                let scrim = slint::LogicalPosition::new(view.bounds.x + 1., view.bounds.center().y);
-                assert!(scrim.x < 100. && view.bounds.contains(scrim));
+                // ConfirmDialog has a 400px centered card. Select an
+                // actual transcript point outside that centered surface,
+                // in the current logical window rather than old phone coordinates.
+                let logical_width = chat.app.window().size().width as f32
+                    / chat.app.window().scale_factor();
+                let scrim = slint::LogicalPosition::new(
+                    view.bounds.x + view.bounds.width - 2.,
+                    view.bounds.center().y,
+                );
+                assert!(scrim.x > logical_width / 2. + 200.
+                    && scrim.x < logical_width
+                    && view.bounds.contains(scrim),
+                    "the desktop scrim point must be outside the centered confirm card");
                 wheel_on_overlay(chat, scrim, 120., "确认遮罩");
                 confirm.open = false;
                 chat.app.set_confirm(confirm);
@@ -3482,7 +2868,6 @@ pub(crate) mod tests {
                 // real floating card by its real header, leaving the chat
                 // uncovered, and verify that its presence cannot swallow
                 // upward reading intent outside the card.
-                chat.app.set_phone(false);
                 chat.app
                     .window()
                     .set_size(slint::LogicalSize::new(1400., 1000.));
