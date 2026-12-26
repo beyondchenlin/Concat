@@ -905,15 +905,19 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    /** A picked SubRip file's subtitles as captions where it times them, one undo step (#918). */
-    /** A SubRip file as captions, low on the frame at the middle size. */
-    fun importSubtitles(uri: Uri) {
+    /** Place a SubRip file at its timeline times in one undo step. */
+    fun importSubtitles(uri: Uri, placement: String, size: String) {
         change(t(R.string.captions_captions)) {
-            val file = withContext(Dispatchers.IO) { copyIn(uri) }
-            try {
-                api.captionsImport(path, file.absolutePath, "bottom", "medium")
-            } finally {
-                file.delete()
+            withContext(Dispatchers.IO) {
+                val bytes = app.contentResolver.openInputStream(uri)?.use { MobileSubtitleFile.readBytes(it) }
+                    ?: throw IOException(api.locale.text("bkcut.mobile.providerOpenFailed", uri.toString()))
+                val file = File.createTempFile("timeline-", ".srt", app.cacheDir)
+                try {
+                    file.writeBytes(bytes)
+                    api.captionsImport(path, file.absolutePath, placement, size)
+                } finally {
+                    file.delete()
+                }
             }
         }
     }

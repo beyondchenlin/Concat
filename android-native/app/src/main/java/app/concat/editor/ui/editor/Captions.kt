@@ -367,10 +367,10 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
         localChinese -> 0; "small" -> 1; "base" -> 2; "tiny" -> 3; else -> 4
     } else 0 }, { it.sizeBytes }))
 
-    // A SubRip file, placed low on the frame at the middle size.
+    // Timeline timestamps are absolute. Clip imports go through review above.
     val pickSubtitles = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            editor.importSubtitles(uri)
+            editor.importSubtitles(uri, ui.placement, ui.size)
             onDismiss()
         }
     }
@@ -405,12 +405,12 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ui.error?.let { Text(it, color = ConcatColors.warn, fontSize = 12.sp) }
             when (ui.step) {
                 CaptionsStep.Setup -> Column(
                     Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    ui.error?.let { Text(it, color = ConcatColors.warn, fontSize = 12.sp) }
                     if (sound.isEmpty()) {
                         SectionLabel(locale.text("bkcut.mobile.captionsNeedSpeech"))
                     } else {
@@ -420,11 +420,19 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                             locale.text("bkcut.mobile.clipAtTime", clip.name.ifBlank { locale.clipKindText(clip.kind.name) }.take(18), timecode(clip.start, view?.fps ?: 30.0))
                         }, captions::chooseClip)
                     }
-                    OutlinedButton(
-                        onClick = { picker.launch(arrayOf("*/*")) },
-                        enabled = !ui.importing && ui.clipId != null && sound.any { it.id == ui.clipId },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(locale.text("captions.importSrt")) }
+                    SectionLabel(locale.text("captions.importSrt"))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { picker.launch(arrayOf("*/*")) },
+                            enabled = !ui.importing && !editorUi.busy && sound.any { it.id == ui.clipId },
+                            modifier = Modifier.weight(1f),
+                        ) { Text(locale.text("bkcut.mobile.clip")) }
+                        OutlinedButton(
+                            onClick = { pickSubtitles.launch(arrayOf("*/*")) },
+                            enabled = !ui.importing && !editorUi.busy && view != null,
+                            modifier = Modifier.weight(1f),
+                        ) { Text(locale.text("paneSwitcher.timeline")) }
+                    }
                     SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("captions.language"))
                     ChoiceChips(CAPTION_LANGUAGES, ui.language, { code ->
                         if (code == null) locale.text("common.auto")
@@ -453,13 +461,20 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     OutlinedButton(onClick = captions::cancel, modifier = Modifier.fillMaxWidth()) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.cancel")) }
                 }
                 CaptionsStep.Review -> {
-                    SectionLabel(locale.text("bkcut.mobile.captionsDetected", ui.segments.size.toString()))
-                    ChoiceChips(listOf("small", "medium", "large"), ui.size, { when (it) {
-                        "small" -> locale.text("common.small"); "medium" -> locale.text("common.medium"); else -> locale.text("common.large")
-                    } }, { if (!ui.placing) captions.chooseSize(it) })
-                    OutlinedButton(onClick = captions::discard, enabled = !ui.placing,
-                        modifier = Modifier.fillMaxWidth()) { Text(locale.text("bkcut.mobile.discard")) }
+                    // Keep all review controls scrollable. On short screens fixed
+                    // controls used to leave zero height for the editable cues.
                     LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ui.error?.let { error -> item { Text(error, color = ConcatColors.warn, fontSize = 12.sp) } }
+                        item { SectionLabel(locale.text("bkcut.mobile.captionsDetected", ui.segments.size.toString())) }
+                        item {
+                            ChoiceChips(listOf("small", "medium", "large"), ui.size, { when (it) {
+                                "small" -> locale.text("common.small"); "medium" -> locale.text("common.medium"); else -> locale.text("common.large")
+                            } }, { if (!ui.placing) captions.chooseSize(it) })
+                        }
+                        item {
+                            OutlinedButton(onClick = captions::discard, enabled = !ui.placing,
+                                modifier = Modifier.fillMaxWidth()) { Text(locale.text("bkcut.mobile.discard")) }
+                        }
                         itemsIndexed(ui.segments) { index, segment ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(

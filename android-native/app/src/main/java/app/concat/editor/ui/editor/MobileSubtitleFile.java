@@ -34,6 +34,11 @@ public final class MobileSubtitleFile {
     }
 
     public static List<Cue> read(InputStream input) throws IOException {
+        return parse(decode(readBytes(input)));
+    }
+
+    /** Apply the same byte limit before forwarding a timeline SRT to the native parser. */
+    static byte[] readBytes(InputStream input) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
         int n;
@@ -41,7 +46,7 @@ public final class MobileSubtitleFile {
             if (bytes.size() + n > MAX_BYTES) throw new IOException("subtitle file exceeds 2 MiB");
             bytes.write(chunk, 0, n);
         }
-        return parse(decode(bytes.toByteArray()));
+        return bytes.toByteArray();
     }
 
     static String decode(byte[] bytes) throws CharacterCodingException {

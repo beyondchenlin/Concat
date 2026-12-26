@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /** How a file comes out: smaller and quicker, the recommended default, or finer and bigger. */
@@ -81,6 +82,7 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
 
     /** Events for a job whose `export.run` reply has not come back yet. */
     private val early = HashMap<String, ApiEvent>()
+    private val starting = Mutex()
 
     init {
         scope.launch { api.events.collect { handle(it) } }
@@ -123,7 +125,19 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
 
     /** Starts rendering [path] as [choice] says; the frame keeps the timeline's shape. */
     suspend fun start(path: String, title: String, width: Int, height: Int, choice: ExportChoice): Result<Unit> {
-        if (_state.value is ExportState.Running) return Result.failure(IllegalStateException(context.getString(R.string.phoneExport_alreadyRunning)))
+        // export.run suspends before we know the job id. Reject a second tap
+        // in that gap instead of letting it replace the first job's state.
+        fun busy() = Result.failure<Unit>(IllegalStateException(context.getString(R.string.phoneExport_alreadyRunning)))
+        if (!starting.tryLock()) return busy()
+        return try {
+            if (_state.value is ExportState.Running) busy()
+            else startJob(path, title, width, height, choice)
+        } finally {
+            starting.unlock()
+        }
+    }
+
+    private suspend fun startJob(path: String, title: String, width: Int, height: Int, choice: ExportChoice): Result<Unit> {
         val (w, h) = sized(width, height, choice.shortSide)
         lastChoice = choice
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
@@ -131,11 +145,10 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         val output = File(dir, "$safe-${System.currentTimeMillis()}.mp4")
         return try {
             val job = api.exportRun(path, output.absolutePath, w, h, choice.quality.crf, choice.quality.preset, choice.fps)
-            val caught = synchronized(this) {
+            synchronized(this) {
                 _state.value = ExportState.Running(job, title, "starting", 0f)
-                early.remove(job)
+                early.remove(job)?.let(::handle)
             }
-            caught?.let(::handle)
             ContextCompat.startForegroundService(context, Intent(context, ExportService::class.java))
             Result.success(Unit)
         } catch (error: Exception) {

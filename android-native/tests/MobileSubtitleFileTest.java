@@ -24,6 +24,9 @@ public final class MobileSubtitleFileTest {
         check(MobileSubtitleFile.read(new ByteArrayInputStream(gb.getBytes(Charset.forName("GB18030")))).get(0).text.equals("\u4f60\u597d"), "legacy Chinese encoding");
         check(MobileSubtitleFile.read(new ByteArrayInputStream(("\uFEFF" + gb).getBytes(StandardCharsets.UTF_16LE))).size() == 1, "UTF-16 BOM");
         check(MobileSubtitleFile.parse("").isEmpty(), "empty document");
+        byte[] timeline = gb.getBytes(StandardCharsets.UTF_8);
+        check(java.util.Arrays.equals(timeline, MobileSubtitleFile.readBytes(new ByteArrayInputStream(timeline))),
+            "timeline import preserves the original SRT bytes");
         try {
             MobileSubtitleFile.parse("1\n00:00:02,000 --> 00:00:01,000\ninvalid");
             throw new AssertionError("accepted reversed timestamps");
