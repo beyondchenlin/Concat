@@ -451,7 +451,9 @@ export struct CaptionsSheetData {
     language: int,
     /// The model hears only English: the list is that, and not a choice.
     language-fixed: bool,
-    /// How heard words are cut: 0 a short line, 1 two lines, 2 one word.
+    placement: int,
+    size: int,
+    /// How heard words are cut: 0 by style, 1 a short line, 2 two lines, 3 one word.
     split: int,
     running: bool,
     /// 0..1: where the transcription surely is.
@@ -490,6 +492,8 @@ export component CaptionsForm inherits VerticalLayout {
     callback text-edited(text: string);
     callback model-changed(index: int);
     callback language-changed(index: int);
+    callback placement-changed(index: int);
+    callback size-changed(index: int);
     callback split-changed(index: int);
     callback begin();
     callback cancel();
@@ -628,6 +632,24 @@ export component CaptionsForm inherits VerticalLayout {
             title: I18n.t("textPanel.style");
 
             CaptionStyleGrid {}
+
+            DialogRow {
+                label: I18n.t("captions.placement");
+                SegmentedControl {
+                    options: [I18n.t("common.bottom"), I18n.t("captions.centre"), I18n.t("common.top")];
+                    current: root.data.placement;
+                    changed(index) => { root.placement-changed(index); }
+                }
+            }
+
+            DialogRow {
+                label: I18n.t("common.size");
+                SegmentedControl {
+                    options: [I18n.t("common.small"), I18n.t("common.medium"), I18n.t("common.large")];
+                    current: root.data.size;
+                    changed(index) => { root.size-changed(index); }
+                }
+            }
         }
 
         // How the words heard are cut into captions, a dropdown on its
@@ -778,6 +800,8 @@ export component CaptionsDialog inherits Modal {
     callback text-edited(text: string);
     callback model-changed(index: int);
     callback language-changed(index: int);
+    callback placement-changed(index: int);
+    callback size-changed(index: int);
     callback split-changed(index: int);
     callback begin();
     callback cancel();
@@ -799,6 +823,8 @@ export component CaptionsDialog inherits Modal {
         text-edited(text) => { root.text-edited(text); }
         model-changed(index) => { root.model-changed(index); }
         language-changed(index) => { root.language-changed(index); }
+        placement-changed(index) => { root.placement-changed(index); }
+        size-changed(index) => { root.size-changed(index); }
         split-changed(index) => { root.split-changed(index); }
         begin => { root.begin(); }
         cancel => { root.cancel(); }

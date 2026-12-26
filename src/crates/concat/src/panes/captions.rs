@@ -74,6 +74,10 @@ pub enum CaptionsMsg {
     LanguageChanged(i32),
     /// Row in the words-on-screen choice: see [`CaptionsPane::split`].
     SplitChanged(i32),
+    /// Vertical placement, from bottom to top.
+    PlacementChanged(i32),
+    /// Small, medium or large before the style's scale.
+    SizeChanged(i32),
     /// Run the pass the sheet describes.
     Begin,
     Cancel,
@@ -213,6 +217,8 @@ pub struct CaptionsPane {
     /// How heard words are laid on screen: 0 as the style lays them, 1 a
     /// short line, 2 two lines, 3 one word.
     pub split: usize,
+    placement: usize,
+    size: Option<usize>,
     pub running: bool,
     /// How far the running transcription looks.
     pub pace: Pace,
@@ -325,6 +331,8 @@ impl CaptionsPane {
                 studio.prefs.caption_language = self.language.clone();
                 studio.prefs.save(&studio.host.dirs);
             }
+            CaptionsMsg::PlacementChanged(index) => self.placement = index.clamp(0, 2) as usize,
+            CaptionsMsg::SizeChanged(index) => self.size = Some(index.clamp(0, 2) as usize),
             CaptionsMsg::SplitChanged(index) => self.split = (index.max(0) as usize).min(3),
             CaptionsMsg::Begin => {
                 if self.running { return; }
@@ -848,10 +856,9 @@ impl CaptionsPane {
             .is_none()
     }
 
-    /// Where a caption sits and its size, before its style's own: low on
-    /// the frame, at the middle size. Moved and sized after on the canvas.
+    /// Placement and size before the style's scale. Default to low and medium.
     fn look(&self) -> (f64, f64) {
-        (CAPTION_OFFSETS[0], CAPTION_SIZES[1])
+        (CAPTION_OFFSETS[self.placement], CAPTION_SIZES[self.size.unwrap_or(1)])
     }
 
     /// The script as titles, one after another from the playhead.
@@ -1188,6 +1195,8 @@ impl CaptionsPane {
                 language_row(self.language.as_deref()) as i32
             },
             language_fixed: english_only,
+            placement: self.placement as i32,
+            size: self.size.unwrap_or(1) as i32,
             split: self.split as i32,
             running: self.running,
             progress: before + share * self.pace.floor,
@@ -1716,6 +1725,20 @@ fn caption_time(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{every_row, newly_selected, script_captions, source_label, within};
+
+    #[test]
+    fn caption_placement_and_size_are_independent_of_word_grouping() {
+        let mut pane = super::CaptionsPane::default();
+        assert_eq!(pane.look(), (0.35, 0.05));
+        pane.placement = 2;
+        pane.size = Some(2);
+        pane.split = 3;
+        assert_eq!(pane.look(), (-0.35, 0.065));
+        pane.split = 0;
+        let look = concat_host::captions::auto_caption_look(pane.look());
+        assert_eq!(look.offset_y, -0.35);
+        assert_eq!(look.title.font_size, 0.065);
+    }
 
     /// A file's cues land as one edit, a short one and a two-line one
     /// kept as they were, and the captions written out read back as the
