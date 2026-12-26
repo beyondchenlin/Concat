@@ -13,6 +13,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -24,39 +29,32 @@ import androidx.compose.ui.unit.sp
 import app.concat.editor.R
 import app.concat.editor.api.ClipKind
 
-/*
- * Concat's identity on the phone: the desktop's dark theme
- * (src/crates/concat/ui/theme/dark.slint) as Compose tokens. One accent,
- * lime, for every primary action, the selection and the playhead.
- */
-
-/** Surfaces, text, accent and status: dark.slint's values. */
+/** Shared by Compose, the older Palette API and the canvas drawing code. */
 object ConcatColors {
-    val page = Color(0xFF0E0E10)
-    val launchPanel = Color(0xFF161619)
-    val launchRaised = Color(0xFF1E1E22)
-    val launchField = Color(0xFF26262B)
-    val fieldActive = Color(0xFF313138)
-    val panel = Color(0xFF212123)
-    val raised = Color(0xFF2B2B2E)
-    val well = Color(0xFF19191B)
-    val line = Color(0x1AFFFFFF)
-    val lineStrong = Color(0x33FFFFFF)
+    private fun pair(night: Long, day: Long) = Color(if (Appearance.dark) night else day)
+    val page get() = pair(0xFF0E0E10, 0xFFF3F4F7)
+    val launchPanel get() = pair(0xFF19191D, 0xFFFFFFFF)
+    val launchRaised get() = pair(0xFF232329, 0xFFF0F1F5)
+    val launchField get() = pair(0xFF29292E, 0xFFE8EAF0)
+    val fieldActive get() = pair(0xFF33333A, 0xFFDCE0E8)
+    val panel get() = pair(0xFF212123, 0xFFFFFFFF)
+    val raised get() = pair(0xFF2B2B2E, 0xFFE8EAF0)
+    val well get() = pair(0xFF19191B, 0xFFEDEFF4)
+    val line get() = pair(0x1AFFFFFF, 0x170B1123)
+    val lineStrong get() = pair(0x33FFFFFF, 0x400B1123)
 
-    val fg = Color(0xFFF5F5F7)
-    val fgMuted = Color(0xFFA1A1A6)
-    val fgDim = Color(0xFF6E6E73)
-    val fgHot = Color(0xFFFFFFFF)
+    val fg get() = pair(0xFFF5F5F7, 0xFF191B22)
+    val fgMuted get() = pair(0xFFABABB3, 0xFF545966)
+    val fgDim get() = pair(0xFF92929B, 0xFF666A75)
+    val fgHot get() = pair(0xFFFFFFFF, 0xFF080A10)
 
-    val accent = Color(0xFFCBF53F)
-    val accentHover = Color(0xFFD9FF63)
-    val accentSoft = Color(0x33CBF53F)
-    /** Ink on the accent: text and icons on a lime button. */
-    val onAccent = Color(0xFF15220A)
-
-    val green = Color(0xFF30D158)
-    val warn = Color(0xFFFFB340)
-    val danger = Color(0xFFFF453A)
+    val accent get() = Appearance.accent
+    val accentHover get() = lerp(accent, fgHot, 0.18f)
+    val accentSoft get() = accent.copy(alpha = 0.16f)
+    val onAccent get() = if (accent.luminance() > 0.20f) Color(0xFF101217) else Color.White
+    val green get() = pair(0xFF30D158, 0xFF11733B)
+    val warn get() = pair(0xFFFFB340, 0xFF945400)
+    val danger get() = pair(0xFFFF6660, 0xFFB52826)
     val meterLow = Color(0xFF34C759)
     val meterMid = Color(0xFFFFD60A)
     val meterHigh = Color(0xFFFF453A)
@@ -193,8 +191,14 @@ private val shapes = Shapes(
 
 @Composable
 fun ConcatTheme(content: @Composable () -> Unit) {
+    val systemDark = isSystemInDarkTheme()
+    SideEffect { Appearance.followSystem(systemDark) }
+    val base = if (Appearance.dark) darkColorScheme() else lightColorScheme()
     MaterialTheme(
-        colorScheme = darkColorScheme(
+        colorScheme = base.copy(
+            surfaceTint = ConcatColors.accent,
+            inversePrimary = ConcatColors.onAccent,
+            onTertiary = ConcatColors.onAccent,
             primary = ConcatColors.accent,
             onPrimary = ConcatColors.onAccent,
             primaryContainer = ConcatColors.accentSoft,

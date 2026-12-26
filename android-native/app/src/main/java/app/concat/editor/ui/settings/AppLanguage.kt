@@ -35,9 +35,14 @@ object AppLanguage {
     /** Picks [tag], or the phone's language for null, and redraws [activity] in it. */
     fun pick(activity: Activity, tag: String?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // The system applies it to the running app as a configuration change.
-            activity.getSystemService(LocaleManager::class.java).applicationLocales =
-                if (tag == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
+            val manager = activity.getSystemService(LocaleManager::class.java)
+            val wasFallback = manager.applicationLocales.isEmpty
+            val next = if (tag == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
+            if (next == manager.applicationLocales) return
+            manager.applicationLocales = next
+            // Attach or drop our legacy language override only at the boundary.
+            // Android handles subsequent language changes on the live activity.
+            if (wasFallback != next.isEmpty) activity.recreate()
             return
         }
         activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, tag).apply()
@@ -51,8 +56,12 @@ object AppLanguage {
         // Use that choice for Android resources as well as the native catalogue.
         val fallback = base.getSharedPreferences("bkcut-mobile-ui", Context.MODE_PRIVATE)
             .getString("language", "zh-Hans") ?: "zh-Hans"
-        val locales = LocaleList.forLanguageTags(picked(base) ?: fallback)
-        val config = Configuration(base.resources.configuration).apply { setLocales(locales) }
+        val selected = picked(base)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && selected != null) return base
+        val locales = LocaleList.forLanguageTags(selected ?: fallback)
+        // Override only language. Copying the whole configuration also pins
+        // night mode and font scale to their values at activity creation.
+        val config = Configuration().apply { setLocales(locales) }
         return base.createConfigurationContext(config)
     }
 

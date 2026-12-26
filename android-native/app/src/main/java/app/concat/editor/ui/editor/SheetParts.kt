@@ -63,7 +63,7 @@ fun <T> ChoiceChips(options: List<T>, selected: T, label: @Composable (T) -> Str
  */
 @Composable
 fun ModelFacts(model: ModelInfo) {
-    model.blurb.ifBlank { null }?.let { Text(it, color = Palette.muted, fontSize = 11.sp) }
+    app.concat.editor.settings.LocalMobileLocale.current.modelBlurbText(model.id, model.blurb).ifBlank { null }?.let { Text(it, color = Palette.muted, fontSize = 11.sp) }
     Text(sizeLabel(model.sizeBytes).replaceFirstChar { it.uppercase() }, color = Palette.muted, fontSize = 11.sp)
     if (model.englishOnly) Text(stringResource(R.string.phoneSheetParts_englishOnly), color = Palette.muted, fontSize = 11.sp)
 }

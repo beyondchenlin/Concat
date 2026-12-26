@@ -687,10 +687,13 @@ private fun RecoveryFacts(recovery: org.json.JSONObject, locale: MobileLocale, b
 
 @Composable
 private fun AssistantStartupIndicator(locale: MobileLocale) {
-    CircularProgressIndicator(
-        Modifier.size(22.dp).testTag("bkcut.assistant.startup")
-            .semantics { contentDescription = locale.text("agent.connecting") },
-        color = ConcatColors.accent, strokeWidth = 2.dp)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        CircularProgressIndicator(
+            Modifier.size(22.dp).testTag("bkcut.assistant.startup")
+                .semantics { contentDescription = locale.text("agent.connecting") },
+            color = ConcatColors.accent, strokeWidth = 2.dp)
+        Text(locale.text("agent.connecting"), color = ConcatColors.fgMuted, fontSize = 13.sp)
+    }
 }
 
 @Composable

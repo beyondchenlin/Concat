@@ -193,8 +193,19 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val locale = LocalMobileLocale.current
     val assistant = (application.concat.api.engine as? AssistantAccess)?.assistant
 
-    // Pause when the app is covered; save when it is no longer seen.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Warm local prerequisites only. Never bind a project, read credentials,
+    // send a request or create an assistant session before an explicit tap.
+    LaunchedEffect(assistant, ui.previewReady, ui.playing, ui.playPending, ui.busy, assistantOpen, locale) {
+        if (assistant != null && ui.previewReady && !ui.playing && !ui.playPending && !ui.busy && !assistantOpen) {
+            kotlinx.coroutines.delay(1200)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                AssistantWarmup.prepare(application, locale)
+            }
+        }
+    }
+
+    // Pause when the app is covered; save when it is no longer seen.
     DisposableEffect(lifecycle, model) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -358,6 +369,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 position = ui.position,
                 duration = view?.duration ?: 0.0,
                 playing = ui.playing,
+                pending = ui.playPending,
+                failed = ui.previewFailed,
                 canUndo = view?.canUndo == true,
                 canRedo = view?.canRedo == true,
                 keyframe = selected?.takeIf { it.placeable }?.let { clip ->
@@ -713,6 +726,8 @@ private fun Transport(
     position: Double,
     duration: Double,
     playing: Boolean,
+    pending: Boolean,
+    failed: Boolean,
     canUndo: Boolean,
     canRedo: Boolean,
     keyframe: Boolean?,
@@ -735,7 +750,12 @@ private fun Transport(
             style = ConcatType.timecode,
             modifier = Modifier.weight(1f),
         )
-        IconAction(if (playing) ConcatIcons.Pause else ConcatIcons.Play, if (playing) app.concat.editor.settings.LocalMobileLocale.current.text("previewPane.pause") else app.concat.editor.settings.LocalMobileLocale.current.text("previewPane.play"), onPlay, enabled = duration > 0, size = 24.dp, box = 44.dp)
+        if (pending) {
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    Modifier.size(20.dp), color = ConcatColors.accent, strokeWidth = 2.dp)
+            }
+        } else IconAction(if (playing) ConcatIcons.Pause else ConcatIcons.Play, if (playing) app.concat.editor.settings.LocalMobileLocale.current.text("previewPane.pause") else app.concat.editor.settings.LocalMobileLocale.current.text("previewPane.play"), onPlay, enabled = duration > 0 && !failed, size = 24.dp, box = 44.dp)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (keyframe != null) {
                 IconAction(

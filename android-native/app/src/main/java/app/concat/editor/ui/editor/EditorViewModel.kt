@@ -59,6 +59,9 @@ data class EditorUi(
     val singleCaptionPosition: Set<Pair<String, String>> = emptySet(),
     val position: Double = 0.0,
     val playing: Boolean = false,
+    val playPending: Boolean = false,
+    val previewReady: Boolean = false,
+    val previewFailed: Boolean = false,
     /** The preview draws the slower way: the phone's graphics failed under it. */
     val previewSlower: Boolean = false,
     val busy: Boolean = false,
@@ -93,6 +96,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         Log.w(TAG, "preview surface operation failed", error)
     }
     private val edits = Mutex()
+    // One consumer sends transport commands in order. A pause before
+    // preview creation replaces an outstanding play, including on app cover.
+    private val playback = Channel<Boolean>(Channel.CONFLATED)
     private val seeks = Channel<Double>(Channel.CONFLATED)
     @Volatile private var scrubbedAt = 0L
     @Volatile private var closed = false
@@ -133,9 +139,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     }
                 }
                 synchronized(previewState) { if (!closed) preview = made }
+                if (made != null && !closed) {
+                    _ui.update { it.copy(previewReady = true) }
+                    runPlayback(made)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                _ui.update { it.copy(playPending = false, previewFailed = true) }
                 Log.e(TAG, "could not open $path", error)
                 say(error.message ?: api.locale.text("bkcut.mobile.projectOpenFailed"))
             }
@@ -225,32 +236,46 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     // -- transport --
 
     fun togglePlay() {
-        val shown = preview ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            if (shown.isPlaying()) shown.pause() else shown.play()
-            val playing = shown.isPlaying()
-            synchronized(previewState) {
-                if (!closed && preview === shown) _ui.update { it.copy(playing = playing) }
-            }
-        }
+        val state = _ui.value
+        if (closed || closing || hidden || state.previewFailed || state.playPending) return
+        if (state.playing) return pause()
+        _ui.update { it.copy(playPending = true) }
+        playback.trySend(true)
     }
 
     fun pause() {
-        val shown = preview ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            shown.pause()
-            synchronized(previewState) {
-                if (!closed && preview === shown) _ui.update { it.copy(playing = false) }
+        _ui.update { it.copy(playPending = false) }
+        playback.trySend(false)
+    }
+
+    private suspend fun runPlayback(shown: PreviewBridge) {
+        for (play in playback) {
+            if (closed || preview !== shown) return
+            if (play && (closing || hidden || !_ui.value.playPending)) continue
+            try {
+                val playing = withContext(Dispatchers.IO) {
+                    if (play) shown.play() else shown.pause()
+                    shown.isPlaying()
+                }
+                if (!closed && preview === shown) _ui.update {
+                    it.copy(playing = playing, playPending = !play && it.playPending)
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                _ui.update { it.copy(playPending = false) }
+                Log.w(TAG, "preview transport failed", error)
+                say(api.locale.text("bkcut.mobile.operationFailed"))
             }
         }
     }
 
-    /** Moves the playhead to [seconds] at once, the frame as soon as the engine can. */
+    /** Move the playhead now, and ask the engine to draw the new frame. */
     fun scrubTo(seconds: Double) {
         val duration = _ui.value.view?.duration ?: 0.0
         val at = seconds.coerceIn(0.0, duration)
         scrubbedAt = SystemClock.uptimeMillis()
-        if (_ui.value.playing) pause()
+        if (_ui.value.playing || _ui.value.playPending) pause()
         _ui.update { it.copy(position = at) }
         seeks.trySend(at)
     }
@@ -1010,6 +1035,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         // A repeated tap must not navigate away while the first save is pending.
         if (closed || closing) return
         closing = true
+        pause()
         viewModelScope.launch {
             var previewReleaseFailed = false
             var savedAndClosed = false

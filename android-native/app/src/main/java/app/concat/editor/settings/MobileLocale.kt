@@ -20,7 +20,8 @@ data class MobileLocale(
     private val english: Map<String, String>,
 ) {
     /** Same effective local dictionary used by the native approval renderer. */
-    fun nativeWords(): String = JSONObject(english + words).toString()
+    private val encoded by lazy { JSONObject(english + words).toString() }
+    fun nativeWords(): String = encoded
 
     fun text(key: String, vararg args: String): String {
         val source = words[key] ?: english[key] ?: key

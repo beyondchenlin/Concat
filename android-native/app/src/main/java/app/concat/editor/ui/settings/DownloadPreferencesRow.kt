@@ -16,7 +16,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
+import android.text.format.Formatter
+import kotlinx.coroutines.ensureActive
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -24,6 +25,7 @@ import app.concat.editor.concat
 import app.concat.editor.engine.ProductPreferencesAccess
 import app.concat.editor.settings.LocalMobileLocale
 import app.concat.editor.ui.Palette
+import app.concat.editor.ui.icons.ConcatIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,12 +33,24 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
 
-/** One preference owner, explicit Apply, and native readback. No downloads
+/** Preset sources save immediately. A custom URL requires explicit Apply. No downloads
  * occur simply because the user opens the settings screen. */
 @Composable
 internal fun DownloadPreferencesRow() {
     val locale = LocalMobileLocale.current
-    val access = LocalContext.current.concat.api.engine as? ProductPreferencesAccess
+    val context = LocalContext.current
+    val storage by produceState<Pair<Long, Long>?>(null, context) {
+        value = withContext(Dispatchers.IO) {
+            val root = context.cacheDir
+            val bytes = root.walkTopDown().onEnter { it == root || !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+                .sumOf { file ->
+                    ensureActive()
+                    if (file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath())) file.length() else 0L
+                }
+            root.usableSpace to bytes
+        }
+    }
+    val access = context.concat.api.engine as? ProductPreferencesAccess
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf<JSONObject?>(null) }
     var source by remember { mutableStateOf("") }
@@ -73,19 +87,47 @@ internal fun DownloadPreferencesRow() {
             status = "mobile.preferencesReadFailed"
         } finally { busy = false }
     }
+    fun save(selected: String) {
+        if (busy) return
+        val current = snapshot
+        val revision = current?.optString("revision").orEmpty()
+        val edited = if (selected == "custom") base else current?.optString("base").orEmpty()
+        busy = true
+        scope.launch {
+            try {
+                accept(withContext(Dispatchers.IO) {
+                    JSONObject(checkNotNull(access).saveDownloadSettings(revision, selected, edited))
+                })
+                status = "common.saved"
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // No optimistic selection or success report. Reload
+                // before another save after an uncertain commit.
+                reload()
+                status = "mobile.preferencesWriteFailed"
+            } finally { busy = false }
+        }
+    }
     LaunchedEffect(access) { reload() }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(locale.text("settings.downloads"), color = Palette.text)
         Text(locale.text("settings.modelsFetchedFirstTime"), color = Palette.muted)
         if (snapshot != null) {
             Box(Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { expanded = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(names.firstOrNull { it.first == source }?.second.orEmpty())
+                Group {
+                    Setting(ConcatIcons.Import, names.firstOrNull { it.first == source }?.second.orEmpty(),
+                        enabled = !busy) { expanded = true }
                 }
                 DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
                     names.forEach { (id, label) ->
-                        DropdownMenuItem(text = { Text(label) }, onClick = { source = id; expanded = false; status = "" })
+                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                            expanded = false
+                            status = ""
+                            if (id == "custom") source = id
+                            else if (id == snapshot?.optString("source")) snapshot?.let(::accept)
+                            else save(id)
+                        })
                     }
                 }
             }
@@ -97,37 +139,14 @@ internal fun DownloadPreferencesRow() {
             val current = snapshot
             val changed = current != null && (current.optString("source") != source ||
                 (source == "custom" && current.optString("base") != base))
-            OutlinedButton(onClick = {
-                val revision = current?.optString("revision").orEmpty()
-                val selected = source
-                val edited = base
-                busy = true
-                scope.launch {
-                    try {
-                        accept(withContext(Dispatchers.IO) {
-                            JSONObject(checkNotNull(access).saveDownloadSettings(revision, selected, edited))
-                        })
-                        status = "common.saved"
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: Exception) {
-                        // No optimistic selection or success report. Reload
-                        // before another save after an uncertain commit.
-                        reload()
-                        status = "mobile.preferencesWriteFailed"
-                    } finally { busy = false }
-                }
-            }, enabled = !busy && changed, modifier = Modifier.fillMaxWidth()) {
-                Text(locale.text("common.apply"))
+            if (source == "custom" && changed) {
+                Button(onClick = { save(source) }, enabled = !busy && base.isNotBlank(),
+                    modifier = Modifier.align(Alignment.End)) { Text(locale.text("common.apply")) }
             }
             TextButton(onClick = { showPaths = true }) {
-                Text(locale.text("settings.modelDownloadLocation", ""))
+                Text(locale.text("settings.modelDownloadLocation", "").trimEnd(' ', ':', '：'))
             }
             val paths = listOf(current?.optString("transcriberPath").orEmpty(), current?.optString("speechPath").orEmpty())
-            paths.forEach { path ->
-                Text(path, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Palette.muted,
-                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
-            }
             if (showPaths) {
                 val appDirection = remember(locale.code) {
                     if (TextUtils.getLayoutDirectionFromLocale(Locale.forLanguageTag(locale.code)) == View.LAYOUT_DIRECTION_RTL) {
@@ -181,6 +200,16 @@ internal fun DownloadPreferencesRow() {
         } else {
             TextButton(onClick = { scope.launch { reload() } }, enabled = !busy) {
                 Text(locale.text("mobile.reloadPreferences"))
+            }
+        }
+        storage?.let { (space, cache) ->
+            Group {
+                listOf("bkcut.mobile.availableSpace" to space, "bkcut.mobile.appCache" to cache).forEach { (key, bytes) ->
+                    Row(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text(locale.text(key), Modifier.weight(1f), color = Palette.text)
+                        Text(Formatter.formatFileSize(context, bytes), color = Palette.muted)
+                    }
+                }
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

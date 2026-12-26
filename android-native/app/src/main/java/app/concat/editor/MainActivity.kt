@@ -42,6 +42,8 @@ import app.concat.editor.ui.projects.ProjectsScreen
 import app.concat.editor.ui.settings.SettingsScreen
 import app.concat.editor.ui.settings.AppLanguage
 import app.concat.editor.ui.theme.ConcatTheme
+import app.concat.editor.ui.theme.Appearance
+import androidx.core.view.WindowCompat
 import app.concat.editor.ui.theme.ConcatColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -56,7 +58,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         StartupTrace.mark(StartupTrace.Event.ACTIVITY_CREATE)
-        // Light bar icons over the dark theme, whatever the phone's own setting.
+        Appearance.initialize(applicationContext)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -177,6 +179,13 @@ class MainActivity : ComponentActivity() {
             val locale by concat.mobileLocales.state.collectAsStateWithLifecycle()
             ProvideMobileLocale(locale) {
                 ConcatTheme {
+                    val dark = Appearance.dark
+                    androidx.compose.runtime.LaunchedEffect(dark) {
+                        WindowCompat.getInsetsController(window, window.decorView).apply {
+                            isAppearanceLightStatusBars = !dark
+                            isAppearanceLightNavigationBars = !dark
+                        }
+                    }
                     val initialized = startupResult
                     val failure = initialized?.exceptionOrNull()
                     if (initialized == null) {

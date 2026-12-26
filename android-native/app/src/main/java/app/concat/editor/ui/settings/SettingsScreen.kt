@@ -3,36 +3,26 @@
 
 package app.concat.editor.ui.settings
 
+import android.app.Activity
 import android.app.Application
 import android.content.ClipData
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
-import app.concat.editor.R
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.stringArrayResource
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import app.concat.editor.ui.settings.DownloadPreferencesRow
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,14 +31,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -56,18 +51,22 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.concat.editor.profile.ProfileTransferActivity
-import app.concat.editor.profile.ProfileTransferText
 import app.concat.editor.BuildConfig
+import app.concat.editor.R
 import app.concat.editor.api.ModelInfo
 import app.concat.editor.api.VersionInfo
 import app.concat.editor.concat
 import app.concat.editor.models.sizeLabel
+import app.concat.editor.profile.ProfileTransferActivity
+import app.concat.editor.profile.ProfileTransferText
 import app.concat.editor.settings.LocalMobileLocale
 import app.concat.editor.settings.modelLabelText
 import app.concat.editor.ui.Palette
+import app.concat.editor.ui.editor.AssistantWarmup
 import app.concat.editor.ui.editor.ModelFacts
 import app.concat.editor.ui.icons.ConcatIcons
+import app.concat.editor.ui.theme.Appearance
+import app.concat.editor.ui.theme.ConcatColors
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,91 +91,141 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 }
 
-/**
- * Settings: the speech models (download, delete) and what this build is.
- * There is no log to share: the API offers none, so the engine's lines go
- * to logcat only.
- */
+private enum class Page { Home, Appearance, Providers, Captions, Speech, Downloads, About }
+
 @Composable
 fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     val locale = LocalMobileLocale.current
-    var showConnections by remember { mutableStateOf(false) }
-    if (showConnections) {
-        ModelConnectionsScreen(onBack = { showConnections = false })
+    val context = LocalContext.current
+    var page by rememberSaveable { mutableStateOf(Page.Home) }
+    val back: () -> Unit = { if (page == Page.Home) onBack() else page = Page.Home }
+    if (page == Page.Providers) {
+        ModelConnectionsScreen(onBack = back)
         return
+    }
+    val captions = stringResource(R.string.phoneSettings_captionsModels)
+    val speech = stringResource(R.string.phoneSettings_readAloudModels)
+    val title = when (page) {
+        Page.Appearance -> locale.text("settings.appearance")
+        Page.Captions -> captions
+        Page.Speech -> speech
+        Page.Downloads -> locale.text("settings.downloads")
+        Page.About -> locale.text("settings.about")
+        else -> locale.text("common.settings")
     }
     val models by model.models.state.collectAsStateWithLifecycle()
     val version by model.version.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<ModelInfo?>(null) }
     LaunchedEffect(Unit) { model.load() }
-    BackHandler(onBack = onBack)
+    BackHandler(onBack = back)
 
     Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = back) {
                 Icon(
                     if (LocalLayoutDirection.current == LayoutDirection.Rtl) ConcatIcons.ChevronRight else ConcatIcons.ChevronLeft,
                     contentDescription = locale.text("mobile.back"),
                     tint = Palette.text,
                 )
             }
-            Text(locale.text("common.settings"), color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            Text(title, color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         }
+        val home = androidx.compose.foundation.lazy.rememberLazyListState()
+        val detail = androidx.compose.runtime.key(page) { androidx.compose.foundation.lazy.rememberLazyListState() }
+        val profile = remember(locale.code) { ProfileTransferText(context) }
+        fun installed(list: List<ModelInfo>) = if (models.loaded)
+            "${list.count { it.downloaded }} / ${list.size}" else ""
         LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            state = if (page == Page.Home) home else detail,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item { Heading(locale.text("settings.general")) }
-            item { MobileLanguageRow() }
-            item {
-                OutlinedButton(onClick = { showConnections = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(locale.text("modelSettings.title"))
+            when (page) {
+                Page.Home -> {
+                    item { Heading(locale.text("settings.general")) }
+                    item {
+                        Group {
+                            MobileLanguageRow()
+                            Rule()
+                            Setting(ConcatIcons.Sun, locale.text("settings.appearance"),
+                                locale.text(if (Appearance.mode == "automatic") "bkcut.mobile.followSystem" else "settings.${Appearance.mode}"), swatch = true) { page = Page.Appearance }
+                        }
+                    }
+                    item { Heading(locale.text("settings.models")) }
+                    item {
+                        Group {
+                            Setting(ConcatIcons.Sparkle, locale.text("modelSettings.title")) { page = Page.Providers }
+                            Rule()
+                            val preload = remember { mutableStateOf(AssistantWarmup.enabled(context)) }
+                            Row(Modifier.fillMaxWidth().toggleable(preload.value, role = Role.Switch) {
+                                AssistantWarmup.setEnabled(context, it)
+                                preload.value = it
+                            }.heightIn(min = 54.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(ConcatIcons.Clock, null, Modifier.size(20.dp), tint = Palette.muted)
+                                Text(locale.text("bkcut.mobile.preloadAssistant"), Modifier.weight(1f).padding(horizontal = 14.dp),
+                                    color = Palette.text, fontSize = 15.sp)
+                                Switch(checked = preload.value, onCheckedChange = null)
+                            }
+                            Rule()
+                            Setting(ConcatIcons.Waveform, captions, installed(models.info.transcribers)) { page = Page.Captions }
+                            Rule()
+                            Setting(ConcatIcons.Mic, speech, installed(models.info.speech)) { page = Page.Speech }
+                            Rule()
+                            Setting(ConcatIcons.Import, locale.text("bkcut.mobile.downloadSource")) { page = Page.Downloads }
+                        }
+                    }
+                    item { Heading(locale.text("bkcut.mobile.projects")) }
+                    item {
+                        Group {
+                            Setting(ConcatIcons.Folder, profile.text("title")) {
+                                context.startActivity(Intent(context, ProfileTransferActivity::class.java))
+                            }
+                            Rule()
+                            Setting(ConcatIcons.Lock, profile.text("reauthorizeProjects")) {
+                                context.concat.legacyImports.requestProjectPicker()
+                                onBack()
+                            }
+                        }
+                    }
+                    item {
+                        Group {
+                            Setting(ConcatIcons.Info, locale.text("settings.about"), "BK CUT  ${BuildConfig.VERSION_NAME}") { page = Page.About }
+                        }
+                    }
+                }
+                Page.Appearance -> item { AppearanceSettings() }
+                Page.Downloads -> item { DownloadPreferencesRow() }
+                Page.Captions, Page.Speech -> {
+                    val list = if (page == Page.Captions) models.info.transcribers else models.info.speech
+                    if (!models.loaded) item { Text(locale.text("mobile.loading"), color = Palette.muted) }
+                    items(list, key = { it.id }) { info ->
+                        ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
+                    }
+                }
+                Page.Providers -> Unit
+                Page.About -> {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            About(locale.text("sysinfo.application"), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                            About(locale.text("sysinfo.engine"), version?.concat ?: "...")
+                            About("API", version?.apiVersion ?: "...")
+                            About(locale.text("bkcut.mobile.runsOn"), if (model.fake) locale.text("bkcut.mobile.fakeEngine") else locale.text("mobile.nativeEngine"))
+                            if (!version?.capabilities.isNullOrEmpty()) About(locale.text("bkcut.mobile.capabilities"), version?.capabilities.orEmpty().joinToString(", "))
+                        }
+                    }
+                    item {
+                        var noLog by remember { mutableStateOf(false) }
+                        OutlinedButton(onClick = { noLog = !shareLatestLog(context) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(locale.text("mobile.shareLog"))
+                        }
+                        if (noLog) Text(locale.text("mobile.noLog"), color = Palette.muted, fontSize = 12.sp)
+                    }
                 }
             }
-            item {
-                val context = LocalContext.current
-                val profileText = remember(locale.code) { ProfileTransferText(context) }
-                OutlinedButton(onClick = {
-                    context.startActivity(Intent(context, ProfileTransferActivity::class.java))
-                }, modifier = Modifier.fillMaxWidth()) { Text(profileText.text("title")) }
-                OutlinedButton(onClick = {
-                    // Existing import controller uses the normal system project and media pickers.
-                    context.concat.legacyImports.requestProjectPicker()
-                    onBack()
-                }, modifier = Modifier.fillMaxWidth()) { Text(profileText.text("reauthorizeProjects")) }
-            }
-            item { DownloadPreferencesRow() }
-            item { Heading(locale.text("common.transcriber") + " · " + locale.text("settings.models")) }
-            items(models.info.transcribers, key = { "t-${it.id}" }) { info ->
-                ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
-            }
-            item { Heading(locale.text("common.speech") + " · " + locale.text("settings.models")) }
-            items(models.info.speech, key = { "s-${it.id}" }) { info ->
-                ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
-            }
-            if (!models.loaded) item { Text(locale.text("mobile.loading"), color = Palette.muted, fontSize = 12.sp) }
-            item { Heading(locale.text("settings.about")) }
-            item {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    About(locale.text("sysinfo.application"), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    About(locale.text("sysinfo.engine"), version?.concat ?: "...")
-                    About("API", version?.apiVersion ?: "...")
-                    About(locale.text("bkcut.mobile.runsOn"), if (model.fake) locale.text("bkcut.mobile.fakeEngine") else locale.text("mobile.nativeEngine"))
-                    if (!version?.capabilities.isNullOrEmpty()) About(locale.text("bkcut.mobile.capabilities"), version?.capabilities.orEmpty().joinToString(", "))
-                }
-            }
-            item {
-                val context = LocalContext.current
-                var noLog by remember { mutableStateOf(false) }
-                OutlinedButton(onClick = { noLog = !shareLatestLog(context) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(locale.text("mobile.shareLog"))
-                }
-                if (noLog) Text(locale.text("mobile.noLog"), color = Palette.muted, fontSize = 12.sp)
-            }
-            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 
@@ -202,42 +251,30 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     }
 }
 
-/** The app's language: the phone's own, or one of the 27 Concat speaks. */
 @Composable
-private fun LanguageRow() {
-    val context = LocalContext.current
-    val activity = context as? Activity ?: return
-    val tags = stringArrayResource(R.array.concat_language_tags)
-    val names = stringArrayResource(R.array.concat_language_names)
-    val phone = stringResource(R.string.settings_phoneLanguage)
-    var choosing by remember { mutableStateOf(false) }
-    val picked = AppLanguage.picked(context)
-    val shown = picked?.let { tag -> tags.indexOfFirst { it.equals(tag, ignoreCase = true) }.takeIf { it >= 0 }?.let { names[it] } } ?: phone
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface)
-            .clickable { choosing = true }.padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(shown, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Icon(ConcatIcons.ChevronRight, contentDescription = null, tint = Palette.muted)
-    }
-    if (choosing) {
-        AlertDialog(
-            onDismissRequest = { choosing = false },
-            confirmButton = {},
-            title = { Text(stringResource(R.string.settings_language)) },
-            text = {
-                LazyColumn {
-                    item { LanguageChoice(phone, picked == null) { choosing = false; AppLanguage.pick(activity, null) } }
-                    items(tags.indices.toList()) { i ->
-                        LanguageChoice(names[i], picked.equals(tags[i], ignoreCase = true)) {
-                            choosing = false
-                            AppLanguage.pick(activity, tags[i])
-                        }
-                    }
-                }
-            },
-        )
+internal fun Group(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.surface), content = content)
+}
+
+@Composable
+internal fun Rule() = HorizontalDivider(Modifier.padding(start = 50.dp), color = ConcatColors.line)
+
+@Composable
+internal fun Setting(icon: ImageVector, name: String, value: String = "", swatch: Boolean = false,
+                     enabled: Boolean = true, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = click)
+        .heightIn(min = 54.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(20.dp), tint = Palette.muted)
+        Spacer(Modifier.width(14.dp))
+        Text(name, Modifier.weight(1f), color = Palette.text, fontSize = 15.sp)
+        if (swatch) Box(Modifier.padding(horizontal = 6.dp).size(11.dp)
+            .background(Palette.accent, androidx.compose.foundation.shape.CircleShape))
+        if (value.isNotBlank()) Text(value, Modifier.widthIn(max = 130.dp), maxLines = 1,
+            overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = Palette.muted)
+        Spacer(Modifier.width(6.dp))
+        Icon(if (LocalLayoutDirection.current == LayoutDirection.Rtl) ConcatIcons.ChevronLeft else ConcatIcons.ChevronRight,
+            null, Modifier.size(16.dp), tint = ConcatColors.fgDim)
     }
 }
 
@@ -268,15 +305,15 @@ private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, 
     val locale = LocalMobileLocale.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(locale.modelLabelText(info.id, info.label), color = Palette.text, fontWeight = FontWeight.Medium)
                 ModelFacts(info)
             }
             when {
                 progress != null -> Text("${(progress * 100).toInt()}%", color = Palette.accent, fontSize = 12.sp)
-                info.downloaded && info.sizeBytes > 0 -> OutlinedButton(onClick = onDelete) { Text(locale.text("common.delete")) }
+                info.downloaded && info.sizeBytes > 0 -> TextButton(onClick = onDelete) { Text(locale.text("common.delete")) }
                 info.downloaded -> Text(locale.text("settings.modelReady"), color = Palette.muted, fontSize = 12.sp)
-                else -> OutlinedButton(onClick = onDownload) { Text(locale.text("settings.download")) }
+                else -> androidx.compose.material3.FilledTonalButton(onClick = onDownload) { Text(locale.text("settings.download")) }
             }
         }
         if (progress != null) {
@@ -315,8 +352,11 @@ private fun MobileLanguageRow() {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
-    ModelSettingsChoice(locale.text("settings.language"), locale.code,
-        locale.languages.entries.map { it.key to it.value }, !working) { code ->
+    var choosing by remember { mutableStateOf(false) }
+    Setting(ConcatIcons.Book, locale.text("settings.language"), locale.languages[locale.code] ?: locale.code,
+        enabled = !working) { choosing = true }
+    fun select(code: String) {
+        choosing = false
         working = true
         error = false
         scope.launch {
@@ -329,5 +369,16 @@ private fun MobileLanguageRow() {
             finally { working = false }
         }
     }
+    if (choosing) AlertDialog(
+        onDismissRequest = { choosing = false }, confirmButton = {},
+        title = { Text(locale.text("settings.language")) },
+        text = {
+            LazyColumn {
+                items(locale.languages.entries.toList()) { (code, name) ->
+                    LanguageChoice(name, locale.code == code) { select(code) }
+                }
+            }
+        },
+    )
     if (error) Text(locale.text("mobile.languageFailed"), color = Palette.muted)
 }

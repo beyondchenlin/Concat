@@ -728,7 +728,7 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                 Box(
                     Modifier.fillMaxSize().background(ConcatColors.launchRaised),
                     contentAlignment = Alignment.Center,
-                ) { ConcatIcon(ConcatIcons.Film, tint = Color.White.copy(alpha = 0.5f), size = 28.dp) }
+                ) { ConcatIcon(ConcatIcons.Film, tint = ConcatColors.fgMuted, size = 28.dp) }
             }
             card.duration?.let {
                 Text(
@@ -747,7 +747,7 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                     .clip(RoundedCornerShape(Radii.xs)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 5.dp, vertical = 2.dp),
             )
             Box(Modifier.align(Alignment.TopEnd)) {
-                IconAction(ConcatIcons.More, app.concat.editor.settings.LocalMobileLocale.current.text("phone.more"), { menu = true }, tint = Color.White, size = 18.dp, box = 36.dp)
+                IconAction(ConcatIcons.More, app.concat.editor.settings.LocalMobileLocale.current.text("phone.more"), { menu = true }, tint = if (card.thumbnail == null) ConcatColors.fg else Color.White, size = 18.dp, box = 36.dp)
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ConcatColors.launchRaised) {
                     DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.rename")) }, leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 18.dp) }, onClick = {
                         menu = false
