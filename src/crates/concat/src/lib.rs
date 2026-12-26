@@ -4102,8 +4102,8 @@ mod tests {
 
     /// The manifest cannot be replaced - a folder stands where it goes - so
     /// the close's save fails: nothing leaves, and the session is kept with
-    /// its edit and the history behind it. Once the way is clear, the next
-    /// close lands the edit and leaves.
+    /// its edit and the history behind it. The original manifest must be
+    /// restored before a retry can safely save the edit and leave.
     #[test]
     fn a_close_whose_save_fails_keeps_the_session_and_its_edit() {
         let place = Place::new("kept");
@@ -4113,7 +4113,8 @@ mod tests {
         let edited = lanes(&session);
 
         let manifest = Path::new(&info.path).join("concat.json");
-        std::fs::remove_file(&manifest).expect("the manifest goes");
+        let original = manifest.with_extension("saved");
+        std::fs::rename(&manifest, &original).expect("set the original manifest aside");
         std::fs::create_dir(&manifest).expect("a folder in its place");
         std::fs::write(manifest.join("keep"), b"mine").expect("something in it");
 
@@ -4132,6 +4133,12 @@ mod tests {
         assert_eq!(std::fs::read(manifest.join("keep")).expect("kept"), b"mine");
 
         std::fs::remove_dir_all(&manifest).expect("the way is clear");
+        close_window(|| save_then_let_go(&slot), || left.set(true))
+            .expect_err("a missing original must not be overwritten");
+        assert!(!left.get());
+        assert!(!manifest.exists());
+        assert_eq!(lanes(slot.borrow().as_ref().expect("session retained")), edited);
+        std::fs::rename(&original, &manifest).expect("restore the original manifest");
         assert_eq!(
             close_window(|| save_then_let_go(&slot), || left.set(true)),
             Ok(())

@@ -198,7 +198,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     }
                     synchronized(previewState) {
                         if (!closed && preview === shown) {
-                            _ui.update { it.copy(position = at, playing = playing, previewSlower = slower) }
+                            _ui.update { ui ->
+                                // A delayed final frame can leave the preview clock past the end.
+                                val end = ui.view?.duration ?: 0.0
+                                ui.copy(position = at.coerceIn(0.0, end), playing = playing, previewSlower = slower)
+                            }
                         }
                     }
                 }
