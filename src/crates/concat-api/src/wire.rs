@@ -839,8 +839,221 @@ pub struct TextStyle {
     pub background_padding_y: f64,
     /// The plate's corners.
     pub background_radius: f64,
+    /// What the letters wear beyond the fields above: blends, colours in
+    /// turn, more outlines, shadows and glows, depth, how the plate is cut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish: Option<concat_host::finish::FinishForm>,
     /// Words with a look of their own.
     pub runs: Vec<TextRun>,
+    /// When each word is said, for a caption heard from speech. Left out
+    /// of a change, a title keeps the times of the words it still has.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<TimedWord>,
+    /// How each word looks by where it stands against the word being
+    /// said; none for a title drawn whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub word_looks: Option<WordLooks>,
+}
+
+/// When one word of a title is said: seconds into the title's own time,
+/// and the characters it is, counted as a run's are.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimedWord {
+    /// Seconds from the title's start where it is said.
+    pub start: f64,
+    /// Seconds from the title's start where it has been said.
+    pub end: f64,
+    /// Its first character.
+    pub from: u32,
+    /// One past its last.
+    pub to: u32,
+    /// A word that matters more than the rest, in the keyword look.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keyword: bool,
+}
+
+/// Some of a word's look over its title's. A field left out keeps what
+/// the word had.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WordLook {
+    /// The fill, `#rrggbb[aa]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// A rounded box behind the word alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plate: Option<String>,
+    /// The size as a multiple of the title's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    /// How much of the word shows, 0 to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f64>,
+    /// The outline's colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke_color: Option<String>,
+    /// The weight, 100 to 900.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<f64>,
+}
+
+/// How a caption's words look by where each stands against the word
+/// being said, laid over the title's in this order: `otherLine` for a word
+/// on another line of the screen, `keyword` for a keyword, then
+/// `upcoming`, `spoken` or `said` by its time.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WordLooks {
+    /// A word not said yet.
+    pub upcoming: WordLook,
+    /// The word being said.
+    pub spoken: WordLook,
+    /// A word said already.
+    pub said: WordLook,
+    /// A keyword.
+    pub keyword: WordLook,
+    /// A word on another line of the screen than the word being said.
+    pub other_line: WordLook,
+    /// How the spoken word comes in; at once when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion: Option<WordMotion>,
+    /// Spoken colours a lane's captions take in turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variety: Option<WordVariety>,
+}
+
+/// How the spoken word comes in.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WordMotion {
+    /// "pop", "bounce", "rise" or "fade".
+    pub kind: String,
+    /// How long it takes, from the word's start.
+    pub seconds: f64,
+}
+
+/// Spoken colours the captions of a lane take one after another.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WordVariety {
+    /// The colours, `#rrggbb[aa]`.
+    pub colors: Vec<String>,
+    /// "sequence" or "shuffle" (the same mix every time, never one colour
+    /// twice in a row).
+    pub order: String,
+}
+
+impl WordLook {
+    fn of(look: &m::WordLook) -> WordLook {
+        WordLook {
+            color: look.color.map(hex),
+            plate: look.plate.map(hex),
+            scale: look.scale,
+            opacity: look.opacity,
+            stroke_color: look.stroke_color.map(hex),
+            font_weight: look.font_weight,
+        }
+    }
+
+    fn doc(&self) -> Result<m::WordLook, String> {
+        Ok(m::WordLook {
+            color: self.color.as_deref().map(colour).transpose()?,
+            plate: self.plate.as_deref().map(colour).transpose()?,
+            scale: self.scale,
+            opacity: self.opacity,
+            stroke_color: self.stroke_color.as_deref().map(colour).transpose()?,
+            font_weight: self.font_weight,
+        })
+    }
+}
+
+impl WordLooks {
+    /// The wire's spelling of a title's word looks.
+    pub fn of(looks: &m::WordLooks) -> WordLooks {
+        WordLooks {
+            upcoming: WordLook::of(&looks.upcoming),
+            spoken: WordLook::of(&looks.spoken),
+            said: WordLook::of(&looks.said),
+            keyword: WordLook::of(&looks.keyword),
+            other_line: WordLook::of(&looks.other_line),
+            motion: looks.motion.as_ref().map(|motion| WordMotion {
+                kind: match &motion.kind {
+                    m::WordMotionKind::Pop => "pop",
+                    m::WordMotionKind::Bounce => "bounce",
+                    m::WordMotionKind::Rise => "rise",
+                    m::WordMotionKind::Fade => "fade",
+                    m::WordMotionKind::Unknown(_) => "unknown",
+                }
+                .to_owned(),
+                seconds: motion.seconds,
+            }),
+            variety: looks.variety.as_ref().map(|variety| WordVariety {
+                colors: variety.colors.iter().copied().map(hex).collect(),
+                order: match variety.order {
+                    m::VarietyOrder::Shuffle => "shuffle",
+                    _ => "sequence",
+                }
+                .to_owned(),
+            }),
+        }
+    }
+
+    /// The document's word looks.
+    pub fn doc(&self) -> Result<m::WordLooks, String> {
+        Ok(m::WordLooks {
+            upcoming: self.upcoming.doc()?,
+            spoken: self.spoken.doc()?,
+            said: self.said.doc()?,
+            keyword: self.keyword.doc()?,
+            other_line: self.other_line.doc()?,
+            motion: self
+                .motion
+                .as_ref()
+                .map(|motion| {
+                    let kind = match motion.kind.as_str() {
+                        "pop" => m::WordMotionKind::Pop,
+                        "bounce" => m::WordMotionKind::Bounce,
+                        "rise" => m::WordMotionKind::Rise,
+                        "fade" => m::WordMotionKind::Fade,
+                        other => {
+                            return Err(format!(
+                                "{other:?} is no motion: pop, bounce, rise or fade"
+                            ));
+                        }
+                    };
+                    Ok(m::WordMotion {
+                        kind,
+                        seconds: motion.seconds,
+                    })
+                })
+                .transpose()?,
+            variety: self
+                .variety
+                .as_ref()
+                .map(|variety| {
+                    let order = match variety.order.as_str() {
+                        "sequence" => m::VarietyOrder::Sequence,
+                        "shuffle" => m::VarietyOrder::Shuffle,
+                        other => {
+                            return Err(format!("{other:?} is no order: sequence or shuffle"));
+                        }
+                    };
+                    let colors = variety
+                        .colors
+                        .iter()
+                        .map(|text| colour(text))
+                        .collect::<Result<Vec<_>, String>>()?;
+                    Ok(m::WordVariety { colors, order })
+                })
+                .transpose()?,
+        })
+    }
 }
 
 impl Default for TextStyle {
@@ -909,6 +1122,10 @@ impl TextStyle {
             background_padding_x: title.plate_padding_x,
             background_padding_y: title.plate_padding_y,
             background_radius: title.plate_radius,
+            finish: title
+                .finish
+                .as_deref()
+                .map(concat_host::finish::FinishForm::of),
             runs: title
                 .runs
                 .iter()
@@ -924,6 +1141,18 @@ impl TextStyle {
                     stroke_color: run.stroke_color.map(hex),
                 })
                 .collect(),
+            words: title
+                .words
+                .iter()
+                .map(|word| TimedWord {
+                    start: word.start,
+                    end: word.end,
+                    from: word.from,
+                    to: word.to,
+                    keyword: word.keyword,
+                })
+                .collect(),
+            word_looks: title.word_looks.as_deref().map(WordLooks::of),
         }
     }
 
@@ -983,7 +1212,30 @@ impl TextStyle {
             plate_padding_x: self.background_padding_x,
             plate_padding_y: self.background_padding_y,
             plate_radius: self.background_radius,
+            finish: self
+                .finish
+                .as_ref()
+                .map(concat_host::finish::FinishForm::doc)
+                .transpose()?
+                .map(Box::new),
             runs,
+            words: self
+                .words
+                .iter()
+                .map(|word| m::TimedWord {
+                    start: word.start,
+                    end: word.end,
+                    from: word.from,
+                    to: word.to,
+                    keyword: word.keyword,
+                })
+                .collect(),
+            word_looks: self
+                .word_looks
+                .as_ref()
+                .map(WordLooks::doc)
+                .transpose()?
+                .map(Box::new),
         })
     }
 }
@@ -2111,6 +2363,11 @@ pub enum Command {
         #[serde(default)]
         ripple: bool,
     },
+    CutOut {
+        clip_ids: Vec<String>,
+        /// What goes, as `[from, to]` in seconds on the timeline.
+        spans: Vec<(f64, f64)>,
+    },
     UpdateClip {
         clip_id: String,
         patch: ClipPatch,
@@ -2174,6 +2431,17 @@ pub enum Command {
         value: bool,
     },
     AddTimeline,
+    ExcerptTimeline {
+        timeline_id: String,
+        /// The stretch copied, as `[from, to]` in seconds; none for all.
+        #[serde(default)]
+        span: Option<(f64, f64)>,
+        #[serde(default)]
+        name: String,
+        /// The new frame, as `[width, height]`; none for the same.
+        #[serde(default)]
+        size: Option<(u32, u32)>,
+    },
     RemoveTimeline {
         timeline_id: String,
     },
@@ -2824,6 +3092,8 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
                         len: length(cue.duration, "a cue's duration")?,
                         words: cue.text.clone(),
                         original_text: cue.original_text.clone(),
+                        times: Vec::new(),
+                        heard: None,
                     })
                 })
                 .collect::<Result<_, String>>()?,
@@ -3107,6 +3377,13 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
             items: ids(clip_ids)?,
             ripple: *ripple,
         },
+        W::CutOut { clip_ids, spans } => D::CutOut {
+            items: ids(clip_ids)?,
+            spans: spans
+                .iter()
+                .map(|(from, to)| Ok((place(*from, "spans")?, place(*to, "spans")?)))
+                .collect::<Result<_, String>>()?,
+        },
         W::UpdateClip { clip_id, patch: p } => {
             let (item_id, it) = item(model, clip_id)?;
             D::UpdateClip {
@@ -3205,6 +3482,27 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
             value: *value,
         },
         W::AddTimeline => D::AddTimeline,
+        W::ExcerptTimeline {
+            timeline_id,
+            span,
+            name,
+            size,
+        } => D::ExcerptTimeline {
+            sequence: id(timeline_id)?,
+            span: match span {
+                Some((from, to)) => Some((place(*from, "span")?, place(*to, "span")?)),
+                None => None,
+            },
+            name: name.clone(),
+            size: match size {
+                Some((width, height)) => Some((
+                    std::num::NonZeroU32::new(*width).ok_or("a frame is at least a pixel wide")?,
+                    std::num::NonZeroU32::new(*height).ok_or("a frame is at least a pixel tall")?,
+                )),
+                None => None,
+            },
+            captions: None,
+        },
         W::RemoveTimeline { timeline_id } => D::RemoveTimeline {
             sequence: id(timeline_id)?,
         },

@@ -4,6 +4,8 @@
 package app.concat.editor.ui.editor
 
 import androidx.compose.foundation.background
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -81,9 +83,9 @@ private val SPEEDS = listOf(0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0)
 fun SpeedPanel(clip: Clip, onApply: (Double) -> Unit, onClose: () -> Unit) {
     // The rail is log2 of the speed, so 1x sits in the middle.
     var rail by remember(clip.id) { mutableFloatStateOf(log2(clip.speed).toFloat()) }
-    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("common.speed"), onClose = onClose, onConfirm = onClose) {
+    ToolPanel(stringResource(R.string.common_speed), onClose = onClose, onConfirm = onClose) {
         ValueSlider(
-            app.concat.editor.settings.LocalMobileLocale.current.text("common.speed"),
+            stringResource(R.string.common_speed),
             rail,
             log2(0.1).toFloat()..log2(10.0).toFloat(),
             { "%.2fx".format(2.0.pow(it.toDouble())) },
@@ -102,7 +104,7 @@ fun SpeedPanel(clip: Clip, onApply: (Double) -> Unit, onClose: () -> Unit) {
                 )
             }
         }
-        PanelLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.durationAtSpeed", "%.1f".format(clip.duration), "%.2f".format(clip.speed)))
+        PanelLabel(stringResource(R.string.phonePanels_duration, "%.1f".format(clip.duration), "%.2f".format(clip.speed)))
     }
 }
 
@@ -113,8 +115,8 @@ private fun roundSpeed(value: Double) = (value * 100).toInt() / 100.0
 @Composable
 fun VolumePanel(clip: Clip, onApply: (Double) -> Unit, onMute: () -> Unit, onClose: () -> Unit) {
     var value by remember(clip.id) { mutableFloatStateOf(clip.volume.toFloat()) }
-    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.volumeLevel"), onClose = onClose, onConfirm = onClose) {
-        ValueSlider(app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.volumeLevel"), value, 0f..2f, { "${(it * 100).toInt()}%" }, onChange = { value = it }, onDone = { onApply(value.toDouble()) })
+    ToolPanel(stringResource(R.string.phoneCommon_volume), onClose = onClose, onConfirm = onClose) {
+        ValueSlider(stringResource(R.string.phoneCommon_volume), value, 0f..2f, { "${(it * 100).toInt()}%" }, onChange = { value = it }, onDone = { onApply(value.toDouble()) })
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for (preset in listOf(0.0, 0.5, 1.0, 1.5, 2.0)) {
                 ChoiceChip("${(preset * 100).toInt()}%", selected = abs(clip.volume - preset) < 1e-3, onClick = {
@@ -124,7 +126,7 @@ fun VolumePanel(clip: Clip, onApply: (Double) -> Unit, onMute: () -> Unit, onClo
             }
         }
         if (clip.kind == ClipKind.Video) {
-            ChoiceChip(if (clip.muted) app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.mutedTapForSound") else app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.muteClip"), selected = clip.muted, onClick = onMute)
+            ChoiceChip(stringResource(if (clip.muted) R.string.phonePanels_mutedTap else R.string.phonePanels_muteClip), selected = clip.muted, onClick = onMute)
         }
     }
 }
@@ -133,8 +135,8 @@ fun VolumePanel(clip: Clip, onApply: (Double) -> Unit, onMute: () -> Unit, onClo
 @Composable
 fun OpacityPanel(clip: Clip, onApply: (Double) -> Unit, onClose: () -> Unit) {
     var value by remember(clip.id) { mutableFloatStateOf(clip.opacity.toFloat()) }
-    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("common.opacity"), onClose = onClose, onConfirm = onClose) {
-        ValueSlider(app.concat.editor.settings.LocalMobileLocale.current.text("common.opacity"), value, 0f..1f, { "${(it * 100).toInt()}%" }, onChange = { value = it }, onDone = { onApply(value.toDouble()) })
+    ToolPanel(stringResource(R.string.common_opacity), onClose = onClose, onConfirm = onClose) {
+        ValueSlider(stringResource(R.string.common_opacity), value, 0f..1f, { "${(it * 100).toInt()}%" }, onChange = { value = it }, onDone = { onApply(value.toDouble()) })
     }
 }
 
@@ -144,9 +146,9 @@ fun FadePanel(clip: Clip, onApply: (Double, Double) -> Unit, onClose: () -> Unit
     val most = (clip.duration / 2).coerceIn(0.1, 5.0).toFloat()
     var fadeIn by remember(clip.id) { mutableFloatStateOf(clip.fadeIn.toFloat().coerceAtMost(most)) }
     var fadeOut by remember(clip.id) { mutableFloatStateOf(clip.fadeOut.toFloat().coerceAtMost(most)) }
-    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.fade"), onClose = onClose, onConfirm = onClose) {
-        ValueSlider(app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.fadeIn"), fadeIn, 0f..most, { "%.1fs".format(it) }, onChange = { fadeIn = it }, onDone = { onApply(fadeIn.toDouble(), fadeOut.toDouble()) })
-        ValueSlider(app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.fadeOut"), fadeOut, 0f..most, { "%.1fs".format(it) }, onChange = { fadeOut = it }, onDone = { onApply(fadeIn.toDouble(), fadeOut.toDouble()) })
+    ToolPanel(stringResource(R.string.motion_fade), onClose = onClose, onConfirm = onClose) {
+        ValueSlider(stringResource(R.string.clipInspector_fadeIn), fadeIn, 0f..most, { "%.1fs".format(it) }, onChange = { fadeIn = it }, onDone = { onApply(fadeIn.toDouble(), fadeOut.toDouble()) })
+        ValueSlider(stringResource(R.string.clipInspector_fadeOut), fadeOut, 0f..most, { "%.1fs".format(it) }, onChange = { fadeOut = it }, onDone = { onApply(fadeIn.toDouble(), fadeOut.toDouble()) })
     }
 }
 
@@ -182,8 +184,8 @@ fun TextPanel(
         onClose()
     }
 
-    ToolPanel(if (existing == null) app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.addText") else if (caption) app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.caption") else app.concat.editor.settings.LocalMobileLocale.current.text("common.text"), onClose = onClose, onConfirm = ::save) {
-        if (caption) PanelLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.captionStyleHelp"))
+    ToolPanel(stringResource(if (existing == null) R.string.phonePanels_addText else if (caption) R.string.phonePanels_caption else R.string.common_text), onClose = onClose, onConfirm = ::save) {
+        if (caption) PanelLabel(stringResource(R.string.phonePanels_captionNote))
         BasicTextField(
             value = content,
             onValueChange = { content = it },
@@ -197,17 +199,17 @@ fun TextPanel(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(ConcatColors.launchField)
                         .padding(horizontal = Spacing.md, vertical = 10.dp),
                 ) {
-                    if (content.isEmpty()) Text(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.enterText"), style = ConcatType.title, color = ConcatColors.fgDim)
+                    if (content.isEmpty()) Text(stringResource(R.string.phonePanels_enterText), style = ConcatType.title, color = ConcatColors.fgDim)
                     field()
                 }
             },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            ChoiceChip(app.concat.editor.settings.LocalMobileLocale.current.text("textPanel.regular"), selected = weight < 600, onClick = { weight = 400.0 })
-            ChoiceChip(app.concat.editor.settings.LocalMobileLocale.current.text("textPanel.bold"), selected = weight >= 600 && weight < 800, onClick = { weight = 700.0 })
-            ChoiceChip(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.fontWeightBlack"), selected = weight >= 800, onClick = { weight = 900.0 })
+            ChoiceChip(stringResource(R.string.textPanel_regular), selected = weight < 600, onClick = { weight = 400.0 })
+            ChoiceChip(stringResource(R.string.textPanel_bold), selected = weight >= 600 && weight < 800, onClick = { weight = 700.0 })
+            ChoiceChip(stringResource(R.string.phonePanels_black), selected = weight >= 800, onClick = { weight = 900.0 })
         }
-        ValueSlider(app.concat.editor.settings.LocalMobileLocale.current.text("common.size"), size, 0.03f..0.2f, { "${(it * 100).toInt()}" }, onChange = { size = it })
+        ValueSlider(stringResource(R.string.common_size), size, 0.03f..0.2f, { "${(it * 100).toInt()}" }, onChange = { size = it })
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for (hex in TEXT_COLOURS) {
                 val picked = hex.equals(colour, ignoreCase = true)
@@ -258,16 +260,16 @@ fun PackagePanel(
     val applied = links.map { it.third.id }.toSet()
 
     ToolPanel(
-        shelf.title(app.concat.editor.settings.LocalMobileLocale.current),
+        stringResource(shelf.title),
         onClose = onClose,
         onConfirm = onClose,
-        actions = { GhostButton(app.concat.editor.settings.LocalMobileLocale.current.text("common.all"), onMore, icon = ConcatIcons.Search, height = 32.dp, modifier = Modifier.padding(end = Spacing.sm)) },
+        actions = { GhostButton(stringResource(R.string.common_all), onMore, icon = ConcatIcons.Search, height = 32.dp, modifier = Modifier.padding(end = Spacing.sm)) },
         padding = androidx.compose.foundation.layout.PaddingValues(vertical = Spacing.xs),
     ) {
         when {
-            !state.loaded -> PanelLabel(app.concat.editor.settings.LocalMobileLocale.current.text("mobile.loading"), Modifier.padding(horizontal = Spacing.lg))
+            !state.loaded -> PanelLabel(stringResource(R.string.phoneCommon_loading), Modifier.padding(horizontal = Spacing.lg))
             state.error != null -> PanelLabel(state.error ?: "", Modifier.padding(horizontal = Spacing.lg))
-            clip == null && shelf != Shelf.Transitions -> PanelLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.selectClipToApply"), Modifier.padding(horizontal = Spacing.lg))
+            clip == null && shelf != Shelf.Transitions -> PanelLabel(stringResource(R.string.phoneCatalogue_selectToApply), Modifier.padding(horizontal = Spacing.lg))
         }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -276,7 +278,7 @@ fun PackagePanel(
             if (shelf != Shelf.Transitions) {
                 item(key = "none") {
                     PackageTileSmall(
-                        name = app.concat.editor.settings.LocalMobileLocale.current.text("common.none"),
+                        name = stringResource(R.string.phoneCommon_none),
                         tint = null,
                         selected = links.isEmpty(),
                         enabled = clip != null && links.isNotEmpty(),
@@ -336,10 +338,9 @@ private fun LinkStrength(
     }
 }
 
-private fun tileColour(pkg: PackageInfo): Brush {
-    val hue = (pkg.id.hashCode() and 0xff) * 360f / 256f
-    return Brush.linearGradient(listOf(Color.hsv(hue, 0.5f, 0.7f), Color.hsv((hue + 40f) % 360f, 0.65f, 0.3f)))
-}
+/** A flat tile until the engine draws each package on the clip's own frame (#914). */
+@Suppress("UNUSED_PARAMETER")
+private fun tileColour(pkg: PackageInfo): Brush = SolidColor(ConcatColors.launchRaised)
 
 @Composable
 private fun PackageTileSmall(name: String, tint: Brush?, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
@@ -384,7 +385,7 @@ enum class AspectChoice(val label: String, val width: Int, val height: Int) {
 
 @Composable
 fun AspectPanel(view: ProjectView, onPick: (AspectChoice) -> Unit, onClose: () -> Unit) {
-    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.aspectRatio"), onClose = onClose, onConfirm = onClose) {
+    ToolPanel(stringResource(R.string.phonePanels_aspectRatio), onClose = onClose, onConfirm = onClose) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
             for (choice in AspectChoice.entries) {
                 val picked = view.width * choice.height == view.height * choice.width
@@ -413,14 +414,14 @@ private val BACKGROUNDS = listOf("#000000", "#ffffff", "#1e1e22", "#cbf53f", "#f
 
 @Composable
 fun BackgroundPanel(onPick: (JSONObject) -> Unit, onClose: () -> Unit) {
-    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("configPane.background"), onClose = onClose, onConfirm = onClose) {
-        PanelLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.backgroundHelp"))
+    ToolPanel(stringResource(R.string.clipInspector_background), onClose = onClose, onConfirm = onClose) {
+        PanelLabel(stringResource(R.string.phonePanels_backgroundNote))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
                 Modifier.size(40.dp).clip(RoundedCornerShape(Radii.sm)).background(ConcatColors.raised)
                     .clickable { onPick(JSONObject().put("kind", "blur").put("amount", 0.6)) },
                 contentAlignment = Alignment.Center,
-            ) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.backgroundBlur"), style = ConcatType.caption, color = ConcatColors.fg) }
+            ) { Text(stringResource(R.string.clipInspector_backgroundBlur), style = ConcatType.caption, color = ConcatColors.fg) }
             for (hex in BACKGROUNDS) {
                 Box(
                     Modifier.size(40.dp).clip(RoundedCornerShape(Radii.sm)).background(colourOf(hex))

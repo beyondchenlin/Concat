@@ -840,7 +840,7 @@ pub(crate) fn save_document_ordered_evidence(
 
 /// Moves a project to the front of the recents list.
 pub fn remember(config: &Path, project: &ProjectInfo) -> Result<(), String> {
-    let _changing = recents_lock();
+    let _changing = recents_lock(config);
     let mut entries = read_recents(config);
     entries.retain(|entry| !same_path(&entry.path, &project.path));
     entries.insert(0, project.clone());
@@ -903,7 +903,7 @@ pub fn recents(config: &Path) -> Vec<Recent> {
 
 /// Removes one project from the list. The folder itself is left alone.
 pub fn forget(config: &Path, path: &str) -> Result<(), String> {
-    let _changing = recents_lock();
+    let _changing = recents_lock(config);
     let mut entries = read_recents(config);
     entries.retain(|entry| !same_path(&entry.path, path));
     write_recents(config, &entries)
@@ -940,9 +940,32 @@ fn write_recents(config: &Path, entries: &[ProjectInfo]) -> Result<(), String> {
 }
 
 /// Serialize list reads and updates so simultaneous opens cannot drop entries.
-fn recents_lock() -> std::sync::MutexGuard<'static, ()> {
+fn recents_lock(config: &Path) -> RecentsLock {
     static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    let threads = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _ = std::fs::create_dir_all(config);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(config.join(RECENTS_LOCK))
+        .and_then(|file| file.lock().map(|()| file))
+        .inspect_err(|error| {
+            log::warn!(
+                "projects: the recents list is changed without a lock other processes see: {error}"
+            );
+        })
+        .ok();
+    RecentsLock {
+        _file: file,
+        _threads: threads,
+    }
+}
+
+/// The two holds `recents_lock` takes; the file's lock goes when it closes.
+struct RecentsLock {
+    _file: Option<std::fs::File>,
+    _threads: std::sync::MutexGuard<'static, ()>,
 }
 
 /// Compares paths case-insensitively, because Windows does, and on Windows
@@ -1178,7 +1201,8 @@ mod tests {
         assert!(remember(directory.path(), &recent_fixture(2)).is_err());
         drop(held);
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+        assert!(directory.path().join(RECENTS_LOCK).is_file());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
     }
 
     #[test]
@@ -1727,5 +1751,51 @@ mod native_pair_tests {
         assert_eq!(save(&info,&new_authority,&after,"Reopened",ticket()).unwrap(),Saved::Written);
         assert!(concat_doc::file::read(&disk(&info).1).unwrap().document.same_content(&after));
         assert!(save(&info,&authority,&doc,"Late",ticket()).is_err());
+    }
+}
+
+const RECENTS_LOCK: &str = "recents.lock";
+const OWN_FILES: [&str; 3] = [MANIFEST, "project.", crate::lock::FILE];
+
+/// Takes away the links in place of the files Concat keeps in a project's
+/// folder: its document and what is beside it, and everything in its
+/// cache. Concat never makes one, and a project someone sent can hold one
+/// that leads to a file of the person's own, which the next write under
+/// that name would then replace. A link is only ever unlinked, never
+/// followed; a folder or a cache that is itself a link to another place -
+/// a bigger disk - is left as it is and not looked into. Called as a
+/// folder is taken, before anything is written in it.
+pub(crate) fn unlink_planted(root: &Path) {
+    fn sweep(folder: &Path, deeper: usize, ours: &dyn Fn(&str) -> bool) {
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if !ours(&entry.file_name().to_string_lossy()) {
+                continue;
+            }
+            if kind.is_symlink() {
+                match std::fs::remove_file(entry.path()) {
+                    Ok(()) => {
+                        log::warn!("project: a link in place of one of its files was removed")
+                    }
+                    Err(error) => {
+                        log::warn!("project: a link in place of one of its files stays: {error}")
+                    }
+                }
+            } else if kind.is_dir() && deeper > 0 {
+                sweep(&entry.path(), deeper - 1, &|_| true);
+            }
+        }
+    }
+    sweep(root, 0, &|name| {
+        OWN_FILES.iter().any(|own| name.starts_with(own))
+    });
+    let cache = root.join("cache");
+    if std::fs::symlink_metadata(&cache).is_ok_and(|meta| meta.is_dir()) {
+        sweep(&cache, 8, &|_| true);
     }
 }

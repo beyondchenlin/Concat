@@ -208,7 +208,7 @@ pub fn run(dirs: &AppDirs, model_dir: &Path, request: &TranscribeRequest,
 /// Convert the already timed Chinese cue without inventing confidence.
 fn cue_segment(cue:crate::caption_segmentation::Cue)->Segment{
     let words=cue.units.into_iter().map(|unit|crate::words::Word{
-        start:unit.start,end:unit.end,text:unit.text,confidence:0.0,
+        start:unit.start,end:unit.end,text:unit.text,confidence:0.0,keyword:false,
     }).collect();
     Segment{text:cue.text,start:cue.start,end:cue.end,words}
 }

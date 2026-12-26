@@ -109,8 +109,10 @@ fn locate() -> Result<(SocketAddr, String), String> {
     let dirs = AppDirs::locate()?;
     let path = discovery::path_in(&dirs.config);
     match discovery::read(&path)? {
-        Some(listing) => Ok((listing.address, listing.token)),
-        None => Err(
+        // A window that crashed leaves its listing, and the address may be
+        // somebody else's by now, who must not be handed the token.
+        Some(listing) if concat_api::alive(listing.pid) => Ok((listing.address, listing.token)),
+        _ => Err(
             "the BK CUT window is not serving the API: open BK CUT, then Settings > Automation, and turn on Scripts and apps"
                 .to_owned(),
         ),
@@ -129,6 +131,8 @@ fn replay_safe(request: &Request) -> bool {
         | Request::ProjectDocument { .. }
         | Request::MediaProbe { .. }
         | Request::CatalogueList { .. }
+        | Request::CaptionsList { .. }
+        | Request::CaptionsStyles { .. }
         | Request::TemplateList
         | Request::ShapesList
         | Request::ExportStatus { .. } => true,
@@ -151,6 +155,8 @@ fn replay_safe(request: &Request) -> bool {
         | Request::ExportCancel { .. }
         | Request::CaptionsTranscribe { .. }
         | Request::CaptionsPlace { .. }
+        | Request::CaptionsEdit { .. }
+        | Request::CaptionsImport { .. }
         | Request::CaptionsCancel { .. }
         | Request::MediaFilmstrip { .. }
         | Request::MediaPeaks { .. }

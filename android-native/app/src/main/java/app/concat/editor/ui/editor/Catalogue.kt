@@ -4,6 +4,9 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import androidx.annotation.StringRes
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +99,7 @@ class CatalogueViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _ui.update { it.copy(loaded = true, error = error.message ?: api.locale.text("bkcut.mobile.catalogueLoadFailed")) }
+                _ui.update { it.copy(loaded = true, error = error.message ?: getApplication<Application>().getString(R.string.phoneCatalogue_didNotLoad)) }
             }
         }
     }
@@ -105,12 +108,10 @@ class CatalogueViewModel(application: Application) : AndroidViewModel(applicatio
 }
 
 /** Which packages a sheet shows, and what it is called. */
-enum class Shelf { Effects, Filters, Transitions }
-
-fun Shelf.title(locale: app.concat.editor.settings.MobileLocale): String = when (this) {
-    Shelf.Effects -> locale.text("common.effects")
-    Shelf.Filters -> locale.text("mediaPane.filters")
-    Shelf.Transitions -> locale.text("mediaPane.transitions")
+enum class Shelf(@StringRes val title: Int) {
+    Effects(R.string.common_effects),
+    Filters(R.string.mediaPane_filters),
+    Transitions(R.string.mediaPane_transitions),
 }
 
 /** The package kinds a shelf offers for [clip]. */
@@ -154,10 +155,10 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SheetTitle(shelf.title(locale))
+            SheetTitle(stringResource(shelf.title))
             TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("export.browse")) })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.adjust")) }, enabled = clip != null)
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.export_browse)) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.common_adjust)) }, enabled = clip != null)
             }
             if (tab == 0) {
                 OutlinedTextField(
@@ -166,19 +167,15 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     leadingIcon = { Icon(ConcatIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                    placeholder = { Text(locale.text("bkcut.mobile.searchCategory", shelf.title(locale))) },
+                    placeholder = { Text(stringResource(R.string.phoneCatalogue_search, stringResource(shelf.title).lowercase())) },
                 )
-                ChoiceChips(
-                    listOf<CatalogueCategoryId?>(null) + categories.map { it.id },
-                    category,
-                    { it?.let { id -> categoryLabels[id] ?: id.source } ?: locale.text("common.all") },
-                ) { category = it }
+                ChoiceChips(listOf<CatalogueCategoryId?>(null) + categories.map { it.id }, category, { categoryLabels[it] ?: stringResource(R.string.common_all) }) { category = it }
                 when {
-                    !state.loaded -> SectionLabel(locale.text("mobile.loading"))
+                    !state.loaded -> SectionLabel(stringResource(R.string.phoneCommon_loading))
                     state.error != null -> SectionLabel(state.error ?: "")
-                    shown.isEmpty() -> SectionLabel(locale.text("bkcut.mobile.nothingMatches"))
+                    shown.isEmpty() -> SectionLabel(stringResource(R.string.phoneCatalogue_nothingMatches))
                 }
-                if (shelf != Shelf.Transitions && clip == null) SectionLabel(locale.text("bkcut.mobile.selectClipToApply"))
+                if (shelf != Shelf.Transitions && clip == null) SectionLabel(stringResource(R.string.phoneCatalogue_selectToApply))
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(92.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
@@ -231,7 +228,7 @@ private fun PackageTile(pkg: PackageInfo, enabled: Boolean, onClick: () -> Unit)
 @Composable
 private fun AdjustChain(clip: Clip?, kinds: List<String>, catalogue: CatalogueViewModel, editor: EditorViewModel) {
     if (clip == null) {
-        SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.selectClipToAdjust"))
+        SectionLabel(stringResource(R.string.phoneCatalogue_selectToAdjust))
         return
     }
     // (field, index in that chain, link): indices are the chain's own, as updateClip replaces it whole.
@@ -248,7 +245,7 @@ private fun AdjustChain(clip: Clip?, kinds: List<String>, catalogue: CatalogueVi
         }
     }.reversed()
     if (links.isEmpty()) {
-        SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.browseToApply"))
+        SectionLabel(stringResource(R.string.phoneCatalogue_nothingApplied))
         return
     }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -288,10 +285,10 @@ private fun LinkCard(clip: Clip, field: String, index: Int, link: AppliedEffect,
                     send()
                 })
             }
-            if (removable) TextButton(onClick = { editor.removeLink(clip.id, field, index) }) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.remove")) }
+            if (removable) TextButton(onClick = { editor.removeLink(clip.id, field, index) }) { Text(stringResource(R.string.common_remove)) }
         }
         val params = pkg?.params?.filter { it.sliderable && adjustable }.orEmpty()
-        if (params.isEmpty()) SectionLabel(pkg?.let { locale.catalogueDescription(it) }?.ifBlank { null } ?: locale.text("bkcut.mobile.nothingToAdjust"))
+        if (params.isEmpty()) SectionLabel(pkg?.description?.ifBlank { null } ?: stringResource(R.string.phoneCatalogue_nothingToAdjust))
         for (param in params) {
             ParamControl(pkg, param, values[param.key] ?: param.default) {
                 values[param.key] = it

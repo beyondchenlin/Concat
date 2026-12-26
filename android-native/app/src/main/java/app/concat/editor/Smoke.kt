@@ -6,7 +6,8 @@ package app.concat.editor
 import android.graphics.BitmapFactory
 import android.util.Log
 import app.concat.editor.api.Commands
-import app.concat.editor.export.EXPORT_PRESETS
+import app.concat.editor.export.ExportChoice
+import app.concat.editor.export.ExportQuality
 import app.concat.editor.export.ExportState
 import java.io.File
 import java.util.UUID
@@ -80,7 +81,7 @@ object Smoke {
                 BitmapFactory.decodeFile(preview.absolutePath, bounds)
                 check(preview.isFile && preview.length() > 0 && bounds.outWidth == 180 &&
                     bounds.outHeight == 320) { "native preview could not be decoded" }
-                app.exports.start(path, run, 1080, 1920, EXPORT_PRESETS.first()).getOrThrow()
+                app.exports.start(path, run, 1080, 1920, ExportChoice(720, null, ExportQuality.Smaller)).getOrThrow()
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {
                     is ExportState.Done -> {
                         check(end.file.isFile && end.file.length() > 0 && end.published == null) {

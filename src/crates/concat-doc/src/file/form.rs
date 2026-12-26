@@ -29,15 +29,18 @@ use std::num::NonZeroU32;
 
 use crate::id::TypedId;
 use crate::model::{
-    Animated, Background, BeatMarks, Blend, BrushTool, CaptionLook, Color, ColorRange, ColorSpace,
-    Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease, Effect, EffectId, Enhanced,
-    Entry, Font, Frame, Gradient, GraphFault, HeldId, Item, ItemId, Key, Lane, LaneId, LineHead,
-    Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape, MaskSource, Media,
-    MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey, Param, Picture, Raw,
-    Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size, Sound, SoundStream,
-    Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash, Subject, Take,
-    TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, Title, VoiceKind, VoiceMix,
     CaptionLayout,
+    Animated, Background, BeatMarks, Blend, BlendStop, BrushTool, CaptionLook, Color, ColorRange,
+    ColorSpace, Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease, Effect, EffectId,
+    Enhanced, Entry, Finish, Folder, FolderId, Font, Frame, Gradient, GraphFault, Heard, HeldId,
+    Item, ItemId, Key, Lane, LaneId, LineHead, Link, LinkKind, Loop, Marker, MarkerId, Mask,
+    MaskId, MaskMode, MaskShape, MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin,
+    Motion, Move, Nest, OrderKey, Param, Picture, PlateCut, Raw, Residual, Sequence, SequenceId,
+    ShapeKind, ShapeShadow, ShapeStyle, Size, Sound, SoundStream, Speed, SpeedGraph, SpeedPoint,
+    Stabilize, Stroke, StrokeAlign, StrokeDash, Subject, Take, TextAlign, TextBlend, TextCase,
+    TextDepth, TextOutline, TextRun, TextShadow, TimeCurve, TimeMap, TimePoint, TimedWord, Title,
+    VarietyOrder, VoiceKind, VoiceMix, WordLook, WordLooks, WordMotion, WordMotionKind,
+    WordVariety,
 };
 use crate::time::{Rate, Tick, TickDur, TickLen};
 
@@ -256,7 +259,7 @@ macro_rules! ids {
 }
 
 ids!(
-    MediaId, SequenceId, LaneId, ItemId, EffectId, MaskId, MarkerId, HeldId
+    MediaId, FolderId, SequenceId, LaneId, ItemId, EffectId, MaskId, MarkerId, HeldId
 );
 
 impl Form for Rate {
@@ -355,6 +358,18 @@ impl<T: Form> Form for Option<T> {
             Kind::Null => Ok(None),
             _ => T::get(node, cx).map(Some),
         }
+    }
+}
+
+impl<T: Form> Form for Box<T> {
+    fn put<'d>(&'d self, out: &mut Out<'d>) {
+        (**self).put(out);
+    }
+    fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
+        T::get(node, cx).map(Box::new)
+    }
+    fn step(&self, index: usize) -> String {
+        (**self).step(index)
     }
 }
 
@@ -487,6 +502,8 @@ names!(MaskShape {
     Star = "star",
 });
 names!(CaptionLayout { Bottom = "bottom", Middle = "middle", Top = "top" });
+names!(WordMotionKind { Pop = "pop", Bounce = "bounce", Rise = "rise", Fade = "fade" });
+names!(VarietyOrder { Sequence = "sequence", Shuffle = "shuffle" });
 names!(TextAlign { Left = "left", Center = "center", Right = "right" });
 names!(TextCase { Upper = "upper", Lower = "lower", Sentence = "sentence", Original = "original" });
 names!(ShapeKind {
@@ -1079,6 +1096,7 @@ part!(VoiceMix {
 });
 part!(CutIn { effect, len });
 part!(Link { to, kind });
+part!(Heard { clip, from, to });
 part!(Enhanced {
     copy,
     copy_start,
@@ -1114,6 +1132,51 @@ part!(TextRun {
     strikethrough = None,
     stroke_color = None,
 });
+part!(TimedWord {
+    start,
+    end,
+    from,
+    to,
+    keyword = false,
+});
+part!(WordLook {
+    color = None,
+    plate = None,
+    scale = None,
+    opacity = None,
+    stroke_color = None,
+    font_weight = None,
+});
+part!(WordLooks {
+    upcoming = WordLook::default(),
+    spoken = WordLook::default(),
+    said = WordLook::default(),
+    keyword = WordLook::default(),
+    other_line = WordLook::default(),
+    motion = None,
+    variety = None,
+});
+part!(WordMotion { kind, seconds });
+part!(Finish {
+    blend = None,
+    turns = Vec::new(),
+    turn_words = false,
+    hollow = false,
+    outlines = Vec::new(),
+    shadows = Vec::new(),
+    depth = None,
+    plate = None,
+});
+part!(TextBlend { stops, angle = 90.0, whole = false });
+part!(BlendStop { at, color });
+part!(TextOutline { color, width });
+part!(TextShadow { color, angle = 90.0, distance = 0.0, blur = 0.0, spread = 0.0 });
+part!(TextDepth { color, angle = 90.0, distance });
+part!(PlateCut { by_line = false, slant = 0.0, top = 0.0, edge = None, edge_width = 0.0 });
+part!(WordVariety {
+    colors,
+    order = VarietyOrder::Sequence,
+});
 part!(SoundStream {
     index,
     channels = 0,
@@ -1131,7 +1194,8 @@ over!(Picture = Picture::default();
 over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,
     opacity, align, case, line_height, tracking, max_width, max_height, stroke_color,
-    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, caption_layout, runs);
+    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, caption_layout, finish, runs, words,
+    word_looks);
 over!(ShapeStyle = ShapeStyle::default();
     kind, width, height, corner_radius, sides, points, inner_radius, fill, gradient, stroke,
     stroke_width, stroke_align, dash, trim_start, trim_end, start_head, end_head, shadow);
@@ -1399,6 +1463,7 @@ impl Form for Media {
             &self.placeholder,
             &base.placeholder,
         );
+        field(out, obj, "folder", &self.folder, &base.folder);
         out.end(rec);
     }
     fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
@@ -1420,6 +1485,7 @@ impl Form for Media {
                 "beats" => media.beats = Form::get(node, cx)?,
                 "origin" => media.origin = Form::get(node, cx)?,
                 "placeholder" => media.placeholder = Form::get(node, cx)?,
+                "folder" => media.folder = Form::get(node, cx)?,
                 _ => return Ok(false),
             }
             Ok(true)
@@ -1430,6 +1496,37 @@ impl Form for Media {
         };
         seal(&mut media, derived, cx, |m| &mut m.residual);
         Ok(media)
+    }
+}
+
+impl Form for Folder {
+    fn put<'d>(&'d self, out: &mut Out<'d>) {
+        let mut rec = out.record(&self.residual);
+        let obj = &mut rec.obj;
+        always(out, obj, "name", &self.name);
+        field(out, obj, "parent", &self.parent, &None);
+        out.end(rec);
+    }
+    fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
+        let (mut name, mut parent) = (None, None);
+        let (own, derived) = record(node, cx, |key, node, cx| {
+            match key {
+                "name" => name = Some(String::get(node, cx)?),
+                "parent" => parent = Form::get(node, cx)?,
+                _ => return Ok(false),
+            }
+            Ok(true)
+        })?;
+        let mut folder = Folder {
+            name: need(name, "name")?,
+            parent,
+            residual: Residual {
+                fields: own,
+                derived: None,
+            },
+        };
+        seal(&mut folder, derived, cx, |f| &mut f.residual);
+        Ok(folder)
     }
 }
 
@@ -1540,10 +1637,13 @@ impl Form for Lane {
         // The words are each caption's; a look that has some is a look
         // written wrong, and the words are no caption's.
         if let Some(look) = &mut lane.captions
-            && (!look.title.content.is_empty() || !look.title.runs.is_empty())
+            && (!look.title.content.is_empty()
+                || !look.title.runs.is_empty()
+                || !look.title.words.is_empty())
         {
             look.title.content.clear();
             look.title.runs.clear();
+            look.title.words.clear();
             cx.note("its caption look had words of its own, which were taken out");
         }
         Ok(lane)
@@ -1573,6 +1673,8 @@ impl Form for Item {
         entries_field(out, obj, "markers", &self.markers);
         field(out, obj, "cut_in", &self.cut_in, &None);
         field(out, obj, "link", &self.link, &None);
+        field(out, obj, "heard", &self.heard, &None);
+        field(out, obj, "unheard", &self.unheard, &Vec::new());
         out.end(rec);
     }
     fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
@@ -1584,7 +1686,8 @@ impl Form for Item {
         let mut sound = Sound::default();
         let (mut effects, mut filters, mut masks, mut markers) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut cut_in, mut link) = (None, None);
+        let (mut cut_in, mut link, mut heard) = (None, None, None);
+        let mut unheard = Vec::new();
         let (own, derived) = record(node, cx, |key, node, cx| {
             match key {
                 "lane" => lane = Some(LaneId::get(node, cx)?),
@@ -1602,6 +1705,8 @@ impl Form for Item {
                 "markers" => markers = get_entries(node, cx, "a marker")?,
                 "cut_in" => cut_in = Option::get(node, cx)?,
                 "link" => link = Option::get(node, cx)?,
+                "heard" => heard = Option::get(node, cx)?,
+                "unheard" => unheard = Vec::get(node, cx)?,
                 _ => return Ok(false),
             }
             Ok(true)
@@ -1622,6 +1727,8 @@ impl Form for Item {
             markers,
             cut_in,
             link,
+            heard,
+            unheard,
             residual: Residual {
                 fields: own,
                 derived: None,

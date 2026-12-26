@@ -3,8 +3,11 @@
 
 package app.concat.editor.export
 
+import kotlin.math.pow
 import android.content.ContentValues
+import app.concat.editor.R
 import android.content.Context
+import androidx.annotation.StringRes
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -24,15 +27,40 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A choice on the export sheet. */
-data class ExportPreset(val label: String, val shortSide: Int, val crf: Int, val preset: String)
+/** How a file comes out: smaller and quicker, the recommended default, or finer and bigger. */
+enum class ExportQuality(val crf: Int, val preset: String, @StringRes val label: Int) {
+    Smaller(24, "veryfast", R.string.phoneExport_smaller),
+    Recommended(20, "medium", R.string.phoneExport_recommended),
+    Higher(17, "slow", R.string.phoneExport_higher),
+}
 
-val EXPORT_PRESETS = listOf(
-    ExportPreset("720p", 720, 23, "veryfast"),
-    ExportPreset("1080p", 1080, 20, "medium"),
-    ExportPreset("1080p HQ", 1080, 17, "slow"),
-    ExportPreset("4K", 2160, 20, "medium"),
-)
+/**
+ * What the export sheet chose: the short side of the frame (the timeline's
+ * shape kept), the frame rate (null for the timeline's own), and the quality.
+ */
+data class ExportChoice(val shortSide: Int, val fps: Int?, val quality: ExportQuality) {
+    /**
+     * About how big the file comes out, in bytes, for [duration] seconds of a [width] x [height]
+     * timeline at [timelineFps]. A phone's encoder is steered by a bitrate, and the engine sets it
+     * from the quality by its own rule: 16 Mb/s for H.264 at 1080p30 and quality 16, halving every
+     * five steps, scaled by the pixels and the rate. The same rule here, so the size the sheet
+     * promises is the size written.
+     */
+    fun estimate(width: Int, height: Int, timelineFps: Double, duration: Double): Long {
+        val (w, h) = ExportManager.sized(width, height, shortSide)
+        val rate = fps?.toDouble() ?: timelineFps.coerceAtLeast(1.0)
+        val mbps = 16.0 * 2.0.pow((16 - quality.crf) / 5.0) * (w.toDouble() * h / (1920.0 * 1080.0)) * (rate / 30.0)
+        val videoBits = (mbps * 1_000_000.0).coerceIn(500_000.0, 200_000_000.0) * duration
+        val audioBits = 192_000.0 * duration
+        return ((videoBits + audioBits) / 8).toLong()
+    }
+}
+
+/** The short sides the sheet offers, and the names it gives them. */
+val EXPORT_SIDES = listOf(480 to "480p", 720 to "720p", 1080 to "1080p", 1440 to "2K", 2160 to "4K")
+
+/** The frame rates the sheet offers besides the timeline's own. */
+val EXPORT_RATES = listOf(24, 25, 30, 50, 60)
 
 sealed interface ExportState {
     data object Idle : ExportState
@@ -79,15 +107,30 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         }
     }
 
-    /** Starts rendering [path] at [preset]; the frame keeps the timeline's shape. */
-    suspend fun start(path: String, title: String, width: Int, height: Int, preset: ExportPreset): Result<Unit> {
-        if (_state.value is ExportState.Running) return Result.failure(IllegalStateException(api.locale.text("bkcut.mobile.exportAlreadyRunning")))
-        val (w, h) = sized(width, height, preset.shortSide)
+    /** The sheet's last choice, kept between exports and launches. */
+    var lastChoice: ExportChoice
+        get() {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val side = prefs.getInt("side", 1080).takeIf { s -> EXPORT_SIDES.any { it.first == s } } ?: 1080
+            val fps = prefs.getInt("fps", 0).takeIf { it in EXPORT_RATES }
+            val quality = runCatching { ExportQuality.valueOf(prefs.getString("quality", null) ?: "") }.getOrDefault(ExportQuality.Recommended)
+            return ExportChoice(side, fps, quality)
+        }
+        set(choice) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt("side", choice.shortSide).putInt("fps", choice.fps ?: 0).putString("quality", choice.quality.name).apply()
+        }
+
+    /** Starts rendering [path] as [choice] says; the frame keeps the timeline's shape. */
+    suspend fun start(path: String, title: String, width: Int, height: Int, choice: ExportChoice): Result<Unit> {
+        if (_state.value is ExportState.Running) return Result.failure(IllegalStateException(context.getString(R.string.phoneExport_alreadyRunning)))
+        val (w, h) = sized(width, height, choice.shortSide)
+        lastChoice = choice
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val safe = title.replace(Regex("[^A-Za-z0-9 _-]"), "_").ifBlank { "BK CUT" }
         val output = File(dir, "$safe-${System.currentTimeMillis()}.mp4")
         return try {
-            val job = api.exportRun(path, output.absolutePath, w, h, preset.crf, preset.preset)
+            val job = api.exportRun(path, output.absolutePath, w, h, choice.quality.crf, choice.quality.preset, choice.fps)
             val caught = synchronized(this) {
                 _state.value = ExportState.Running(job, title, "starting", 0f)
                 early.remove(job)
@@ -191,11 +234,12 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         return Intent.createChooser(send, api.locale.text("bkcut.mobile.shareVideo"))
     }
 
-    private companion object {
-        const val TAG = "concat-export"
+    companion object {
+        private const val TAG = "concat-export"
+        private const val PREFS = "app.concat.editor.export"
 
         /** The timeline's shape with its short side at [short], both even. */
-        fun sized(width: Int, height: Int, short: Int): Pair<Int, Int> {
+        internal fun sized(width: Int, height: Int, short: Int): Pair<Int, Int> {
             if (width <= 0 || height <= 0) return 1080 to 1920
             val scale = short.toDouble() / minOf(width, height)
             fun even(v: Double) = (Math.round(v / 2) * 2).toInt().coerceAtLeast(2)

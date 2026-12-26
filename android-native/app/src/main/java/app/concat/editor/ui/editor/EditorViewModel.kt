@@ -4,6 +4,8 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import androidx.annotation.StringRes
+import app.concat.editor.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -27,11 +29,12 @@ import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.engine.PreviewBridge
 import app.concat.editor.engine.PreviewSurfaceCoordinator
-import app.concat.editor.export.ExportPreset
+import app.concat.editor.export.ExportChoice
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -94,6 +97,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     @Volatile private var scrubbedAt = 0L
     @Volatile private var closed = false
     private var closing = false
+    /**
+     * The app out of sight, from ON_STOP to ON_START: an edit that lands
+     * then - one already on its way when the app went - is written as it
+     * lands, since nothing else would write it before the process may be
+     * frozen or killed. Read and set on the main thread.
+     */
+    private var hidden = false
+    /** The write waiting for the edits to pause; see [saveSoon]. */
+    private var saving: Job? = null
 
     init {
         viewModelScope.launch {
@@ -267,6 +279,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     say(error.message ?: api.locale.text("bkcut.mobile.namedActionFailed", label))
                 } finally {
                     _ui.update { it.copy(busy = false) }
+                    saveSoon()
                 }
             }
         }
@@ -290,7 +303,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * a false failure and tempt the user to place the same subtitles twice. */
     internal fun placeCaptionTrack(
         source: CaptionSource, segments: List<CaptionSegment>, placement: String, size: String,
-        autoLayout: Boolean,
+        autoLayout: Boolean, style: String, layout: JSONObject?,
         onSuccess: () -> Unit, onFailure: (String) -> Unit,
     ) {
         val failed = { api.locale.text("bkcut.mobile.namedActionFailed", api.locale.text("captions.addCaptions")) }
@@ -304,7 +317,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                         onFailure(api.locale.text("captions.clipNoLongerTimeline"))
                         return@withLock
                     }
-                    val committed = api.captionsPlace(path, source.clipId, segments, placement, size, autoLayout)
+                    val committed = api.captionsPlace(path, source.clipId, segments, placement, size, style, layout, autoLayout = autoLayout)
+                    saveSoon()
                     val newIds = committed.tracks.filter { lane ->
                         lane.captions != null && before.tracks.none { it.id == lane.id }
                     }.map { it.id }
@@ -547,7 +561,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun reverse() {
         val clip = selectedClip() ?: return
-        if (_ui.value.reversing != null) return say("A reverse is already running.")
+        if (_ui.value.reversing != null) return say(t(R.string.phoneEditor_reverseRunning))
         _ui.update { it.copy(reversing = clip.id to 0f) }
         reverses.expect()
         viewModelScope.launch {
@@ -613,9 +627,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /** A crop, mask or animation patch ([ClipLook.kt]) onto the selected clip: one undo step. */
-    fun setLook(label: String, patch: JSONObject) {
+    fun setLook(@StringRes label: Int, patch: JSONObject) {
         val clip = selectedClip() ?: return
-        change(label) { apply(Commands.updateClip(clip.id, patch)) }
+        change(t(label)) { apply(Commands.updateClip(clip.id, patch)) }
     }
 
     fun toggleMute() {
@@ -630,6 +644,13 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(if (muted) api.locale.text("studio.mute") else api.locale.text("bkcut.mobile.unmute")) {
             apply(Commands.batch(clips.map { Commands.updateClip(it.id, JSONObject().put("muted", muted)) }))
         }
+    }
+
+    /** The selected clip's file made a template's slot, or back: the file a person's own replaces when the template is used. */
+    fun toggleSlot() {
+        val clip = selectedClip() ?: return
+        val media = _ui.value.view?.media?.firstOrNull { it.id == clip.mediaId } ?: return
+        change(t(R.string.phoneTemplates_slot)) { apply(Commands.setMediaPlaceholder(media.id, !media.placeholder)) }
     }
 
     fun flip() {
@@ -880,6 +901,19 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /** A picked SubRip file's subtitles as captions where it times them, one undo step (#918). */
+    /** A SubRip file as captions, low on the frame at the middle size. */
+    fun importSubtitles(uri: Uri) {
+        change(t(R.string.captions_captions)) {
+            val file = withContext(Dispatchers.IO) { copyIn(uri) }
+            try {
+                api.captionsImport(path, file.absolutePath, "bottom", "medium")
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
     private fun copyIn(uri: Uri): File {
         val resolver = getApplication<Application>().contentResolver
         var name = "picked-${System.currentTimeMillis()}"
@@ -895,7 +929,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     // -- export --
 
-    fun export(preset: ExportPreset) {
+    fun export(choice: ExportChoice) {
         val view = _ui.value.view ?: return
         pause()
         viewModelScope.launch {
@@ -905,16 +939,56 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } catch (error: Exception) {
                 Log.w(TAG, "save before export failed", error)
             }
-            exports.start(path, view.name.ifBlank { "BK CUT" }, view.width, view.height, preset)
-                .onFailure { say(it.message ?: api.locale.text("bkcut.mobile.exportStartFailed")) }
+            exports.start(path, view.name.ifBlank { "BK CUT" }, view.width, view.height, choice)
+                .onFailure { say(it.message ?: t(R.string.phoneEditor_exportNotStarted)) }
         }
     }
 
     // -- lifecycle --
 
+    /**
+     * The app gone out of sight (ON_STOP): the project written now, not
+     * after the edits' pause. Once out of sight the process may be frozen
+     * or killed at any moment - swiped away in the recent apps, or for
+     * memory - so this may be the last write there is. It does not wait
+     * for an edit still on its way (a file being copied in can take
+     * seconds): that edit writes itself when it lands.
+     */
+    fun stopped() {
+        hidden = true
+        saving?.cancel()
+        save()
+    }
+
+    /** The app back in sight (ON_START): edits are written at the next stop again. */
+    fun started() {
+        hidden = false
+    }
+
+    /**
+     * An edit landed: written once the edits pause for [SAVE_PAUSE_MS], so
+     * a crash with the app in use loses a moment's work and not everything
+     * since it was last put away, and a slider dragged writes once; at once
+     * when the app is out of sight.
+     */
+    private fun saveSoon() {
+        saving?.cancel()
+        if (hidden) return save()
+        saving = viewModelScope.launch {
+            delay(SAVE_PAUSE_MS)
+            save()
+        }
+    }
+
+    /**
+     * Writes the project as the engine holds it, at once: straight onto an
+     * IO thread, on the application's scope, so the screen going with the
+     * app cannot cancel it. The engine writes before it replies, and keeps
+     * the newest of two writes that cross.
+     */
     fun save() {
         if (closed || closing) return
-        app.scope.launch {
+        app.scope.launch(Dispatchers.IO) {
             try {
                 api.save(path)
             } catch (error: Exception) {
@@ -1020,6 +1094,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     fun dismissMessage() = _ui.update { it.copy(message = null) }
+    private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
     private fun say(message: String) = _ui.update { it.copy(message = message) }
     private fun selectedClip() = _ui.value.view?.clip(_ui.value.selected)
 
@@ -1032,5 +1107,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         const val CARD = ".concat-card.json"
         /** The timeline's cover square, painted at this many pixels a side. */
         private const val COVER_SIDE = 160
+        /** How long the edits pause before they are written, as on the desktop. */
+        private const val SAVE_PAUSE_MS = 1500L
     }
 }

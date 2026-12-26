@@ -5,6 +5,9 @@ package app.concat.editor.ui.projects
 
 import android.app.Application
 import android.content.Intent
+import app.concat.editor.R
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -21,6 +24,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 import app.concat.editor.settings.openedTimeText
+import android.text.format.DateUtils
+import android.text.format.Formatter
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -72,8 +77,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -103,8 +108,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** One project's card: its recents entry, its frame and its length when the editor left them. */
-data class ProjectCard(val info: ProjectInfo, val thumbnail: ImageBitmap?, val duration: Double?)
+/** One project's card: its recents entry, its frame and its length when the editor left them, and what its folder takes on the phone. */
+data class ProjectCard(val info: ProjectInfo, val thumbnail: ImageBitmap?, val duration: Double?, val bytes: Long)
 
 data class ProjectsUi(
     val projects: List<ProjectCard> = emptyList(),
@@ -170,7 +175,8 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         } catch (_: Exception) {
             null
         }
-        return ProjectCard(info, image, duration)
+        val bytes = folder.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        return ProjectCard(info, image, duration, bytes)
     }
 
     /** Copy only user-selected content into the app's media store, preserving
@@ -306,6 +312,29 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** The project packed into a template, as the window's Save as template does: open, `template.save`, close. */
+    fun saveTemplate(project: ProjectInfo) {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            try {
+                app.api.open(project.path)
+                val saved = try {
+                    app.api.saveTemplate(project.path, project.name)
+                } finally {
+                    app.api.close(project.path, save = false)
+                }
+                _ui.update {
+                    it.copy(
+                        message = if (saved.slots.isEmpty()) context.getString(R.string.phoneTemplates_savedNoSlots, saved.name)
+                        else context.getString(R.string.studio_savedTemplate, saved.name),
+                    )
+                }
+            } catch (error: Exception) {
+                _ui.update { it.copy(message = error.message) }
+            }
+        }
+    }
+
     private fun uniqueName(base: String): String {
         val taken = _ui.value.projects.map { it.info.name }.toSet()
         if (base !in taken) return base
@@ -331,6 +360,10 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
 
     fun dismissMessage() = _ui.update { it.copy(message = null) }
 }
+
+/** Two project cards beside each other on a phone held upright, more as the window is wider. */
+@Composable
+private fun tileColumns() = (LocalConfiguration.current.screenWidthDp / 200).coerceAtLeast(2)
 
 /**
  * Home: a big New project card, quick actions, and the projects as a grid
@@ -455,6 +488,7 @@ fun ProjectsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var creating by remember { mutableStateOf<String?>(null) }
+    var templates by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectInfo?>(null) }
     var deleting by remember { mutableStateOf<ProjectInfo?>(null) }
     LaunchedEffect(Unit) { model.reload() }
@@ -464,7 +498,7 @@ fun ProjectsScreen(
     val shown = ui.projects.filter { query.isBlank() || it.info.name.contains(query.trim(), ignoreCase = true) }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Fixed(tileColumns()),
         modifier = Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding(),
         contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -586,6 +620,13 @@ fun ProjectsScreen(
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.cancel")) } },
         )
     }
+    if (templates) {
+        TemplatesSheet(onDismiss = { templates = false }, onOpen = { path ->
+            templates = false
+            model.reload()
+            onOpen(path, null)
+        })
+    }
     ui.message?.let { message ->
         AlertDialog(
             onDismissRequest = model::dismissMessage,
@@ -600,7 +641,7 @@ fun ProjectsScreen(
 private fun NewProjectCard(onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(Radii.xl))
-            .background(Brush.linearGradient(listOf(Color(0xFF2A3A10), ConcatColors.launchRaised, ConcatColors.launchPanel)))
+            .background(ConcatColors.launchRaised)
             .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.xl))
             .clickable(onClickLabel = app.concat.editor.settings.LocalMobileLocale.current.text("start.newProject"), onClick = onClick),
         contentAlignment = Alignment.CenterStart,
@@ -684,9 +725,8 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
             if (card.thumbnail != null) {
                 Image(card.thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                val hue = (project.name.hashCode() and 0xff) * 360f / 256f
                 Box(
-                    Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.hsv(hue, 0.35f, 0.32f), Color.hsv((hue + 40) % 360f, 0.4f, 0.14f)))),
+                    Modifier.fillMaxSize().background(ConcatColors.launchRaised),
                     contentAlignment = Alignment.Center,
                 ) { ConcatIcon(ConcatIcons.Film, tint = Color.White.copy(alpha = 0.5f), size = 28.dp) }
             }
@@ -700,7 +740,7 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                 )
             }
             Text(
-                "${project.width}x${project.height}",
+                Formatter.formatShortFileSize(LocalContext.current, card.bytes),
                 style = ConcatType.badge,
                 color = Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.align(Alignment.TopStart).padding(Spacing.sm)

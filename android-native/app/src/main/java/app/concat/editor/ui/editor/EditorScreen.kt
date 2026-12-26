@@ -4,8 +4,12 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.res.stringResource
+import app.concat.editor.R
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -16,6 +20,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.AndroidExternalSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,16 +29,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -88,7 +92,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -196,7 +199,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> model.pause()
-                Lifecycle.Event.ON_STOP -> model.save()
+                Lifecycle.Event.ON_STOP -> model.stopped()
+                Lifecycle.Event.ON_START -> model.started()
                 else -> Unit
             }
         }
@@ -236,6 +240,22 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     fun addMedia() = pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
 
     val view = ui.view
+    // Opened for captions on a project with nothing in it to caption (the
+    // home's Auto captions): the video is asked for first, then the
+    // captions open on it. Cancelling the pick still opens the captions.
+    var askedForVideo by remember { mutableStateOf(startTool != "captions") }
+    val pickForCaptions = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) model.import(listOf(uri), audio = false)
+        panel = Panel.Captions
+    }
+    LaunchedEffect(view != null) {
+        if (askedForVideo || view == null) return@LaunchedEffect
+        askedForVideo = true
+        if (view.clips.none { it.kind.hasSound }) {
+            panel = null
+            pickForCaptions.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        }
+    }
     val coverImage = remember(ui.cover) { ui.cover?.asImageBitmap() }
     val selected = view?.clip(ui.selected)
     val captionLane = selected?.takeIf { it.kind == ClipKind.Text }
@@ -250,27 +270,31 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
-        val total = maxHeight
         val imeVisible = WindowInsets.isImeVisible
-        val captionScopeHeight = if (captionLane != null && !imeVisible) 42.dp else 0.dp
-        val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport - captionScopeHeight else total * Dimens.PREVIEW_SHARE
-        Column(Modifier.fillMaxSize().then(
-            if (assistantOpen) Modifier.clearAndSetSemantics {} else Modifier
-        )) {
-            TopBar(
+        val shape = editorShape()
+        Box(Modifier.fillMaxSize().then(if (assistantOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
+        EditorFrame(
+            linkedBar = captionLane != null && !imeVisible,
+            shape = shape,
+            fullscreen = fullscreen,
+            typing = imeVisible,
+            panelOpen = panel != null,
+            top = {
+                TopBar(
                 name = view?.name ?: "",
                 resolution = view?.let { resolutionLabel(it) } ?: "",
                 canExport = view != null && view.clips.isNotEmpty(),
                 onClose = ::closeProject,
                 onRename = { renaming = true },
                 onExport = { exporting = true },
-            )
-
+              )
+            },
             // The preview, letterboxed on the page.
-            BoxWithConstraints(
-                Modifier.fillMaxWidth().height(previewHeight).padding(vertical = 6.dp),
+            preview = {
+              BoxWithConstraints(
+                Modifier.fillMaxSize().padding(vertical = 6.dp),
                 contentAlignment = Alignment.Center,
-            ) {
+              ) {
                 if (view != null) {
                     val aspect = if (view.height > 0) view.width.toFloat() / view.height else 9f / 16f
                     val roomW = maxWidth - 24.dp
@@ -313,29 +337,41 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         }
                     }
                 }
-            }
-
-            // Playback and timecodes keep chronological left-to-right order.
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Transport(
-                    position = ui.position,
-                    duration = view?.duration ?: 0.0,
-                    playing = ui.playing,
-                    canUndo = view?.canUndo == true,
-                    canRedo = view?.canRedo == true,
-                    keyframe = selected?.takeIf { it.placeable }?.let { clip ->
-                        val at = ((ui.position - clip.start) / clip.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
-                        clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
-                    },
-                    fullscreen = fullscreen,
-                    onPlay = model::togglePlay,
-                    onUndo = model::undo,
-                    onRedo = model::redo,
-                    onKeyframe = model::toggleKeyframe,
-                    onFullscreen = { fullscreen = !fullscreen },
-                )
-            }
-
+                // What the editor has to say, for a moment, over the bottom of the preview.
+                ui.message?.takeUnless { assistantOpen }?.let { message ->
+                    LaunchedEffect(message) {
+                        delay(3500)
+                        model.dismissMessage()
+                    }
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).padding(horizontal = Spacing.xl, vertical = Spacing.sm)
+                            .clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.raised).clickable { model.dismissMessage() }
+                            .padding(horizontal = Spacing.lg, vertical = 10.dp),
+                    ) { Text(message, style = ConcatType.label, color = ConcatColors.fg, textAlign = TextAlign.Center) }
+                }
+              }
+            },
+            transport = {
+              Column {
+              CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+              Transport(
+                position = ui.position,
+                duration = view?.duration ?: 0.0,
+                playing = ui.playing,
+                canUndo = view?.canUndo == true,
+                canRedo = view?.canRedo == true,
+                keyframe = selected?.takeIf { it.placeable }?.let { clip ->
+                    val at = ((ui.position - clip.start) / clip.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
+                    clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
+                },
+                fullscreen = fullscreen,
+                onPlay = model::togglePlay,
+                onUndo = model::undo,
+                onRedo = model::redo,
+                onKeyframe = model::toggleKeyframe,
+                onFullscreen = { fullscreen = !fullscreen },
+              )
+              }
             if (captionLane != null && !imeVisible) {
                 val lane = captionLane
                 val count = view!!.clips.count { it.trackId == lane.id && it.kind == ClipKind.Text }
@@ -358,10 +394,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 }
             }
 
-            if (!fullscreen) {
-                // Clipped, so a panel sliding up never draws over the toolbar.
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-                    val room = maxHeight
+              }
+            },
+            timeline = {
                     if (view != null) {
                         // Timeline drawing and hit testing share increasing time from left to right.
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -392,17 +427,21 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             )
                         }
                     }
+            },
+            panel = {
+                // Clipped, so a panel sliding up never draws over the toolbar.
+                Box(Modifier.fillMaxSize().clipToBounds()) {
                     PanelSlot(visible = panel != null, modifier = Modifier.align(Alignment.BottomCenter)) {
-                        Box(Modifier.fillMaxWidth().heightIn(max = room)) {
+                        Box(Modifier.fillMaxWidth()) {
                             val close = { panel = null }
                             when (shownPanel) {
                                 Panel.Speed -> selected?.let { SpeedPanel(it, model::setSpeed, close) }
                                 Panel.Volume -> selected?.let { VolumePanel(it, model::setVolume, model::toggleMute, close) }
                                 Panel.Opacity -> selected?.let { OpacityPanel(it, model::setOpacity, close) }
                                 Panel.Fade -> selected?.let { FadePanel(it, model::setFades, close) }
-                                Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook(locale.text("clipInspector.crop"), patch) }, close) }
-                                Panel.Mask -> selected?.let { MaskPanel(it, { patch -> model.setLook(locale.text("mask.title"), patch) }, close) }
-                                Panel.Animation -> selected?.let { AnimationPanel(it, { patch -> model.setLook(locale.text("motion.animate"), patch) }, close) }
+                                Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook(R.string.clipInspector_crop, patch) }, close) }
+                                Panel.Mask -> selected?.let { MaskPanel(it, { patch -> model.setLook(R.string.mask_title, patch) }, close) }
+                                Panel.Animation -> selected?.let { AnimationPanel(it, { patch -> model.setLook(R.string.phoneClipLook_animation, patch) }, close) }
                                 Panel.TextNew -> TextPanel(null, { c, s, col, wt -> model.saveText(null, c, s, col, wt) }, close)
                                 Panel.TextEdit -> selected?.let { clip ->
                                     TextPanel(
@@ -434,7 +473,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     onReset = model::resetCover,
                                     onClose = close,
                                 )
-                                Panel.Stickers -> StickersPanel(ui.stickers, { card -> model.addSticker(card, stickerName(card, locale)) }, close)
+                                Panel.Stickers -> StickersPanel(ui.stickers, { card -> model.addSticker(card, stickerName(application, card)) }, close)
                                 Panel.Captions -> CaptionsSheet(captions, model, preferClip = selected?.id, onDismiss = close)
                                 Panel.Speech -> SpeechSheet(speech, model, onDismiss = close)
                                 Panel.Voiceover -> VoiceoverSheet(voiceover, model, onDismiss = close)
@@ -443,8 +482,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         }
                     }
                 }
-
-                if (!imeVisible) {
+            },
+            tools = {
                     val tools = toolsFor(
                         selected = selected,
                         menu = menu,
@@ -466,6 +505,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 else pickReplacement.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                             },
                             reversing = ui.reversing,
+                            view = view,
                             selectMain = { model.selectAtPlayhead(mainTrackId) },
                             split = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -479,23 +519,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         ),
                     )
                     Toolbar(tools, key = "${selected?.kind}-${selected != null}-$menu")
-                }
-            }
+            },
+        )
         }
-
-        // What the editor has to say, for a moment, over the bottom of the preview.
-        ui.message?.takeUnless { assistantOpen }?.let { message ->
-            LaunchedEffect(message) {
-                delay(3500)
-                model.dismissMessage()
-            }
-            Box(
-                Modifier.align(Alignment.TopCenter).padding(top = Dimens.topBar + previewHeight - 52.dp).padding(horizontal = Spacing.xl)
-                    .clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.raised).clickable { model.dismissMessage() }
-                    .padding(horizontal = Spacing.lg, vertical = 10.dp),
-            ) { Text(message, style = ConcatType.label, color = ConcatColors.fg, textAlign = TextAlign.Center) }
-        }
-
         // The original editor remains mounted: no replacement page, no preview
         // surface teardown, and no loss of timeline selection when changing size.
         if (!assistantOpen && assistant != null && view != null && !imeVisible &&
@@ -503,7 +529,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             AssistantLauncher(
                 viewportWidth = maxWidth,
                 viewportHeight = maxHeight,
-                defaultY = Dimens.topBar + previewHeight * 0.45f,
+                defaultY = maxHeight * 0.32f,
                 xFraction = assistantX,
                 yFraction = assistantY,
                 label = locale.text("agent.phoneOpen"),
@@ -533,6 +559,98 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         RenameDialog(view.name, onDismiss = { renaming = false }) {
             model.rename(it)
             renaming = false
+        }
+    }
+}
+
+/** How the editor's parts sit in the window. */
+private enum class EditorShape {
+    /** Upright: the preview over the timeline, a panel over the timeline. */
+    Stacked,
+
+    /** A phone on its side: too short to stack, so the preview is beside the timeline. */
+    Beside,
+
+    /** A tablet on its side: the timeline the whole width, a panel beside the preview. */
+    Desk,
+}
+
+/** By the window, not by the room left in it, so the keyboard coming up does not turn the editor. */
+@Composable
+private fun editorShape(): EditorShape {
+    val window = LocalConfiguration.current
+    return when {
+        window.screenWidthDp <= window.screenHeightDp || window.screenWidthDp < Dimens.WIDE_FROM -> EditorShape.Stacked
+        window.screenHeightDp < Dimens.TALL_FROM -> EditorShape.Beside
+        else -> EditorShape.Desk
+    }
+}
+
+/**
+ * The editor's six parts, placed for the window's shape. One layout that
+ * places the same parts elsewhere, so that turning the device keeps what
+ * each was doing: words half typed, a take being recorded, the timeline's
+ * scroll and zoom.
+ */
+@Composable
+private fun EditorFrame(
+    linkedBar: Boolean,
+    shape: EditorShape,
+    fullscreen: Boolean,
+    typing: Boolean,
+    panelOpen: Boolean,
+    top: @Composable () -> Unit,
+    preview: @Composable () -> Unit,
+    transport: @Composable () -> Unit,
+    timeline: @Composable () -> Unit,
+    panel: @Composable () -> Unit,
+    tools: @Composable () -> Unit,
+) {
+    Layout(contents = listOf(top, preview, transport, timeline, panel, tools), modifier = Modifier.fillMaxSize()) { parts, room ->
+        val width = room.maxWidth
+        val height = room.maxHeight
+        // On its side a phone has no height to spare for the bar once the
+        // picture has the screen, or the keyboard has half of it.
+        val bar = if (shape == EditorShape.Beside && (fullscreen || typing)) 0 else Dimens.topBar.roundToPx()
+        val controls = (Dimens.transport + if (linkedBar) 42.dp else 0.dp).roundToPx()
+        val toolbar = if (fullscreen || typing) 0 else Dimens.toolbar.roundToPx()
+        val none = IntRect.Zero
+        val areas: List<IntRect> = when {
+            fullscreen -> {
+                val under = (height - controls).coerceAtLeast(bar)
+                listOf(IntRect(0, 0, width, bar), IntRect(0, bar, width, under), IntRect(0, under, width, height), none, none, none)
+            }
+            shape == EditorShape.Beside -> {
+                val split = (width * Dimens.BESIDE_SHARE).toInt()
+                val under = (height - controls).coerceAtLeast(bar)
+                val foot = (height - toolbar).coerceAtLeast(bar)
+                val work = IntRect(split, bar, width, foot)
+                listOf(IntRect(0, 0, width, bar), IntRect(0, bar, split, under), IntRect(0, under, split, height), work, work, IntRect(split, foot, width, height))
+            }
+            else -> {
+                val desk = shape == EditorShape.Desk
+                val under = bar + (height * (if (desk) Dimens.DESK_PREVIEW_SHARE else Dimens.PREVIEW_SHARE)).toInt()
+                val foot = (height - toolbar).coerceAtLeast(under + controls)
+                val work = IntRect(0, under + controls, width, foot)
+                val side = if (desk && panelOpen) width - Dimens.sidePanel.roundToPx() else width
+                listOf(
+                    IntRect(0, 0, width, bar),
+                    IntRect(0, bar, side, under),
+                    IntRect(0, under, side, under + controls),
+                    work,
+                    // Typing in a panel, it has the height the keyboard left.
+                    if (desk) IntRect(width - Dimens.sidePanel.roundToPx(), bar, width, if (typing) foot else under + controls) else work,
+                    IntRect(0, foot, width, height),
+                )
+            }
+        }
+        val placed = parts.zip(areas).map { (part, area) ->
+            // A part with no room is left out, and so neither drawn nor touched.
+            val shown = if (area.width > 0 && area.height > 0) part else emptyList()
+            area to shown.map { it.measure(Constraints.fixed(area.width, area.height)) }
+        }
+        layout(width, height) {
+            for ((area, part) in placed) part.forEach { it.placeRelative(area.left, area.top) }
         }
     }
 }
@@ -721,6 +839,8 @@ private class ToolActions(
     val replace: (Boolean) -> Unit,
     /** The clip a reverse is being written for, and how far it is. */
     val reversing: Pair<String, Float>?,
+    /** The project as it stands: which files are a template's slots. */
+    val view: ProjectView?,
     val selectMain: () -> Unit,
     val split: () -> Unit,
     val catalogue: (Shelf, Boolean) -> Unit,
@@ -728,6 +848,7 @@ private class ToolActions(
 )
 
 /** The toolbar for what is selected (or the menu open when nothing is): only what the engine does. */
+@Composable
 private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: Panel?, locale: app.concat.editor.settings.MobileLocale, actions: ToolActions): List<Tool> {
     val a = actions
     val m = a.model
@@ -735,41 +856,41 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     if (selected == null) {
         return when (menu) {
             Menu.Root -> listOf(
-                Tool(ConcatIcons.Razor, "Edit", onClick = a.selectMain),
-                Tool(ConcatIcons.Music, "Audio") { a.setMenu(Menu.Audio) },
-                Tool(ConcatIcons.TextMark, "Text") { a.setMenu(Menu.Text) },
-                Tool(ConcatIcons.Sticker, "Stickers", active = panel == Panel.Stickers, onClick = open(Panel.Stickers)),
-                Tool(ConcatIcons.Image, "Overlay", onClick = a.addOverlay),
-                Tool(ConcatIcons.Sparkle, "Effects", active = panel == Panel.Effects) {
+                Tool(ConcatIcons.Razor, stringResource(R.string.titleBar_edit), onClick = a.selectMain),
+                Tool(ConcatIcons.Music, stringResource(R.string.common_audio)) { a.setMenu(Menu.Audio) },
+                Tool(ConcatIcons.TextMark, stringResource(R.string.common_text)) { a.setMenu(Menu.Text) },
+                Tool(ConcatIcons.Sticker, stringResource(R.string.mediaPane_stickers), active = panel == Panel.Stickers, onClick = open(Panel.Stickers)),
+                Tool(ConcatIcons.Image, stringResource(R.string.phoneEditor_overlay), onClick = a.addOverlay),
+                Tool(ConcatIcons.Sparkle, stringResource(R.string.common_effects), active = panel == Panel.Effects) {
                     a.selectMain()
                     a.openPanel(Panel.Effects)
                 },
-                Tool(ConcatIcons.Filter, "Filters", active = panel == Panel.Filters) {
+                Tool(ConcatIcons.Filter, stringResource(R.string.mediaPane_filters), active = panel == Panel.Filters) {
                     a.selectMain()
                     a.openPanel(Panel.Filters)
                 },
-                Tool(ConcatIcons.Rows, "Captions", active = panel == Panel.Captions, onClick = open(Panel.Captions)),
-                Tool(ConcatIcons.Transition, "Transitions", active = panel == Panel.Transitions, onClick = open(Panel.Transitions)),
-                Tool(ConcatIcons.Fit, "Aspect", active = panel == Panel.Aspect, onClick = open(Panel.Aspect)),
-                Tool(ConcatIcons.Slot, "Background", active = panel == Panel.Background, onClick = open(Panel.Background)),
-                Tool(ConcatIcons.Sliders, "Adjust") {
+                Tool(ConcatIcons.Rows, stringResource(R.string.captions_captions), active = panel == Panel.Captions, onClick = open(Panel.Captions)),
+                Tool(ConcatIcons.Transition, stringResource(R.string.mediaPane_transitions), active = panel == Panel.Transitions, onClick = open(Panel.Transitions)),
+                Tool(ConcatIcons.Fit, stringResource(R.string.phoneEditor_aspect), active = panel == Panel.Aspect, onClick = open(Panel.Aspect)),
+                Tool(ConcatIcons.Slot, stringResource(R.string.clipInspector_background), active = panel == Panel.Background, onClick = open(Panel.Background)),
+                Tool(ConcatIcons.Sliders, stringResource(R.string.common_adjust)) {
                     a.selectMain()
                     a.catalogue(Shelf.Effects, true)
                 },
-                Tool(ConcatIcons.Import, "Media", onClick = a.addMedia),
+                Tool(ConcatIcons.Import, stringResource(R.string.common_media), onClick = a.addMedia),
             )
             Menu.Audio -> listOf(
                 Tool(ConcatIcons.ChevronLeft, "") { a.setMenu(Menu.Root) },
-                Tool(ConcatIcons.Import, "Sounds", onClick = a.addAudio),
-                Tool(ConcatIcons.Mic, "Voiceover", active = panel == Panel.Voiceover, onClick = open(Panel.Voiceover)),
-                Tool(ConcatIcons.Waveform, "Text to speech", active = panel == Panel.Speech, onClick = open(Panel.Speech)),
-                Tool(ConcatIcons.Rows, "Captions", active = panel == Panel.Captions, onClick = open(Panel.Captions)),
+                Tool(ConcatIcons.Import, stringResource(R.string.sounds_sounds), onClick = a.addAudio),
+                Tool(ConcatIcons.Mic, stringResource(R.string.voiceover_title), active = panel == Panel.Voiceover, onClick = open(Panel.Voiceover)),
+                Tool(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), active = panel == Panel.Speech, onClick = open(Panel.Speech)),
+                Tool(ConcatIcons.Rows, stringResource(R.string.captions_captions), active = panel == Panel.Captions, onClick = open(Panel.Captions)),
             )
             Menu.Text -> listOf(
                 Tool(ConcatIcons.ChevronLeft, "") { a.setMenu(Menu.Root) },
-                Tool(ConcatIcons.Plus, "Add text", active = panel == Panel.TextNew, onClick = open(Panel.TextNew)),
-                Tool(ConcatIcons.Rows, "Auto captions", active = panel == Panel.Captions, onClick = open(Panel.Captions)),
-                Tool(ConcatIcons.Waveform, "Text to speech", active = panel == Panel.Speech, onClick = open(Panel.Speech)),
+                Tool(ConcatIcons.Plus, stringResource(R.string.phonePanels_addText), active = panel == Panel.TextNew, onClick = open(Panel.TextNew)),
+                Tool(ConcatIcons.Rows, stringResource(R.string.mediaPane_autoCaptions), active = panel == Panel.Captions, onClick = open(Panel.Captions)),
+                Tool(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), active = panel == Panel.Speech, onClick = open(Panel.Speech)),
             )
         }
     }
@@ -777,10 +898,10 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     if (selected.kind == ClipKind.Transition) {
         return listOf(
             back,
-            Tool(ConcatIcons.Transition, "Change", active = panel == Panel.Transitions, onClick = open(Panel.Transitions)),
-            Tool(ConcatIcons.Sliders, "Adjust") { a.catalogue(Shelf.Transitions, true) },
-            Tool(ConcatIcons.Copy, "Duplicate", onClick = m::duplicate),
-            Tool(ConcatIcons.Trash, "Delete", onClick = m::delete),
+            Tool(ConcatIcons.Transition, stringResource(R.string.phoneEditor_change), active = panel == Panel.Transitions, onClick = open(Panel.Transitions)),
+            Tool(ConcatIcons.Sliders, stringResource(R.string.common_adjust)) { a.catalogue(Shelf.Transitions, true) },
+            Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), onClick = m::duplicate),
+            Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete),
         )
     }
     val picture = selected.kind == ClipKind.Video || selected.kind == ClipKind.Image
@@ -788,22 +909,22 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val moved = selected.scale != 1.0 || selected.offsetX != 0.0 || selected.offsetY != 0.0 || selected.rotation != 0.0
     return buildList {
         add(back)
-        if (selected.kind == ClipKind.Text) add(Tool(ConcatIcons.TextMark, "Edit", active = panel == Panel.TextEdit, onClick = open(Panel.TextEdit)))
-        add(Tool(ConcatIcons.Split, "Split", onClick = a.split))
-        if (selected.kind != ClipKind.Text) add(Tool(ConcatIcons.SpeedConstant, "Speed", active = panel == Panel.Speed, onClick = open(Panel.Speed)))
-        if (sound) add(Tool(ConcatIcons.Volume, "Volume", active = panel == Panel.Volume, onClick = open(Panel.Volume)))
-        if (sound) add(Tool(ConcatIcons.Curves, "Fade", active = panel == Panel.Fade, onClick = open(Panel.Fade)))
-        add(Tool(ConcatIcons.Trash, "Delete", onClick = m::delete))
-        add(Tool(ConcatIcons.Copy, "Duplicate", onClick = m::duplicate))
-        add(Tool(ConcatIcons.Sparkle, "Effects", active = panel == Panel.Effects, onClick = open(Panel.Effects)))
-        if (selected.kind != ClipKind.Audio) add(Tool(ConcatIcons.Filter, "Filters", active = panel == Panel.Filters, onClick = open(Panel.Filters)))
-        add(Tool(ConcatIcons.Sliders, "Adjust") { a.catalogue(Shelf.Effects, true) })
-        if (selected.kind != ClipKind.Audio) add(Tool(ConcatIcons.Eye, "Opacity", active = panel == Panel.Opacity, onClick = open(Panel.Opacity)))
-        if (picture) add(Tool(ConcatIcons.FlipH, "Flip", active = selected.flipH, onClick = m::flip))
-        if (selected.placeable) add(Tool(ConcatIcons.Wand, "Animation", active = panel == Panel.Animation, onClick = open(Panel.Animation)))
-        if (picture) add(Tool(ConcatIcons.Frame, "Crop", active = panel == Panel.Crop, onClick = open(Panel.Crop)))
-        if (picture) add(Tool(ConcatIcons.MaskCircle, "Mask", active = panel == Panel.Mask, onClick = open(Panel.Mask)))
-        if (picture) add(Tool(ConcatIcons.Pause, "Freeze", onClick = m::freeze))
+        if (selected.kind == ClipKind.Text) add(Tool(ConcatIcons.TextMark, stringResource(R.string.titleBar_edit), active = panel == Panel.TextEdit, onClick = open(Panel.TextEdit)))
+        add(Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split))
+        if (selected.kind != ClipKind.Text) add(Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed)))
+        if (sound) add(Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), active = panel == Panel.Volume, onClick = open(Panel.Volume)))
+        if (sound) add(Tool(ConcatIcons.Curves, stringResource(R.string.motion_fade), active = panel == Panel.Fade, onClick = open(Panel.Fade)))
+        add(Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete))
+        add(Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), onClick = m::duplicate))
+        add(Tool(ConcatIcons.Sparkle, stringResource(R.string.common_effects), active = panel == Panel.Effects, onClick = open(Panel.Effects)))
+        if (selected.kind != ClipKind.Audio) add(Tool(ConcatIcons.Filter, stringResource(R.string.mediaPane_filters), active = panel == Panel.Filters, onClick = open(Panel.Filters)))
+        add(Tool(ConcatIcons.Sliders, stringResource(R.string.common_adjust)) { a.catalogue(Shelf.Effects, true) })
+        if (selected.kind != ClipKind.Audio) add(Tool(ConcatIcons.Eye, stringResource(R.string.common_opacity), active = panel == Panel.Opacity, onClick = open(Panel.Opacity)))
+        if (picture) add(Tool(ConcatIcons.FlipH, stringResource(R.string.motion_flip), active = selected.flipH, onClick = m::flip))
+        if (selected.placeable) add(Tool(ConcatIcons.Wand, stringResource(R.string.phoneClipLook_animation), active = panel == Panel.Animation, onClick = open(Panel.Animation)))
+        if (picture) add(Tool(ConcatIcons.Frame, stringResource(R.string.clipInspector_crop), active = panel == Panel.Crop, onClick = open(Panel.Crop)))
+        if (picture) add(Tool(ConcatIcons.MaskCircle, stringResource(R.string.mask_title), active = panel == Panel.Mask, onClick = open(Panel.Mask)))
+        if (picture) add(Tool(ConcatIcons.Pause, stringResource(R.string.timelinePane_freeze), onClick = m::freeze))
         if (selected.kind == ClipKind.Video || selected.kind == ClipKind.Audio) {
             val running = a.reversing
             when {
@@ -812,11 +933,16 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                 else -> add(Tool(ConcatIcons.Reverse, "Reverse", enabled = running == null, onClick = m::reverse))
             }
         }
-        if (picture || selected.kind == ClipKind.Audio) add(Tool(ConcatIcons.Import, "Replace") { a.replace(selected.kind == ClipKind.Audio) })
-        if (selected.kind == ClipKind.Video) add(Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, if (selected.muted) "Unmute" else "Mute", onClick = m::toggleMute))
-        if (selected.placeable) add(Tool(ConcatIcons.Reset, "Reset", enabled = moved, onClick = m::resetTransform))
-        if (selected.kind.hasSound) add(Tool(ConcatIcons.Rows, "Captions", active = panel == Panel.Captions, onClick = open(Panel.Captions)))
-        if (picture && selected.trackId == mainTrackId) add(Tool(ConcatIcons.Transition, "Transition", active = panel == Panel.Transitions, onClick = open(Panel.Transitions)))
+        if (picture || selected.kind == ClipKind.Audio) add(Tool(ConcatIcons.Import, stringResource(R.string.export_replace)) { a.replace(selected.kind == ClipKind.Audio) })
+        // A file the template asks a person for, when this project is saved as one.
+        if (picture || selected.kind == ClipKind.Audio) {
+            val slot = a.view?.media?.firstOrNull { it.id == selected.mediaId }?.placeholder == true
+            add(Tool(ConcatIcons.Slot, stringResource(R.string.phoneTemplates_slot), active = slot, onClick = m::toggleSlot))
+        }
+        if (selected.kind == ClipKind.Video) add(Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, stringResource(if (selected.muted) R.string.phoneEditor_unmute else R.string.studio_mute), onClick = m::toggleMute))
+        if (selected.placeable) add(Tool(ConcatIcons.Reset, stringResource(R.string.phoneCommon_reset), enabled = moved, onClick = m::resetTransform))
+        if (selected.kind.hasSound) add(Tool(ConcatIcons.Rows, stringResource(R.string.captions_captions), active = panel == Panel.Captions, onClick = open(Panel.Captions)))
+        if (picture && selected.trackId == mainTrackId) add(Tool(ConcatIcons.Transition, stringResource(R.string.clipInspector_transition), active = panel == Panel.Transitions, onClick = open(Panel.Transitions)))
     }
 }
 
@@ -887,20 +1013,15 @@ private fun SlowerPreviewNote(modifier: Modifier) {
 /** The engine's picture: a SurfaceView it draws on, attached and detached with the surface's life. */
 @Composable
 private fun PreviewSurface(model: EditorViewModel, modifier: Modifier) {
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            SurfaceView(context).apply {
-                holder.addCallback(object : SurfaceHolder.Callback {
-                    override fun surfaceCreated(holder: SurfaceHolder) {}
-                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                        model.surfaceChanged(holder.surface, width, height)
-                    }
-                    override fun surfaceDestroyed(holder: SurfaceHolder) {
-                        model.surfaceDestroyed()
-                    }
-                })
-            }
-        },
-    )
+    // Before Android 12 a SurfaceView makes its hole in the window by
+    // clearing the whole clip it is drawn under, and Compose does not clip a
+    // view to its own bounds: the hole took in the top bar, which then took
+    // taps while showing nothing (#924). Clipped, the hole is the preview's.
+    AndroidExternalSurface(modifier = modifier.clipToBounds()) {
+        onSurface { surface, width, height ->
+            model.surfaceChanged(surface, width, height)
+            surface.onChanged { w, h -> model.surfaceChanged(this, w, h) }
+            surface.onDestroyed { model.surfaceDestroyed() }
+        }
+    }
 }

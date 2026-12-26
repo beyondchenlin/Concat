@@ -17,6 +17,7 @@
 pub mod agent;
 /// Native model-channel metadata and secure credential settings.
 pub mod agent_settings;
+pub mod account;
 pub mod captions;
 pub mod export;
 pub mod import_progress;
@@ -32,6 +33,7 @@ pub mod sounds;
 pub mod speech;
 pub mod start;
 pub mod timeline;
+pub mod transcript;
 pub mod voiceover;
 
 /// One thing that happened, to one pane.
@@ -61,6 +63,10 @@ pub enum Msg {
     Voiceover(voiceover::VoiceoverMsg),
     /// To the library's Audio page.
     Sounds(sounds::SoundsMsg),
+    /// To the library's Transcript page.
+    Transcript(transcript::TranscriptMsg),
+    /// To the account: who is signed in to the Hub.
+    Account(account::AccountMsg),
 }
 
 /// What a message says in the log: the activity trail of what the person
@@ -89,9 +95,14 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
             | TimelineMsg::Scrolled(_)
             | TimelineMsg::Resized(_),
         )
+        // Who signed in is nothing the log needs; the host says that it
+        // happened.
+        | Msg::Account(account::AccountMsg::Progress(..) | account::AccountMsg::Recalled(_))
         | Msg::Export(ExportMsg::Progress { .. })
         | Msg::Captions(CaptionsMsg::Progress { .. })
         | Msg::Speech(SpeechMsg::Progress(_))
+        // It says what it found and what it cut itself.
+        | Msg::Transcript(_)
         | Msg::Settings(SettingsMsg::ModelProgress { .. } | SettingsMsg::InstallProgress { .. }) => {
             return None;
         }

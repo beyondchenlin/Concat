@@ -5,9 +5,14 @@ package app.concat.editor.ui.settings
 
 import android.app.Application
 import android.content.ClipData
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -197,6 +202,55 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     }
 }
 
+/** The app's language: the phone's own, or one of the 27 Concat speaks. */
+@Composable
+private fun LanguageRow() {
+    val context = LocalContext.current
+    val activity = context as? Activity ?: return
+    val tags = stringArrayResource(R.array.concat_language_tags)
+    val names = stringArrayResource(R.array.concat_language_names)
+    val phone = stringResource(R.string.settings_phoneLanguage)
+    var choosing by remember { mutableStateOf(false) }
+    val picked = AppLanguage.picked(context)
+    val shown = picked?.let { tag -> tags.indexOfFirst { it.equals(tag, ignoreCase = true) }.takeIf { it >= 0 }?.let { names[it] } } ?: phone
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface)
+            .clickable { choosing = true }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(shown, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Icon(ConcatIcons.ChevronRight, contentDescription = null, tint = Palette.muted)
+    }
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            confirmButton = {},
+            title = { Text(stringResource(R.string.settings_language)) },
+            text = {
+                LazyColumn {
+                    item { LanguageChoice(phone, picked == null) { choosing = false; AppLanguage.pick(activity, null) } }
+                    items(tags.indices.toList()) { i ->
+                        LanguageChoice(names[i], picked.equals(tags[i], ignoreCase = true)) {
+                            choosing = false
+                            AppLanguage.pick(activity, tags[i])
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LanguageChoice(name: String, chosen: Boolean, onClick: () -> Unit) =
+    Text(
+        name,
+        color = if (chosen) Palette.accent else Palette.text,
+        fontSize = 15.sp,
+        fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+    )
+
 @Composable
 private fun Heading(text: String) =
     Text(text, color = Palette.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
@@ -266,7 +320,10 @@ private fun MobileLanguageRow() {
         working = true
         error = false
         scope.launch {
-            try { error = !context.concat.mobileLocales.select(code) }
+            try {
+                error = !context.concat.mobileLocales.select(code)
+                if (!error && context is Activity) AppLanguage.pick(context, code)
+            }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { error = true }
             finally { working = false }

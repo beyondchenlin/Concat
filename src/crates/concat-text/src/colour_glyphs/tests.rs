@@ -44,6 +44,7 @@ fn title(content: &str) -> TitleStyle {
         max_height: 0.0,
         caption_layout: None,
         runs: Vec::new(),
+        finish: None,
     }
 }
 

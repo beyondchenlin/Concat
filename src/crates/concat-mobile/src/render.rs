@@ -393,12 +393,14 @@ fn spec(doc: &Doc, at: f64, size: (u32, u32), moving: bool) -> concat_host::prev
         width: size.0,
         height: size.1,
         moving,
-        proxy: false,
         color_space: concat_export::ColorSpace::of(&doc.frame.color),
         canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
         nearest: false,
     }
 }
+
+#[cfg(target_os = "android")]
+pub(crate) use target::set_floor;
 
 #[cfg(target_os = "android")]
 mod target {
@@ -431,6 +433,12 @@ mod target {
     /// background, another project - starts there rather than handing the
     /// preview to a driver that already failed it.
     static FLOOR: AtomicU8 = AtomicU8::new(0);
+
+    /// Starts this process at `rung` or lower: the GPU guard's answer
+    /// (see gpu_guard.rs), for a phone whose driver crashed a run.
+    pub fn set_floor(rung: u8) {
+        FLOOR.fetch_max(rung, Ordering::Relaxed);
+    }
 
     /// Draws that failed in a row before the device is given up on: a
     /// driver that refuses every frame without saying it is lost.
@@ -673,6 +681,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
                         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                             label: Some("concat spike"),
                             required_limits: adapter.limits(),
+                            memory_hints: concat_render::memory::hints(),
                             ..Default::default()
                         }))
                         .map_err(|error| format!("no device: {error}"))?;

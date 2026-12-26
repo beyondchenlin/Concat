@@ -172,6 +172,20 @@ impl AppDirs {
         self.config.join("effects")
     }
 
+    /// The effect packages of the library's packs, fetched and kept by
+    /// the app itself, each in a folder of its own: see `packs`. In
+    /// `data`, as everything that can be downloaded again is; read by
+    /// every process that reads [`AppDirs::effects`].
+    pub fn packs(&self) -> PathBuf {
+        self.data.join("packs")
+    }
+
+    /// The caption styles the user installed, each in a folder of its
+    /// own holding its `caption.toml`; see `caption_styles`.
+    pub fn caption_styles(&self) -> PathBuf {
+        self.config.join("caption-styles")
+    }
+
     /// Where what the user made and cannot download again is kept - the
     /// Audio page's own sounds, the voices they cloned: in `data`.
     pub fn library(&self) -> PathBuf {

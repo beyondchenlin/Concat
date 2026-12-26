@@ -40,8 +40,12 @@
 
 mod colour_glyphs;
 #[cfg(test)]
+mod decoration_tests;
+#[cfg(test)]
 mod emoji_tests;
+pub mod finish;
 mod shape;
+pub use finish::Finish;
 pub use shape::{
     Align as StrokeAlign, Dash, Figure, Gradient, Head, Shadow, ShapeStyle, render_shape,
     render_shape_frame,
@@ -53,6 +57,7 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use colour_glyphs::{FaceKey, Mark, Pictures, Rendition};
+use finish::{Letters, Piece};
 use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Rect,
     Stroke, Transform,
@@ -99,7 +104,8 @@ pub struct TitleStyle {
     pub font_weight: f64,
     /// Italic when true.
     pub italic: bool,
-    /// Decorations share the glyph fill, outline and shadow.
+    /// A rule under each line, placed by the face's underline metrics and
+    /// painted with the words: their fill, outline and shadow.
     pub underline: bool,
     /// A rule through each line using the selected face's strike metrics.
     pub strikethrough: bool,
@@ -140,6 +146,8 @@ pub struct TitleStyle {
     /// Stretches of the words in a look of their own over the rest; see
     /// [`TitleRun`]. Empty for a title in one look.
     pub runs: Vec<TitleRun>,
+    /// What the letters wear beyond the fields above; see [`finish`].
+    pub finish: Option<Finish>,
 }
 
 /// Some of a title's words in a look of their own: the characters
@@ -167,6 +175,14 @@ pub struct TitleRun {
     pub font_scale: Option<f64>,
     /// Outline colour, where the title has an outline.
     pub stroke_color: Option<String>,
+    /// A rounded box behind these characters alone, `#rrggbb[aa]`, sized
+    /// to them in their own size: under every word of the title, over the
+    /// title's own plate. On each line the characters reach, its own box.
+    pub plate: Option<String>,
+    /// How much of these characters shows, 0 to 1: their fill, outline,
+    /// box and shadow alike. At 0 they are not drawn but keep their room,
+    /// so the rest of the title sits where it would with them.
+    pub opacity: Option<f64>,
 }
 
 /// One word's box in canvas pixels, top-left origin, in reading order
@@ -207,6 +223,8 @@ pub struct RenderedFrame {
     pub block_dy: i32,
     /// See [`Rendered::words`].
     pub words: Vec<WordRect>,
+    /// See [`Rendered::runs`].
+    pub runs: Vec<Option<WordRect>>,
 }
 
 /// The finished title.
@@ -243,6 +261,10 @@ pub struct Rendered {
     /// layout this crate already does, kept for a caller that wants to
     /// reveal a title one word at a time without knowing what a word is.
     pub words: Vec<WordRect>,
+    /// Per run of the style, in its order, the box on the canvas round all
+    /// of its characters, at their own size; none for a run with nothing
+    /// set. What a caller moving one word on its own moves it about.
+    pub runs: Vec<Option<WordRect>>,
 }
 
 /// What can go wrong. Fonts fall back rather than fail, so this is short.
@@ -920,9 +942,17 @@ struct Look {
     /// Its em, as a multiple of the title's.
     scale: f32,
     fill: Color,
+    /// The fill is a run's own, which a finish's blend and turns leave be.
+    own_fill: bool,
     /// The outline's colour; none for one that does not parse, which the
     /// title's outline did not draw either.
     edge: Option<Color>,
+    /// A box behind its characters alone; none for none.
+    plate: Option<Color>,
+    /// How much of it shows; the colours above already carry it.
+    opacity: f32,
+    /// The run of the style it is, none for the title's own.
+    run: Option<usize>,
 }
 
 /// The looks a title is set in - its own first, then one per run - and,
@@ -936,7 +966,11 @@ fn looks_of(style: &TitleStyle) -> (Vec<Look>, Vec<usize>) {
         strikethrough: style.strikethrough,
         scale: 1.0,
         fill: colour(&style.color).unwrap_or(Color::WHITE),
+        own_fill: false,
         edge: colour(&style.stroke_color),
+        plate: None,
+        opacity: 1.0,
+        run: None,
     };
     let mut look_of = vec![0; style.content.len()];
     let mut looks = vec![base.clone()];
@@ -951,11 +985,20 @@ fn looks_of(style: &TitleStyle) -> (Vec<Look>, Vec<usize>) {
         .chain(std::iter::once(style.content.len()))
         .collect();
     let count = bytes.len() - 1;
-    for run in &style.runs {
+    for (index, run) in style.runs.iter().enumerate() {
         let (start, end) = (run.start.min(count), run.end.min(count));
         if start >= end {
             continue;
         }
+        let opacity = run
+            .opacity
+            .filter(|opacity| opacity.is_finite())
+            .map_or(1.0, |opacity| opacity.clamp(0.0, 1.0) as f32);
+        let faded = |color: Color| {
+            let mut color = color;
+            color.apply_opacity(opacity);
+            color
+        };
         looks.push(Look {
             weight: run.font_weight.unwrap_or(base.weight),
             italic: run.italic.unwrap_or(base.italic),
@@ -965,12 +1008,47 @@ fn looks_of(style: &TitleStyle) -> (Vec<Look>, Vec<usize>) {
                 .font_scale
                 .filter(|scale| scale.is_finite())
                 .map_or(1.0, |scale| scale.clamp(0.1, 10.0) as f32),
-            fill: run.color.as_deref().and_then(colour).unwrap_or(base.fill),
-            edge: run.stroke_color.as_deref().and_then(colour).or(base.edge),
+            fill: faded(run.color.as_deref().and_then(colour).unwrap_or(base.fill)),
+            own_fill: run.color.as_deref().and_then(colour).is_some(),
+            edge: run
+                .stroke_color
+                .as_deref()
+                .and_then(colour)
+                .or(base.edge)
+                .map(faded),
+            plate: run.plate.as_deref().and_then(colour).map(faded),
+            opacity,
+            run: Some(index),
         });
         look_of[bytes[start]..bytes[end]].fill(looks.len() - 1);
     }
     (looks, look_of)
+}
+
+/// Which of `finish`'s colours in turn each byte of `content` takes: the
+/// next at each letter, or at each word. Marks go with their letter, and
+/// air takes none. All zero for a title whose letters take no turns.
+fn turns_of(content: &str, finish: Option<&Finish>) -> Vec<usize> {
+    let mut turn_of = vec![0; content.len()];
+    let Some(finish) = finish.filter(|finish| finish.turns.len() > 1) else {
+        return turn_of;
+    };
+    let mut next = 0;
+    let mut now = 0;
+    let mut inside = false;
+    for (at, ch) in content.char_indices() {
+        if ch.is_whitespace() {
+            inside = false;
+            continue;
+        }
+        if !(joins(ch) || finish.turn_words && inside) {
+            now = next % finish.turns.len();
+            next += 1;
+        }
+        inside = true;
+        turn_of[at..at + ch.len_utf8()].fill(now);
+    }
+    turn_of
 }
 
 /// A character that belongs with the one before it and is set in its face:
@@ -986,8 +1064,8 @@ fn joins(ch: char) -> bool {
 /// per look that has glyphs on it, its advance width, and each of its
 /// words' `(start_x, end_x)` in that same pen space, left to right.
 struct Line {
-    /// `(look, outlines)`, for the look's fill and outline to paint.
-    paths: Vec<(usize, Path)>,
+    /// `(look, turn, outlines)`, for the look's fill and outline to paint.
+    paths: Vec<(usize, usize, Path)>,
     /// The glyphs drawn in their own colours, in the same pen space, left
     /// to right. A look's fill, outline and shadow would paint over those
     /// colours, so they stay out of `paths` and are laid on last.
@@ -1068,6 +1146,8 @@ struct Setter<'a> {
     em: f32,
     tracking: f32,
     looks: &'a [Look],
+    /// How many colours its letters take in turn; none or one for no turns.
+    turns: usize,
     /// Per look, its own face's ascent and descent at the look's size.
     metrics: &'a [(f32, f32)],
 }
@@ -1079,6 +1159,7 @@ struct Paragraph<'a> {
     bidi: ParagraphBidiInfo<'a>,
     face_of: &'a [usize],
     look_of: &'a [usize],
+    turn_of: &'a [usize],
 }
 
 impl Setter<'_> {
@@ -1298,8 +1379,12 @@ impl Setter<'_> {
         }
         let look_at = |at: usize| para.look_of.get(at).copied().unwrap_or(0);
         let (levels, runs) = para.bidi.visual_runs(range.clone());
-        // One outline per look, made as the look first turns up.
-        let mut builders: Vec<Option<PathBuilder>> = self.looks.iter().map(|_| None).collect();
+        // One outline per look, and per colour its letters take in turn,
+        // made as each first turns up.
+        let turns = self.turns.max(1);
+        let turn_at = |at: usize| para.turn_of.get(at).copied().unwrap_or(0);
+        let mut builders: Vec<Option<PathBuilder>> =
+            (0..self.looks.len() * turns).map(|_| None).collect();
         let mut marks = Vec::new();
         let mut pen = 0.0_f32;
         // Each glyph's cluster, as a byte into the paragraph, the span it
@@ -1360,10 +1445,15 @@ impl Setter<'_> {
                         // any other - or one whose colours cannot be drawn
                         // - is an outline in its look's path.
                         if let Some(mark) = self.pictures.mark(&drawn) {
-                            marks.push(mark);
+                            // A look not shown keeps its room alone.
+                            if self.looks[look].opacity > 0.0 {
+                                marks.push(mark);
+                            }
                         } else {
+                            let turn = turn_at(piece.start + info.cluster as usize);
                             let mut outliner = Outliner {
-                                builder: builders[look].get_or_insert_with(PathBuilder::new),
+                                builder: builders[look * turns + turn]
+                                    .get_or_insert_with(PathBuilder::new),
                                 scale,
                                 x,
                                 y,
@@ -1415,7 +1505,9 @@ impl Setter<'_> {
             paths: builders
                 .into_iter()
                 .enumerate()
-                .filter_map(|(look, builder)| Some((look, builder?.finish()?)))
+                .filter_map(|(slot, builder)| {
+                    Some((slot / turns, slot % turns, builder?.finish()?))
+                })
                 .collect(),
             marks,
             width,
@@ -1561,7 +1653,7 @@ pub fn render(
     width: u32,
     height: u32,
 ) -> Result<Rendered, Error> {
-    let (canvas, block, words) = paint(fonts, style, width, height, false)?;
+    let (canvas, block, words, runs) = paint(fonts, style, width, height, false)?;
     let png = encode_png(&canvas)?;
     Ok(Rendered {
         png,
@@ -1573,7 +1665,33 @@ pub fn render(
         block_dx: block.2,
         block_dy: block.3,
         words,
+        runs,
     })
+}
+
+/// [`render`] over a solid `background` (`#rrggbb[aa]`, white for one
+/// that does not parse): the title as it would sit on a picture, as a PNG
+/// of the canvas. For a sample of a look, shown on a card.
+pub fn render_over(
+    fonts: &Fonts,
+    style: &TitleStyle,
+    width: u32,
+    height: u32,
+    background: &str,
+) -> Result<Vec<u8>, Error> {
+    let (title, ..) = paint(fonts, style, width, height, false)?;
+    let mut canvas =
+        Pixmap::new(title.width(), title.height()).ok_or(Error::Canvas(width, height))?;
+    canvas.fill(colour(background).unwrap_or(Color::WHITE));
+    canvas.draw_pixmap(
+        0,
+        0,
+        title.as_ref(),
+        &PixmapPaint::default(),
+        Transform::identity(),
+        None,
+    );
+    encode_png(&canvas)
 }
 
 /// [`render`], but the pixels rather than a PNG of them: no encoding, and
@@ -1586,7 +1704,7 @@ pub fn render_frame(
     width: u32,
     height: u32,
 ) -> Result<RenderedFrame, Error> {
-    let (canvas, block, words) = paint(fonts, style, width, height, false)?;
+    let (canvas, block, words, runs) = paint(fonts, style, width, height, false)?;
     Ok(RenderedFrame {
         rgba: straight_rgba(&canvas),
         width: canvas.width(),
@@ -1597,6 +1715,7 @@ pub fn render_frame(
         block_dx: block.2,
         block_dy: block.3,
         words,
+        runs,
     })
 }
 
@@ -1670,6 +1789,9 @@ pub fn check_caption_layout(
     paint(fonts, style, width, height, true).map(|_| ())
 }
 
+/// What [`paint`] hands back.
+type Painted = (Pixmap, Block, Vec<WordRect>, Vec<Option<WordRect>>);
+
 /// The canvas with the title on it, the block, and every word's box on the
 /// canvas in reading order.
 fn paint(
@@ -1678,7 +1800,7 @@ fn paint(
     width: u32,
     height: u32,
     check_only: bool,
-) -> Result<(Pixmap, Block, Vec<WordRect>), Error> {
+) -> Result<Painted, Error> {
     // The frame's canvas, for a title with nothing to paint; one with ink
     // gets a canvas as big as its ink needs, below.
     if width == 0 || height == 0 || (check_only && (width > MAX_SIDE || height > MAX_SIDE)) {
@@ -1702,6 +1824,7 @@ fn paint(
 
     // The title's own look and its runs', and which each byte is in.
     let (looks, look_of) = looks_of(style);
+    let turn_of = turns_of(&style.content, style.finish.as_ref());
     let casting = fonts.cast_looks(style, &looks, &look_of)?;
     let own = {
         let (data, index) = &casting.faces[0];
@@ -1803,6 +1926,7 @@ fn paint(
         em,
         tracking,
         looks: &looks,
+        turns: style.finish.as_ref().map_or(0, |finish| finish.turns.len()),
         metrics: &metrics,
     };
     let mut overlong = false;
@@ -1817,6 +1941,7 @@ fn paint(
                 bidi: ParagraphBidiInfo::new(text, None),
                 face_of,
                 look_of: look_of.get(at..at + text.len()).unwrap_or(&[]),
+                turn_of: turn_of.get(at..at + text.len()).unwrap_or(&[]),
             };
             if style.caption_layout.is_some() {
                 if let Some(lines) = setter.caption_wrap(&para, wrap_w, !check_only) {
@@ -1840,12 +1965,17 @@ fn paint(
         {
             return Err(Error::CaptionOverflow);
         }
-        return Ok((empty, (0, 0, 0, 0), Vec::new()));
+        return Ok((empty, (0, 0, 0, 0), Vec::new(), Vec::new()));
     }
     let words_w = lines.iter().map(|line| line.width).fold(0.0, f32::max);
     if words_w <= 0.0 || lines.is_empty() {
         // Nothing to paint: an empty, valid canvas.
-        return Ok((empty, (0, 0, 0, 0), Vec::new()));
+        return Ok((
+            empty,
+            (0, 0, 0, 0),
+            Vec::new(),
+            vec![None; style.runs.len()],
+        ));
     }
     // Each baseline below the first by the pitch of the bigger of the two
     // lines it sits between, so a line with a big word in it pushes its
@@ -1916,7 +2046,21 @@ fn paint(
     // baseline. A word's box rides the same indent and baseline, in
     // reading order - a line that paints its glyphs' own colours has no
     // path to place but still has words.
-    let mut placed: Vec<PathBuilder> = looks.iter().map(|_| PathBuilder::new()).collect();
+    // With a finish the letters are told apart further: by the colour each
+    // takes in turn, and by line where the fill runs line by line.
+    let turns = setter.turns.max(1);
+    let by_line = style
+        .finish
+        .as_ref()
+        .and_then(|finish| finish.blend.as_ref())
+        .is_some_and(|blend| !blend.whole);
+    let rows = if by_line { lines.len() } else { 1 };
+    let slot = |row: usize, look: usize, turn: usize| {
+        (if by_line { row } else { 0 } * looks.len() + look) * turns + turn
+    };
+    let mut placed: Vec<PathBuilder> = (0..rows * looks.len() * turns)
+        .map(|_| PathBuilder::new())
+        .collect();
     // A look's ruled lines in its own face's metrics, at its own size, so
     // they sit where the face's designer put them; an em-based guess for
     // a face that does not say.
@@ -1927,13 +2071,14 @@ fn paint(
             let face = &faces[face];
             let em = em * look.scale;
             let upem = face.units_per_em() as f32;
-            let metric = |m: Option<ttf_parser::LineMetrics>, fallback: f32| {
-                m.map_or((fallback, (em * 0.05).max(1.0)), |m| {
-                    (
-                        -f32::from(m.position) / upem * em,
-                        (f32::from(m.thickness).abs() / upem * em).max(1.0),
-                    )
-                })
+            // `(offset below the baseline, thickness)`: never thinner than
+            // a pixel, and a thickness a face gives as negative by its size.
+            let metric = |line: Option<ttf_parser::LineMetrics>, fallback: f32| match line {
+                Some(line) => (
+                    -f32::from(line.position) / upem * em,
+                    (f32::from(line.thickness).abs() / upem * em).max(1.0),
+                ),
+                None => (fallback, (em * 0.05).max(1.0)),
             };
             [
                 metric(face.underline_metrics(), em * 0.1),
@@ -1945,12 +2090,12 @@ fn paint(
     for (row, line) in lines.iter().enumerate() {
         let indent = indent_of(line);
         let baseline = baseline_of(row);
-        for (look, path) in &line.paths {
+        for (look, turn, path) in &line.paths {
             let path = path
                 .clone()
                 .transform(Transform::from_translate(left + indent, baseline))
                 .expect("a translated glyph path stays finite");
-            placed[*look].push_path(&path);
+            placed[slot(row, *look, *turn)].push_path(&path);
         }
         // Rules share the glyphs' fill, outline and shadow.
         for &(look, start_x, end_x) in &line.stretches {
@@ -1965,7 +2110,7 @@ fn paint(
                         thickness,
                     )
                 {
-                    placed[look].push_rect(rect);
+                    placed[slot(row, look, 0)].push_rect(rect);
                 }
             }
         }
@@ -1979,10 +2124,87 @@ fn paint(
             });
         }
     }
-    let words: Vec<(usize, Path)> = placed
+    // Each run's box: every stretch of it, on every line, at its own size.
+    let mut run_rects: Vec<Option<Rect>> = vec![None; style.runs.len()];
+    for (row, line) in lines.iter().enumerate() {
+        let (indent, baseline) = (indent_of(line), baseline_of(row));
+        for &(look, start_x, end_x) in &line.stretches {
+            let Some(run) = looks[look].run else {
+                continue;
+            };
+            let (ascent, descent) = metrics[look];
+            let Some(rect) = Rect::from_ltrb(
+                left + indent + start_x,
+                baseline - ascent,
+                (left + indent + end_x).max(left + indent + start_x + 1.0),
+                baseline + descent,
+            ) else {
+                continue;
+            };
+            let held = &mut run_rects[run];
+            *held = Some(match held.take() {
+                Some(was) => Rect::from_ltrb(
+                    was.left().min(rect.left()),
+                    was.top().min(rect.top()),
+                    was.right().max(rect.right()),
+                    was.bottom().max(rect.bottom()),
+                )
+                .unwrap_or(was),
+                None => rect,
+            });
+        }
+    }
+    let mut words: Vec<Piece> = placed
         .into_iter()
         .enumerate()
-        .filter_map(|(look, builder)| Some((look, builder.finish()?)))
+        .filter_map(|(slot, builder)| {
+            let path = builder.finish()?;
+            Some((slot, path))
+        })
+        .map(|(slot, path)| Piece {
+            row: slot / turns / looks.len(),
+            look: slot / turns % looks.len(),
+            turn: slot % turns,
+            across: path.bounds(),
+            path,
+        })
+        .collect();
+    // A blend runs across everything on its line, not each piece alone.
+    if style.finish.is_some() {
+        let mut across: Vec<Option<Rect>> = vec![None; rows];
+        for piece in &words {
+            let held = &mut across[piece.row];
+            *held = held.map_or(Some(piece.across), |held| held.join(&piece.across));
+        }
+        for piece in &mut words {
+            piece.across = across[piece.row].unwrap_or(piece.across);
+        }
+    }
+    // The boxes behind the runs that have one: each stretch of such a run
+    // on a line, its glyphs' advance across and its own face's height
+    // down, with air round it in proportion to its size.
+    let run_plates: Vec<(Color, Rect, f32)> = lines
+        .iter()
+        .enumerate()
+        .flat_map(|(row, line)| {
+            let (indent, baseline) = (indent_of(line), baseline_of(row));
+            let (looks, metrics) = (&looks, &metrics);
+            line.stretches
+                .iter()
+                .filter_map(move |&(look, start_x, end_x)| {
+                    let fill = looks[look].plate?;
+                    let em = em * looks[look].scale;
+                    let (ascent, descent) = metrics[look];
+                    let (air_x, air_y) = (em * 0.18, em * 0.08);
+                    let rect = Rect::from_xywh(
+                        left + indent + start_x - air_x,
+                        baseline - ascent - air_y,
+                        end_x - start_x + 2.0 * air_x,
+                        ascent + descent + 2.0 * air_y,
+                    )?;
+                    Some((fill, rect, em * 0.25))
+                })
+        })
         .collect();
 
     // Everything about to be painted, in the frame's pixels: the plate,
@@ -2006,10 +2228,46 @@ fn paint(
     });
     // A pixel more than the edges, for the anti-aliasing either side.
     let mut ink = Ink(None);
-    if let Some(rect) = plate_rect {
+    // A plate the finish cuts: one a line, or the block's with its sides
+    // leaning, its top lowered or an edge round it.
+    let cut = style
+        .finish
+        .as_ref()
+        .and_then(|finish| finish.plate.as_ref());
+    let cut_plates: Vec<Rect> = match (cut, plate_rect) {
+        (Some(cut), Some(_)) if cut.by_line => {
+            let air_x = (style.background_padding_x.max(0.0) as f32) * frame_h;
+            let air_y = (style.background_padding_y.max(0.0) as f32) * frame_h;
+            lines
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| line.width > 0.0)
+                .filter_map(|(row, line)| {
+                    let (x, baseline) = (left + indent_of(line), baseline_of(row));
+                    Rect::from_ltrb(
+                        x - air_x,
+                        baseline - line.ascent - air_y,
+                        x + line.width + air_x,
+                        baseline + line.descent + air_y,
+                    )
+                })
+                .map(|rect| cut.cut(rect))
+                .collect()
+        }
+        (Some(cut), Some(rect)) => vec![cut.cut(rect)],
+        _ => Vec::new(),
+    };
+    if let Some(cut) = cut {
+        for rect in &cut_plates {
+            ink.add(*rect, (0.0, 0.0), cut.reach(*rect, em));
+        }
+    } else if let Some(rect) = plate_rect {
         ink.add(rect, (0.0, 0.0), 1.0);
     }
-    for (look, path) in &words {
+    for (_, rect, _) in &run_plates {
+        ink.add(*rect, (0.0, 0.0), 1.0);
+    }
+    for Piece { look, path, .. } in &words {
         let edge = if stroke_w > 0.0 && looks[*look].edge.is_some() {
             stroke_w
         } else {
@@ -2019,6 +2277,13 @@ fn paint(
         if style.shadow {
             // The blur is a box run twice, so it spreads twice its radius.
             ink.add(path.bounds(), shadow_offset, 2.0 * shadow_blur as f32 + 1.0);
+        }
+        for (by, reach) in style
+            .finish
+            .iter()
+            .flat_map(|finish| finish.reaches(stroke_w, em))
+        {
+            ink.add(path.bounds(), by, reach + 1.0);
         }
     }
     for (row, line) in lines.iter().enumerate() {
@@ -2059,6 +2324,17 @@ fn paint(
         word.x += margin_x as i32;
         word.y += margin_y as i32;
     }
+    let run_rects: Vec<Option<WordRect>> = run_rects
+        .into_iter()
+        .map(|rect| {
+            rect.map(|rect| WordRect {
+                x: (rect.left() + shift_x).round() as i32,
+                y: (rect.top() + shift_y).round() as i32,
+                width: rect.width().round() as u32,
+                height: rect.height().round() as u32,
+            })
+        })
+        .collect();
 
     let mut paint = Paint {
         anti_alias: true,
@@ -2071,11 +2347,39 @@ fn paint(
     {
         paint.set_color(fill);
         let radius = (style.background_radius.max(0.0) as f32) * frame_h;
+        if let Some(cut) = cut {
+            for rect in &cut_plates {
+                cut.paint(&mut canvas, *rect, fill, radius, em, (shift_x, shift_y));
+            }
+        }
+        let rect = if cut.is_some() { None } else { Some(rect) };
         let mut plate_path = PathBuilder::new();
-        push_rounded_rect(&mut plate_path, rect, radius);
+        if let Some(rect) = rect {
+            push_rounded_rect(&mut plate_path, rect, radius);
+        }
         if let Some(plate_path) = plate_path.finish() {
             canvas.fill_path(&plate_path, &paint, FillRule::Winding, shift, None);
         }
+    }
+    // The runs' own boxes, over it and under the words.
+    for (fill, rect, radius) in &run_plates {
+        paint.set_color(*fill);
+        let mut plate_path = PathBuilder::new();
+        push_rounded_rect(&mut plate_path, *rect, *radius);
+        if let Some(plate_path) = plate_path.finish() {
+            canvas.fill_path(&plate_path, &paint, FillRule::Winding, shift, None);
+        }
+    }
+
+    let letters = Letters {
+        pieces: &words,
+        looks: &looks,
+        em,
+        stroke: stroke_w,
+        shift: (shift_x, shift_y),
+    };
+    if let Some(finish) = &style.finish {
+        letters.shadows(finish, &mut canvas);
     }
 
     // The shadow: the words again, offset down and right, black, blurred on
@@ -2089,10 +2393,15 @@ fn paint(
             anti_alias: true,
             ..Paint::default()
         };
-        shade.set_color(Color::from_rgba8(0, 0, 0, 150));
         let offset =
             Transform::from_translate(shadow_offset.0 + shift_x, shadow_offset.1 + shift_y);
-        for (_, path) in &words {
+        // A look half shown casts half the shadow, one not shown none.
+        for Piece { look, path, .. } in &words {
+            let alpha = (150.0 * looks[*look].opacity).round() as u8;
+            if alpha == 0 {
+                continue;
+            }
+            shade.set_color(Color::from_rgba8(0, 0, 0, alpha));
             layer.fill_path(path, &shade, FillRule::Winding, offset, None);
         }
         // Only where the shadow can reach: the words' bounds, moved as the
@@ -2101,8 +2410,8 @@ fn paint(
         let reach = 2.0 * shadow_blur as f32 + 2.0;
         let (left, top, right, bottom) = words.iter().fold(
             (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
-            |(left, top, right, bottom), (_, path)| {
-                let bounds = path.bounds();
+            |(left, top, right, bottom), piece| {
+                let bounds = piece.path.bounds();
                 (
                     left.min(bounds.left()),
                     top.min(bounds.top()),
@@ -2145,29 +2454,35 @@ fn paint(
         }
     }
 
-    // The outline, under the fill so only its outer half shows - which is
-    // why it is drawn at twice the asked-for width. Every look's outline
-    // goes down before any fill, so one word's outline never covers its
-    // neighbour's letters.
-    if stroke_w > 0.0 {
-        let stroke = Stroke {
-            width: stroke_w * 2.0,
-            line_join: LineJoin::Round,
-            line_cap: LineCap::Round,
-            ..Stroke::default()
-        };
-        for (look, path) in &words {
-            if let Some(edge) = looks[*look].edge {
-                paint.set_color(edge);
-                canvas.stroke_path(path, &paint, &stroke, shift, None);
+    if let Some(finish) = &style.finish {
+        letters.depth(finish, &mut canvas);
+        letters.outlines(finish, &mut canvas);
+        letters.fill(finish, &mut canvas);
+    } else {
+        // The outline, under the fill so only its outer half shows - which is
+        // why it is drawn at twice the asked-for width. Every look's outline
+        // goes down before any fill, so one word's outline never covers its
+        // neighbour's letters.
+        if stroke_w > 0.0 {
+            let stroke = Stroke {
+                width: stroke_w * 2.0,
+                line_join: LineJoin::Round,
+                line_cap: LineCap::Round,
+                ..Stroke::default()
+            };
+            for Piece { look, path, .. } in &words {
+                if let Some(edge) = looks[*look].edge {
+                    paint.set_color(edge);
+                    canvas.stroke_path(path, &paint, &stroke, shift, None);
+                }
             }
         }
-    }
 
-    // The words, each look in its own colour.
-    for (look, path) in &words {
-        paint.set_color(looks[*look].fill);
-        canvas.fill_path(path, &paint, FillRule::Winding, shift, None);
+        // The words, each look in its own colour.
+        for Piece { look, path, .. } in &words {
+            paint.set_color(looks[*look].fill);
+            canvas.fill_path(path, &paint, FillRule::Winding, shift, None);
+        }
     }
 
     // Last, over everything - plate, shadow, outlines, fills and rules -
@@ -2187,6 +2502,7 @@ fn paint(
             block_dy,
         ),
         word_rects,
+        run_rects,
     ))
 }
 
@@ -2440,6 +2756,7 @@ mod tests {
             max_height: 0.0,
             caption_layout: None,
             runs: Vec::new(),
+            finish: None,
         }
     }
 
@@ -2629,6 +2946,65 @@ mod tests {
 
     fn is_red(r: u8, g: u8, b: u8) -> bool {
         r > 180 && g < 80 && b < 80
+    }
+
+    /// A run's plate is a box behind that run's word alone: blue round
+    /// "Make", none round "this".
+    #[test]
+    fn a_run_s_plate_is_behind_its_word_alone() {
+        let fonts = Fonts::new();
+        let mut styled = style("Make this");
+        styled.shadow = false;
+        styled.runs = vec![TitleRun {
+            start: 0,
+            end: 4,
+            plate: Some("#0000ff".into()),
+            ..TitleRun::default()
+        }];
+        let frame = render_frame(&fonts, &styled, 640, 360).expect("renders");
+        let (make, this) = (frame.words[0], frame.words[1]);
+        let is_blue = |r: u8, g: u8, b: u8| r < 60 && g < 60 && b > 200;
+        assert!(pixels_in(&frame, make, is_blue) > 50, "a box behind it");
+        assert!(pixels_in(&frame, make, is_white) > 50, "the word over it");
+        // Its far side's air may reach the next word's first pixels.
+        let inside = WordRect {
+            x: this.x + this.width as i32 / 4,
+            width: this.width / 2,
+            ..this
+        };
+        assert_eq!(
+            pixels_in(&frame, inside, is_blue),
+            0,
+            "none behind the rest"
+        );
+        let plain = render_frame(&fonts, &style("Make this"), 640, 360).expect("renders");
+        assert_eq!(plain.words, frame.words, "the words sit where they did");
+    }
+
+    /// A run at no opacity is not drawn and keeps its room; its box is
+    /// given, round its own characters.
+    #[test]
+    fn a_run_not_shown_keeps_its_room_and_its_box_is_given() {
+        let fonts = Fonts::new();
+        let mut styled = style("Make this");
+        styled.runs = vec![TitleRun {
+            start: 0,
+            end: 4,
+            opacity: Some(0.0),
+            ..TitleRun::default()
+        }];
+        let frame = render_frame(&fonts, &styled, 640, 360).expect("renders");
+        let (make, this) = (frame.words[0], frame.words[1]);
+        assert_eq!(pixels_in(&frame, make, |_, _, _| true), 0, "nothing drawn");
+        assert!(pixels_in(&frame, this, is_white) > 50, "the rest is");
+        let plain = render_frame(&fonts, &style("Make this"), 640, 360).expect("renders");
+        assert_eq!(plain.words, frame.words, "the words sit where they did");
+        let run = frame.runs[0].expect("the run's box");
+        assert!(run.x <= make.x + 1 && run.x + run.width as i32 >= make.x + make.width as i32 - 1);
+        assert!(
+            run.x + (run.width as i32) < this.x,
+            "round its own word alone"
+        );
     }
 
     /// "Make" in red, "this" in the title's white: each word is painted in

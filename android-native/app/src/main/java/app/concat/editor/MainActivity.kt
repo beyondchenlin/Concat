@@ -3,6 +3,7 @@
 
 package app.concat.editor
 
+import android.content.Context
 import android.os.Bundle
 import android.content.Intent
 import android.view.Gravity
@@ -39,6 +40,7 @@ import app.concat.editor.ui.EngineFailedScreen
 import app.concat.editor.ui.editor.EditorScreen
 import app.concat.editor.ui.projects.ProjectsScreen
 import app.concat.editor.ui.settings.SettingsScreen
+import app.concat.editor.ui.settings.AppLanguage
 import app.concat.editor.ui.theme.ConcatTheme
 import app.concat.editor.ui.theme.ConcatColors
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +51,8 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private var fullyDrawnReported = false
     private var startupResult by mutableStateOf<Result<Unit>?>(null)
+
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         StartupTrace.mark(StartupTrace.Event.ACTIVITY_CREATE)

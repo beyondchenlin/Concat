@@ -4,6 +4,8 @@
 package app.concat.editor.ui.editor
 
 import android.Manifest
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import android.app.Application
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
@@ -105,7 +107,7 @@ class VoiceoverViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             } catch (error: Exception) {
                 Log.e(TAG, "the recorder would not start", error)
-                _ui.update { VoiceoverUi(error = app.mobileLocales.state.value.text("bkcut.mobile.microphoneStartFailed")) }
+                _ui.update { VoiceoverUi(error = getApplication<Application>().getString(R.string.phoneVoiceover_micFailed)) }
                 return@launch
             }
             recorder = made
@@ -129,7 +131,7 @@ class VoiceoverViewModel(application: Application) : AndroidViewModel(applicatio
     /** Stops and keeps the take: onto the timeline. */
     fun stop(editor: EditorViewModel) {
         val take = finish() ?: return
-        editor.placeSound(take.absolutePath, at, app.mobileLocales.state.value.text("phone.voiceover"))
+        editor.placeSound(take.absolutePath, at, getApplication<Application>().getString(R.string.voiceover_title))
     }
 
     /** Stops and throws the take (or the count-in) away. */
@@ -189,7 +191,7 @@ fun VoiceoverSheet(voiceover: VoiceoverViewModel, editor: EditorViewModel, onDis
         onDismiss()
     }
 
-    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("voiceover.title"), onClose = close, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+    ToolPanel(stringResource(R.string.voiceover_title), onClose = close, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
         Column(
             Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -198,22 +200,22 @@ fun VoiceoverSheet(voiceover: VoiceoverViewModel, editor: EditorViewModel, onDis
             ui.error?.let { Text(it, color = ConcatColors.warn, fontSize = 12.sp) }
             when (val state = ui.state) {
                 VoiceoverState.Idle -> {
-                    SectionLabel(locale.text("bkcut.mobile.voiceoverHelp"))
+                    SectionLabel(stringResource(R.string.phoneVoiceover_hint))
                     Button(
                         onClick = ::begin,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF375F)),
                         modifier = Modifier.size(84.dp),
-                    ) { Text(locale.text("voiceover.record"), fontWeight = FontWeight.Bold) }
+                    ) { Text(stringResource(R.string.phoneVoiceover_rec), fontWeight = FontWeight.Bold) }
                 }
                 is VoiceoverState.CountIn -> {
                     Text("${state.seconds}", fontSize = 64.sp, fontWeight = FontWeight.Bold, color = Palette.text)
-                    OutlinedButton(onClick = voiceover::discard) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.cancel")) }
+                    OutlinedButton(onClick = voiceover::discard) { Text(stringResource(R.string.common_cancel)) }
                 }
                 is VoiceoverState.Recording -> {
                     val whole = state.elapsed.toLong()
                     Text(
-                        locale.text("voiceover.recording") + " " + "%d:%02d.%d".format(whole / 60, whole % 60, ((state.elapsed - whole) * 10).toInt()),
+                        stringResource(R.string.phoneVoiceover_recording, "%d:%02d.%d".format(whole / 60, whole % 60, ((state.elapsed - whole) * 10).toInt())),
                         color = Color(0xFFFF375F),
                         fontFamily = FontFamily.Monospace,
                         fontSize = 20.sp,
@@ -222,8 +224,8 @@ fun VoiceoverSheet(voiceover: VoiceoverViewModel, editor: EditorViewModel, onDis
                     Button(onClick = {
                         voiceover.stop(editor)
                         onDismiss()
-                    }, modifier = Modifier.fillMaxWidth()) { Text(locale.text("bkcut.mobile.stopAndPlace")) }
-                    OutlinedButton(onClick = voiceover::discard, modifier = Modifier.fillMaxWidth()) { Text(locale.text("bkcut.mobile.discard")) }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.phoneVoiceover_stopAndPlace)) }
+                    OutlinedButton(onClick = voiceover::discard, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.phoneVoiceover_discard)) }
                 }
             }
             Spacer(Modifier.height(4.dp).navigationBarsPadding())

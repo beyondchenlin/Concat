@@ -13,6 +13,7 @@ import app.concat.editor.media.MediaCache
 import app.concat.editor.models.ModelStore
 import app.concat.editor.settings.MobileLocaleStore
 import app.concat.editor.ui.projects.LegacyProjectImportController
+import app.concat.editor.ui.settings.AppLanguage
 import java.io.File
 import app.concat.editor.profile.ProfileTransferManager
 import app.concat.editor.profile.ProfileStartupResult
@@ -22,6 +23,8 @@ import kotlinx.coroutines.SupervisorJob
 
 /** One editor per process: the API, and the export that outlives any screen. */
 class ConcatApplication : Application() {
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguage.wrap(base))
+
     /** Work that belongs to the process, not to a screen: an export, a save on the way out. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

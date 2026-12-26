@@ -146,13 +146,22 @@ pub struct Track {
 
 impl Track {
     /// A track through these keys, sorted.
+    ///
+    /// A key may lie outside the clip: each half of a split clip keeps
+    /// every key of the whole, so the second half holds those before its
+    /// start. The ride between them is what the clip plays, so the track
+    /// is that stretch of it, the value at each end where the clip is cut
+    /// (#988). Pressing them onto the ends instead stacked every earlier
+    /// key on the first frame, which showed the oldest: a cut on a ride up
+    /// to 227% drew its first frame at 100%.
     pub fn new(mut keys: Vec<Key>) -> Track {
         keys.retain(|key| key.at.is_finite() && key.value.is_finite());
-        for key in &mut keys {
-            key.at = key.at.clamp(0.0, 1.0);
-        }
         keys.sort_by(|a, b| a.at.total_cmp(&b.at));
-        Track { keys }
+        let whole = Track { keys };
+        if whole.keys.iter().all(|key| (0.0..=1.0).contains(&key.at)) {
+            return whole;
+        }
+        whole.slice(0.0, 1.0)
     }
 
     /// The keys, sorted.
@@ -224,6 +233,68 @@ impl Track {
             }
         }
         Track { keys: out }
+    }
+}
+
+impl Track {
+    /// The part of the ride from `from` to `to`, fractions of the clip, as
+    /// a ride over a clip that is just that part: what it plays when the
+    /// clip is cut into pieces in time, each played on its own. Eased
+    /// stretches are walked in straight steps first (see
+    /// [`Track::resample`]), so a cut through one bends as the whole did.
+    /// No keys, none; a part of no length, the value there.
+    pub fn slice(&self, from: f64, to: f64) -> Track {
+        if self.keys.is_empty() {
+            return Track::default();
+        }
+        let walked = self.resample(8);
+        let span = to - from;
+        if span.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+            return Track::new(vec![Key {
+                at: 0.0,
+                value: walked.value_at(from, 0.0),
+                ease: Ease::LINEAR,
+            }]);
+        }
+        let mut keys = vec![Key {
+            at: 0.0,
+            value: walked.value_at(from, 0.0),
+            ease: Ease::LINEAR,
+        }];
+        keys.extend(
+            walked
+                .keys
+                .iter()
+                .filter(|key| key.at > from && key.at < to)
+                .map(|key| Key {
+                    at: (key.at - from) / span,
+                    ..*key
+                }),
+        );
+        keys.push(Key {
+            at: 1.0,
+            value: walked.value_at(to, 0.0),
+            ease: Ease::LINEAR,
+        });
+        Track::new(keys)
+    }
+}
+
+impl MaskTracks {
+    /// Every number's ride from `from` to `to`; see [`Track::slice`].
+    pub fn slice(&self, from: f64, to: f64) -> MaskTracks {
+        MaskTracks {
+            x: self.x.slice(from, to),
+            y: self.y.slice(from, to),
+            width: self.width.slice(from, to),
+            height: self.height.slice(from, to),
+            rotation: self.rotation.slice(from, to),
+            roundness: self.roundness.slice(from, to),
+            feather: self.feather.slice(from, to),
+            scale: self.scale.slice(from, to),
+            opacity: self.opacity.slice(from, to),
+            expand: self.expand.slice(from, to),
+        }
     }
 }
 
@@ -400,8 +471,68 @@ impl Animation {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_slice_plays_the_part_of_the_ride_it_was_cut_from() {
+        let track = Track::new(vec![
+            Key {
+                at: 0.0,
+                value: 0.0,
+                ease: Ease::LINEAR,
+            },
+            Key {
+                at: 0.5,
+                value: 10.0,
+                ease: Ease::LINEAR,
+            },
+            Key {
+                at: 1.0,
+                value: 0.0,
+                ease: Ease::LINEAR,
+            },
+        ]);
+        let part = track.slice(0.25, 0.75);
+        for (x, whole) in [(0.0, 0.25), (0.5, 0.5), (1.0, 0.75), (0.25, 0.375)] {
+            let (a, b) = (part.value_at(x, 0.0), track.value_at(whole, 0.0));
+            assert!((a - b).abs() < 1e-9, "{x}: {a} vs {b}");
+        }
+        assert!(Track::default().slice(0.0, 0.5).is_empty());
+        assert_eq!(track.slice(0.5, 0.5).value_at(0.3, 0.0), 10.0);
+    }
+
     fn key(at: f64, value: f64, ease: Ease) -> Key {
         Key { at, value, ease }
+    }
+
+    /// A split's second half, its keys where the whole had them: the ride
+    /// went from 100% at the clip's start to 227% before the cut, held
+    /// there, and the half's first frame is at 227%, not the 100% of the
+    /// key furthest back (#988). A half after every key holds the last.
+    #[test]
+    fn a_cut_clip_plays_its_stretch_of_the_ride() {
+        let half = Track::new(vec![
+            key(-2.0, 1.0, Ease::LINEAR),
+            key(-0.25, 2.27, Ease::LINEAR),
+            key(2.0, 2.27, Ease::LINEAR),
+        ]);
+        for x in [0.0, 1e-6, 0.5, 1.0] {
+            let value = half.value_at(x, 1.0);
+            assert!((value - 2.27).abs() < 1e-9, "at {x}: {value}");
+        }
+        assert!(half.keys().iter().all(|key| (0.0..=1.0).contains(&key.at)));
+
+        let rising = Track::new(vec![
+            key(-1.0, 0.0, Ease::LINEAR),
+            key(1.0, 2.0, Ease::LINEAR),
+        ]);
+        assert!((rising.value_at(0.0, 0.0) - 1.0).abs() < 1e-9);
+        assert!((rising.value_at(1.0, 0.0) - 2.0).abs() < 1e-9);
+
+        let after = Track::new(vec![
+            key(-3.0, 0.5, Ease::LINEAR),
+            key(-1.0, 0.8, Ease::LINEAR),
+        ]);
+        assert_eq!(after.value_at(0.0, 1.0), 0.8);
+        assert_eq!(after.value_at(1.0, 1.0), 0.8);
     }
 
     #[test]

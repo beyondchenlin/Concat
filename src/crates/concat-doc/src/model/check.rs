@@ -18,10 +18,10 @@ use crate::time::{Tick, TickDur, TickLen};
 
 use super::animated::{Animated, Ease, Key};
 use super::effect::{Effect, Mask, MaskSource, Param};
-use super::ids::{ItemId, LaneId, MaskId, MediaId, SequenceId, known};
+use super::ids::{FolderId, ItemId, LaneId, MaskId, MediaId, SequenceId, known};
 use super::index::lowest;
-use super::item::{Content, Item, LinkKind, MediaCut, Take};
-use super::look::{ShapeStyle, Title};
+use super::item::{Content, Heard, Item, LinkKind, MediaCut, Take};
+use super::look::{Finish, ShapeStyle, Title};
 use super::media::{Media, MediaKind};
 use super::sequence::{Background, Cover, Marker};
 use super::timing::{GraphFault, TimeCurve, TimeMap, dur_in_range, len_in_range, tick_in_range};
@@ -92,6 +92,8 @@ pub enum Rule {
     },
     /// A sequence's name is empty or only spaces.
     BlankName,
+    /// A folder of the bin is inside itself, however far down.
+    FolderInItself,
     /// An effect names no package.
     EmptyPackage,
     /// An effect's knob has no name, or has neither a value nor keys.
@@ -200,9 +202,26 @@ pub enum Rule {
         /// Which run, counted from zero.
         index: usize,
     },
+    /// A timed word of a title is empty, past the end of the words,
+    /// overlaps or comes before the word before it, or has times that are
+    /// not numbers or end before they start.
+    BadWord {
+        /// Which word, counted from zero.
+        index: usize,
+    },
     /// A caption lane's look holds words or runs of its own, which are
     /// each caption's.
     CaptionWords,
+    /// A caption is heard in a clip of another sequence.
+    HeardElsewhere {
+        /// The clip.
+        clip: ItemId,
+    },
+    /// A caption a clip keeps hidden is not a title heard in that clip.
+    BadUnheard {
+        /// Which, counted from zero.
+        index: usize,
+    },
     /// A sequence is open in two tabs.
     TabTwice,
     /// The document has sequences and none is showing.
@@ -521,8 +540,82 @@ pub(crate) fn media(cx: &mut Check<'_>) {
     }
 }
 
+/// Every folder is in one that is there, or in none, and in no folder that
+/// is inside itself; and no file is in one that is gone.
+pub(crate) fn folders(cx: &mut Check<'_>) {
+    let changes = &cx.changes.folders;
+    let written = changes.added.iter().map(|(id, f)| (*id, f));
+    let rewritten = changes.replaced.iter().map(|r| (r.id, &r.new));
+    let after = cx.after;
+    for (id, folder) in written.chain(rewritten) {
+        if folder.name.trim().is_empty() {
+            cx.fault(id.any(), Rule::BlankName);
+        }
+        let Some(parent) = folder.parent else {
+            continue;
+        };
+        if !after.folders.contains(parent) {
+            cx.fault(
+                id.any(),
+                Rule::Dangling {
+                    what: "parent",
+                    to: parent.any(),
+                },
+            );
+        } else if after.way_to(parent).contains(&id) || leads_round(after, parent) {
+            cx.fault(id.any(), Rule::FolderInItself);
+        }
+    }
+    if changes.removed.is_empty() {
+        return;
+    }
+    let gone: BTreeSet<FolderId> = changes.removed.iter().map(|(id, _)| *id).collect();
+    for (id, folder) in after.folders.iter() {
+        if let Some(parent) = folder.parent.filter(|parent| gone.contains(parent)) {
+            cx.fault(
+                id.any(),
+                Rule::Dangling {
+                    what: "parent",
+                    to: parent.any(),
+                },
+            );
+        }
+    }
+    for (id, file) in after.media.iter() {
+        if let Some(folder) = file.folder.filter(|folder| gone.contains(folder)) {
+            cx.fault(
+                id.any(),
+                Rule::Dangling {
+                    what: "folder",
+                    to: folder.any(),
+                },
+            );
+        }
+    }
+}
+
+/// Whether going up from `folder` never comes to the bin's floor.
+fn leads_round(model: &Model, folder: FolderId) -> bool {
+    model
+        .way_to(folder)
+        .first()
+        .and_then(|top| model.folders.get(*top))
+        .is_some_and(|top| top.parent.is_some())
+}
+
 fn one_media(cx: &mut Check<'_>, id: MediaId, file: &Media) {
     let any = id.any();
+    if let Some(folder) = file.folder
+        && !cx.after.folders.contains(folder)
+    {
+        cx.fault(
+            any,
+            Rule::Dangling {
+                what: "folder",
+                to: folder.any(),
+            },
+        );
+    }
     if let Some(length) = file.length {
         cx.len(any, "length", length);
     }
@@ -618,7 +711,10 @@ pub(crate) fn lanes(cx: &mut Check<'_>) {
             title(cx, any, &look.title);
             cx.number(any, "captions.offset_x", look.offset_x, Domain::Any);
             cx.number(any, "captions.offset_y", look.offset_y, Domain::Any);
-            if !look.title.content.is_empty() || !look.title.runs.is_empty() {
+            if !look.title.content.is_empty()
+                || !look.title.runs.is_empty()
+                || !look.title.words.is_empty()
+            {
                 cx.fault(any, Rule::CaptionWords);
             }
         }
@@ -644,13 +740,16 @@ pub(crate) fn items(cx: &mut Check<'_>) {
     for replaced in &changes.replaced {
         check.insert(replaced.id);
         moved.push((replaced.id, &replaced.old));
-        // What is tied to it may no longer match it.
+        // What is tied to it may no longer match it, and what was heard
+        // in it may no longer be heard in a clip.
         check.extend(after.items.index().tied_to(replaced.id));
+        check.extend(after.items.index().heard_in(replaced.id));
     }
     for (id, old) in &changes.removed {
         moved.push((*id, old));
-        // What was tied to it would be tied to nothing.
+        // What was tied to it, or heard in it, would name nothing.
         check.extend(after.items.index().tied_to(*id));
+        check.extend(after.items.index().heard_in(*id));
     }
 
     let mut transitions: BTreeSet<ItemId> = BTreeSet::new();
@@ -851,6 +950,49 @@ fn one_item(cx: &mut Check<'_>, id: ItemId, item: &Item) {
     // What it is tied to.
     if let Some(link) = &item.link {
         self::link(cx, id, item, link.to, &link.kind);
+    }
+
+    // Where it was heard, and what it keeps hidden.
+    if let Some(heard) = &item.heard {
+        self::heard(cx, id, item, heard);
+    }
+    for (index, hidden) in item.unheard.iter().enumerate() {
+        let theirs = hidden.heard.as_ref().map(|heard| heard.clip);
+        if theirs != Some(id) || !matches!(hidden.content, Content::Title(_)) {
+            cx.fault(any, Rule::BadUnheard { index });
+        }
+    }
+}
+
+fn heard(cx: &mut Check<'_>, id: ItemId, item: &Item, heard: &Heard) {
+    let any = id.any();
+    let after = cx.after;
+    cx.tick(any, "heard.from", heard.from);
+    cx.tick(any, "heard.to", heard.to);
+    let Some(clip) = after.items.get(heard.clip) else {
+        cx.fault(
+            any,
+            Rule::Dangling {
+                what: "heard.clip",
+                to: heard.clip.any(),
+            },
+        );
+        return;
+    };
+    if heard.clip == id || !matches!(clip.content, Content::Media(_)) {
+        cx.fault(
+            any,
+            Rule::WrongKind {
+                what: "heard.clip",
+                to: heard.clip.any(),
+            },
+        );
+    }
+    let home = |of: &Item| after.lanes.get(of.lane).map(|lane| lane.sequence);
+    if let (Some(mine), Some(theirs)) = (home(item), home(clip))
+        && mine != theirs
+    {
+        cx.fault(id, Rule::HeardElsewhere { clip: heard.clip });
     }
 }
 
@@ -1181,6 +1323,94 @@ fn title(cx: &mut Check<'_>, id: AnyId, title: &Title) {
                 Domain::Between(100.0, 900.0),
             );
         }
+    }
+    if let Some(index) = super::look::bad_word(title) {
+        cx.fault(id, Rule::BadWord { index });
+    }
+    if let Some(worn) = &title.finish {
+        finish(cx, id, worn);
+    }
+    if let Some(looks) = &title.word_looks {
+        for look in [
+            &looks.upcoming,
+            &looks.spoken,
+            &looks.said,
+            &looks.keyword,
+            &looks.other_line,
+        ] {
+            if let Some(scale) = look.scale {
+                let domain = Domain::Between(0.1, 10.0);
+                cx.number(id, "title.word_looks.scale", scale, domain);
+            }
+            if let Some(opacity) = look.opacity {
+                cx.number(id, "title.word_looks.opacity", opacity, Domain::Unit);
+            }
+            if let Some(weight) = look.font_weight {
+                let domain = Domain::Between(100.0, 900.0);
+                cx.number(id, "title.word_looks.font_weight", weight, domain);
+            }
+        }
+        if let Some(motion) = &looks.motion {
+            let domain = Domain::NonNegative;
+            cx.number(
+                id,
+                "title.word_looks.motion.seconds",
+                motion.seconds,
+                domain,
+            );
+        }
+    }
+}
+
+fn finish(cx: &mut Check<'_>, id: AnyId, finish: &Finish) {
+    let mut number = |name, value, domain| cx.number(id, name, value, domain);
+    if let Some(blend) = &finish.blend {
+        number("title.finish.blend.angle", blend.angle, Domain::Any);
+        for stop in &blend.stops {
+            number("title.finish.blend.at", stop.at, Domain::Unit);
+        }
+    }
+    for line in &finish.outlines {
+        number(
+            "title.finish.outlines.width",
+            line.width,
+            Domain::NonNegative,
+        );
+    }
+    for shadow in &finish.shadows {
+        number("title.finish.shadows.angle", shadow.angle, Domain::Any);
+        for (name, value) in [
+            ("title.finish.shadows.distance", shadow.distance),
+            ("title.finish.shadows.blur", shadow.blur),
+            ("title.finish.shadows.spread", shadow.spread),
+        ] {
+            number(name, value, Domain::NonNegative);
+        }
+    }
+    if let Some(depth) = &finish.depth {
+        number("title.finish.depth.angle", depth.angle, Domain::Any);
+        number(
+            "title.finish.depth.distance",
+            depth.distance,
+            Domain::NonNegative,
+        );
+    }
+    if let Some(plate) = &finish.plate {
+        number(
+            "title.finish.plate.slant",
+            plate.slant,
+            Domain::Between(-2.0, 2.0),
+        );
+        number(
+            "title.finish.plate.top",
+            plate.top,
+            Domain::Between(0.0, 0.95),
+        );
+        number(
+            "title.finish.plate.edge_width",
+            plate.edge_width,
+            Domain::NonNegative,
+        );
     }
 }
 

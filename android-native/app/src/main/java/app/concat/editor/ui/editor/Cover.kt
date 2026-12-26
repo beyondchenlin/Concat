@@ -4,6 +4,8 @@
 package app.concat.editor.ui.editor
 
 import android.graphics.Bitmap
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +47,7 @@ fun CoverPanel(
     onReset: () -> Unit,
     onClose: () -> Unit,
 ) {
-    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.cover"), onClose = onClose, onConfirm = onClose) {
+    ToolPanel(stringResource(R.string.phoneCover_title), onClose = onClose, onConfirm = onClose) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(72.dp).clip(RoundedCornerShape(Radii.sm)).background(ConcatColors.raised),
@@ -53,16 +55,16 @@ fun CoverPanel(
             ) {
                 val image = remember(cover) { cover?.asImageBitmap() }
                 if (image != null) {
-                    Image(image, contentDescription = app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.cover"), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Image(image, contentDescription = stringResource(R.string.phoneCover_image), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
             }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                PanelLabel(if (named) app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.coverCardHelp") else app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.coverDefaultHelp"))
+                PanelLabel(stringResource(if (named) R.string.phoneCover_named else R.string.phoneCover_unnamed))
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    AccentButton(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.coverThisFrame"), onFrame, icon = ConcatIcons.Frame)
-                    GhostButton(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.coverFromPhotos"), onPicture, icon = ConcatIcons.Image)
+                    AccentButton(stringResource(R.string.phoneCover_thisFrame), onFrame, icon = ConcatIcons.Frame)
+                    GhostButton(stringResource(R.string.phoneCover_fromPhotos), onPicture, icon = ConcatIcons.Image)
                 }
-                if (named) GhostButton(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.coverUseEdit"), onReset, icon = ConcatIcons.Reset)
+                if (named) GhostButton(stringResource(R.string.phoneCover_useEdits), onReset, icon = ConcatIcons.Reset)
             }
         }
     }

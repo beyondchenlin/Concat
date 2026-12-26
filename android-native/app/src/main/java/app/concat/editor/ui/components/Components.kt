@@ -4,6 +4,8 @@
 package app.concat.editor.ui.components
 
 import androidx.compose.foundation.background
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource

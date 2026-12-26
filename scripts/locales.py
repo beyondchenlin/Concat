@@ -55,6 +55,9 @@ PRODUCT_LAYER_PATH = CRATE / "product-locales" / "overlay.json"
 PRODUCT_LAYER = product_check.load_layer(PRODUCT_LAYER_PATH) if PRODUCT_LAYER_PATH.is_file() else None
 I18N = CRATE / "src" / "i18n.rs"
 DOCS = ROOT / "docs"
+# The Android app (Compose), whose words are R.string.<area>_<name>: the
+# same keys, `.` written `_`, made into its resources at build time.
+ANDROID = ROOT / "android-native" / "app" / "src"
 
 # A Rust or Slint string literal, with its escapes.
 LITERAL = r'"((?:[^"\\]|\\.)*)"'
@@ -67,6 +70,7 @@ KOTLIN_SOURCE_DIRS = [
     "android-native/app/src/main/java/app/concat/editor",
     "android-native/app/src/native/java/app/concat/editor",
 ]
+KOTLIN_REF = re.compile(r"R\.string\.([a-z][A-Za-z0-9]*(?:_[a-z][A-Za-z0-9]*)+)")
 KEY = re.compile(r"^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)+$")
 PROFILE_ACTIVITY = "android-native/app/src/main/java/app/concat/editor/profile/ProfileTransferActivity.kt"
 PROFILE_SETTINGS = "android-native/app/src/main/java/app/concat/editor/ui/settings/SettingsScreen.kt"
@@ -132,9 +136,11 @@ def live(text: str, rust: bool):
     """Code only: not the comments that describe a call, and not the tests,
     whose keys are made up."""
     if rust:
-        # Only an inline test module ends the code. `#[cfg(test)] mod x;`
-        # (a test file, declared near the top) and a test-only `use` do not.
-        text = INLINE_TESTS.split(text)[0]
+        # A test module may sit between production functions (platform.rs).
+        # Only its own body is test code. Rustfmt aligns its closing brace
+        # with the declaration, even when the module is nested.
+        modules = re.compile(r"^([ \t]*)" + INLINE_TESTS.pattern + r".*?^\1}", re.M | re.S)
+        text = modules.sub("\n", text)
     return "\n".join("" if line.lstrip().startswith("//") else line for line in text.split("\n"))
 
 
@@ -164,6 +170,10 @@ def code_keys() -> set[str]:
                 if settings and call.startswith("profileText.text("):
                     continue
                 out.add(unescape(m.group(1)))
+    for path in ANDROID.rglob("*.kt"):
+        if "uniffi" in path.parts or "test" in path.parts or "androidTest" in path.parts:
+            continue
+        out.update(m.group(1).replace("_", ".") for m in KOTLIN_REF.finditer(live(path.read_text(encoding="utf-8"), False)))
     for table in KEY_TABLES:
         text = live((ROOT / table).read_text(encoding="utf-8"), table.endswith(".rs"))
         non_keys = NON_KEY_LITERALS.get(table, set())

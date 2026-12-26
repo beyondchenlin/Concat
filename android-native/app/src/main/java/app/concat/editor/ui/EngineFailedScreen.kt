@@ -4,6 +4,8 @@
 package app.concat.editor.ui
 
 import androidx.compose.foundation.background
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize

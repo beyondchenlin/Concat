@@ -4,6 +4,9 @@
 package app.concat.editor.models
 
 import android.util.Log
+import androidx.compose.runtime.Composable
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import app.concat.editor.api.ConcatApi
 import app.concat.editor.api.ModelInfo
 import app.concat.editor.api.ModelsInfo
@@ -142,3 +145,10 @@ fun sizeLabel(bytes: Long, locale: MobileLocale): String = when {
     else -> "${(bytes / 1_000_000).coerceAtLeast(1)} MB"
 }
 
+
+@Composable
+fun sizeLabel(bytes: Long): String = when {
+    bytes <= 0 -> stringResource(R.string.phoneModels_builtIn)
+    bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
+    else -> "${(bytes / 1_000_000).coerceAtLeast(1)} MB"
+}

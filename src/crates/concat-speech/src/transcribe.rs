@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use concat_core::Halt;
+use concat_doc::model::{spaced, word_spans};
 use concat_host::{AppDirs, SingleFlight};
 use concat_media::{AudioDecoder, AudioOptions, SampleFormat};
 use serde::{Deserialize, Serialize};
@@ -157,9 +158,9 @@ pub fn english_only(id: &str) -> bool {
     known(id).is_some_and(|model| model.english_only)
 }
 
-use crate::words::Word;
 #[cfg(feature = "parakeet")]
-use crate::words::{Recogniser, captions};
+use crate::words::Recogniser;
+use crate::words::{Layout, Word, captions};
 use crate::{DownloadProgress, JobStage};
 
 /// One downloadable Whisper model. Sizes are approximate, for progress bars
@@ -380,6 +381,13 @@ fn whisper_gpu() -> Result<String, String> {
     use whisper_rs::whisper_rs_sys as sys;
 
     fn ask() -> Result<String, String> {
+        // Drawing in software - the person's choice, or a start after the
+        // GPU hung or killed a launch - keeps every GPU out of the app,
+        // whisper's too: the device that froze the machine is the one it
+        // would run on.
+        if std::env::var("CONCAT_GPU").is_ok_and(|v| v.trim().eq_ignore_ascii_case("software")) {
+            return Err("Concat draws in software, which keeps the GPU out of it".to_owned());
+        }
         // SAFETY: lookups in ggml's registry of devices, which ggml guards
         // itself; descriptions are C strings ggml owns for the life of the
         // process.
@@ -506,6 +514,20 @@ pub(crate) fn speech_spans(dirs: &AppDirs, samples: &[f32], threads: usize) -> O
             log::warn!("transcribe: whisper hears all of the sound, and times it: {error}");
         })
         .ok()
+}
+
+/// Where somebody speaks in `samples`, 16 kHz mono: stretches in seconds
+/// from their start, in order. What the footage store keeps of a file.
+pub fn speech_in(dirs: &AppDirs, samples: &[f32]) -> Result<Vec<(f64, f64)>, String> {
+    cpu_backend()?;
+    speech_spans(dirs, samples, voice_threads())
+        .ok_or_else(|| "the voice detector did not run; the log says why".to_owned())
+}
+
+/// Threads the voice detector is given: it hears a thirtieth of a second
+/// at a time, and more threads than a few only wait for one another.
+fn voice_threads() -> usize {
+    std::thread::available_parallelism().map_or(2, |count| count.get().clamp(1, 4))
 }
 
 /// What whisper is given to hear: the speech of the sound, cut out and
@@ -863,8 +885,9 @@ pub struct Segment {
     pub end: f64,
     /// What was said: a line, or two joined by a line break.
     pub text: String,
-    /// Its words, each timed, in seconds from the window's start. Empty
-    /// where the recogniser times only whole lines (whisper, for now).
+    /// Its words, each timed, in seconds from the window's start: every
+    /// recogniser's, whisper's by its tokens (or, where it gave no token
+    /// times, by the line's time spread over its words).
     #[serde(default)]
     pub words: Vec<Word>,
 }
@@ -890,6 +913,10 @@ pub struct TranscribeRequest {
     /// English-only model hears English whatever this says.
     #[serde(default)]
     pub language: Option<String>,
+    /// Where somebody speaks in the window, in seconds from its start, when
+    /// that was found before: it is then not looked for again.
+    #[serde(default)]
+    pub speech: Option<Vec<(f64, f64)>>,
 }
 
 struct LoadedModel {
@@ -1209,7 +1236,14 @@ impl Transcriber {
         // whisper hears the whole of the sound. A clip that is silence
         // throughout has nothing to caption: whisper given silence alone is
         // where "thanks for watching" came from.
-        let (reel, speech) = hear(&samples, speech_spans(dirs, &samples, threads), recipe);
+        let (reel, speech) = hear(
+            &samples,
+            request
+                .speech
+                .clone()
+                .or_else(|| speech_spans(dirs, &samples, threads)),
+            recipe,
+        );
         if reel.samples.is_empty() {
             return Ok(Vec::new());
         }
@@ -1276,7 +1310,7 @@ impl Transcriber {
         if fast_hears(dirs, fast_chosen, language) {
             *loaded=None;
             drop(loaded);
-            return run_fast(dirs, &reel, language, &cancel, &mut progress);
+            return run_fast(dirs, &reel, &speech, language, &cancel, &mut progress);
         }
 
         let whisper_id = if fast_chosen {
@@ -1326,6 +1360,9 @@ impl Transcriber {
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
+        // Each token timed in what whisper heard, so its words are: what
+        // lays whisper's captions the way every other recogniser's are.
+        params.set_token_timestamps(true);
         params.set_suppress_blank(true);
         // Non-speech tokens are left to whisper: "[Music]", "(tepuk
         // tangan)" and "♪" are how it says what it hears is not words,
@@ -1395,18 +1432,58 @@ impl Transcriber {
             let start = reel.to_source(segment.start_timestamp() as f64 / 100.0);
             let end = reel.to_source(segment.end_timestamp() as f64 / 100.0);
             let (start, end) = on_speech(start, end, &speech);
-            let mut text = segment.to_str_lossy().ok()?.trim().to_owned();
-            if recipe.prune {
-                text = unloop(&text);
-            }
-            keep_segment(start, end, text)
+            let text = segment.to_str_lossy().ok()?.trim().to_owned();
+            // Its words, timed by whisper's own tokens; the special ones
+            // (timestamps and the rest) sit past end-of-text.
+            let tokens: Vec<HeardToken> = (0..segment.n_tokens())
+                .filter_map(|index| segment.get_token(index))
+                .filter_map(|token| {
+                    let data = token.token_data();
+                    (data.id < eot).then_some(HeardToken {
+                        bytes: token.to_bytes().ok()?.to_vec(),
+                        t0: data.t0,
+                        t1: data.t1,
+                        p: data.p,
+                    })
+                })
+                .collect();
+            let heard: Vec<Word> = token_words(&tokens)
+                .into_iter()
+                .map(|word| {
+                    let from = reel.to_source(word.start).clamp(start, end.max(start));
+                    let to = reel.to_source(word.end).clamp(from, end.max(from));
+                    Word {
+                        start: from,
+                        end: to,
+                        ..word
+                    }
+                })
+                .collect();
+            let unlooped = if recipe.prune {
+                unloop(&text)
+            } else {
+                text.clone()
+            };
+            let mut line = keep_segment(start, end, unlooped)?;
+            line.words = if line.text == text && timed_well(&heard, &line.text) {
+                heard
+            } else {
+                // Whisper's token times are missing, out of order, or for
+                // words a loop taken out no longer has: the line's time is
+                // spread over its words by their length instead.
+                spread(line.start, line.end, &line.text)
+            };
+            Some(line)
         });
         let lines: Vec<Segment> = lines.collect();
-        Ok(if recipe.prune {
+        let lines = if recipe.prune {
             drop_repeats(lines)
         } else {
             lines
-        })
+        };
+        // Laid out as every recogniser's words are.
+        let words: Vec<Word> = lines.into_iter().flat_map(|line| line.words).collect();
+        Ok(captions(&words, Layout::default()))
     }
 
     /// Asks the running transcription to stop at its next check.
@@ -1560,6 +1637,21 @@ fn fast_hears(dirs: &AppDirs, fast_chosen: bool, language: Option<&str>) -> bool
     }
 }
 
+/// Which model will hear a run that asks for `model` in `language`, and
+/// whether its words are timed well enough to cut by: the fast model times
+/// each word to a few hundredths of a second. Whisper times a line well
+/// and its words roughly - on a test line it gave four words no length at
+/// all - which a caption forgives and a cut does not.
+pub fn hearing(dirs: &AppDirs, model: &str, language: Option<&str>) -> (String, bool) {
+    let language = language.filter(|code| !code.is_empty() && *code != "auto");
+    #[cfg(feature = "parakeet")]
+    if fast_hears(dirs, is_fast(model), language) {
+        return (crate::parakeet::ID.to_owned(), true);
+    }
+    let _ = (dirs, language);
+    (model.to_owned(), false)
+}
+
 /// The fast model's row in Settings, where the build has it.
 fn fast_model_status(dirs: &AppDirs) -> Option<ModelStatus> {
     #[cfg(feature = "parakeet")]
@@ -1581,14 +1673,16 @@ fn fast_model_status(dirs: &AppDirs) -> Option<ModelStatus> {
     }
 }
 
-/// The fast model over `reel`: its words timed in the sound, laid into
-/// captions. Progress is the share of the speech heard - seconds of it
+/// The fast model over `reel`: its words timed in the sound, those heard
+/// in the quiet before a stretch of `speech` moved on to where it begins
+/// ([`settle`](crate::words::settle)), laid into captions. Progress is the share of the speech heard - seconds of it
 /// done over the seconds the voice detector found - and the step under way
 /// is the next window's worth.
 #[cfg(feature = "parakeet")]
 fn run_fast(
     dirs: &AppDirs,
     reel: &SpeechReel<'_>,
+    speech: &[(f64, f64)],
     language: Option<&str>,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(JobStage),
@@ -1612,7 +1706,7 @@ fn run_fast(
         words.len(),
         started.elapsed().as_secs_f64()
     );
-    let words: Vec<Word> = words
+    let mut words: Vec<Word> = words
         .into_iter()
         .map(|word| {
             let start = reel.to_source(word.start);
@@ -1620,18 +1714,166 @@ fn run_fast(
             Word { start, end, ..word }
         })
         .collect();
-    Ok(captions(&words))
+    crate::words::settle(&mut words, speech);
+    Ok(captions(&words, Layout::default()))
 }
 
 #[cfg(not(feature = "parakeet"))]
 fn run_fast(
     _dirs: &AppDirs,
     _reel: &SpeechReel<'_>,
+    _speech: &[(f64, f64)],
     _language: Option<&str>,
     _cancel: &AtomicBool,
     _progress: &mut dyn FnMut(JobStage),
 ) -> Result<Vec<Segment>, Halt> {
     Err("this build has no fast captions model".into())
+}
+
+/// One of whisper's tokens of text, as it heard it: its bytes - part of
+/// a character, at times - when it is said, in centiseconds of what
+/// whisper heard, and how sure whisper was of it.
+struct HeardToken {
+    bytes: Vec<u8>,
+    t0: i64,
+    t1: i64,
+    p: f32,
+}
+
+/// Whisper's tokens as words: a token that starts with a space starts a
+/// word, and one that does not goes on with the word before - the pieces
+/// of a long word, and the punctuation after one. A run of them in a
+/// script written without spaces is then parted into its own words (see
+/// [`word_spans`]). A word runs from its first token's start to its last's
+/// end, in seconds of what whisper heard, as sure as its tokens were on
+/// average; its bytes are read as text once whole, so a character split
+/// over two tokens is one again. A word with no letter or digit in it
+/// ("-", "...") goes with the word before it.
+fn token_words(tokens: &[HeardToken]) -> Vec<Word> {
+    let mut runs: Vec<Vec<&HeardToken>> = Vec::new();
+    for token in tokens {
+        let starts = token
+            .bytes
+            .first()
+            .is_some_and(|byte| byte.is_ascii_whitespace());
+        match runs.last_mut() {
+            Some(run) if !starts => run.push(token),
+            _ => runs.push(vec![token]),
+        }
+    }
+    let mut words: Vec<Word> = Vec::with_capacity(runs.len());
+    for word in runs.iter().flat_map(|run| run_words(run)) {
+        match words.last_mut() {
+            Some(last) if !word.text.chars().any(char::is_alphanumeric) => {
+                if spaced(&last.text, &word.text) {
+                    last.text.push(' ');
+                }
+                last.text.push_str(&word.text);
+                last.end = last.end.max(word.end);
+            }
+            _ => words.push(word),
+        }
+    }
+    words
+}
+
+/// The words of a run of tokens with no space between them: one, or in a
+/// script written without spaces as many as a dictionary finds in it, each
+/// timed by the tokens its characters came in.
+fn run_words(run: &[&HeardToken]) -> Vec<Word> {
+    let bytes: Vec<u8> = run.iter().flat_map(|token| token.bytes.clone()).collect();
+    let text = String::from_utf8_lossy(&bytes);
+    let spans = word_spans(&text);
+    // Where each character starts, as a share of the text's bytes: the
+    // bytes as read, which are the tokens' own but for a broken character.
+    let starts: Vec<usize> = text
+        .char_indices()
+        .map(|(at, _)| at)
+        .chain([text.len()])
+        .collect();
+    let whole = spans.len() == 1;
+    spans
+        .into_iter()
+        .map(|(word, from, to)| {
+            let (from, to) = (starts[from as usize], starts[to as usize]);
+            let (mut start, mut end) = (f64::INFINITY, 0.0_f64);
+            let (mut sure, mut count) = (0.0, 0);
+            let mut at = 0;
+            for token in run {
+                let next = at + token.bytes.len();
+                if whole || (at < to && next > from) {
+                    // The part of the token that is this word's.
+                    let (t0, t1) = (token.t0 as f64, token.t1.max(token.t0) as f64);
+                    let share = |byte: usize| {
+                        let into = byte.saturating_sub(at) as f64;
+                        t0 + (t1 - t0) * (into / token.bytes.len().max(1) as f64).min(1.0)
+                    };
+                    let (first, last) = if whole {
+                        (t0, t1)
+                    } else {
+                        (share(from), share(to))
+                    };
+                    start = start.min(first);
+                    end = end.max(last);
+                    sure += token.p;
+                    count += 1;
+                }
+                at = next;
+            }
+            let start = if start.is_finite() { start } else { end };
+            Word {
+                start: start / 100.0,
+                end: end.max(start) / 100.0,
+                text: word,
+                confidence: (sure / count.max(1) as f32).clamp(0.0, 1.0),
+                keyword: false,
+            }
+        })
+        .collect()
+}
+
+/// Whether `words` are the line's words, timed in order: each starting no
+/// earlier than the one before, and not all at one moment.
+fn timed_well(words: &[Word], line: &str) -> bool {
+    let dense = |text: &str| -> String { text.split_whitespace().collect() };
+    let said: String = words.iter().map(|word| dense(&word.text)).collect();
+    let same = said == dense(line);
+    let ordered = words.windows(2).all(|pair| pair[1].start >= pair[0].start);
+    let spread = match (words.first(), words.last()) {
+        (Some(first), Some(last)) => last.end > first.start,
+        _ => false,
+    };
+    same && ordered && spread
+}
+
+/// A line's words timed by guess: `start` to `end` shared out among them
+/// by their length, one after the other. For a line whose words whisper
+/// did not time.
+fn spread(start: f64, end: f64, line: &str) -> Vec<Word> {
+    let words = word_spans(line);
+    let total: u32 = words.iter().map(|(_, from, to)| to - from).sum();
+    let span = (end - start).max(0.0);
+    let mut at = start;
+    let mut out: Vec<Word> = words
+        .into_iter()
+        .map(|(text, from, to)| {
+            let share = span * f64::from(to - from) / f64::from(total.max(1));
+            let timed = Word {
+                start: at,
+                end: at + share,
+                text,
+                confidence: 0.5,
+                keyword: false,
+            };
+            at += share;
+            timed
+        })
+        .collect();
+    // The last ends where the line does, whatever the sums rounded to.
+    if let Some(last) = out.last_mut() {
+        last.end = end.max(last.start);
+    }
+    out
 }
 
 /// Whisper marks silence and music with bracketed stage directions
@@ -1881,6 +2123,93 @@ mod tests {
         let _=std::fs::remove_dir_all(&scratch);
     }
 
+    fn token(text: &[u8], t0: i64, t1: i64) -> HeardToken {
+        HeardToken {
+            bytes: text.to_vec(),
+            t0,
+            t1,
+            p: 0.5,
+        }
+    }
+
+    /// Chinese has no spaces for a token to start with: a run of tokens is
+    /// parted into its words, each timed by the tokens it came in.
+    #[test]
+    fn a_run_without_spaces_is_words_timed_by_their_tokens() {
+        let words = token_words(&[
+            token("今天".as_bytes(), 0, 40),
+            token("天气很好".as_bytes(), 40, 120),
+            token("，".as_bytes(), 120, 130),
+            token("我们去".as_bytes(), 130, 190),
+            token("公园".as_bytes(), 190, 240),
+            token("。".as_bytes(), 240, 250),
+        ]);
+        let text: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+        assert_eq!(text, ["今天", "天气", "很好，", "我们", "去", "公园。"]);
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        assert!(near(words[0].end, 0.4) && near(words[1].start, 0.4));
+        assert!(near(words[1].end, 0.8), "half way through its token");
+        assert!(near(words[2].end, 1.3), "its comma is part of it");
+        assert!(near(words[5].start, 1.9) && near(words[5].end, 2.5));
+        assert!(timed_well(&words, "今天天气很好，我们去公园。"));
+    }
+
+    /// A word is its tokens, from the first's start to the last's end: the
+    /// pieces of a long word, the punctuation after it, and a character
+    /// split over two tokens are one word again.
+    #[test]
+    fn whisper_s_tokens_are_merged_into_timed_words() {
+        let e_acute = "é".as_bytes();
+        let words = token_words(&[
+            token(b" Hel", 0, 20),
+            token(b"lo", 20, 35),
+            token(b",", 35, 36),
+            token(b" caf", 50, 70),
+            token(&e_acute[..1], 70, 75),
+            token(&e_acute[1..], 75, 80),
+            token(b" -", 85, 86),
+            token(b" ok.", 90, 120),
+        ]);
+        let got: Vec<(&str, f64, f64)> = words
+            .iter()
+            .map(|word| (word.text.as_str(), word.start, word.end))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Hello,", 0.0, 0.36),
+                ("café -", 0.5, 0.86),
+                ("ok.", 0.9, 1.2)
+            ]
+        );
+        assert!(timed_well(&words, "Hello, café - ok."));
+        assert!(!timed_well(&words, "Hello, café ok."), "other words");
+        assert!(token_words(&[]).is_empty());
+    }
+
+    /// A line whisper did not time has its time shared out by length.
+    #[test]
+    fn an_untimed_line_is_spread_over_its_words() {
+        let words = spread(1.0, 3.0, "ab abcdef ab");
+        let want = [(1.0, 1.4), (1.4, 2.6), (2.6, 3.0)];
+        assert_eq!(words.len(), 3);
+        for (word, (start, end)) in words.iter().zip(want) {
+            assert!((word.start - start).abs() < 1e-9 && (word.end - end).abs() < 1e-9);
+        }
+        assert_eq!(words[2].end, 3.0);
+        let stuck = vec![
+            Word {
+                start: 1.0,
+                end: 1.0,
+                text: "a".into(),
+                confidence: 1.0,
+                keyword: false,
+            };
+            2
+        ];
+        assert!(!timed_well(&stuck, "a a"), "all at one moment");
+    }
+
     /// Prints the captions a downloaded model makes of a file, for timing
     /// them by hand against the speech: `CONCAT_CAPTION_FILE=talk.wav
     /// CONCAT_CAPTION_MODEL=base.en cargo test -p concat-speech --
@@ -1907,6 +2236,7 @@ mod tests {
                     window,
                     model_id,
                     language: std::env::var("CONCAT_CAPTION_LANGUAGE").ok(),
+                    speech: None,
                 },
                 |_| {},
             )
@@ -1916,6 +2246,12 @@ mod tests {
                 "{:7.2} {:7.2}  {}",
                 segment.start, segment.end, segment.text
             );
+            for word in &segment.words {
+                println!(
+                    "            {:7.2} {:7.2}  {}",
+                    word.start, word.end, word.text
+                );
+            }
         }
     }
 
@@ -2030,6 +2366,7 @@ mod tests {
             window: 1.0,
             model_id: model.to_owned(),
             language: None,
+            speech: None,
         };
         (scratch, dirs, request)
     }
@@ -2488,6 +2825,7 @@ mod accuracy {
                         window: 3600.0,
                         model_id: model.to_owned(),
                         language,
+                        speech: None,
                     };
                     // The model's load is timed apart from the work: it is
                     // paid once per session, not per run.
@@ -2504,7 +2842,7 @@ mod accuracy {
                                         *end = Some(Instant::now());
                                     }
                                 }
-                                JobStage::Reading => {}
+                                JobStage::Reading | JobStage::Fetching { .. } => {}
                             }
                         })
                         .expect("transcribes");
@@ -2587,6 +2925,7 @@ mod real_audio {
             model_id: std::env::var("CONCAT_TRANSCRIBE_MODEL")
                 .unwrap_or_else(|_| "tiny.en".to_owned()),
             language: None,
+            speech: None,
         };
         let started = std::time::Instant::now();
         // CONCAT_TRANSCRIBE_CPU keeps whisper off the GPU, as it runs on

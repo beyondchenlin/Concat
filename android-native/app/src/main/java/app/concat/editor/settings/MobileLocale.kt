@@ -2,6 +2,7 @@
 package app.concat.editor.settings
 
 import android.content.Context
+import app.concat.editor.ui.settings.AppLanguage
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +51,8 @@ class MobileLocaleStore(context: Context) {
     private val languages = read("index")
     private val english = read("en")
     private fun load(code: String) = MobileLocale(code, languages, if (code == "en") english else read(code), english)
-    private val initial = prefs.getString("language", "zh-Hans")?.takeIf(languages::containsKey) ?: "zh-Hans"
+    private val initial = AppLanguage.picked(app)?.takeIf(languages::containsKey)
+        ?: prefs.getString("language", "zh-Hans")?.takeIf(languages::containsKey) ?: "zh-Hans"
     private val current = MutableStateFlow(load(initial))
     val state: StateFlow<MobileLocale> = current
 

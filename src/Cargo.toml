@@ -29,7 +29,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.13"
+version = "0.2.14"
 edition = "2024"
 rust-version = "1.95"
 license = "AGPL-3.0-or-later"
@@ -49,6 +49,7 @@ concat-effects = { path = "crates/concat-effects" }
 concat-text = { path = "crates/concat-text" }
 concat-vision = { path = "crates/concat-vision" }
 concat-infer = { path = "crates/concat-infer" }
+concat-footage = { path = "crates/concat-footage" }
 concat-log = { path = "crates/concat-log" }
 concat-sched = { path = "crates/concat-sched" }
 concat-worker = { path = "crates/concat-worker" }
@@ -242,3 +243,7 @@ wgpu-hal = { path = "patches/wgpu-hal" }
 # See patches/README.md for the native reproduction and patch scope.
 jni = { path = "patches/jni" }
 jni-macros = { path = "patches/jni-macros" }
+# wgpu's core, as published, with a short wait that times out beside another
+# thread's poll reported as a timeout, as wgpu 31 does, instead of ending the
+# process (see patches/README.md). 30.0.1 exactly; dropped with wgpu 31.
+wgpu-core = { path = "patches/wgpu-core" }

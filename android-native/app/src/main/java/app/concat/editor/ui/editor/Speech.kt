@@ -4,6 +4,8 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,13 +87,13 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
             "speech.done" -> {
                 tracker.stop()
                 _ui.update { it.copy(running = false, text = "") }
-                editor?.placeSound(event.optString("file"), at, api.locale.text("speech.textToSpeech"))
+                editor?.placeSound(event.optString("file"), at, getApplication<Application>().getString(R.string.phoneSpeech_readAloud))
                 finished?.invoke()
                 finished = null
             }
             "speech.failed" -> {
                 tracker.stop()
-                _ui.update { it.copy(running = false, error = if (event.wasCancelled()) null else event.errorMessage(api.locale)) }
+                _ui.update { it.copy(running = false, error = if (event.wasCancelled()) null else event.errorMessage(getApplication<Application>().getString(R.string.phoneJobs_didNotWork))) }
             }
         }
     }
@@ -118,7 +120,7 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
                 throw error
             } catch (error: Exception) {
                 tracker.stop()
-                _ui.update { it.copy(running = false, error = error.message ?: api.locale.text("bkcut.mobile.speechStartFailed")) }
+                _ui.update { it.copy(running = false, error = error.message ?: getApplication<Application>().getString(R.string.phoneSpeech_didNotStart)) }
             }
         }
     }
@@ -166,7 +168,7 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
         onDismiss()
     }
 
-    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("speech.textToSpeech"), onClose = close, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+    ToolPanel(stringResource(R.string.speech_textToSpeech), onClose = close, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding().heightIn(max = 620.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -176,45 +178,33 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                 value = ui.text,
                 onValueChange = speech::setText,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(locale.text("speech.typeNarrationReadAloud")) },
+                placeholder = { Text(stringResource(R.string.phoneSpeech_hint)) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 minLines = 3,
                 maxLines = 8,
                 enabled = !ui.running,
             )
-            SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("common.model"))
-            when (models.phoneVoice) {
-                PhoneVoiceLifecycle.Phase.STARTING -> Text(
-                    locale.text("bkcut.mobile.phoneVoiceStarting"), color = ConcatColors.fgMuted,
-                )
-                PhoneVoiceLifecycle.Phase.UNAVAILABLE -> {
-                    Text(locale.text("bkcut.mobile.phoneVoiceUnavailable"), color = ConcatColors.fgMuted)
-                    OutlinedButton(onClick = store::refresh) {
-                        Text(locale.text("bkcut.mobile.phoneVoiceRetry"))
-                    }
-                }
-                else -> Unit
-            }
+            SectionLabel(stringResource(R.string.common_model))
             ModelPicker(models.info.speech, ui.model, models.downloads, { speech.chooseModel(it.id) }, store::download)
             if (voices.isNotEmpty()) {
-                SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("speech.voice"))
-                ChoiceChips(voices.map { it.id }, ui.voice ?: -1, { id -> voiceName(voices.first { it.id == id }.name, locale) }, speech::chooseVoice)
+                SectionLabel(stringResource(R.string.speech_voice))
+                ChoiceChips(voices.map { it.id }, ui.voice ?: -1, { id -> voiceName(voices.first { it.id == id }.name) }, speech::chooseVoice)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("common.speed"))
+                SectionLabel(stringResource(R.string.common_speed))
                 Spacer(Modifier.weight(1f))
                 Text("%.2fx".format(ui.speed), color = Palette.accent, fontSize = 12.sp)
             }
             Slider(value = ui.speed, onValueChange = speech::setSpeed, valueRange = 0.5f..2f, steps = 5)
             if (ui.running) {
-                JobProgress(locale.speechStageText(ui.stage), ui.fraction)
-                OutlinedButton(onClick = speech::cancel, modifier = Modifier.fillMaxWidth()) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.cancel")) }
+                JobProgress(ui.stage, ui.fraction)
+                OutlinedButton(onClick = speech::cancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
             } else {
                 Button(
                     onClick = { speech.speak(editor, onDismiss) },
                     enabled = ui.text.isNotBlank() && model?.downloaded == true,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(locale.text("bkcut.mobile.speakAtPlayhead")) }
+                ) { Text(stringResource(R.string.phoneSpeech_speak)) }
             }
             Spacer(Modifier.navigationBarsPadding().padding(bottom = 8.dp))
         }
@@ -225,9 +215,10 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
  * A voice's name as a person says it: "bf_ruth" is Ruth (the prefix is
  * its accent and gender), the phone's voice is the phone's.
  */
-internal fun voiceName(name: String, locale: app.concat.editor.settings.MobileLocale): String = when (name) {
-    "system_default" -> locale.text("bkcut.mobile.phoneDefaultVoice")
-    "chatterbox_clone" -> locale.text("speech.theSelectedClipsVoice")
+@Composable
+internal fun voiceName(name: String): String = when (name) {
+    "system_default" -> stringResource(R.string.phoneSpeech_phoneDefault)
+    "chatterbox_clone" -> stringResource(R.string.speech_theSelectedClipsVoice)
     else -> name.substringAfter('_').replaceFirstChar { it.uppercase() }
 }
 

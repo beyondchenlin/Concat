@@ -30,19 +30,28 @@ use std::time::{Duration, Instant};
 /// meter's clip light.
 const CLIP: f32 = 0.999;
 
+/// The name the system gives a device, as the user sees it.
+pub(crate) fn device_name(device: &cpal::Device) -> Option<String> {
+    use cpal::traits::DeviceTrait;
+    device
+        .description()
+        .ok()
+        .map(|description| description.name().to_owned())
+}
+
 /// The microphones the system offers, by the names it gives them, the
 /// default first when it says which that is. Empty when there are none or
 /// the system will not list them.
 pub fn microphones() -> Vec<String> {
-    use cpal::traits::{DeviceTrait, HostTrait};
+    use cpal::traits::HostTrait;
 
     let host = cpal::default_host();
     let default = host
         .default_input_device()
-        .and_then(|device| device.name().ok());
+        .and_then(|device| device_name(&device));
     let mut names: Vec<String> = host
         .input_devices()
-        .map(|devices| devices.filter_map(|device| device.name().ok()).collect())
+        .map(|devices| devices.filter_map(|device| device_name(&device)).collect())
         .unwrap_or_default();
     names.dedup();
     if let Some(default) = default {
@@ -287,6 +296,28 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The default microphone, to record from.
+///
+/// On Windows it is taken as the device it is today, found by its name among
+/// the listed ones, and not as "whichever is the default": asked for that
+/// way, Windows hands the microphone over by a route that refuses on some
+/// machines ("cannot change thread mode after it is set", #1012). Nothing is
+/// lost by it: a recording stays on the microphone it began on.
+fn default_microphone(host: &cpal::Host) -> Option<cpal::Device> {
+    use cpal::traits::HostTrait;
+
+    let default = host.default_input_device()?;
+    if !cfg!(windows) {
+        return Some(default);
+    }
+    let listed = device_name(&default).and_then(|name| {
+        host.input_devices()
+            .ok()?
+            .find(|device| device_name(device).is_some_and(|found| found == name))
+    });
+    Some(listed.unwrap_or(default))
+}
+
 /// The recording thread: opens the device, says so, and writes takes until
 /// told to close; a take still open then is finished, not lost.
 fn run(
@@ -303,13 +334,13 @@ fn run(
         let named = name.and_then(|name| {
             host.input_devices()
                 .ok()?
-                .find(|device| device.name().is_ok_and(|found| found == name))
+                .find(|device| device_name(device).is_some_and(|found| found == name))
         });
         let device = match named {
             Some(device) => device,
-            None => host
-                .default_input_device()
-                .ok_or_else(|| "no microphone was found".to_owned())?,
+            None => {
+                default_microphone(&host).ok_or_else(|| "no microphone was found".to_owned())?
+            }
         };
         let supported = device
             .default_input_config()
@@ -327,8 +358,8 @@ fn run(
         stream
             .play()
             .map_err(|error| format!("the microphone would not start: {error}"))?;
-        let name = device.name().unwrap_or_default();
-        Ok((stream, config.sample_rate.0, name))
+        let name = device_name(&device).unwrap_or_default();
+        Ok((stream, config.sample_rate, name))
     })();
 
     let (stream, rate) = match opened {
@@ -474,13 +505,10 @@ where
     let failed = Arc::clone(&shared);
     device
         .build_input_stream(
-            config,
+            *config,
             move |data: &[T], info: &cpal::InputCallbackInfo| {
                 let stamp = info.timestamp();
-                let latency = stamp
-                    .callback
-                    .duration_since(&stamp.capture)
-                    .unwrap_or_default();
+                let latency = stamp.callback.duration_since(stamp.capture);
                 let heard = Instant::now().checked_sub(latency);
                 let gain = f32::from_bits(shared.gain.load(Ordering::Relaxed));
                 let mono = mix_down(data.iter().map(|s| s.to_sample::<f32>()), channels, gain);

@@ -4,6 +4,11 @@
 package app.concat.editor.ui.editor
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
+import androidx.annotation.StringRes
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,45 +43,28 @@ import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 
 /** How a card is named and drawn: the window's Stickers page, line for line (media-pane.slint). */
-private class CardLook(val path: String)
+private class CardLook(@StringRes val label: Int, val path: String)
 
 private val LOOKS = mapOf(
-    "square" to CardLook("M4 4h16v16H4z"),
-    "rounded" to CardLook("M4 9a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"),
-    "circle" to CardLook("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0"),
-    "ring" to CardLook("M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"),
-    "triangle" to CardLook("M12 4l9 16H3z"),
-    "pentagon" to CardLook("M12 2.5l9.5 6.9-3.6 11.1H6.1L2.5 9.4z"),
-    "polygon" to CardLook("M12 2l8.66 5v10L12 22l-8.66-5V7z"),
-    "star" to CardLook("M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"),
-    "heart" to CardLook("M12 20s-8-4.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6.5-8 11-8 11z"),
-    "pill" to CardLook("M8 8h8a4 4 0 0 1 0 8H8a4 4 0 0 1 0-8z"),
-    "parallelogram" to CardLook("M8 5h13l-5 14H3z"),
-    "trapezoid" to CardLook("M8 5h8l5 14H3z"),
-    "line" to CardLook("M3 12h18"),
-    "arrow" to CardLook("M3 12h18 M15 6l6 6-6 6"),
-    "double-arrow" to CardLook("M3 12h18 M9 6l-6 6 6 6 M15 6l6 6-6 6"),
+    "square" to CardLook(R.string.mediaPane_shapeSquare, "M4 4h16v16H4z"),
+    "rounded" to CardLook(R.string.mediaPane_shapeRounded, "M4 9a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"),
+    "circle" to CardLook(R.string.mediaPane_shapeCircle, "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0"),
+    "ring" to CardLook(R.string.mediaPane_shapeRing, "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"),
+    "triangle" to CardLook(R.string.mediaPane_shapeTriangle, "M12 4l9 16H3z"),
+    "pentagon" to CardLook(R.string.mediaPane_shapePentagon, "M12 2.5l9.5 6.9-3.6 11.1H6.1L2.5 9.4z"),
+    "polygon" to CardLook(R.string.mediaPane_shapeHexagon, "M12 2l8.66 5v10L12 22l-8.66-5V7z"),
+    "star" to CardLook(R.string.mediaPane_shapeStar, "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"),
+    "heart" to CardLook(R.string.mediaPane_shapeHeart, "M12 20s-8-4.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6.5-8 11-8 11z"),
+    "pill" to CardLook(R.string.mediaPane_shapePill, "M8 8h8a4 4 0 0 1 0 8H8a4 4 0 0 1 0-8z"),
+    "parallelogram" to CardLook(R.string.mediaPane_shapeParallelogram, "M8 5h13l-5 14H3z"),
+    "trapezoid" to CardLook(R.string.mediaPane_shapeTrapezoid, "M8 5h8l5 14H3z"),
+    "line" to CardLook(R.string.mediaPane_shapeLine, "M3 12h18"),
+    "arrow" to CardLook(R.string.mediaPane_shapeArrow, "M3 12h18 M15 6l6 6-6 6"),
+    "double-arrow" to CardLook(R.string.mediaPane_shapeDoubleArrow, "M3 12h18 M9 6l-6 6 6 6 M15 6l6 6-6 6"),
 )
 
 /** What the lane calls a card: its name here, or its id for one this build has no name for. */
-fun stickerName(card: ShapeCard, locale: app.concat.editor.settings.MobileLocale): String = when (card.id) {
-    "square" -> locale.text("mediaPane.shapeSquare")
-    "rounded" -> locale.text("mediaPane.shapeRounded")
-    "circle" -> locale.text("mediaPane.shapeCircle")
-    "ring" -> locale.text("mediaPane.shapeRing")
-    "triangle" -> locale.text("mediaPane.shapeTriangle")
-    "pentagon" -> locale.text("mediaPane.shapePentagon")
-    "polygon" -> locale.text("mediaPane.shapeHexagon")
-    "star" -> locale.text("mediaPane.shapeStar")
-    "heart" -> locale.text("mediaPane.shapeHeart")
-    "pill" -> locale.text("mediaPane.shapePill")
-    "parallelogram" -> locale.text("mediaPane.shapeParallelogram")
-    "trapezoid" -> locale.text("mediaPane.shapeTrapezoid")
-    "line" -> locale.text("mediaPane.shapeLine")
-    "arrow" -> locale.text("mediaPane.shapeArrow")
-    "double-arrow" -> locale.text("mediaPane.shapeDoubleArrow")
-    else -> card.id
-}
+fun stickerName(context: Context, card: ShapeCard): String = LOOKS[card.id]?.label?.let(context::getString) ?: card.id
 
 /**
  * The Stickers page: every card the engine offers (`shapes.list`), in its
@@ -85,9 +73,9 @@ fun stickerName(card: ShapeCard, locale: app.concat.editor.settings.MobileLocale
  */
 @Composable
 fun StickersPanel(cards: List<ShapeCard>, onPick: (ShapeCard) -> Unit, onClose: () -> Unit) {
-    ToolPanel(app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.stickers"), onClose = onClose, onConfirm = onClose) {
+    ToolPanel(stringResource(R.string.mediaPane_stickers), onClose = onClose, onConfirm = onClose) {
         if (cards.isEmpty()) {
-            PanelLabel(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.stickersComing"))
+            PanelLabel(stringResource(R.string.phoneStickers_none))
             return@ToolPanel
         }
         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -99,12 +87,12 @@ fun StickersPanel(cards: List<ShapeCard>, onPick: (ShapeCard) -> Unit, onClose: 
 @Composable
 private fun StickerCard(card: ShapeCard, onClick: () -> Unit) {
     val locale = app.concat.editor.settings.LocalMobileLocale.current
-    val displayName = stickerName(card, locale)
+    val displayName = stickerName(LocalContext.current, card)
     val look = LOOKS[card.id]
     val path = remember(card.id) { look?.let { PathParser().parsePathString(it.path).toPath() } }
     val tint = ConcatColors.fg
     Column(
-        Modifier.width(64.dp).clip(RoundedCornerShape(Radii.md)).clickable(onClickLabel = locale.text("mask.addShape", displayName), onClick = onClick)
+        Modifier.width(64.dp).clip(RoundedCornerShape(Radii.md)).clickable(onClickLabel = stringResource(R.string.phoneStickers_add, stickerName(LocalContext.current, card)), onClick = onClick)
             .padding(Spacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -122,7 +110,7 @@ private fun StickerCard(card: ShapeCard, onClick: () -> Unit) {
             }
         }
         Text(
-            displayName,
+            stickerName(LocalContext.current, card),
             style = ConcatType.caption,
             color = ConcatColors.fg,
             maxLines = 1,
