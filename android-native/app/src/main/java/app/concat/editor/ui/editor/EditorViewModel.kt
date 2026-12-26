@@ -201,7 +201,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
         // The playhead, from the engine's clock while it plays.
         viewModelScope.launch {
-            while (true) {
+            while (!closed) {
                 val shown = preview
                 if (shown != null && SystemClock.uptimeMillis() - scrubbedAt > 300) {
                     val (at, playing, slower) = withContext(Dispatchers.IO) {
@@ -1060,6 +1060,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                             closed = true
                             preview = null
                         }
+                        // The activity retains a separate ViewModel per session.
+                        // Stop the old transport workers once closing has committed.
+                        playback.close()
+                        seeks.close()
                         surfaces.closeAsync()
                         try {
                             surfaces.awaitClosed()

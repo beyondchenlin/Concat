@@ -3,245 +3,392 @@ package app.concat.editor.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.concat.editor.settings.LocalMobileLocale
 import app.concat.editor.ui.Palette
+import app.concat.editor.ui.icons.ConcatIcons
+import app.concat.editor.ui.theme.ConcatColors
 
-/** The displayed label is never a native identity. */
+private data class Option(val id: String, val label: String, val detail: String = "")
+
 @Composable
-internal fun ModelSettingsChoice(label: String, selected: String, choices: List<Pair<String, String>>,
-                                 enabled: Boolean, onSelect: (String) -> Unit) {
+private fun Choice(label: String, selected: String, choices: List<Option>, enabled: Boolean,
+                   searchable: Boolean = false, onSelect: (String) -> Unit) {
+    val l = LocalMobileLocale.current
     var expanded by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
-        OutlinedButton(onClick = { expanded = true }, enabled = enabled && choices.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-            Text(label + " · " + (choices.firstOrNull { it.first == selected }?.second ?: selected))
+    val current = choices.firstOrNull { it.id == selected }
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled && choices.isNotEmpty()) { expanded = true }
+        .heightIn(min = 48.dp).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            if (selected.isNotBlank() || current != null) Hint(label)
+            Text(current?.label ?: selected.ifBlank { l.text("modelSettings.chooseModel") },
+                fontSize = 15.sp, color = Palette.text)
         }
-        DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-            choices.forEach { (id, name) ->
-                DropdownMenuItem(text = { Text(name) }, onClick = { expanded = false; onSelect(id) })
+        Icon(ConcatIcons.ChevronDown, null, Modifier.size(18.dp), tint = Palette.muted)
+    }
+    if (expanded && enabled) {
+        var query by remember { mutableStateOf("") }
+        val filtered = remember(choices, query) {
+            choices.filter { query.isBlank() || it.label.contains(query.trim(), true) || it.detail.contains(query.trim(), true) }
+        }
+        AlertDialog(onDismissRequest = { expanded = false }, title = { Text(label) },
+            confirmButton = { TextButton(onClick = { expanded = false }) { Text(l.text("common.cancel")) } },
+            text = {
+                Column {
+                    if (searchable) Field(query, l.text("modelSettings.searchModels"), true) { query = it }
+                    if (filtered.isEmpty()) Hint(l.text("clipInspector.noMatchesThat", l.text("common.model")))
+                    key(query) {
+                        LazyColumn {
+                            items(filtered, key = { it.id }) { item ->
+                                Row(Modifier.fillMaxWidth().clickable {
+                                    expanded = false
+                                    if (selected != item.id) onSelect(item.id)
+                                }.heightIn(min = 48.dp).padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.label, color = if (selected == item.id) Palette.accent else Palette.text)
+                                        if (item.detail.isNotBlank()) Hint(item.detail)
+                                    }
+                                    if (selected == item.id) Icon(ConcatIcons.Check, null,
+                                        Modifier.size(18.dp), tint = Palette.accent)
+                                }
+                            }
+                        }
+                    }
+                }
+            })
+    }
+}
+
+@Composable
+private fun Hint(text: String) = Text(text, color = Palette.muted, fontSize = 12.sp, lineHeight = 17.sp)
+
+@Composable
+private fun CardSection(icon: ImageVector, title: String, content: @Composable ColumnScope.() -> Unit) {
+    Group {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(icon, null, Modifier.size(18.dp), tint = Palette.accent)
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.text)
             }
+            content()
         }
     }
+}
+
+@Composable
+private fun Field(value: String, label: String, enabled: Boolean, type: KeyboardType = KeyboardType.Text,
+                  onChange: (String) -> Unit) {
+    val numeric = type == KeyboardType.Decimal || type == KeyboardType.Number
+    if (numeric) Hint(label)
+    OutlinedTextField(value, onChange, enabled = enabled, label = if (numeric) null else { { Text(label, fontSize = 13.sp) } },
+        singleLine = true, modifier = Modifier.fillMaxWidth().semantics { if (numeric) contentDescription = label },
+        shape = RoundedCornerShape(10.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = type),
+        textStyle = LocalTextStyle.current.copy(fontSize = 14.sp, textDirection =
+            if (type == KeyboardType.Text) TextDirection.Content else TextDirection.Ltr))
 }
 
 @Composable
 internal fun ModelConnectionsScreen(onBack: () -> Unit, model: ModelConnectionsViewModel = viewModel()) {
     val s by model.state.collectAsStateWithLifecycle()
     val l = LocalMobileLocale.current
+    val focus = LocalFocusManager.current
+    val list = rememberLazyListState()
     var password by remember(s.selected, s.version) { mutableStateOf("") } // never saved to instance state
-    var capacity by remember(s.selected, s.version, s.draft.model) {
-        mutableStateOf(s.channel?.optJSONObject("context_overrides")?.optionalString(s.draft.model).orEmpty())
-    }
-    var search by remember(s.selected) { mutableStateOf("") }
     var advanced by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
+    var discard by remember { mutableStateOf<(() -> Unit)?>(null) }
     val d = s.draft
-    val protocols = listOf("openai-completions" to l.text("modelSettings.protocolChat"),
-        "openai-responses" to l.text("modelSettings.protocolResponses"),
-        "anthropic-messages" to l.text("modelSettings.protocolMessages"),
-        "google-generative-ai" to l.text("modelSettings.protocolGoogle"))
+    val channel = s.channel
+    val active = s.channels.firstOrNull { it.optString("id") == s.active }
+    val protocols = listOf(Option("openai-completions", l.text("modelSettings.protocolChat")),
+        Option("openai-responses", l.text("modelSettings.protocolResponses")),
+        Option("anthropic-messages", l.text("modelSettings.protocolMessages")),
+        Option("google-generative-ai", l.text("modelSettings.protocolGoogle")))
     val facts = s.detail?.optJSONObject("facts")
     val directory = facts?.optJSONObject("directory")
-    val models = directory?.optJSONArray("models").objects()
-    val retained = s.channel?.optJSONArray("manual_models")
-    val choices = (models.map { it.optString("id") } +
-        (0 until (retained?.length() ?: 0)).map { retained!!.optString(it) } + listOf(d.model))
-        .filter { it.isNotBlank() }.distinct()
-    val filtered = choices.filter { search.isBlank() || it.contains(search, ignoreCase = true) }
-    val visible = filtered.take(60)
+    val models = remember(directory) { directory?.optJSONArray("models").objects() }
+    // Use only committed IDs here. Including the text being typed makes the
+    // manual field disappear after its first character on an empty directory.
+    val choices = remember(models, channel) {
+        val retained = channel?.optJSONArray("manual_models")
+        (models.map { m ->
+            val id = m.optString("id")
+            Option(id, id, m.optString("name").takeUnless { it == id }.orEmpty())
+        } + (0 until (retained?.length() ?: 0)).map { Option(retained!!.optString(it), retained.optString(it)) })
+            .filter { it.id.isNotBlank() }.distinctBy { it.id }
+    }
     val sourceKey = when (directory?.optString("source")) {
         "official" -> if ((s.detail?.optLong("now") ?: 0) - (directory?.optLong("fetched_at") ?: 0) in 0..86400L)
             "modelSettings.catalogueOfficial" else "modelSettings.catalogueCached"
         "publicRecommended" -> "modelSettings.catalogueRecommended"
         else -> "modelSettings.catalogueNone"
     }
+    val ready = s.saved && password.isEmpty()
+    val isDefault = s.active == s.selected && channel?.optString("model") == d.model
+    val savedCapacity = channel?.optJSONObject("context_overrides")?.optionalString(d.model).orEmpty()
+    var capacity by remember(s.selected, d.model, savedCapacity) { mutableStateOf(savedCapacity) }
+    val capacityChanged = capacity != savedCapacity
+    fun leave(action: () -> Unit) {
+        focus.clearFocus()
+        val next = { password = ""; advanced = false; capacity = savedCapacity; action() }
+        if (s.dirty || password.isNotEmpty() || capacityChanged) discard = next else next()
+    }
+    fun back() {
+        if (s.busy) {
+            if (s.network) model.cancel()
+        } else leave(onBack)
+    }
     LaunchedEffect(Unit) { model.reload() }
-    LaunchedEffect(s.busy) { if (s.busy) password = "" }
-    DisposableEffect(Unit) { onDispose { model.cancel() } }
-    fun back() { password = ""; model.cancel(); onBack() }
+    LaunchedEffect(s.selected) { list.scrollToItem(0) }
+    DisposableEffect(model) { onDispose { model.cancel() } }
     BackHandler { back() }
-    Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(4.dp)) {
-            TextButton(onClick = { back() }) { Text(l.text("mobile.back")) }
-            Text(l.text("modelSettings.title"), color = Palette.text, fontSize = 18.sp, modifier = Modifier.padding(12.dp))
+
+    Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = ::back, enabled = !s.busy || s.network) {
+                Icon(if (LocalLayoutDirection.current == LayoutDirection.Rtl) ConcatIcons.ChevronRight else ConcatIcons.ChevronLeft,
+                    l.text("mobile.back"), tint = Palette.text)
+            }
+            Text(l.text("modelSettings.title"), color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (s.busy) item {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(l.text("modelSettings.working"), color = Palette.muted)
+        // Status and cancellation stay reachable even after scrolling to a probe.
+        if (s.busy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(l.text("modelSettings.working"), Modifier.weight(1f), color = Palette.muted, fontSize = 13.sp)
                 if (s.network) TextButton(onClick = model::cancel) { Text(l.text("modelSettings.cancelRequest")) }
             }
-            s.error?.let { key -> item { Text(l.text(key), color = Palette.text) } }
-            s.message?.let { key -> item { Text(l.text(key), color = Palette.text) } }
-            if (s.version == null || s.needsReload) {
-                item {
-                    OutlinedButton(onClick = { password = ""; model.reload() }, enabled = !s.busy,
-                        modifier = Modifier.fillMaxWidth()) { Text(l.text("modelSettings.reload")) }
-                }
+        } else if (s.message != null || s.error != null) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 108.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp)) {
+                s.message?.let { Text(l.text(it), color = Palette.accent, fontSize = 13.sp) }
+                s.error?.let { Text(l.text(it), color = ConcatColors.danger, fontSize = 13.sp) }
             }
-            if (s.version != null) {
+        }
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (s.version == null || s.needsReload) {
+                item { OutlinedButton(onClick = { leave { model.reload() } }, enabled = !s.busy,
+                    modifier = Modifier.fillMaxWidth()) { Text(l.text("modelSettings.reload")) } }
+            }
+            if (s.version != null && !s.needsReload) {
                 item {
-                    val active = s.channels.firstOrNull { it.optString("id") == s.active }
-                    Text(if (active == null) l.text("modelSettings.noDefault") else l.text("modelSettings.applicationDefault",
-                        active.optString("label") + " · " + active.optString("model")), color = Palette.muted)
-                    ModelSettingsChoice(l.text("modelSettings.connection"), s.selected,
-                        listOf("" to l.text("modelSettings.newConnection")) +
-                            s.channels.map { it.getString("id") to it.getString("label") },
-                        s.canOperate) { password = ""; advanced = false; model.select(it) }
-                    ModelSettingsChoice(l.text("modelSettings.provider"), d.provider,
-                        s.providers.map { p -> p.getString("id") to l.text("modelSettings.provider." + p.getString("id")) },
-                        s.canOperate) { password = ""; advanced = false; model.provider(it) }
-                    if (d.provider == "custom" && (s.channel == null || advanced)) {
-                        Field(d.label, l.text("modelSettings.connectionName"), s.canOperate) { v -> model.draft { it.copy(label = v) } }
-                        ModelSettingsChoice(l.text("modelSettings.protocol"), d.protocol, protocols, s.canOperate) { v ->
-                            password = ""; model.draft { it.copy(protocol = v) }
-                        }
-                        Field(d.endpoint, l.text("modelSettings.endpoint"), s.canOperate) { v ->
-                            password = ""; model.draft { it.copy(endpoint = v) }
-                        }
-                    }
-                    if (s.channel != null && !s.connectionMatches) Text(l.text("modelSettings.saveChangesFirst"), color = Palette.muted)
-                }
-                item {
-                    Text(l.text("modelSettings.credential"), color = Palette.text, fontSize = 16.sp)
-                    OutlinedTextField(password, { password = it }, enabled = s.canOperate, singleLine = true,
-                        label = { Text(l.text("modelSettings.credential")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                    val status = if (s.credentialScopeMatches) s.detail?.optString("credential")?.takeIf { it.isNotEmpty() }
-                        else "modelSettings.credentialNew"
-                    Text(l.text(status ?: "modelSettings.credentialNew"), color = Palette.muted, fontSize = 12.sp)
-                    Button(onClick = {
-                        val bytes = password.toByteArray(Charsets.UTF_8)
-                        password = ""
-                        model.saveAndLoad(bytes)
-                    }, enabled = s.canOperate, modifier = Modifier.fillMaxWidth()) {
-                        Text(l.text("modelSettings.saveLoad"))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(ConcatIcons.Sparkle, null, Modifier.size(16.dp), tint = Palette.accent)
+                        Hint(if (active == null || active.optString("model").isBlank()) l.text("modelSettings.noDefault")
+                            else l.text("modelSettings.applicationDefault", active.optString("label") + " · " + active.optString("model")))
                     }
                 }
-                if (s.channel != null) item {
-                    Text(l.text("modelSettings.models"), color = Palette.text, fontSize = 16.sp)
-                    if (s.connectionMatches) {
-                        Text(l.text(sourceKey), color = Palette.muted, fontSize = 12.sp)
-                        facts?.optJSONObject("refresh")?.optionalString("error_code")?.let {
-                            Text(l.text("modelSettings.refreshFailed", l.text(it)), color = Palette.muted)
-                        }
-                    }
-                    OutlinedButton(onClick = { model.network("directory") }, enabled = s.saved && password.isEmpty(),
-                        modifier = Modifier.fillMaxWidth()) { Text(l.text("modelSettings.refreshModels")) }
-                    if (s.connectionMatches && choices.isNotEmpty()) {
-                        if (choices.size > 8 || search.isNotEmpty()) {
-                            Field(search, l.text("modelSettings.searchModels"), s.canOperate) { search = it }
-                        }
-                        ModelSettingsChoice(l.text("modelSettings.chooseModel"), d.model,
-                            visible.map { it to it }, s.canOperate && password.isEmpty()) { v -> model.draft { it.copy(model = v) } }
-                        if (filtered.size > visible.size) Text(visible.size.toString() + "/" + filtered.size, color = Palette.muted)
-                    }
-                    if (choices.isEmpty() || advanced) {
-                        Field(d.model, l.text("modelSettings.manualModel"), s.canOperate) { v -> model.draft { it.copy(model = v) } }
-                    }
-                    if (d.model.isNotBlank()) {
-                        OutlinedButton(onClick = model::chooseDefault, enabled = s.saved && password.isEmpty(),
-                            modifier = Modifier.fillMaxWidth()) { Text(l.text("modelSettings.setDefault")) }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { model.network("inference") }, enabled = s.saved && password.isEmpty(),
-                                modifier = Modifier.weight(1f)) { Text(l.text("modelSettings.verifyInference")) }
-                            OutlinedButton(onClick = { model.network("tools") }, enabled = s.saved && password.isEmpty(),
-                                modifier = Modifier.weight(1f)) { Text(l.text("modelSettings.verifyTools")) }
-                        }
-                        for ((kind, label) in listOf("inference" to "modelSettings.inference", "tools" to "modelSettings.tools")) {
-                            val c = s.channel
-                            val records = facts?.optJSONArray("verification").objects().filter {
-                                it.optString("model") == d.model && it.optString("capability") == kind
+                item("connection") {
+                    Group {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (s.channels.isNotEmpty()) {
+                                Choice(l.text("modelSettings.connection"), s.selected,
+                                    listOf(Option("", l.text("modelSettings.newConnection"))) + s.channels.map {
+                                        Option(it.getString("id"), it.getString("label"), it.optString("model").ifBlank { it.optString("endpoint") })
+                                    }, s.canOperate) { id -> leave { model.select(id) } }
+                                HorizontalDivider(color = ConcatColors.line)
                             }
-                            val current = records.filter {
-                                s.connectionMatches && password.isEmpty() && c != null &&
-                                    it.optLong("connection_version") == c.optLong("version") &&
-                                    it.optLong("credential_version") == c.optLong("credential_version")
-                            }.maxByOrNull { it.optLong("checked_at") }
-                            val status = if (current == null) "modelSettings.notVerified" else if (current.optBoolean("succeeded"))
-                                "modelSettings.verified" else "modelSettings.verificationFailed"
-                            Text(l.text("modelSettings.verificationState", l.text(label), l.text(status)), color = Palette.text)
+                            Choice(l.text("modelSettings.provider"), d.provider, s.providers.map { p ->
+                                Option(p.getString("id"), l.text("modelSettings.provider." + p.getString("id")), p.optString("endpoint"))
+                            }, s.canOperate) { id -> leave { model.provider(id) } }
+                            if (d.provider == "custom" && channel == null) {
+                                Field(d.label, l.text("modelSettings.connectionName"), s.canOperate) { v -> model.draft { it.copy(label = v) } }
+                                Choice(l.text("modelSettings.protocol"), d.protocol, protocols, s.canOperate) { v ->
+                                    password = ""; model.draft { it.copy(protocol = v) }
+                                }
+                                Field(d.endpoint, l.text("modelSettings.endpoint"), s.canOperate, KeyboardType.Uri) { v ->
+                                    password = ""; model.draft { it.copy(endpoint = v) }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                            } else {
+                                Hint(d.endpoint)
+                                if (channel != null && s.credentialScopeMatches) s.detail?.optionalString("credential")?.let { Hint(l.text(it)) }
+                            }
+                            if (channel != null && !s.connectionMatches) Hint(l.text("modelSettings.saveChangesFirst"))
                         }
-                        Text(l.text("modelSettings.verifyCostNotice"), color = Palette.muted, fontSize = 12.sp)
                     }
                 }
-                item {
-                    TextButton(onClick = { advanced = !advanced }, enabled = s.canOperate) {
-                        Text(l.text(if (advanced) "modelSettings.hideAdvanced" else "modelSettings.showAdvanced"))
+                fun LazyListScope.credentials() = item("credential") {
+                    CardSection(ConcatIcons.Lock, l.text("modelSettings.credential")) {
+                        OutlinedTextField(password, { password = it }, enabled = s.canOperate, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
+                                .semantics { contentDescription = l.text("modelSettings.credential") },
+                            shape = RoundedCornerShape(10.dp))
+                        val status = if (s.credentialScopeMatches) s.detail?.optionalString("credential") else null
+                        Hint(l.text(status ?: "modelSettings.credentialNew"))
+                        Button(onClick = {
+                            focus.clearFocus()
+                            if (model.saveAndLoad(password.toByteArray(Charsets.UTF_8))) password = ""
+                        }, enabled = s.canOperate, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                            shape = RoundedCornerShape(12.dp)) { Text(l.text("modelSettings.saveLoad")) }
                     }
-                    if (advanced) {
-                        if (d.provider != "custom") {
-                            Field(d.label, l.text("modelSettings.connectionName"), s.canOperate) { v -> model.draft { it.copy(label = v) } }
-                            ModelSettingsChoice(l.text("modelSettings.protocol"), d.protocol, protocols, false) {}
-                            Text(l.text("modelSettings.endpoint") + " · " + d.endpoint, color = Palette.muted)
+                }
+                val hasKey = s.detail?.optionalString("credential") == "modelSettings.credentialPresent" && s.connectionMatches
+                if (!hasKey) credentials()
+                if (channel != null && s.connectionMatches) {
+                    item("models") {
+                        CardSection(ConcatIcons.Sparkle, l.text("modelSettings.models")) {
+                            Hint(l.text(sourceKey))
+                            facts?.optJSONObject("refresh")?.optionalString("error_code")?.let {
+                                Hint(l.text("modelSettings.refreshFailed", l.text(it)))
+                            }
+                            var manual by remember(s.selected) { mutableStateOf(false) }
+                            if (choices.isNotEmpty()) {
+                                Choice(l.text("modelSettings.chooseModel"), d.model, choices, ready && !capacityChanged, searchable = true) { v ->
+                                    manual = false
+                                    model.draft { it.copy(model = v) }
+                                }
+                            }
+                            if (manual || choices.isEmpty()) {
+                                Field(d.model, l.text("modelSettings.manualModel"), ready && !capacityChanged, KeyboardType.Ascii) { v ->
+                                    model.draft { it.copy(model = v) }
+                                }
+                            } else {
+                                TextButton(onClick = { manual = true }, enabled = ready && !capacityChanged) {
+                                    Text(l.text("modelSettings.manualModel"))
+                                }
+                            }
+                            if (capacityChanged) Hint(l.text("common.unsavedChanges") + " · " + l.text("modelSettings.saveCapacity"))
+                            if (d.model.isNotBlank() && !isDefault) {
+                                Button(onClick = model::chooseDefault, enabled = ready,
+                                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                                    Text(l.text("modelSettings.setDefault"))
+                                }
+                            }
+                            OutlinedButton(onClick = { model.network("directory") }, enabled = ready,
+                                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                Text(l.text("modelSettings.refreshModels"))
+                            }
+                            Hint(l.text("modelSettings.defaultScope"))
                         }
-                        Text(l.text("modelSettings.endpointScope"), color = Palette.muted, fontSize = 12.sp)
-                        Field(d.timeout, l.text("modelSettings.timeout"), s.canOperate) { v -> model.draft { it.copy(timeout = v) } }
-                        Field(d.output, l.text("modelSettings.outputLimit"), s.canOperate) { v -> model.draft { it.copy(output = v) } }
-                        Text(l.text("modelSettings.outputNotBudget"), color = Palette.muted, fontSize = 12.sp)
-                        Text(l.text("modelSettings.secureOnly"), color = Palette.muted, fontSize = 12.sp)
-                        Text(l.text("modelSettings.credentialBlank"), color = Palette.muted, fontSize = 12.sp)
-                        Text(l.text("modelSettings.configurationOnly"), color = Palette.muted, fontSize = 12.sp)
-                        if (s.channel == null) {
-                            Field(d.model, l.text("modelSettings.manualModel"), s.canOperate) { v -> model.draft { it.copy(model = v) } }
-                        } else {
-                            if (d.model.isNotBlank()) {
+                    }
+                    if (d.model.isNotBlank()) item("verification") {
+                        CardSection(ConcatIcons.Check, l.text("modelSettings.verification")) {
+                            Hint(l.text("modelSettings.verifyCostNotice"))
+                            for ((kind, label) in listOf("inference" to "modelSettings.inference", "tools" to "modelSettings.tools")) {
+                                val current = facts?.optJSONArray("verification").objects().filter {
+                                    password.isEmpty() && it.optString("model") == d.model && it.optString("capability") == kind &&
+                                        it.optLong("connection_version") == channel.optLong("version") &&
+                                        it.optLong("credential_version") == channel.optLong("credential_version")
+                                }.maxByOrNull { it.optLong("checked_at") }
+                                val status = if (current == null) "modelSettings.notVerified" else if (current.optBoolean("succeeded"))
+                                    "modelSettings.verified" else "modelSettings.verificationFailed"
+                                val action = if (kind == "inference") "modelSettings.verifyInference" else "modelSettings.verifyTools"
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(l.text("modelSettings.verificationState", l.text(label), l.text(status)),
+                                        Modifier.weight(1f), fontSize = 13.sp, color = Palette.text)
+                                    TextButton(onClick = { model.network(kind) }, enabled = ready,
+                                        modifier = Modifier.widthIn(max = 140.dp)) { Text(l.text(action)) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hasKey) credentials()
+                item("advanced") {
+                    Group {
+                        Row(Modifier.fillMaxWidth().clickable(enabled = s.canOperate) { advanced = !advanced }
+                            .padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(ConcatIcons.Sliders, null, Modifier.size(18.dp), tint = Palette.muted)
+                            Text(l.text(if (advanced) "modelSettings.hideAdvanced" else "modelSettings.showAdvanced"),
+                                Modifier.weight(1f), color = Palette.text, fontSize = 15.sp)
+                            Icon(if (advanced) ConcatIcons.ChevronUp else ConcatIcons.ChevronDown,
+                                null, Modifier.size(18.dp), tint = Palette.muted)
+                        }
+                        if (advanced) Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (channel != null || d.provider != "custom") {
+                                Field(d.label, l.text("modelSettings.connectionName"), s.canOperate) { v -> model.draft { it.copy(label = v) } }
+                            }
+                            if (d.provider == "custom" && channel != null) {
+                                Choice(l.text("modelSettings.protocol"), d.protocol, protocols, s.canOperate) { v ->
+                                    password = ""; model.draft { it.copy(protocol = v) }
+                                }
+                                Field(d.endpoint, l.text("modelSettings.endpoint"), s.canOperate, KeyboardType.Uri) { v ->
+                                    password = ""; model.draft { it.copy(endpoint = v) }
+                                }
+                            } else if (d.provider != "custom") {
+                                Hint(protocols.firstOrNull { it.id == d.protocol }?.label ?: d.protocol)
+                            }
+                            Hint(l.text("modelSettings.endpointScope"))
+                            Field(d.timeout, l.text("modelSettings.timeout"), s.canOperate, KeyboardType.Decimal) { v ->
+                                model.draft { it.copy(timeout = v) }
+                            }
+                            Field(d.output, l.text("modelSettings.outputLimit"), s.canOperate, KeyboardType.Number) { v ->
+                                model.draft { it.copy(output = v) }
+                            }
+                            Hint(l.text("modelSettings.outputNotBudget"))
+                            if (!s.connectionMatches) {
+                                Field(d.model, l.text("modelSettings.manualModel"), s.canOperate && !capacityChanged, KeyboardType.Ascii) { v ->
+                                    model.draft { it.copy(model = v) }
+                                }
+                            }
+                            OutlinedButton(onClick = { focus.clearFocus(); model.save() }, enabled = s.canOperate && password.isEmpty(),
+                                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                                Text(l.text("modelSettings.saveConfiguration"))
+                            }
+                            Hint(l.text("modelSettings.secureOnly"))
+                            Hint(l.text("modelSettings.credentialBlank"))
+                            Hint(l.text("modelSettings.configurationOnly"))
+                            if (s.connectionMatches && d.model.isNotBlank()) {
+                                HorizontalDivider(color = ConcatColors.line)
                                 val metadata = models.firstOrNull { it.optString("id") == d.model }
                                 val known = metadata?.optLong("context_window")?.takeIf { it > 0 }
-                                Text(if (known == null) l.text("modelSettings.contextUnknown")
-                                    else l.text("modelSettings.contextKnown", known.toString(), metadata?.optString("context_source").orEmpty()),
-                                    color = Palette.muted, fontSize = 12.sp)
-                                Field(capacity, l.text("modelSettings.conservativeCapacity"), s.saved && password.isEmpty()) { capacity = it }
-                                TextButton(onClick = { model.capacity(capacity) }, enabled = s.saved && password.isEmpty()) {
+                                Hint(if (known == null) l.text("modelSettings.contextUnknown")
+                                    else l.text("modelSettings.contextKnown", known.toString(), metadata.optString("context_source")))
+                                Field(capacity, l.text("modelSettings.conservativeCapacity"), ready, KeyboardType.Number) { capacity = it }
+                                TextButton(onClick = { focus.clearFocus(); model.capacity(capacity) }, enabled = ready && capacityChanged) {
                                     Text(l.text("modelSettings.saveCapacity"))
                                 }
                             }
-                            Text(l.text("modelSettings.defaultScope"), color = Palette.muted, fontSize = 12.sp)
-                            Text(l.text("modelSettings.realCallNotice"), color = Palette.muted, fontSize = 12.sp)
-                            TextButton(onClick = { confirm = "modelSettings.deleteCredential" }, enabled = s.saved && password.isEmpty()) {
-                                Text(l.text("modelSettings.deleteCredential"))
+                            Hint(l.text("modelSettings.realCallNotice"))
+                            TextButton(onClick = { leave { model.reload() } }, enabled = s.canOperate) {
+                                Text(l.text("modelSettings.reload"))
                             }
-                            TextButton(onClick = { confirm = "modelSettings.deleteConnection" }, enabled = s.saved && password.isEmpty()) {
-                                Text(l.text("modelSettings.deleteConnection"))
+                            if (channel != null) {
+                                HorizontalDivider(color = ConcatColors.line)
+                                for (action in listOf("modelSettings.deleteCredential", "modelSettings.deleteConnection")) {
+                                    TextButton(onClick = { confirm = action }, enabled = ready && !s.dirty && !capacityChanged,
+                                        colors = ButtonDefaults.textButtonColors(contentColor = ConcatColors.danger)) {
+                                        Text(l.text(action))
+                                    }
+                                }
                             }
                         }
-                        OutlinedButton(onClick = model::save, enabled = s.canOperate && password.isEmpty(),
-                            modifier = Modifier.fillMaxWidth()) { Text(l.text("modelSettings.saveConfiguration")) }
-                        OutlinedButton(onClick = { password = ""; model.reload() }, enabled = !s.busy,
-                            modifier = Modifier.fillMaxWidth()) { Text(l.text("modelSettings.reload")) }
                     }
                 }
             }
@@ -249,17 +396,19 @@ internal fun ModelConnectionsScreen(onBack: () -> Unit, model: ModelConnectionsV
     }
     confirm?.let { action ->
         AlertDialog(onDismissRequest = { confirm = null }, title = { Text(l.text("mobile.confirmDelete")) },
-            text = { Text(l.text(action)) },
+            text = { Text(l.text(action) + " · " + d.label) },
             confirmButton = { TextButton(onClick = {
                 confirm = null; password = ""
                 if (action == "modelSettings.deleteConnection") model.deleteConnection() else model.deleteCredential()
-            }) { Text(l.text("common.delete")) } },
+            }) { Text(l.text("common.delete"), color = ConcatColors.danger) } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(l.text("common.cancel")) } })
     }
-}
-
-@Composable
-private fun Field(value: String, label: String, enabled: Boolean, onChange: (String) -> Unit) {
-    OutlinedTextField(value, onChange, enabled = enabled, label = { Text(label) },
-        singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp))
+    discard?.let { proceed ->
+        AlertDialog(onDismissRequest = { discard = null }, title = { Text(l.text("common.unsavedChanges")) },
+            text = { Text(l.text("script.discardChanges") + " · " + d.label.ifBlank { l.text("modelSettings.newConnection") }) },
+            confirmButton = { TextButton(onClick = { discard = null; proceed() }) {
+                Text(l.text("bkcut.mobile.discard"), color = ConcatColors.danger)
+            } },
+            dismissButton = { TextButton(onClick = { discard = null }) { Text(l.text("common.cancel")) } })
+    }
 }

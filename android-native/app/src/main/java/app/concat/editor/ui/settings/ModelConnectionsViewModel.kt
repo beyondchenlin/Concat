@@ -32,6 +32,13 @@ internal data class ConnectionDraft(
     val timeout: String = "60",
     val output: String = "4096",
 ) {
+    fun timeoutMillis(): UInt? {
+        if (!Regex("""[0-9]+(?:\.[0-9]{1,3})?""").matches(timeout)) return null
+        val seconds = timeout.toBigDecimalOrNull() ?: return null
+        if (seconds < BigDecimal.ONE || seconds > BigDecimal.valueOf(600)) return null
+        return seconds.movePointRight(3).intValueExact().toUInt()
+    }
+
     companion object {
         fun saved(c: JSONObject) = ConnectionDraft(
             c.getString("provider_id"), c.getString("label"), c.getString("endpoint"), c.getString("protocol"),
@@ -61,7 +68,8 @@ internal data class ConnectionsUi(
 ) {
     val channel: JSONObject? get() = channels.firstOrNull { it.optString("id") == selected }
     val dirty: Boolean get() = channel?.let { ConnectionDraft.saved(it) != draft }
-        ?: (draft != ConnectionDraft())
+        ?: (draft != (providers.firstOrNull { it.optString("id") == draft.provider }
+            ?.let { ConnectionDraft.preset(it) } ?: ConnectionDraft()))
     val canOperate: Boolean get() = version != null && !busy && !needsReload
     // Model selection alone does not change the account, endpoint or policy.
     val connectionMatches: Boolean get() = channel?.let {
@@ -72,6 +80,11 @@ internal data class ConnectionsUi(
         val stored = ConnectionDraft.saved(it)
         stored.provider == draft.provider && stored.protocol == draft.protocol && stored.endpoint == draft.endpoint
     } ?: false
+
+    // A probe or capacity edit must not reset an uncommitted model selection.
+    fun keepingModel(old: ConnectionsUi): ConnectionsUi =
+        if (selected == old.selected && draft.copy(model = old.draft.model) == old.draft)
+            copy(draft = old.draft) else this
 }
 
 internal class ModelConnectionsViewModel(application: Application) : AndroidViewModel(application) {
@@ -115,8 +128,13 @@ internal class ModelConnectionsViewModel(application: Application) : AndroidView
                 throw e
             } catch (e: Exception) {
                 // Never echo endpoint, credential, provider body or exception text.
-                mutable.value = previous.copy(busy = false, network = false, needsReload = true,
-                    detail = null, error = errorKey(e))
+                val key = errorKey(e)
+                // Rejected input has no side effects. Other errors may be partial
+                // writes, so insist on a fresh snapshot before the next mutation.
+                mutable.value = if (key in setOf("modelSettings.invalidLabel", "modelSettings.invalidAddress",
+                        "modelSettings.invalidModel", "modelSettings.invalidOutputLimit", "modelSettings.invalidTimeout",
+                        "modelSettings.credentialInvalidSecret")) previous.copy(message = null, error = key)
+                    else previous.copy(needsReload = true, detail = null, message = null, error = key)
             } finally { cleanup() }
         }
     }
@@ -143,51 +161,63 @@ internal class ModelConnectionsViewModel(application: Application) : AndroidView
         mutable.value = s.copy(selected = "", draft = ConnectionDraft.preset(p),
             detail = null, message = null, error = null)
     }
-    private fun millis(value: String): UInt {
-        val decimal = value.toBigDecimalOrNull() ?: error("modelSettings.invalidTimeout")
-        if (decimal.scale() > 3 || decimal < BigDecimal.ONE || decimal > BigDecimal.valueOf(600))
-            error("modelSettings.invalidTimeout")
-        return decimal.movePointRight(3).longValueExact().toUInt()
+    private fun validate(s: ConnectionsUi): Boolean {
+        val d = s.draft
+        val label = d.label.trim()
+        val key = when {
+            label.isEmpty() || label.codePointCount(0, label.length) > 80 || label.any(Char::isISOControl) -> "invalidLabel"
+            d.endpoint.isBlank() || d.endpoint.any { it.isWhitespace() || it.isISOControl() } -> "invalidAddress"
+            d.model.codePointCount(0, d.model.length) > 256 || d.model.any { it.isWhitespace() || it.isISOControl() } -> "invalidModel"
+            d.timeoutMillis() == null -> "invalidTimeout"
+            d.output.toUIntOrNull()?.takeIf { it in 1u..1_000_000u } == null -> "invalidOutputLimit"
+            else -> return true
+        }
+        mutable.value = s.copy(error = "modelSettings.$key", message = null)
+        return false
     }
     private fun persist(b: ModelSettingsBridge, s: ConnectionsUi, bytes: ByteArray): ConnectionsUi {
         val d = s.draft
         val output = d.output.toUIntOrNull()?.takeIf { it in 1u..1_000_000u }
             ?: error("modelSettings.invalidOutputLimit")
         val raw = b.saveConnection(s.version!!, s.selected, d.provider, d.label, d.protocol,
-            d.endpoint, d.model, millis(d.timeout), output, bytes)
+            d.endpoint, d.model, checkNotNull(d.timeoutMillis()), output, bytes)
         return project(b, raw, s.providers, null)
     }
 
     fun save() {
-        if (!mutable.value.canOperate) return
+        if (!mutable.value.canOperate || !validate(mutable.value)) return
         operate { b, s -> persist(b, s, ByteArray(0)) }
     }
 
-    /** The old approved flow: native save (including optional scoped key),
-     * then explicit directory refresh. No inference/default selection. */
-    fun saveAndLoad(bytes: ByteArray) {
+    /** Persist credentials and refresh the directory without committing a
+     * candidate model as the active connection's application default. */
+    fun saveAndLoad(bytes: ByteArray): Boolean {
         val s = mutable.value
-        if (!s.canOperate) { bytes.fill(0); return }
+        if (!s.canOperate || !validate(s)) { bytes.fill(0); return false }
         val epoch = try { access?.networkEpoch() ?: error("modelSettings.readFirst") }
         catch (e: Exception) {
             bytes.fill(0)
             mutable.value = s.copy(error = errorKey(e))
-            return
+            return false
         }
         operate(network = true, cleanup = { bytes.fill(0) }) { b, old ->
-            val saved = try { persist(b, old, bytes) } finally { bytes.fill(0) }
+            val connection = if (old.active == old.selected && old.credentialScopeMatches)
+                old.copy(draft = old.draft.copy(model = old.channel!!.getString("model"))) else old
+            val saved = try { persist(b, connection, bytes) } finally { bytes.fill(0) }
             check(saved.selected.isNotEmpty() && saved.version != null)
             try {
                 val message = b.requestNetwork(saved.version, saved.selected, "directory", "", epoch)
-                project(b, b.snapshot(), saved.providers, saved.selected, message)
+                project(b, b.snapshot(), saved.providers, saved.selected, message).keepingModel(old)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // A directory failure is not a save failure. Reflect actual
                 // committed state without repeating the write or the request.
-                project(b, b.snapshot(), saved.providers, saved.selected).copy(error = errorKey(e))
+                project(b, b.snapshot(), saved.providers, saved.selected, saved.message)
+                    .keepingModel(old).copy(error = errorKey(e))
             }
         }
+        return true
     }
     fun credential(bytes: ByteArray) {
         if (!mutable.value.saved) { bytes.fill(0); return }
@@ -216,7 +246,10 @@ internal class ModelConnectionsViewModel(application: Application) : AndroidView
             mutable.value = s.copy(error = "modelSettings.invalidCapacity")
             return
         }
-        operate { b, old -> project(b, b.setContextCapacity(old.version!!, old.selected, old.draft.model, capacity), old.providers, old.selected) }
+        operate { b, old ->
+            project(b, b.setContextCapacity(old.version!!, old.selected, old.draft.model, capacity),
+                old.providers, old.selected).keepingModel(old)
+        }
     }
     fun network(action: String) {
         val s = mutable.value
@@ -228,17 +261,12 @@ internal class ModelConnectionsViewModel(application: Application) : AndroidView
         operate(network = true) { b, old ->
             try {
                 val message = b.requestNetwork(old.version!!, old.selected, action, old.draft.model, epoch)
-                val refreshed = project(b, b.snapshot(), old.providers, old.selected, message)
-                if (refreshed.selected == old.selected && refreshed.draft.copy(model = old.draft.model) == old.draft)
-                    refreshed.copy(draft = refreshed.draft.copy(model = old.draft.model)) else refreshed
+                project(b, b.snapshot(), old.providers, old.selected, message).keepingModel(old)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Read committed failure facts, not a guessed verification outcome.
-                val refreshed = project(b, b.snapshot(), old.providers, old.selected)
-                val chosen = if (refreshed.selected == old.selected && refreshed.draft.copy(model = old.draft.model) == old.draft)
-                    refreshed.copy(draft = refreshed.draft.copy(model = old.draft.model)) else refreshed
-                chosen.copy(error = errorKey(e))
+                project(b, b.snapshot(), old.providers, old.selected).keepingModel(old).copy(error = errorKey(e))
             }
         }
     }
