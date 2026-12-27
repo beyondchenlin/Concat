@@ -37,7 +37,11 @@ fn resolve_once(
 
 /// The approved independent product identity. The default isolated build
 /// retains its existing data-folder name so this review does not reset tests.
-pub const PRODUCT_IDENTIFIER: &str = "com.beyondchenlin.bkcut";
+pub const PRODUCT_IDENTIFIER: &str = if cfg!(bkcut_android_beta) {
+    "com.beyondchenlin.bkcut.beta"
+} else {
+    "com.beyondchenlin.bkcut"
+};
 pub const IDENTIFIER: &str = if PRODUCT_IDENTITY_BUILD {
     PRODUCT_IDENTIFIER
 } else {

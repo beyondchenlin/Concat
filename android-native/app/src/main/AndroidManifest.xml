@@ -24,7 +24,7 @@
 
     <application
         android:name=".ConcatApplication"
-        android:label="BK CUT"
+        android:label="${bkcutLabel}"
         android:allowBackup="false"
         android:icon="@mipmap/bk_cut_launcher"
         android:localeConfig="@xml/locales_config"

@@ -99,15 +99,24 @@ val concatVersionCode: Int = concatVersion.substringBefore('-').split('.').map {
 
 // Product identity is explicit; optimisation or a release task never selects it.
 val productIdentity = (findProperty("bkcutIdentity") as String? ?: "isolated")
-if (productIdentity !in setOf("isolated", "production")) {
-    throw GradleException("bkcutIdentity must be isolated or production")
+if (productIdentity !in setOf("isolated", "production", "android-beta")) {
+    throw GradleException("bkcutIdentity must be isolated, production or android-beta")
 }
 val isolatedIdentity = productIdentity == "isolated"
+val betaIdentity = productIdentity == "android-beta"
 if (!isolatedIdentity && (runtimeHostProbe || findProperty("smoke") == "true")) {
     throw GradleException("Production identity cannot run probes or automatic smoke edits")
 }
-val productApplicationId = if (isolatedIdentity) "com.beyondchenlin.bkcut.synctest" else "com.beyondchenlin.bkcut"
-val productDataDirectory = if (isolatedIdentity) "app.concat.editor" else "com.beyondchenlin.bkcut"
+val productApplicationId = when {
+    isolatedIdentity -> "com.beyondchenlin.bkcut.synctest"
+    betaIdentity -> "com.beyondchenlin.bkcut.beta"
+    else -> "com.beyondchenlin.bkcut"
+}
+val productDataDirectory = if (isolatedIdentity) "app.concat.editor" else productApplicationId
+val betaBuild = if (betaIdentity) {
+    findProperty("bkcutBetaBuild")?.toString()?.toIntOrNull()?.takeIf { it in 1..999 }
+        ?: throw GradleException("Supply a monotonic bkcutBetaBuild in 1..999")
+} else 0
 
 // The ABIs to package: the phones' arm64 unless told otherwise
 // (-Pabis=arm64-v8a,x86_64 for an emulator on an x86_64 runner).
@@ -127,8 +136,9 @@ android {
         if (runtimeHostProbe) testInstrumentationRunner = "app.concat.editor.BKRuntimeHostInstrumentation"
         minSdk = 26
         targetSdk = 35
-        versionCode = concatVersionCode
-        versionName = concatVersion
+        versionCode = if (betaIdentity) (concatVersionCode - (1 shl 24)) * 1000 + betaBuild else concatVersionCode
+        versionName = if (betaIdentity) "$concatVersion-beta.$betaBuild" else concatVersion
+        manifestPlaceholders["bkcutLabel"] = if (betaIdentity) "BK CUT Beta" else "BK CUT"
         ndk { abiFilters += abis }
         buildConfigField("boolean", "ENGINE_BINDINGS", hasEngineBindings.toString())
         // Compile-time identity, paired with the separately built native library.
@@ -151,6 +161,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-performance.pro")
             buildConfigField("boolean", "SMOKE", "false")
             buildConfigField("boolean", "STARTUP_TRACE", "false")
+        }
+        create("beta") {
+            initWith(getByName("release"))
+            signingConfig = null
+            matchingFallbacks += listOf("release")
         }
         // Performance verification only: same isolated identity/data/signature,
         // optimized non-debuggable bytecode, never a formal product release.
@@ -376,23 +391,24 @@ tasks.matching { it.name == "preDebugBuild" || it.name == "preDebugAndroidTestBu
     dependsOn(verifyIsolatedDebugIdentity)
 }
 
-// This admits only an unsigned, immutable production candidate. The independent
+// This admits only unsigned, immutable candidates. The independent
 // scripts/bkcut-release-block.py gate still blocks signing and distribution until
 // the reviewed release conditions (including device validation) are satisfied.
-val verifyUnsignedProductionCandidate by tasks.registering {
+val verifyUnsignedCandidate by tasks.registering {
     group = "verification"
     description = "Validate identity, immutable source and native provenance before an unsigned candidate"
     doLast {
         check(findProperty("bkcutUnsignedCandidate") == "true") {
             "Release packaging is blocked; only an explicitly requested unsigned production candidate is admitted"
         }
-        check(!isolatedIdentity && android.defaultConfig.applicationId == "com.beyondchenlin.bkcut") {
-            "An unsigned production candidate requires the production application identity"
+        check(!isolatedIdentity && android.defaultConfig.applicationId == productApplicationId) {
+            "An unsigned candidate requires a matching application identity"
         }
         check(!runtimeHostProbe && findProperty("smoke") != "true" && findProperty("startupTrace") != "true") {
             "Production candidates cannot contain runtime probes, automatic edits or startup tracing"
         }
-        check(android.buildTypes.getByName("release").signingConfig == null) {
+        check(android.buildTypes.getByName("release").signingConfig == null &&
+            android.buildTypes.getByName("beta").signingConfig == null) {
             "Production candidates must remain unsigned; signing uses the independent release gate"
         }
         check(project.properties.keys.none { it.startsWith("android.injected.signing.") }) {
@@ -424,7 +440,7 @@ val verifyUnsignedProductionCandidate by tasks.registering {
         val receipt = JsonSlurper().parse(rootProject.file(receiptPath), "UTF-8") as? Map<*, *>
             ?: throw GradleException("Invalid native build provenance receipt")
         check(receipt["schema"] == 1 && receipt["source_commit"] == candidate &&
-            receipt["source_tree"] == sourceTree && receipt["identity"] == "production") {
+            receipt["source_tree"] == sourceTree && receipt["identity"] == productIdentity) {
             "Native provenance must bind the same source commit, tree and production identity"
         }
         val features = receipt["concat_mobile_features"] as? List<*>
@@ -463,7 +479,12 @@ val verifyUnsignedProductionCandidate by tasks.registering {
     }
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    dependsOn(verifyUnsignedProductionCandidate)
+    dependsOn(verifyUnsignedCandidate)
+    doFirst { check(productIdentity == "production") }
+}
+tasks.matching { it.name == "preBetaBuild" }.configureEach {
+    dependsOn(verifyUnsignedCandidate)
+    doFirst { check(betaIdentity) }
 }
 
 tasks.matching { it.name == "prePerformanceBuild" }.configureEach {

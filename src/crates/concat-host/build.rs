@@ -4,6 +4,7 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=BK_CUT_BUILD_IDENTITY");
     println!("cargo:rustc-check-cfg=cfg(bkcut_product_identity)");
+    println!("cargo:rustc-check-cfg=cfg(bkcut_android_beta)");
     let selected = match std::env::var("BK_CUT_BUILD_IDENTITY") {
         Ok(value) => value,
         Err(std::env::VarError::NotPresent) => "isolated".to_owned(),
@@ -12,6 +13,10 @@ fn main() {
     match selected.as_str() {
         "isolated" => {}
         "production" => println!("cargo:rustc-cfg=bkcut_product_identity"),
-        _ => panic!("BK_CUT_BUILD_IDENTITY must be isolated or production"),
+        "android-beta" if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") => {
+            println!("cargo:rustc-cfg=bkcut_product_identity");
+            println!("cargo:rustc-cfg=bkcut_android_beta");
+        }
+        _ => panic!("Invalid BK_CUT_BUILD_IDENTITY for this target"),
     }
 }

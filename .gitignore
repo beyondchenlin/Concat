@@ -64,6 +64,10 @@ audit/
 
 # Project-local build cache and isolated test data.
 /.build/
+*.keystore
+*.jks
+*.p12
+*.pfx
 
 # Local packaged applications and installer output.
 /stage/
