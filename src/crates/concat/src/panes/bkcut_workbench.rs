@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use concat_api::{Api, AppDirs, Request, Response};
+use concat_api::{Api, AppDirs, Reply, Request, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -186,12 +186,36 @@ pub struct QuickCutProfile {
     pub id: String,
     /// User-chosen name.
     pub name: String,
-    /// Aspect index (0=9:16, 1=16:9, 2=3:4, 3=1:1).
+    /// Aspect index (0=9:16, 1=16:9, 2=3:4, 3=1:1, 4=Custom).
     pub aspect: i32,
+    /// Custom width when `aspect == 4`.
+    #[serde(default = "default_custom_w")]
+    pub custom_w: u32,
+    /// Custom height when `aspect == 4`.
+    #[serde(default = "default_custom_h")]
+    pub custom_h: u32,
     /// Preset index (0..=3).
     pub preset: i32,
     /// Wrap mode (0..=3).
     pub wrap: i32,
+    /// Font size share of frame height.
+    #[serde(default = "default_font_size")]
+    pub font_size: f64,
+    /// Line height multiplier.
+    #[serde(default = "default_line_height")]
+    pub line_height: f64,
+    /// Alignment (0=left, 1=center, 2=right).
+    #[serde(default = "default_align")]
+    pub align: i32,
+    /// Stroke width share.
+    #[serde(default = "default_stroke_width")]
+    pub stroke_width: f64,
+    /// Drop shadow enabled.
+    #[serde(default = "default_true")]
+    pub shadow: bool,
+    /// Plate/card background enabled.
+    #[serde(default)]
+    pub plate_enabled: bool,
     /// Normalized horizontal offset (-0.42..=0.42).
     pub offset_x: f64,
     /// Normalized vertical offset (-0.42..=0.42).
@@ -206,6 +230,106 @@ pub struct QuickCutProfile {
     /// Creation timestamp in ms.
     #[serde(default)]
     pub created_at: u64,
+}
+
+fn default_custom_w() -> u32 {
+    1080
+}
+fn default_custom_h() -> u32 {
+    1920
+}
+fn default_font_size() -> f64 {
+    0.068
+}
+fn default_line_height() -> f64 {
+    1.28
+}
+fn default_align() -> i32 {
+    1
+}
+fn default_stroke_width() -> f64 {
+    0.011
+}
+
+/// Complete Quick Cut typography & canvas parameters passed into project generation.
+#[derive(Clone, Debug)]
+pub struct QuickCutStyleParams {
+    /// Preset index (0=White Stroke, 1=Warm Yellow, 2=Frosted Card, 3=Art Frame).
+    pub preset: i32,
+    /// Wrap mode (0=Auto, 1=Punctuation, 2=Fixed, 3=Manual).
+    pub wrap_mode: i32,
+    /// Cap height share of frame height (`0.025..=0.22`).
+    pub font_size: f64,
+    /// Line height multiplier (`0.8..=2.5`).
+    pub line_height: f64,
+    /// Alignment (`0=left`, `1=center`, `2=right`).
+    pub align: i32,
+    /// Outline stroke thickness (`0.0..=0.04`).
+    pub stroke_width: f64,
+    /// Drop shadow enabled.
+    pub shadow: bool,
+    /// Card/plate background enabled (false => 100% transparent).
+    pub plate_enabled: bool,
+    /// Normalized horizontal offset (`-0.42..=0.42`).
+    pub offset_x: f64,
+    /// Normalized vertical offset (`-0.42..=0.42`).
+    pub offset_y: f64,
+}
+
+impl QuickCutStyleParams {
+    /// Default parameters for one of the 4 built-in transparent text presets.
+    pub fn for_preset(preset: i32) -> Self {
+        match preset {
+            1 => Self {
+                preset: 1,
+                wrap_mode: 1,
+                font_size: 0.072,
+                line_height: 1.28,
+                align: 1,
+                stroke_width: 0.015,
+                shadow: true,
+                plate_enabled: false,
+                offset_x: 0.0,
+                offset_y: 0.24,
+            },
+            2 => Self {
+                preset: 2,
+                wrap_mode: 0,
+                font_size: 0.060,
+                line_height: 1.28,
+                align: 1,
+                stroke_width: 0.0,
+                shadow: false,
+                plate_enabled: true,
+                offset_x: 0.0,
+                offset_y: 0.24,
+            },
+            3 => Self {
+                preset: 3,
+                wrap_mode: 1,
+                font_size: 0.062,
+                line_height: 1.32,
+                align: 1,
+                stroke_width: 0.004,
+                shadow: false,
+                plate_enabled: true,
+                offset_x: 0.0,
+                offset_y: 0.24,
+            },
+            _ => Self {
+                preset: 0,
+                wrap_mode: 0,
+                font_size: 0.068,
+                line_height: 1.28,
+                align: 1,
+                stroke_width: 0.011,
+                shadow: true,
+                plate_enabled: false,
+                offset_x: 0.0,
+                offset_y: 0.24,
+            },
+        }
+    }
 }
 
 /// One material entry in the desktop 40-column WorkTable.
@@ -244,6 +368,10 @@ struct PersistedWorkbench {
     materials: Vec<MaterialRecord>,
     #[serde(default)]
     last_aspect: i32,
+    #[serde(default = "default_custom_w")]
+    last_custom_w: u32,
+    #[serde(default = "default_custom_h")]
+    last_custom_h: u32,
     #[serde(default)]
     last_preset: i32,
     #[serde(default)]
@@ -898,102 +1026,133 @@ fn parse_csv_records(text: &str) -> Vec<Vec<String>> {
     records
 }
 
-fn preset_text_style_json(preset: i32, formatted: &str) -> Value {
-    match preset {
-        1 => json!({
-            "content": formatted,
-            "fontFamily": "Hanken Grotesk",
-            "fontSize": 0.072,
-            "fontWeight": 800.0,
-            "color": "#FFE169",
-            "opacity": 1.0,
-            "align": "center",
-            "lineHeight": 1.28,
-            "tracking": 0.0,
-            "maxWidth": 0.86,
-            "strokeColor": "#141418",
-            "strokeWidth": 0.015,
-            "shadow": true,
-            "background": "",
-            "backgroundPaddingX": 0.0,
-            "backgroundPaddingY": 0.0,
-            "backgroundRadius": 0.0
-        }),
-        2 => json!({
-            "content": formatted,
-            "fontFamily": "Hanken Grotesk",
-            "fontSize": 0.060,
-            "fontWeight": 600.0,
-            "color": "#F5F5F7",
-            "opacity": 1.0,
-            "align": "center",
-            "lineHeight": 1.28,
-            "tracking": 0.0,
-            "maxWidth": 0.86,
-            "strokeColor": "#000000",
-            "strokeWidth": 0.0,
-            "shadow": false,
-            "background": "#181B22BF",
-            "backgroundPaddingX": 0.042,
-            "backgroundPaddingY": 0.024,
-            "backgroundRadius": 0.022
-        }),
-        3 => json!({
-            "content": formatted,
-            "fontFamily": "serif",
-            "fontSize": 0.062,
-            "fontWeight": 500.0,
-            "color": "#FAF7F0",
-            "opacity": 1.0,
-            "align": "center",
-            "lineHeight": 1.32,
-            "tracking": 0.0,
-            "maxWidth": 0.86,
-            "strokeColor": "#18181B",
-            "strokeWidth": 0.004,
-            "shadow": false,
-            "background": "#14161A80",
-            "backgroundPaddingX": 0.048,
-            "backgroundPaddingY": 0.026,
-            "backgroundRadius": 0.008
-        }),
-        _ => json!({
-            "content": formatted,
-            "fontFamily": "Hanken Grotesk",
-            "fontSize": 0.068,
-            "fontWeight": 700.0,
-            "color": "#FFFFFF",
-            "opacity": 1.0,
-            "align": "center",
-            "lineHeight": 1.28,
-            "tracking": 0.0,
-            "maxWidth": 0.86,
-            "strokeColor": "#000000",
-            "strokeWidth": 0.011,
-            "shadow": true,
-            "background": "",
-            "backgroundPaddingX": 0.0,
-            "backgroundPaddingY": 0.0,
-            "backgroundRadius": 0.0
-        }),
+fn preset_text_style_json(style: &QuickCutStyleParams, formatted: &str) -> Value {
+    let (font_family, font_weight, color, stroke_color, plate_bg, pad_x, pad_y, radius, plate_edge, edge_w) =
+        match style.preset {
+            1 => ("Hanken Grotesk", 800.0, "#FFE169", "#141418", "#181B22BF", 0.042, 0.024, 0.022, None, 0.0),
+            2 => (
+                "Hanken Grotesk",
+                600.0,
+                "#F5F5F7",
+                "#000000",
+                "#181B22BF",
+                0.042,
+                0.024,
+                0.022,
+                Some("#FFFFFF38"),
+                0.018,
+            ),
+            3 => (
+                "serif",
+                500.0,
+                "#FAF7F0",
+                "#18181B",
+                "#14161A80",
+                0.048,
+                0.026,
+                0.008,
+                Some("#FAF7F0CC"),
+                0.025,
+            ),
+            _ => ("Hanken Grotesk", 700.0, "#FFFFFF", "#000000", "#181B22BF", 0.042, 0.024, 0.022, None, 0.0),
+        };
+    let align_str = match style.align {
+        0 => "left",
+        2 => "right",
+        _ => "center",
+    };
+    let mut obj = serde_json::Map::new();
+    obj.insert("content".into(), json!(formatted));
+    obj.insert("fontFamily".into(), json!(font_family));
+    obj.insert("fontSize".into(), json!(style.font_size.clamp(0.025, 0.22)));
+    obj.insert("fontWeight".into(), json!(font_weight));
+    obj.insert("color".into(), json!(color));
+    obj.insert("opacity".into(), json!(1.0));
+    obj.insert("align".into(), json!(align_str));
+    obj.insert("lineHeight".into(), json!(style.line_height.clamp(0.8, 2.5)));
+    obj.insert("tracking".into(), json!(0.0));
+    obj.insert("maxWidth".into(), json!(0.86));
+    obj.insert("strokeColor".into(), json!(stroke_color));
+    obj.insert("strokeWidth".into(), json!(style.stroke_width.clamp(0.0, 0.04)));
+    obj.insert("shadow".into(), json!(style.shadow));
+    if style.plate_enabled {
+        obj.insert("background".into(), json!(plate_bg));
+        obj.insert("backgroundPaddingX".into(), json!(pad_x));
+        obj.insert("backgroundPaddingY".into(), json!(pad_y));
+        obj.insert("backgroundRadius".into(), json!(radius));
+        if let Some(edge_hex) = plate_edge {
+            obj.insert(
+                "finish".into(),
+                json!({
+                    "plate": {
+                        "edge": edge_hex,
+                        "edgeWidth": edge_w
+                    }
+                }),
+            );
+        }
+    } else {
+        obj.insert("background".into(), json!(""));
+        obj.insert("backgroundPaddingX".into(), json!(0.0));
+        obj.insert("backgroundPaddingY".into(), json!(0.0));
+        obj.insert("backgroundRadius".into(), json!(0.0));
     }
+    Value::Object(obj)
 }
 
-fn aspect_dimensions(aspect: i32) -> (u32, u32) {
+fn aspect_dimensions(aspect: i32, custom_w: u32, custom_h: u32) -> (u32, u32) {
     match aspect {
         1 => (1920, 1080),
         2 => (1080, 1440),
         3 => (1080, 1080),
+        4 => (custom_w.clamp(360, 3840), custom_h.clamp(360, 3840)),
         _ => (1080, 1920),
     }
 }
 
-fn dispatch_json(api: &mut Api, body: Value) -> Result<Value, String> {
+/// Resolves the project output root, strictly honoring isolated sync test runs.
+pub fn resolve_projects_dir(dirs: &AppDirs) -> PathBuf {
+    if let Ok(sync_root) = std::env::var("BK_CUT_SYNC_TEST_ROOT") {
+        let p = Path::new(sync_root.trim());
+        if !sync_root.trim().is_empty() {
+            return p.parent().unwrap_or(p).join("Projects");
+        }
+    }
+    dirs::document_dir()
+        .map(|d| d.join("BK CUT").join("Projects"))
+        .unwrap_or_else(|| dirs.data.join("Projects"))
+}
+
+fn dispatch_reply(api: &mut Api, body: Value) -> Result<Reply, String> {
     let req: Request = serde_json::from_value(body).map_err(|e| format!("构造引擎命令失败: {e}"))?;
     match api.dispatch(req) {
-        Response::Result(result) => serde_json::to_value(result).map_err(|e| e.to_string()),
+        Response::Result(result) => Ok(result),
         Response::Error(error) => Err(error.message),
     }
+}
+
+fn dispatch_json(api: &mut Api, body: Value) -> Result<Value, String> {
+    let reply = dispatch_reply(api, body)?;
+    serde_json::to_value(reply).map_err(|e| e.to_string())
+}
+
+fn dispatch_view(api: &mut Api, body: Value) -> Result<concat_api::EditorView, String> {
+    match dispatch_reply(api, body)? {
+        Reply::View(view) => Ok(*view),
+        other => Err(format!("预期返回工程视图，但收到 {:?}", serde_json::to_value(other).ok())),
+    }
+}
+
+/// Computes the real timeline duration (in seconds) from an `EditorView`'s native document.
+fn view_duration_sec(view: &concat_api::EditorView) -> Option<f64> {
+    let doc = view.document().ok()?;
+    let max_sec = doc
+        .items
+        .iter()
+        .filter_map(|(_, item)| item.end())
+        .map(|t| t.display_seconds())
+        .fold(0.0_f64, f64::max);
+    if max_sec > 0.05 { Some(max_sec) } else { None }
 }
 
 /// Builds a 100% real, editable BK CUT native project on Windows using the shared `concat_api::Api`.
@@ -1002,10 +1161,9 @@ pub fn build_desktop_quickcut_project(
     projects_dir: &Path,
     project_name: &str,
     aspect: i32,
-    preset: i32,
-    wrap_mode: i32,
-    offset_x: f64,
-    offset_y: f64,
+    custom_w: u32,
+    custom_h: u32,
+    style: &QuickCutStyleParams,
     media_paths: &[String],
     bgm_path: Option<&str>,
     bgm_volume: f64,
@@ -1014,10 +1172,12 @@ pub fn build_desktop_quickcut_project(
     copy_line: &str,
 ) -> Result<String, String> {
     fs::create_dir_all(projects_dir).map_err(|e| format!("无法创建工程目录: {e}"))?;
-    let (w, h) = aspect_dimensions(aspect);
+    let (w, h) = aspect_dimensions(aspect, custom_w, custom_h);
     let mut api = Api::with_dirs(dirs, Arc::new(|_| {}));
 
-    let created = dispatch_json(
+    // `project.create` returns `Reply::View(EditorView)` (without folder path);
+    // immediately query `project.list` where the newly created project sits at index 0.
+    let _ = dispatch_view(
         &mut api,
         json!({
             "method": "project.create",
@@ -1026,9 +1186,16 @@ pub fn build_desktop_quickcut_project(
             "video": { "width": w, "height": h, "rateNum": 30, "rateDen": 1 }
         }),
     )?;
-    let path = created
-        .get("path")
-        .and_then(Value::as_str)
+    let list_val = dispatch_json(&mut api, json!({ "method": "project.list" }))?;
+    let path = list_val
+        .as_array()
+        .and_then(|arr| {
+            arr.iter()
+                .find(|entry| entry.get("name").and_then(Value::as_str) == Some(project_name))
+                .or_else(|| arr.first())
+                .and_then(|entry| entry.get("path"))
+                .and_then(Value::as_str)
+        })
         .ok_or_else(|| "引擎未返回工程路径".to_string())?
         .to_string();
 
@@ -1038,16 +1205,16 @@ pub fn build_desktop_quickcut_project(
         if !Path::new(file).is_file() {
             continue;
         }
-        let imported = dispatch_json(
+        let imported = dispatch_view(
             &mut api,
             json!({ "method": "media.import", "path": path, "file": file }),
         )?;
-        if let Some(cid) = imported.get("createdId").and_then(Value::as_str) {
-            imported_ids.push(cid.to_string());
+        if let Some(cid) = imported.created_id {
+            imported_ids.push(cid);
         }
     }
     if !imported_ids.is_empty() {
-        let added = dispatch_json(
+        let added = dispatch_view(
             &mut api,
             json!({
                 "method": "edit.apply",
@@ -1061,7 +1228,7 @@ pub fn build_desktop_quickcut_project(
                 }
             }),
         )?;
-        if let Some(d) = added.get("duration").and_then(Value::as_f64) {
+        if let Some(d) = view_duration_sec(&added) {
             if d > 0.5 {
                 duration_sec = d;
             }
@@ -1069,13 +1236,13 @@ pub fn build_desktop_quickcut_project(
     }
 
     if let Some(bgm) = bgm_path.filter(|p| !p.is_empty() && Path::new(p).is_file()) {
-        let imp = dispatch_json(
+        let imp = dispatch_view(
             &mut api,
             json!({ "method": "media.import", "path": path, "file": bgm }),
         )?;
-        if let Some(bgm_id) = imp.get("createdId").and_then(Value::as_str) {
+        if let Some(bgm_id) = imp.created_id {
             if beat_sync {
-                let _ = dispatch_json(
+                let _ = dispatch_view(
                     &mut api,
                     json!({
                         "method": "edit.apply",
@@ -1084,7 +1251,7 @@ pub fn build_desktop_quickcut_project(
                     }),
                 );
             }
-            let lane = dispatch_json(
+            let lane = dispatch_view(
                 &mut api,
                 json!({
                     "method": "edit.apply",
@@ -1092,8 +1259,8 @@ pub fn build_desktop_quickcut_project(
                     "command": { "op": "addTrack", "bottom": true }
                 }),
             )?;
-            if let Some(track_id) = lane.get("createdId").and_then(Value::as_str) {
-                let bgm_clip = dispatch_json(
+            if let Some(track_id) = lane.created_id {
+                let bgm_clip = dispatch_view(
                     &mut api,
                     json!({
                         "method": "edit.apply",
@@ -1107,19 +1274,28 @@ pub fn build_desktop_quickcut_project(
                         }
                     }),
                 )?;
-                if let Some(d) = bgm_clip.get("duration").and_then(Value::as_f64) {
+                if let Some(d) = view_duration_sec(&bgm_clip) {
                     if d > 0.5 && imported_ids.is_empty() {
                         duration_sec = d.min(180.0);
                     }
                 }
-                if let Some(clip_id) = bgm_clip.get("createdId").and_then(Value::as_str) {
+                if let Some(clip_id) = bgm_clip.created_id {
                     let mut patch = serde_json::Map::new();
                     patch.insert("volume".to_string(), json!(bgm_volume.clamp(0.05, 1.0)));
+                    // If a video container is used as BGM audio source, hide its video frames so only sound plays.
+                    let ext = Path::new(bgm)
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    if matches!(ext.as_str(), "mp4" | "mov" | "mkv" | "webm") {
+                        patch.insert("opacity".to_string(), json!(0.0));
+                    }
                     if bgm_fade_out > 0.0 {
                         patch.insert("fadeIn".to_string(), json!(0.3));
                         patch.insert("fadeOut".to_string(), json!(bgm_fade_out.clamp(0.0, 5.0)));
                     }
-                    let _ = dispatch_json(
+                    let _ = dispatch_view(
                         &mut api,
                         json!({
                             "method": "edit.apply",
@@ -1132,10 +1308,10 @@ pub fn build_desktop_quickcut_project(
         }
     }
 
-    let formatted = format_quickcut_text(copy_line, wrap_mode);
+    let formatted = format_quickcut_text(copy_line, style.wrap_mode);
     if !formatted.is_empty() {
-        let style_json = preset_text_style_json(preset, &formatted);
-        let added_txt = dispatch_json(
+        let style_json = preset_text_style_json(style, &formatted);
+        let added_txt = dispatch_view(
             &mut api,
             json!({
                 "method": "edit.apply",
@@ -1150,8 +1326,8 @@ pub fn build_desktop_quickcut_project(
                 }
             }),
         )?;
-        if let Some(clip_id) = added_txt.get("createdId").and_then(Value::as_str) {
-            let _ = dispatch_json(
+        if let Some(clip_id) = added_txt.created_id {
+            let _ = dispatch_view(
                 &mut api,
                 json!({
                     "method": "edit.apply",
@@ -1160,8 +1336,8 @@ pub fn build_desktop_quickcut_project(
                         "op": "setClipTransform",
                         "clipId": clip_id,
                         "scale": 1.0,
-                        "offsetX": offset_x.clamp(-0.42, 0.42),
-                        "offsetY": offset_y.clamp(-0.42, 0.42),
+                        "offsetX": style.offset_x.clamp(-0.42, 0.42),
+                        "offsetY": style.offset_y.clamp(-0.42, 0.42),
                         "rotation": 0.0
                     }
                 }),
@@ -1173,6 +1349,234 @@ pub fn build_desktop_quickcut_project(
     Ok(path)
 }
 
+#[cfg(target_os = "windows")]
+mod win_media {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn mciSendStringW(
+            command: *const u16,
+            return_string: *mut u16,
+            return_length: u32,
+            callback: *mut core::ffi::c_void,
+        ) -> u32;
+    }
+
+    fn send_mci(cmd: &str) -> bool {
+        let wide: Vec<u16> = OsStr::new(cmd).encode_wide().chain(std::iter::once(0)).collect();
+        unsafe { mciSendStringW(wide.as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) == 0 }
+    }
+
+    pub fn stop_bgm() {
+        let _ = send_mci("close bkcut_bgm");
+    }
+
+    pub fn play_bgm(path: &str) -> bool {
+        stop_bgm();
+        let escaped = path.replace('"', "");
+        if send_mci(&format!("open \"{escaped}\" type mpegvideo alias bkcut_bgm")) {
+            send_mci("play bkcut_bgm")
+        } else if send_mci(&format!("open \"{escaped}\" alias bkcut_bgm")) {
+            send_mci("play bkcut_bgm")
+        } else {
+            false
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod win_media {
+    pub fn stop_bgm() {}
+    pub fn play_bgm(_path: &str) -> bool {
+        false
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod win_http {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    type HInternet = *mut core::ffi::c_void;
+    const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
+    const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
+
+    #[link(name = "winhttp")]
+    unsafe extern "system" {
+        fn WinHttpOpen(
+            agent: *const u16,
+            access_type: u32,
+            proxy: *const u16,
+            proxy_bypass: *const u16,
+            flags: u32,
+        ) -> HInternet;
+        fn WinHttpSetTimeouts(
+            handle: HInternet,
+            resolve: i32,
+            connect: i32,
+            send: i32,
+            receive: i32,
+        ) -> i32;
+        fn WinHttpConnect(session: HInternet, server: *const u16, port: u16, reserved: u32) -> HInternet;
+        fn WinHttpOpenRequest(
+            connect: HInternet,
+            verb: *const u16,
+            object_name: *const u16,
+            version: *const u16,
+            referrer: *const u16,
+            accept_types: *const *const u16,
+            flags: u32,
+        ) -> HInternet;
+        fn WinHttpSendRequest(
+            request: HInternet,
+            headers: *const u16,
+            headers_len: u32,
+            optional: *mut core::ffi::c_void,
+            optional_len: u32,
+            total_len: u32,
+            context: usize,
+        ) -> i32;
+        fn WinHttpReceiveResponse(request: HInternet, reserved: *mut core::ffi::c_void) -> i32;
+        fn WinHttpReadData(
+            request: HInternet,
+            buffer: *mut u8,
+            to_read: u32,
+            read: *mut u32,
+        ) -> i32;
+        fn WinHttpCloseHandle(handle: HInternet) -> i32;
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    /// Best-effort HTTPS GET of up to 128 KiB HTML for allowlisted 4-platform metadata extraction.
+    pub fn fetch_https_head(url: &str) -> Option<String> {
+        let rest = url.strip_prefix("https://")?;
+        let (authority, path_query) = match rest.find('/') {
+            Some(idx) => (&rest[..idx], &rest[idx..]),
+            None => (rest, "/"),
+        };
+        let host = authority.split(':').next()?;
+        let agent = to_wide("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+        let w_host = to_wide(host);
+        let w_get = to_wide("GET");
+        let w_path = to_wide(path_query);
+        let session = unsafe {
+            WinHttpOpen(
+                agent.as_ptr(),
+                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+            )
+        };
+        if session.is_null() {
+            return None;
+        }
+        unsafe {
+            WinHttpSetTimeouts(session, 4000, 4000, 4000, 5000);
+        }
+        let conn = unsafe { WinHttpConnect(session, w_host.as_ptr(), 443, 0) };
+        if conn.is_null() {
+            unsafe { WinHttpCloseHandle(session) };
+            return None;
+        }
+        let req = unsafe {
+            WinHttpOpenRequest(
+                conn,
+                w_get.as_ptr(),
+                w_path.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                WINHTTP_FLAG_SECURE,
+            )
+        };
+        if req.is_null() {
+            unsafe {
+                WinHttpCloseHandle(conn);
+                WinHttpCloseHandle(session);
+            }
+            return None;
+        }
+        let ok = unsafe {
+            WinHttpSendRequest(req, std::ptr::null(), 0, std::ptr::null_mut(), 0, 0, 0) != 0
+                && WinHttpReceiveResponse(req, std::ptr::null_mut()) != 0
+        };
+        let mut bytes = Vec::new();
+        if ok {
+            let mut chunk = [0u8; 8192];
+            while bytes.len() < 131_072 {
+                let mut read = 0u32;
+                let r = unsafe { WinHttpReadData(req, chunk.as_mut_ptr(), chunk.len() as u32, &mut read) };
+                if r == 0 || read == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk[..read as usize]);
+            }
+        }
+        unsafe {
+            WinHttpCloseHandle(req);
+            WinHttpCloseHandle(conn);
+            WinHttpCloseHandle(session);
+        }
+        if bytes.is_empty() {
+            None
+        } else {
+            Some(String::from_utf8_lossy(&bytes).into_owned())
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod win_http {
+    pub fn fetch_https_head(_url: &str) -> Option<String> {
+        None
+    }
+}
+
+/// Extracts `<title>` and `og:title` / `og:description` from a fetched HTML snippet.
+fn extract_html_meta(html: &str) -> (Option<String>, Option<String>) {
+    let lower = html.to_ascii_lowercase();
+    let find_meta = |prop: &str| -> Option<String> {
+        let needle = prop.to_ascii_lowercase();
+        let pos = lower.find(&needle)?;
+        let tag_start = lower[..pos].rfind('<')?;
+        let tag_end = html[pos..].find('>')? + pos;
+        let tag = &html[tag_start..=tag_end];
+        let tag_l = tag.to_ascii_lowercase();
+        let cpos = tag_l.find("content=")?;
+        let after = &tag[cpos + "content=".len()..];
+        let quote = after.chars().next()?;
+        if quote != '"' && quote != '\'' {
+            return None;
+        }
+        let body = &after[1..];
+        let end = body.find(quote)?;
+        let val = body[..end]
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+            .replace("&#39;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .trim()
+            .to_string();
+        if val.is_empty() { None } else { Some(val) }
+    };
+    let og_title = find_meta("og:title").or_else(|| {
+        let s = lower.find("<title")?;
+        let gt = html[s..].find('>')? + s + 1;
+        let e = lower[gt..].find("</title>")? + gt;
+        let t = html[gt..e].trim().to_string();
+        if t.is_empty() { None } else { Some(t) }
+    });
+    let og_desc = find_meta("og:description").or_else(|| find_meta("name=\"description\""));
+    (og_title, og_desc)
+}
+
 struct DesktopWorkbenchState {
     store_file: PathBuf,
     bgm_dir: PathBuf,
@@ -1180,10 +1584,12 @@ struct DesktopWorkbenchState {
     selected_media: Vec<String>,
     active_pack_id: Option<String>,
     active_bgm_id: Option<String>,
+    playing_bgm_id: Option<String>,
+    bgm_fav_only: bool,
+    copy_fav_only: bool,
     selected_mat_key: String,
     site_filter: String,
-    offset_x: f64,
-    offset_y: f64,
+    style: QuickCutStyleParams,
     copy_text: String,
     batch_mode: bool,
 }
@@ -1198,12 +1604,20 @@ impl DesktopWorkbenchState {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        if persisted.last_custom_w < 360 {
+            persisted.last_custom_w = 1080;
+        }
+        if persisted.last_custom_h < 360 {
+            persisted.last_custom_h = 1920;
+        }
         persisted.bgm_tracks = normalize_bgms(persisted.bgm_tracks);
         persisted.copy_packs = normalize_copies(persisted.copy_packs);
         let active_bgm_id = persisted
             .last_bgm_id
             .clone()
             .filter(|id| persisted.bgm_tracks.iter().any(|t| t.id == *id));
+        let mut style = QuickCutStyleParams::for_preset(persisted.last_preset);
+        style.wrap_mode = persisted.last_wrap.clamp(0, 3);
         Self {
             store_file,
             bgm_dir,
@@ -1211,10 +1625,12 @@ impl DesktopWorkbenchState {
             selected_media: Vec::new(),
             active_pack_id: None,
             active_bgm_id,
+            playing_bgm_id: None,
+            bgm_fav_only: false,
+            copy_fav_only: false,
             selected_mat_key: String::new(),
             site_filter: String::new(),
-            offset_x: 0.0,
-            offset_y: 0.24,
+            style,
             copy_text: "小店门头改造，这三个坑别踩！".to_string(),
             batch_mode: false,
         }
@@ -1232,16 +1648,24 @@ impl DesktopWorkbenchState {
     fn publish(&self, app: &App) {
         let wb = app.global::<BkCutWorkbench>();
         wb.set_qc_aspect(self.persisted.last_aspect);
-        wb.set_qc_preset(self.persisted.last_preset);
-        wb.set_qc_wrap(self.persisted.last_wrap);
+        wb.set_qc_custom_w(self.persisted.last_custom_w as i32);
+        wb.set_qc_custom_h(self.persisted.last_custom_h as i32);
+        wb.set_qc_preset(self.style.preset);
+        wb.set_qc_wrap(self.style.wrap_mode);
+        wb.set_qc_font_size(self.style.font_size as f32);
+        wb.set_qc_line_height(self.style.line_height as f32);
+        wb.set_qc_align(self.style.align);
+        wb.set_qc_stroke_width(self.style.stroke_width as f32);
+        wb.set_qc_shadow(self.style.shadow);
+        wb.set_qc_plate_enabled(self.style.plate_enabled);
         wb.set_qc_beat_sync(self.persisted.last_beat_sync);
         wb.set_qc_batch_mode(self.batch_mode);
-        wb.set_qc_offset_x(self.offset_x as f32);
-        wb.set_qc_offset_y(self.offset_y as f32);
+        wb.set_qc_offset_x(self.style.offset_x as f32);
+        wb.set_qc_offset_y(self.style.offset_y as f32);
         wb.set_qc_copy_text(SharedString::from(&self.copy_text));
         wb.set_qc_formatted_preview(SharedString::from(format_quickcut_text(
             &self.copy_text,
-            self.persisted.last_wrap,
+            self.style.wrap_mode,
         )));
         wb.set_qc_media_count(self.selected_media.len() as i32);
         wb.set_qc_media_summary(SharedString::from(if self.selected_media.is_empty() {
@@ -1263,11 +1687,14 @@ impl DesktopWorkbenchState {
             .map(|t| t.name.clone())
             .unwrap_or_else(|| "未选".to_string());
         wb.set_qc_active_bgm_name(SharedString::from(active_bgm_name));
+        wb.set_qc_bgm_fav_only(self.bgm_fav_only);
+        wb.set_qc_copy_fav_only(self.copy_fav_only);
 
         let bgm_items: Vec<WorkbenchBgmItem> = self
             .persisted
             .bgm_tracks
             .iter()
+            .filter(|t| !self.bgm_fav_only || t.favorite)
             .map(|t| WorkbenchBgmItem {
                 id: SharedString::from(&t.id),
                 name: SharedString::from(&t.name),
@@ -1276,6 +1703,7 @@ impl DesktopWorkbenchState {
                 pinned: t.pinned,
                 favorite: t.favorite,
                 active: self.active_bgm_id.as_deref() == Some(t.id.as_str()),
+                playing: self.playing_bgm_id.as_deref() == Some(t.id.as_str()),
                 volume_label: SharedString::from(format!("音量 {}%", (t.default_volume * 100.0).round() as i32)),
                 fade_label: SharedString::from(if t.fade_out_sec > 0.0 {
                     format!("淡出 {:.1}s", t.fade_out_sec)
@@ -1290,6 +1718,7 @@ impl DesktopWorkbenchState {
             .persisted
             .copy_packs
             .iter()
+            .filter(|p| !self.copy_fav_only || p.favorite)
             .map(|p| WorkbenchCopyItem {
                 id: SharedString::from(&p.id),
                 name: SharedString::from(&p.name),
@@ -1308,10 +1737,11 @@ impl DesktopWorkbenchState {
             .iter()
             .map(|p| {
                 let ratio = match p.aspect {
-                    1 => "16:9",
-                    2 => "3:4",
-                    3 => "1:1",
-                    _ => "9:16",
+                    1 => "16:9".to_string(),
+                    2 => "3:4".to_string(),
+                    3 => "1:1".to_string(),
+                    4 => format!("{}×{}", p.custom_w, p.custom_h),
+                    _ => "9:16".to_string(),
                 };
                 WorkbenchProfileItem {
                     id: SharedString::from(&p.id),
@@ -1385,13 +1815,19 @@ impl DesktopWorkbenchState {
     }
 }
 
+thread_local! {
+    static DESKTOP_WB_STATE: RefCell<Option<Rc<RefCell<DesktopWorkbenchState>>>> = const { RefCell::new(None) };
+}
+
 /// Wires the Windows Desktop BK CUT Workbench global (`BkCutWorkbench`) into the live Slint `App`.
 pub fn wire(
     app: &App,
     dirs: AppDirs,
     open_project: Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>,
+    refresh_recents: Arc<dyn Fn() + Send + Sync>,
 ) {
     let state = Rc::new(RefCell::new(DesktopWorkbenchState::load(&dirs.data)));
+    DESKTOP_WB_STATE.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&state)));
     state.borrow().publish(app);
 
     let wb = app.global::<BkCutWorkbench>();
@@ -1412,20 +1848,58 @@ pub fn wire(
     }
 
     bind_simple!(on_qc_set_aspect, |st, idx: i32| {
-        st.persisted.last_aspect = idx.clamp(0, 3);
+        st.persisted.last_aspect = idx.clamp(0, 4);
+    });
+    bind_simple!(on_qc_set_custom_size, |st, w: i32, h: i32| {
+        st.persisted.last_aspect = 4;
+        st.persisted.last_custom_w = (w.max(360) as u32).clamp(360, 3840);
+        st.persisted.last_custom_h = (h.max(360) as u32).clamp(360, 3840);
     });
     bind_simple!(on_qc_set_preset, |st, idx: i32| {
-        st.persisted.last_preset = idx.clamp(0, 3);
+        let p = idx.clamp(0, 3);
+        let ox = st.style.offset_x;
+        let oy = st.style.offset_y;
+        st.style = QuickCutStyleParams::for_preset(p);
+        st.style.offset_x = ox;
+        st.style.offset_y = oy;
+        st.persisted.last_preset = p;
+        st.persisted.last_wrap = st.style.wrap_mode;
     });
     bind_simple!(on_qc_set_wrap, |st, idx: i32| {
-        st.persisted.last_wrap = idx.clamp(0, 3);
+        let w = idx.clamp(0, 3);
+        st.style.wrap_mode = w;
+        st.persisted.last_wrap = w;
+    });
+    bind_simple!(on_qc_nudge_font_size, |st, delta: f32| {
+        st.style.font_size = (st.style.font_size + delta as f64).clamp(0.03, 0.16);
+    });
+    bind_simple!(on_qc_nudge_line_height, |st, delta: f32| {
+        st.style.line_height = (st.style.line_height + delta as f64).clamp(0.9, 2.0);
+    });
+    bind_simple!(on_qc_set_align, |st, align: i32| {
+        st.style.align = align.clamp(0, 2);
+    });
+    bind_simple!(on_qc_nudge_stroke, |st, delta: f32| {
+        st.style.stroke_width = (st.style.stroke_width + delta as f64).clamp(0.0, 0.035);
+    });
+    bind_simple!(on_qc_toggle_shadow, |st| {
+        st.style.shadow = !st.style.shadow;
+    });
+    bind_simple!(on_qc_toggle_plate, |st| {
+        st.style.plate_enabled = !st.style.plate_enabled;
     });
     bind_simple!(on_qc_copy_edited, |st, text: SharedString| {
         st.copy_text = text.to_string();
     });
     bind_simple!(on_qc_offset_changed, |st, x: f32, y: f32| {
-        st.offset_x = (x as f64).clamp(-0.42, 0.42);
-        st.offset_y = (y as f64).clamp(-0.42, 0.42);
+        st.style.offset_x = (x as f64).clamp(-0.42, 0.42);
+        st.style.offset_y = (y as f64).clamp(-0.42, 0.42);
+    });
+    bind_simple!(on_qc_set_copy_fav_only, |st, fav_only: bool| {
+        st.copy_fav_only = fav_only;
+    });
+    bind_simple!(on_qc_set_bgm_fav_only, |st, fav_only: bool| {
+        st.bgm_fav_only = fav_only;
     });
     bind_simple!(on_qc_clear_media, |st| {
         st.selected_media.clear();
@@ -1464,12 +1938,26 @@ pub fn wire(
         }
     });
 
-    // BGM Library actions
+    // BGM Library actions + native local preview playback
+    bind_simple!(on_qc_preview_bgm, |st, id: SharedString| {
+        if st.playing_bgm_id.as_deref() == Some(id.as_str()) {
+            win_media::stop_bgm();
+            st.playing_bgm_id = None;
+        } else if let Some(track) = st.persisted.bgm_tracks.iter().find(|t| t.id == id.as_str()).cloned() {
+            if win_media::play_bgm(&track.path) {
+                st.playing_bgm_id = Some(track.id);
+            } else {
+                st.playing_bgm_id = None;
+            }
+        }
+    });
     bind_simple!(on_qc_select_bgm, |st, id: SharedString| {
         st.active_bgm_id = Some(id.to_string());
         st.persisted.last_bgm_id = Some(id.to_string());
     });
     bind_simple!(on_qc_clear_bgm, |st| {
+        win_media::stop_bgm();
+        st.playing_bgm_id = None;
         st.active_bgm_id = None;
         st.persisted.last_bgm_id = None;
     });
@@ -1506,6 +1994,10 @@ pub fn wire(
         }
     });
     bind_simple!(on_qc_delete_bgm, |st, id: SharedString| {
+        if st.playing_bgm_id.as_deref() == Some(id.as_str()) {
+            win_media::stop_bgm();
+            st.playing_bgm_id = None;
+        }
         if let Some(pos) = st.persisted.bgm_tracks.iter().position(|t| t.id == id.as_str()) {
             let removed = st.persisted.bgm_tracks.remove(pos);
             if Path::new(&removed.path).starts_with(&st.bgm_dir) {
@@ -1529,10 +2021,18 @@ pub fn wire(
             id: short_id("prof"),
             name,
             aspect: st.persisted.last_aspect,
-            preset: st.persisted.last_preset,
-            wrap: st.persisted.last_wrap,
-            offset_x: st.offset_x,
-            offset_y: st.offset_y,
+            custom_w: st.persisted.last_custom_w,
+            custom_h: st.persisted.last_custom_h,
+            preset: st.style.preset,
+            wrap: st.style.wrap_mode,
+            font_size: st.style.font_size,
+            line_height: st.style.line_height,
+            align: st.style.align,
+            stroke_width: st.style.stroke_width,
+            shadow: st.style.shadow,
+            plate_enabled: st.style.plate_enabled,
+            offset_x: st.style.offset_x,
+            offset_y: st.style.offset_y,
             bgm_id: st.active_bgm_id.clone(),
             beat_sync: st.persisted.last_beat_sync,
             pinned: false,
@@ -1544,10 +2044,22 @@ pub fn wire(
     bind_simple!(on_qc_apply_profile, |st, id: SharedString| {
         if let Some(p) = st.persisted.profiles.iter().find(|p| p.id == id.as_str()).cloned() {
             st.persisted.last_aspect = p.aspect;
+            st.persisted.last_custom_w = p.custom_w.clamp(360, 3840);
+            st.persisted.last_custom_h = p.custom_h.clamp(360, 3840);
             st.persisted.last_preset = p.preset;
             st.persisted.last_wrap = p.wrap;
-            st.offset_x = p.offset_x;
-            st.offset_y = p.offset_y;
+            st.style = QuickCutStyleParams {
+                preset: p.preset,
+                wrap_mode: p.wrap,
+                font_size: p.font_size,
+                line_height: p.line_height,
+                align: p.align,
+                stroke_width: p.stroke_width,
+                shadow: p.shadow,
+                plate_enabled: p.plate_enabled,
+                offset_x: p.offset_x,
+                offset_y: p.offset_y,
+            };
             st.active_bgm_id = p.bgm_id.clone();
             st.persisted.last_bgm_id = p.bgm_id;
             st.persisted.last_beat_sync = p.beat_sync;
@@ -1701,18 +2213,18 @@ pub fn wire(
         let state = Rc::clone(&state);
         let dirs_qc = dirs.clone();
         let open_qc = Arc::clone(&open_project);
+        let refresh_qc = Arc::clone(&refresh_recents);
         let weak = app.as_weak();
         wb.on_qc_generate(move |open_assistant: bool| {
-            let st = state.borrow();
+            win_media::stop_bgm();
+            let mut st = state.borrow_mut();
+            st.playing_bgm_id = None;
             let dirs = dirs_qc.clone();
-            let projects_dir = dirs::document_dir()
-                .map(|d| d.join("BK CUT").join("Projects"))
-                .unwrap_or_else(|| dirs.data.join("Projects"));
+            let projects_dir = resolve_projects_dir(&dirs);
             let aspect = st.persisted.last_aspect;
-            let preset = st.persisted.last_preset;
-            let wrap = st.persisted.last_wrap;
-            let offset_x = st.offset_x;
-            let offset_y = st.offset_y;
+            let custom_w = st.persisted.last_custom_w;
+            let custom_h = st.persisted.last_custom_h;
+            let style = st.style.clone();
             let media = st.selected_media.clone();
             let beat_sync = st.persisted.last_beat_sync;
             let active_bgm = st
@@ -1742,6 +2254,7 @@ pub fn wire(
 
             let weak_done = weak.clone();
             let open_done = Arc::clone(&open_qc);
+            let refresh_done = Arc::clone(&refresh_qc);
             std::thread::spawn(move || {
                 let stamp = now_ms() % 100_000;
                 let res: Result<(Vec<String>, bool), String> = (|| {
@@ -1759,10 +2272,9 @@ pub fn wire(
                                 &projects_dir,
                                 &name,
                                 aspect,
-                                preset,
-                                wrap,
-                                offset_x,
-                                offset_y,
+                                custom_w,
+                                custom_h,
+                                &style,
                                 &slice,
                                 bgm_path.as_deref(),
                                 bgm_vol,
@@ -1780,10 +2292,9 @@ pub fn wire(
                             &projects_dir,
                             &name,
                             aspect,
-                            preset,
-                            wrap,
-                            offset_x,
-                            offset_y,
+                            custom_w,
+                            custom_h,
+                            &style,
                             &media,
                             bgm_path.as_deref(),
                             bgm_vol,
@@ -1800,9 +2311,10 @@ pub fn wire(
                         a.global::<BkCutWorkbench>().set_busy(false);
                         match res {
                             Ok((paths, is_batch)) => {
+                                refresh_done();
                                 if is_batch {
                                     a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(format!(
-                                        "已批量生成 {} 个真实工程，切换到「项目」即可打开",
+                                        "已批量生成 {} 个真实工程，列表已刷新",
                                         paths.len()
                                     )));
                                     a.global::<BkCutWorkbench>().set_active_section(0);
@@ -1856,16 +2368,17 @@ pub fn wire(
         let weak = app.as_weak();
         wb.on_mat_submit_link(move |raw: SharedString| {
             let mut st = state.borrow_mut();
+            let mut bg_fetch: Option<(String, String)> = None;
             let notice = match parse_material_link(raw.as_str()) {
                 Ok((code, label, id, url)) => {
                     let key = format!("{code}-{id}");
                     if !st.persisted.materials.iter().any(|m| m.key == key) {
                         let mut fields = BTreeMap::new();
                         fields.insert("title".to_string(), format!("{label}作品 {id}"));
-                        fields.insert("author".to_string(), "待补拉".to_string());
+                        fields.insert("author".to_string(), "解析中…".to_string());
                         fields.insert("site".to_string(), label.clone());
                         fields.insert("id".to_string(), id);
-                        fields.insert("url".to_string(), url);
+                        fields.insert("url".to_string(), url.clone());
                         fields.insert("state".to_string(), "已收录链接".to_string());
                         fields.insert("mediaType".to_string(), "视频".to_string());
                         fields.insert("observed".to_string(), now_ms().to_string());
@@ -1882,9 +2395,10 @@ pub fn wire(
                             },
                         );
                     }
-                    st.selected_mat_key = key;
+                    st.selected_mat_key = key.clone();
                     st.save();
-                    format!("已收录 {label} 链接至 40 列作品表")
+                    bg_fetch = Some((key, url));
+                    format!("已收录 {label} 链接至 40 列作品表，正在抓取页面标题与简介…")
                 }
                 Err(msg) => msg,
             };
@@ -1892,6 +2406,40 @@ pub fn wire(
                 a.global::<BkCutWorkbench>().set_mat_link_input(SharedString::default());
                 st.publish(&a);
                 a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(notice));
+            }
+            drop(st);
+
+            if let Some((fetch_key, fetch_url)) = bg_fetch {
+                let weak_meta = weak.clone();
+                std::thread::spawn(move || {
+                    let fetched = win_http::fetch_https_head(&fetch_url).map(|html| extract_html_meta(&html));
+                    let _ = slint::invoke_from_event_loop(move || {
+                        DESKTOP_WB_STATE.with(|slot| {
+                            if let Some(rc) = slot.borrow().as_ref() {
+                                let mut st = rc.borrow_mut();
+                                if let Some(rec) = st.persisted.materials.iter_mut().find(|m| m.key == fetch_key) {
+                                    if let Some((og_title, og_desc)) = fetched {
+                                        if let Some(t) = og_title {
+                                            rec.fields.insert("title".to_string(), t.chars().take(120).collect());
+                                        }
+                                        if let Some(d) = og_desc {
+                                            rec.fields.insert("desc".to_string(), d.chars().take(400).collect());
+                                        }
+                                        rec.fields.insert("author".to_string(), "已抓页面元数据".to_string());
+                                        rec.fields.insert("state".to_string(), "已抓元数据".to_string());
+                                    } else if rec.fields.get("author").map(String::as_str) == Some("解析中…") {
+                                        rec.fields.insert("author".to_string(), "仅清单".to_string());
+                                    }
+                                    rec.updated_at = now_ms();
+                                    st.save();
+                                    if let Some(a) = weak_meta.upgrade() {
+                                        st.publish(&a);
+                                    }
+                                }
+                            }
+                        });
+                    });
+                });
             }
         });
     }
@@ -2088,6 +2636,7 @@ pub fn wire(
         let state = Rc::clone(&state);
         let dirs_mat = dirs.clone();
         let open_mat = Arc::clone(&open_project);
+        let refresh_mat = Arc::clone(&refresh_recents);
         let weak = app.as_weak();
         wb.on_mat_one_tap_edit(move |key: SharedString| {
             let item = state
@@ -2099,9 +2648,7 @@ pub fn wire(
                 .cloned();
             let Some(item) = item else { return };
             let dirs = dirs_mat.clone();
-            let projects_dir = dirs::document_dir()
-                .map(|d| d.join("BK CUT").join("Projects"))
-                .unwrap_or_else(|| dirs.data.join("Projects"));
+            let projects_dir = resolve_projects_dir(&dirs);
             let media = if !item.local_path.is_empty() && Path::new(&item.local_path).is_file() {
                 vec![item.local_path]
             } else {
@@ -2111,16 +2658,17 @@ pub fn wire(
             let copy = item.study_draft;
             let weak_done = weak.clone();
             let open_done = Arc::clone(&open_mat);
+            let refresh_done = Arc::clone(&refresh_mat);
             std::thread::spawn(move || {
+                let style = QuickCutStyleParams::for_preset(0);
                 let res = build_desktop_quickcut_project(
                     dirs,
                     &projects_dir,
                     &title,
                     0,
-                    0,
-                    0,
-                    0.0,
-                    0.24,
+                    1080,
+                    1920,
+                    &style,
                     &media,
                     None,
                     0.25,
@@ -2132,6 +2680,7 @@ pub fn wire(
                     if let Some(a) = weak_done.upgrade() {
                         match res {
                             Ok(path) => {
+                                refresh_done();
                                 if let Err(err) = open_done(&path, false) {
                                     a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(err));
                                 }
@@ -2264,5 +2813,107 @@ mod tests {
         assert_eq!(id, "7312345678901234567");
         assert!(parse_material_link("https://evil.example/video/123").is_err());
         assert!(parse_material_link("https://user:pass@www.douyin.com/video/123").is_err());
+    }
+
+    #[test]
+    fn build_desktop_quickcut_project_creates_real_editable_project() {
+        let root = std::env::temp_dir().join(format!("bkcut-wb-e2e-{}", short_id("t")));
+        let cfg = root.join("config");
+        let data = root.join("data");
+        let projects = root.join("projects");
+        let _ = fs::create_dir_all(&cfg);
+        let _ = fs::create_dir_all(&data);
+        let dirs = AppDirs { config: cfg, data };
+
+        // Test 1: Pure transparent White Stroke preset (preset 0) with custom offset
+        let mut s0 = QuickCutStyleParams::for_preset(0);
+        s0.offset_x = 0.12;
+        s0.offset_y = -0.18;
+        let path0 = build_desktop_quickcut_project(
+            dirs.clone(),
+            &projects,
+            "DesktopTransparentTest",
+            0,
+            1080,
+            1920,
+            &s0,
+            &[],
+            None,
+            0.25,
+            1.5,
+            true,
+            "每天拍一条短视频，别纠结设备！",
+        )
+        .expect("preset 0 project creation must succeed");
+        assert!(Path::new(&path0).is_dir(), "project folder must exist on disk");
+
+        // Reopen with real Api and verify frame, transparent text background, and transform
+        let mut api = Api::with_dirs(dirs.clone(), Arc::new(|_| {}));
+        let opened = dispatch_view(&mut api, json!({ "method": "project.open", "path": path0 }))
+            .expect("reopen created project");
+        assert_eq!(opened.settings.width, 1080);
+        assert_eq!(opened.settings.height, 1920);
+        let dur = view_duration_sec(&opened).expect("text clip must give positive timeline duration");
+        assert!(dur >= 5.9, "expected >= 6.0s beatSync duration, got {dur}");
+        let doc = opened.document().expect("valid native document");
+        let (title_item, title) = doc
+            .items
+            .iter()
+            .find_map(|(_, it)| match &it.content {
+                concat_doc::model::Content::Title(t) => Some((it, t)),
+                _ => None,
+            })
+            .expect("must contain transparent text clip");
+        assert!(title.plate.is_none(), "preset 0 must be 100% pure transparent (no plate)");
+        assert!((title_item.picture.offset_x.value - 0.12).abs() < 1e-4);
+        assert!((title_item.picture.offset_y.value + 0.18).abs() < 1e-4);
+        let _ = dispatch_json(&mut api, json!({ "method": "project.close", "path": path0, "save": false }));
+
+        // Test 2: Art Frame preset (preset 3) with native finish.plate hairline border & custom 3:4 aspect
+        let s3 = QuickCutStyleParams::for_preset(3);
+        let path3 = build_desktop_quickcut_project(
+            dirs.clone(),
+            &projects,
+            "DesktopArtFrameTest",
+            2,
+            1080,
+            1440,
+            &s3,
+            &[],
+            None,
+            0.25,
+            1.5,
+            false,
+            "文艺楷体细线画框测试。",
+        )
+        .expect("preset 3 project creation must succeed");
+        let opened3 = dispatch_view(&mut api, json!({ "method": "project.open", "path": path3 }))
+            .expect("reopen art frame project");
+        assert_eq!(opened3.settings.width, 1080);
+        assert_eq!(opened3.settings.height, 1440);
+        let doc3 = opened3.document().expect("valid art frame document");
+        let title3 = doc3
+            .items
+            .iter()
+            .find_map(|(_, it)| match &it.content {
+                concat_doc::model::Content::Title(t) => Some(t),
+                _ => None,
+            })
+            .expect("must contain art frame title");
+        assert!(title3.plate.is_some(), "art frame has light translucent plate");
+        assert!(
+            title3.finish.as_ref().and_then(|f| f.plate.as_ref()).and_then(|p| p.edge).is_some(),
+            "art frame must carry native hairline plate edge finish"
+        );
+        let _ = dispatch_json(&mut api, json!({ "method": "project.close", "path": path3, "save": false }));
+
+        // Test 3: HTML metadata extractor
+        let (t, d) = extract_html_meta(
+            r#"<html><head><title>Fallback</title><meta property="og:title" content="门店改造 &amp; 避坑"><meta property="og:description" content="三条实测经验"></head></html>"#,
+        );
+        assert_eq!(t.as_deref(), Some("门店改造 & 避坑"));
+        assert_eq!(d.as_deref(), Some("三条实测经验"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

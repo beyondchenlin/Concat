@@ -14,6 +14,7 @@ export struct WorkbenchBgmItem {
     pinned: bool,
     favorite: bool,
     active: bool,
+    playing: bool,
     volume-label: string,
     fade-label: string,
 }
@@ -62,12 +63,22 @@ export global BkCutWorkbench {
     in-out property <bool> busy: false;
 
     // ── Quick Cut state ──
-    /// 0 = 9:16, 1 = 16:9, 2 = 3:4, 3 = 1:1
+    /// 0 = 9:16, 1 = 16:9, 2 = 3:4, 3 = 1:1, 4 = Custom
     in-out property <int> qc-aspect: 0;
+    in-out property <int> qc-custom-w: 1080;
+    in-out property <int> qc-custom-h: 1920;
     /// 0 = White Stroke, 1 = Warm Yellow, 2 = Frosted Card, 3 = Art Frame
     in-out property <int> qc-preset: 0;
     /// 0 = Auto, 1 = Punctuation, 2 = Fixed, 3 = Manual
     in-out property <int> qc-wrap: 0;
+    /// Typography customization (live-linked to preview & exported project)
+    in-out property <float> qc-font-size: 0.068;
+    in-out property <float> qc-line-height: 1.28;
+    /// 0 = left, 1 = center, 2 = right
+    in-out property <int> qc-align: 1;
+    in-out property <float> qc-stroke-width: 0.011;
+    in-out property <bool> qc-shadow: true;
+    in-out property <bool> qc-plate-enabled: false;
     in-out property <string> qc-copy-text: "小店门头改造，这三个坑别踩！";
     in-out property <string> qc-formatted-preview: "小店门头改造，\n这三个坑别踩！";
     in-out property <float> qc-offset-x: 0.0;
@@ -97,19 +108,29 @@ export global BkCutWorkbench {
 
     // ── Quick Cut callbacks ──
     callback qc-set-aspect(index: int);
+    callback qc-set-custom-size(w: int, h: int);
     callback qc-set-preset(index: int);
     callback qc-set-wrap(index: int);
+    callback qc-nudge-font-size(delta: float);
+    callback qc-nudge-line-height(delta: float);
+    callback qc-set-align(align: int);
+    callback qc-nudge-stroke(delta: float);
+    callback qc-toggle-shadow();
+    callback qc-toggle-plate();
     callback qc-copy-edited(text: string);
     callback qc-offset-changed(x: float, y: float);
     callback qc-pick-media();
     callback qc-clear-media();
     callback qc-import-copy-txt();
+    callback qc-set-copy-fav-only(fav-only: bool);
     callback qc-select-copy-pack(id: string);
     callback qc-pin-copy-pack(id: string);
     callback qc-fav-copy-pack(id: string);
     callback qc-move-copy-pack(id: string, delta: int);
     callback qc-delete-copy-pack(id: string);
     callback qc-import-bgm();
+    callback qc-set-bgm-fav-only(fav-only: bool);
+    callback qc-preview-bgm(id: string);
     callback qc-select-bgm(id: string);
     callback qc-clear-bgm();
     callback qc-pin-bgm(id: string);
@@ -147,15 +168,15 @@ component WbChip inherits Rectangle {
     in property <bool> active;
     callback clicked();
 
-    height: 28px;
-    min-width: txt.preferred-width + 18px;
-    border-radius: 14px;
+    height: 26px;
+    min-width: txt.preferred-width + 14px;
+    border-radius: 13px;
     border-width: 1px;
     border-color: root.active ? Theme.accent : Theme.line;
     background: root.active ? Theme.accent-soft : (touch.has-hover ? Theme.field-hover : Theme.field);
 
     txt := Text {
-        x: 9px;
+        x: 7px;
         y: (parent.height - self.height) / 2;
         text: root.label;
         font-size: 11px;
@@ -228,14 +249,18 @@ component MiniAction inherits Rectangle {
 export component BkCutQuickCutView inherits Rectangle {
     background: Colors.transparent;
     property <string> new-profile-name: "";
+    property <bool> drag-snap-x: false;
+    property <bool> drag-snap-y: false;
+    property <float> drag-start-ox: 0.0;
+    property <float> drag-start-oy: 0.0;
 
     HorizontalLayout {
-        padding: 16px;
-        spacing: 14px;
+        padding: 14px;
+        spacing: 12px;
 
-        // ── Left column: 4 Transparent Presets + Copy / 人设.txt + Saved Setups ──
+        // ── Left column: Aspect + 4 Transparent Presets + Typography + Copy / 人设.txt + Saved Setups ──
         Rectangle {
-            width: 280px;
+            width: 292px;
             border-radius: 14px;
             background: Theme.launch-field;
             border-width: 1px;
@@ -248,13 +273,13 @@ export component BkCutQuickCutView inherits Rectangle {
                 left-body := VerticalLayout {
                     width: parent.width;
                     padding: 12px;
-                    spacing: 10px;
+                    spacing: 9px;
 
                     HorizontalLayout {
-                        spacing: 6px;
+                        spacing: 4px;
                         Text {
                             text: I18n.t("bkcut.quickcut.title");
-                            font-size: 17px;
+                            font-size: 16px;
                             font-weight: 700;
                             color: Theme.fg;
                             horizontal-stretch: 1;
@@ -264,6 +289,17 @@ export component BkCutQuickCutView inherits Rectangle {
                         WbChip { label: "16:9"; active: BkCutWorkbench.qc-aspect == 1; clicked => { BkCutWorkbench.qc-set-aspect(1); } }
                         WbChip { label: "3:4"; active: BkCutWorkbench.qc-aspect == 2; clicked => { BkCutWorkbench.qc-set-aspect(2); } }
                         WbChip { label: "1:1"; active: BkCutWorkbench.qc-aspect == 3; clicked => { BkCutWorkbench.qc-set-aspect(3); } }
+                        WbChip { label: "自定"; active: BkCutWorkbench.qc-aspect == 4; clicked => { BkCutWorkbench.qc-set-aspect(4); } }
+                    }
+
+                    if BkCutWorkbench.qc-aspect == 4: HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: "画幅"; font-size: 11px; color: Theme.fg-muted; vertical-alignment: center; }
+                        MiniAction { label: "W-"; clicked => { BkCutWorkbench.qc-set-custom-size(BkCutWorkbench.qc-custom-w - 120, BkCutWorkbench.qc-custom-h); } }
+                        Text { text: BkCutWorkbench.qc-custom-w + "×" + BkCutWorkbench.qc-custom-h; font-size: 11px; color: Theme.accent; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: center; }
+                        MiniAction { label: "W+"; clicked => { BkCutWorkbench.qc-set-custom-size(BkCutWorkbench.qc-custom-w + 120, BkCutWorkbench.qc-custom-h); } }
+                        MiniAction { label: "H-"; clicked => { BkCutWorkbench.qc-set-custom-size(BkCutWorkbench.qc-custom-w, BkCutWorkbench.qc-custom-h - 120); } }
+                        MiniAction { label: "H+"; clicked => { BkCutWorkbench.qc-set-custom-size(BkCutWorkbench.qc-custom-w, BkCutWorkbench.qc-custom-h + 120); } }
                     }
 
                     // 4 Built-in transparent text styles (2x2 grid)
@@ -271,7 +307,7 @@ export component BkCutQuickCutView inherits Rectangle {
                         spacing: 8px;
                         Rectangle {
                             horizontal-stretch: 1;
-                            height: 54px;
+                            height: 50px;
                             border-radius: 9px;
                             border-width: BkCutWorkbench.qc-preset == 0 ? 1.5px : 1px;
                             border-color: BkCutWorkbench.qc-preset == 0 ? Theme.accent : Theme.line;
@@ -286,7 +322,7 @@ export component BkCutQuickCutView inherits Rectangle {
                         }
                         Rectangle {
                             horizontal-stretch: 1;
-                            height: 54px;
+                            height: 50px;
                             border-radius: 9px;
                             border-width: BkCutWorkbench.qc-preset == 1 ? 1.5px : 1px;
                             border-color: BkCutWorkbench.qc-preset == 1 ? Theme.accent : Theme.line;
@@ -304,7 +340,7 @@ export component BkCutQuickCutView inherits Rectangle {
                         spacing: 8px;
                         Rectangle {
                             horizontal-stretch: 1;
-                            height: 54px;
+                            height: 50px;
                             border-radius: 9px;
                             border-width: BkCutWorkbench.qc-preset == 2 ? 1.5px : 1px;
                             border-color: BkCutWorkbench.qc-preset == 2 ? Theme.accent : Theme.line;
@@ -319,7 +355,7 @@ export component BkCutQuickCutView inherits Rectangle {
                         }
                         Rectangle {
                             horizontal-stretch: 1;
-                            height: 54px;
+                            height: 50px;
                             border-radius: 9px;
                             border-width: BkCutWorkbench.qc-preset == 3 ? 1.5px : 1px;
                             border-color: BkCutWorkbench.qc-preset == 3 ? Theme.accent : Theme.line;
@@ -343,6 +379,40 @@ export component BkCutQuickCutView inherits Rectangle {
                         WbChip { label: "手动"; active: BkCutWorkbench.qc-wrap == 3; clicked => { BkCutWorkbench.qc-set-wrap(3); } }
                     }
 
+                    // Compact Typography & Style Inspector
+                    Rectangle {
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        background: Theme.launch-panel;
+
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 6px;
+
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "字号 " + Math.round(BkCutWorkbench.qc-font-size * 1000); font-size: 10px; color: Theme.fg-muted; vertical-alignment: center; }
+                                MiniAction { label: "-"; clicked => { BkCutWorkbench.qc-nudge-font-size(-0.005); } }
+                                MiniAction { label: "+"; clicked => { BkCutWorkbench.qc-nudge-font-size(0.005); } }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text { text: "行距 " + Math.round(BkCutWorkbench.qc-line-height * 100) + "%"; font-size: 10px; color: Theme.fg-muted; vertical-alignment: center; }
+                                MiniAction { label: "-"; clicked => { BkCutWorkbench.qc-nudge-line-height(-0.08); } }
+                                MiniAction { label: "+"; clicked => { BkCutWorkbench.qc-nudge-line-height(0.08); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                MiniAction { label: "左"; lit: BkCutWorkbench.qc-align == 0; clicked => { BkCutWorkbench.qc-set-align(0); } }
+                                MiniAction { label: "中"; lit: BkCutWorkbench.qc-align == 1; clicked => { BkCutWorkbench.qc-set-align(1); } }
+                                MiniAction { label: "右"; lit: BkCutWorkbench.qc-align == 2; clicked => { BkCutWorkbench.qc-set-align(2); } }
+                                MiniAction { label: "描边-"; clicked => { BkCutWorkbench.qc-nudge-stroke(-0.003); } }
+                                MiniAction { label: "描边+"; clicked => { BkCutWorkbench.qc-nudge-stroke(0.003); } }
+                                MiniAction { label: "投影"; lit: BkCutWorkbench.qc-shadow; clicked => { BkCutWorkbench.qc-toggle-shadow(); } }
+                                MiniAction { label: "底框"; lit: BkCutWorkbench.qc-plate-enabled; clicked => { BkCutWorkbench.qc-toggle-plate(); } }
+                            }
+                        }
+                    }
+
                     // Copy text input + Import 人设.txt
                     HorizontalLayout {
                         spacing: 6px;
@@ -350,7 +420,7 @@ export component BkCutQuickCutView inherits Rectangle {
                         WbChip { label: I18n.t("bkcut.quickcut.importTxt"); active: false; clicked => { BkCutWorkbench.qc-import-copy-txt(); } }
                     }
                     Rectangle {
-                        height: 68px;
+                        height: 64px;
                         border-radius: 8px;
                         border-width: 1px;
                         border-color: Theme.line;
@@ -367,54 +437,79 @@ export component BkCutQuickCutView inherits Rectangle {
                         }
                     }
 
-                    // Saved Copy Packs (with Pin / Favorite / Sort)
+                    // Saved Copy Packs (filtered in Rust — zero empty-gap rows!)
                     HorizontalLayout {
                         spacing: 6px;
                         Text { text: "文案库"; font-size: 11px; color: Theme.fg-muted; horizontal-stretch: 1; vertical-alignment: center; }
-                        WbChip { label: "全部"; active: !BkCutWorkbench.qc-copy-fav-only; clicked => { BkCutWorkbench.qc-copy-fav-only = false; } }
-                        WbChip { label: "收藏"; active: BkCutWorkbench.qc-copy-fav-only; clicked => { BkCutWorkbench.qc-copy-fav-only = true; } }
+                        WbChip { label: "全部"; active: !BkCutWorkbench.qc-copy-fav-only; clicked => { BkCutWorkbench.qc-set-copy-fav-only(false); } }
+                        WbChip { label: "收藏"; active: BkCutWorkbench.qc-copy-fav-only; clicked => { BkCutWorkbench.qc-set-copy-fav-only(true); } }
                     }
                     for pack in BkCutWorkbench.copy-packs: Rectangle {
-                        if !BkCutWorkbench.qc-copy-fav-only || pack.favorite: Rectangle {
-                            height: 40px;
-                            border-radius: 8px;
-                            border-width: pack.active ? 1.5px : 1px;
-                            border-color: pack.active ? Theme.accent : Theme.line;
-                            background: Theme.launch-panel;
+                        height: 40px;
+                        border-radius: 8px;
+                        border-width: pack.active ? 1.5px : 1px;
+                        border-color: pack.active ? Theme.accent : Theme.line;
+                        background: Theme.launch-panel;
 
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { BkCutWorkbench.qc-select-copy-pack(pack.id); }
-                            }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { BkCutWorkbench.qc-select-copy-pack(pack.id); }
+                        }
 
-                            HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 6px;
-                                spacing: 4px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    alignment: center;
-                                    Text {
-                                        text: (pack.pinned ? "[置顶] " : "") + pack.name + " (" + pack.line-count + ")";
-                                        font-size: 11px;
-                                        color: pack.active ? Theme.accent : Theme.fg;
-                                        overflow: elide;
-                                    }
-                                    Text { text: pack.preview; font-size: 10px; color: Theme.fg-dim; overflow: elide; }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 6px;
+                            spacing: 4px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: (pack.pinned ? "[置顶] " : "") + pack.name + " (" + pack.line-count + ")";
+                                    font-size: 11px;
+                                    color: pack.active ? Theme.accent : Theme.fg;
+                                    overflow: elide;
                                 }
-                                MiniAction { label: pack.pinned ? "顶" : "置顶"; lit: pack.pinned; clicked => { BkCutWorkbench.qc-pin-copy-pack(pack.id); } }
-                                MiniAction { label: "★"; lit: pack.favorite; clicked => { BkCutWorkbench.qc-fav-copy-pack(pack.id); } }
-                                if !BkCutWorkbench.qc-copy-fav-only: MiniAction { label: "↑"; clicked => { BkCutWorkbench.qc-move-copy-pack(pack.id, -1); } }
-                                if !BkCutWorkbench.qc-copy-fav-only: MiniAction { label: "↓"; clicked => { BkCutWorkbench.qc-move-copy-pack(pack.id, 1); } }
-                                MiniAction { label: "×"; clicked => { BkCutWorkbench.qc-delete-copy-pack(pack.id); } }
+                                Text { text: pack.preview; font-size: 10px; color: Theme.fg-dim; overflow: elide; }
                             }
+                            MiniAction { label: pack.pinned ? "顶" : "置顶"; lit: pack.pinned; clicked => { BkCutWorkbench.qc-pin-copy-pack(pack.id); } }
+                            MiniAction { label: "★"; lit: pack.favorite; clicked => { BkCutWorkbench.qc-fav-copy-pack(pack.id); } }
+                            if !BkCutWorkbench.qc-copy-fav-only: MiniAction { label: "↑"; clicked => { BkCutWorkbench.qc-move-copy-pack(pack.id, -1); } }
+                            if !BkCutWorkbench.qc-copy-fav-only: MiniAction { label: "↓"; clicked => { BkCutWorkbench.qc-move-copy-pack(pack.id, 1); } }
+                            MiniAction { label: "×"; clicked => { BkCutWorkbench.qc-delete-copy-pack(pack.id); } }
                         }
                     }
 
-                    // Saved Quick Cut Setups (常用配置)
+                    // Saved Quick Cut Setups (常用配置) with real custom name input
+                    Text { text: "常用配置"; font-size: 11px; color: Theme.fg-muted; }
                     HorizontalLayout {
                         spacing: 6px;
-                        Text { text: "常用配置"; font-size: 11px; color: Theme.fg-muted; horizontal-stretch: 1; vertical-alignment: center; }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            border-radius: 7px;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            background: Theme.launch-panel;
+                            TextInput {
+                                x: 8px;
+                                y: (parent.height - self.height) / 2;
+                                width: parent.width - 16px;
+                                text <=> root.new-profile-name;
+                                color: Theme.fg;
+                                font-size: 11px;
+                                accepted => {
+                                    BkCutWorkbench.qc-save-profile(root.new-profile-name);
+                                    root.new-profile-name = "";
+                                }
+                            }
+                            if root.new-profile-name == "": Text {
+                                x: 8px;
+                                y: (parent.height - self.height) / 2;
+                                text: "输入配置名…";
+                                font-size: 11px;
+                                color: Theme.fg-dim;
+                            }
+                        }
                         WbChip {
                             label: "存为配置";
                             active: false;
@@ -454,7 +549,7 @@ export component BkCutQuickCutView inherits Rectangle {
             }
         }
 
-        // ── Center column: Live Transparent Preview Stage + Position Controls ──
+        // ── Center column: Live Transparent Preview Stage with Mouse Drag + Magnetic Center Snap + X/Y Fine Controls ──
         Rectangle {
             horizontal-stretch: 1;
             border-radius: 14px;
@@ -468,7 +563,7 @@ export component BkCutQuickCutView inherits Rectangle {
                 alignment: center;
 
                 Text {
-                    text: "纯透明无底色预览 · 所见即所得坐标联动";
+                    text: "纯透明预览 · 鼠标直接拖拽居中磁吸 · 坐标双向联动";
                     font-size: 11px;
                     color: Theme.fg-dim;
                     horizontal-alignment: center;
@@ -476,52 +571,103 @@ export component BkCutQuickCutView inherits Rectangle {
 
                 HorizontalLayout {
                     alignment: center;
-                    Rectangle {
-                        width: BkCutWorkbench.qc-aspect == 1 ? 360px : (BkCutWorkbench.qc-aspect == 3 ? 280px : 230px);
-                        height: BkCutWorkbench.qc-aspect == 1 ? 204px : (BkCutWorkbench.qc-aspect == 3 ? 280px : 400px);
+                    stage := Rectangle {
+                        width: BkCutWorkbench.qc-aspect == 1 ? 360px : (BkCutWorkbench.qc-aspect == 3 ? 276px : (BkCutWorkbench.qc-aspect == 4 && BkCutWorkbench.qc-custom-w > BkCutWorkbench.qc-custom-h ? 340px : 226px));
+                        height: BkCutWorkbench.qc-aspect == 1 ? 202px : (BkCutWorkbench.qc-aspect == 3 ? 276px : (BkCutWorkbench.qc-aspect == 4 && BkCutWorkbench.qc-custom-w > BkCutWorkbench.qc-custom-h ? 210px : 396px));
                         border-radius: 12px;
                         border-width: 1px;
                         border-color: Theme.line;
                         background: #17171d;
                         clip: true;
 
-                        // Subtle center crosshairs
-                        Rectangle { x: parent.width / 2; y: 0; width: 1px; height: parent.height; background: #2a2a34; }
-                        Rectangle { x: 0; y: parent.height / 2; width: parent.width; height: 1px; background: #2a2a34; }
-
+                        // Subtle grid crosshairs, brightening to accent lime on magnetic center snap
                         Rectangle {
+                            x: parent.width / 2;
+                            y: 0;
+                            width: root.drag-snap-x ? 2px : 1px;
+                            height: parent.height;
+                            background: root.drag-snap-x ? Theme.accent : #2a2a34;
+                        }
+                        Rectangle {
+                            x: 0;
+                            y: parent.height / 2;
+                            width: parent.width;
+                            height: root.drag-snap-y ? 2px : 1px;
+                            background: root.drag-snap-y ? Theme.accent : #2a2a34;
+                        }
+
+                        // Draggable transparent text block
+                        text-box := Rectangle {
                             x: (parent.width - self.width) / 2 + BkCutWorkbench.qc-offset-x * parent.width;
                             y: (parent.height - self.height) / 2 + BkCutWorkbench.qc-offset-y * parent.height;
                             width: Math.min(parent.width - 20px, preview-txt.preferred-width + 24px);
                             height: preview-txt.preferred-height + 16px;
-                            border-radius: BkCutWorkbench.qc-preset == 2 ? 10px : 4px;
+                            border-radius: BkCutWorkbench.qc-preset == 2 ? 10px : (BkCutWorkbench.qc-preset == 3 ? 3px : 4px);
                             border-width: 1px;
-                            border-color: Theme.accent;
-                            background: BkCutWorkbench.qc-preset == 2 ? #181b22cc : (BkCutWorkbench.qc-preset == 3 ? #14161a80 : Colors.transparent);
+                            border-color: BkCutWorkbench.qc-preset == 3 && BkCutWorkbench.qc-plate-enabled ? #faf7f0cc : Theme.accent;
+                            background: BkCutWorkbench.qc-plate-enabled
+                                ? (BkCutWorkbench.qc-preset == 3 ? #14161a80 : #181b22cc)
+                                : Colors.transparent;
 
                             preview-txt := Text {
                                 x: 12px;
                                 y: 8px;
                                 width: parent.width - 24px;
                                 text: BkCutWorkbench.qc-formatted-preview;
-                                horizontal-alignment: center;
-                                font-size: 16px;
-                                font-weight: BkCutWorkbench.qc-preset == 3 ? 500 : 700;
+                                horizontal-alignment: BkCutWorkbench.qc-align == 0 ? left : (BkCutWorkbench.qc-align == 2 ? right : center);
+                                font-size: Math.clamp(BkCutWorkbench.qc-font-size * 240px, 11px, 26px);
+                                font-weight: BkCutWorkbench.qc-preset == 3 ? 500 : (BkCutWorkbench.qc-preset == 1 ? 800 : 700);
                                 color: BkCutWorkbench.qc-preset == 1 ? #ffe169 : (BkCutWorkbench.qc-preset == 3 ? #faf7f0 : #ffffff);
                                 wrap: word-wrap;
+                            }
+
+                            drag-area := TouchArea {
+                                mouse-cursor: grab;
+                                pointer-event(ev) => {
+                                    if (ev.kind == PointerEventKind.down) {
+                                        root.drag-start-ox = BkCutWorkbench.qc-offset-x;
+                                        root.drag-start-oy = BkCutWorkbench.qc-offset-y;
+                                    } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                                        root.drag-snap-x = false;
+                                        root.drag-snap-y = false;
+                                    }
+                                }
+                                moved => {
+                                    if (self.pressed && stage.width > 1px && stage.height > 1px) {
+                                        let raw-x = Math.clamp(root.drag-start-ox + (self.mouse-x - self.pressed-x) / stage.width, -0.42, 0.42);
+                                        let raw-y = Math.clamp(root.drag-start-oy + (self.mouse-y - self.pressed-y) / stage.height, -0.42, 0.42);
+                                        let sx = Math.abs(raw-x) <= 0.035;
+                                        let sy = Math.abs(raw-y) <= 0.035;
+                                        root.drag-snap-x = sx;
+                                        root.drag-snap-y = sy;
+                                        BkCutWorkbench.qc-offset-changed(sx ? 0.0 : raw-x, sy ? 0.0 : raw-y);
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                // Quick position nudge buttons (exact center snap & vertical bands)
+                // Quick vertical presets + live X/Y fine coordinate steppers (bidirectional sync)
                 HorizontalLayout {
                     alignment: center;
                     spacing: 6px;
-                    WbChip { label: "顶部"; active: BkCutWorkbench.qc-offset-y < -0.1; clicked => { BkCutWorkbench.qc-offset-changed(0.0, -0.26); } }
+                    WbChip { label: "顶部"; active: BkCutWorkbench.qc-offset-y < -0.1; clicked => { BkCutWorkbench.qc-offset-changed(BkCutWorkbench.qc-offset-x, -0.26); } }
                     WbChip { label: "正中"; active: BkCutWorkbench.qc-offset-y >= -0.1 && BkCutWorkbench.qc-offset-y <= 0.1; clicked => { BkCutWorkbench.qc-offset-changed(0.0, 0.0); } }
-                    WbChip { label: "中下(默认)"; active: BkCutWorkbench.qc-offset-y > 0.1 && BkCutWorkbench.qc-offset-y < 0.32; clicked => { BkCutWorkbench.qc-offset-changed(0.0, 0.24); } }
-                    WbChip { label: "底部"; active: BkCutWorkbench.qc-offset-y >= 0.32; clicked => { BkCutWorkbench.qc-offset-changed(0.0, 0.35); } }
+                    WbChip { label: "中下"; active: BkCutWorkbench.qc-offset-y > 0.1 && BkCutWorkbench.qc-offset-y < 0.32; clicked => { BkCutWorkbench.qc-offset-changed(BkCutWorkbench.qc-offset-x, 0.24); } }
+                    WbChip { label: "底部"; active: BkCutWorkbench.qc-offset-y >= 0.32; clicked => { BkCutWorkbench.qc-offset-changed(BkCutWorkbench.qc-offset-x, 0.35); } }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    Text { text: "X " + Math.round(BkCutWorkbench.qc-offset-x * 100) + "%"; font-size: 11px; color: Theme.fg-muted; vertical-alignment: center; }
+                    MiniAction { label: "←"; clicked => { BkCutWorkbench.qc-offset-changed(BkCutWorkbench.qc-offset-x - 0.03, BkCutWorkbench.qc-offset-y); } }
+                    MiniAction { label: "0"; lit: Math.abs(BkCutWorkbench.qc-offset-x) < 0.005; clicked => { BkCutWorkbench.qc-offset-changed(0.0, BkCutWorkbench.qc-offset-y); } }
+                    MiniAction { label: "→"; clicked => { BkCutWorkbench.qc-offset-changed(BkCutWorkbench.qc-offset-x + 0.03, BkCutWorkbench.qc-offset-y); } }
+                    Text { text: "  Y " + Math.round(BkCutWorkbench.qc-offset-y * 100) + "%"; font-size: 11px; color: Theme.fg-muted; vertical-alignment: center; }
+                    MiniAction { label: "↑"; clicked => { BkCutWorkbench.qc-offset-changed(BkCutWorkbench.qc-offset-x, BkCutWorkbench.qc-offset-y - 0.03); } }
+                    MiniAction { label: "0"; lit: Math.abs(BkCutWorkbench.qc-offset-y) < 0.005; clicked => { BkCutWorkbench.qc-offset-changed(BkCutWorkbench.qc-offset-x, 0.0); } }
+                    MiniAction { label: "↓"; clicked => { BkCutWorkbench.qc-offset-changed(BkCutWorkbench.qc-offset-x, BkCutWorkbench.qc-offset-y + 0.03); } }
                 }
 
                 if BkCutWorkbench.status-notice != "": Text {
@@ -534,9 +680,9 @@ export component BkCutQuickCutView inherits Rectangle {
             }
         }
 
-        // ── Right column: Media Clips + Reusable BGM Library (Pin/Fav/Sort/Vol/Fade) + CTA ──
+        // ── Right column: Media Clips + Reusable BGM Library (Preview/Pin/Fav/Sort/Vol/Fade) + CTA ──
         Rectangle {
-            width: 310px;
+            width: 312px;
             border-radius: 14px;
             background: Theme.launch-field;
             border-width: 1px;
@@ -572,12 +718,12 @@ export component BkCutQuickCutView inherits Rectangle {
                 HorizontalLayout {
                     spacing: 6px;
                     Text { text: I18n.t("bkcut.quickcut.bgmLibrary"); font-size: 13px; font-weight: 600; color: Theme.fg; horizontal-stretch: 1; vertical-alignment: center; }
-                    WbChip { label: "全部"; active: !BkCutWorkbench.qc-bgm-fav-only; clicked => { BkCutWorkbench.qc-bgm-fav-only = false; } }
-                    WbChip { label: "收藏"; active: BkCutWorkbench.qc-bgm-fav-only; clicked => { BkCutWorkbench.qc-bgm-fav-only = true; } }
+                    WbChip { label: "全部"; active: !BkCutWorkbench.qc-bgm-fav-only; clicked => { BkCutWorkbench.qc-set-bgm-fav-only(false); } }
+                    WbChip { label: "收藏"; active: BkCutWorkbench.qc-bgm-fav-only; clicked => { BkCutWorkbench.qc-set-bgm-fav-only(true); } }
                     WbChip { label: "+ 导入"; active: true; clicked => { BkCutWorkbench.qc-import-bgm(); } }
                 }
 
-                // Scrollable BGM tracks list
+                // Scrollable BGM tracks list (filtered in Rust — zero empty gap rows!)
                 Flickable {
                     vertical-stretch: 1;
                     content-width: self.width;
@@ -595,44 +741,47 @@ export component BkCutQuickCutView inherits Rectangle {
                         }
 
                         for track in BkCutWorkbench.bgm-tracks: Rectangle {
-                            if !BkCutWorkbench.qc-bgm-fav-only || track.favorite: Rectangle {
-                                height: 52px;
-                                border-radius: 9px;
-                                border-width: track.active ? 1.5px : 1px;
-                                border-color: track.active ? Theme.accent : Theme.line;
-                                background: Theme.launch-panel;
+                            height: 52px;
+                            border-radius: 9px;
+                            border-width: track.active ? 1.5px : 1px;
+                            border-color: track.active ? Theme.accent : Theme.line;
+                            background: Theme.launch-panel;
 
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { BkCutWorkbench.qc-select-bgm(track.id); }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { BkCutWorkbench.qc-select-bgm(track.id); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 6px;
+                                spacing: 4px;
+                                MiniAction {
+                                    label: track.playing ? "■" : "▶";
+                                    lit: track.playing;
+                                    clicked => { BkCutWorkbench.qc-preview-bgm(track.id); }
                                 }
-
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 6px;
-                                    spacing: 4px;
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        alignment: center;
-                                        spacing: 2px;
-                                        Text {
-                                            text: (track.pinned ? "[置顶] " : "") + track.name;
-                                            font-size: 12px;
-                                            color: track.active ? Theme.accent : Theme.fg;
-                                            overflow: elide;
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 6px;
-                                            MiniAction { label: track.volume-label; lit: false; clicked => { BkCutWorkbench.qc-cycle-bgm-volume(track.id); } }
-                                            MiniAction { label: track.fade-label; lit: track.fade-label != "无淡出"; clicked => { BkCutWorkbench.qc-toggle-bgm-fade(track.id); } }
-                                        }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text {
+                                        text: (track.pinned ? "[置顶] " : "") + track.name;
+                                        font-size: 12px;
+                                        color: track.active ? Theme.accent : Theme.fg;
+                                        overflow: elide;
                                     }
-                                    MiniAction { label: track.pinned ? "顶" : "置顶"; lit: track.pinned; clicked => { BkCutWorkbench.qc-pin-bgm(track.id); } }
-                                    MiniAction { label: "★"; lit: track.favorite; clicked => { BkCutWorkbench.qc-fav-bgm(track.id); } }
-                                    if !BkCutWorkbench.qc-bgm-fav-only: MiniAction { label: "↑"; clicked => { BkCutWorkbench.qc-move-bgm(track.id, -1); } }
-                                    if !BkCutWorkbench.qc-bgm-fav-only: MiniAction { label: "↓"; clicked => { BkCutWorkbench.qc-move-bgm(track.id, 1); } }
-                                    MiniAction { label: "×"; clicked => { BkCutWorkbench.qc-delete-bgm(track.id); } }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        MiniAction { label: track.volume-label; lit: false; clicked => { BkCutWorkbench.qc-cycle-bgm-volume(track.id); } }
+                                        MiniAction { label: track.fade-label; lit: track.fade-label != "无淡出"; clicked => { BkCutWorkbench.qc-toggle-bgm-fade(track.id); } }
+                                    }
                                 }
+                                MiniAction { label: track.pinned ? "顶" : "置顶"; lit: track.pinned; clicked => { BkCutWorkbench.qc-pin-bgm(track.id); } }
+                                MiniAction { label: "★"; lit: track.favorite; clicked => { BkCutWorkbench.qc-fav-bgm(track.id); } }
+                                if !BkCutWorkbench.qc-bgm-fav-only: MiniAction { label: "↑"; clicked => { BkCutWorkbench.qc-move-bgm(track.id, -1); } }
+                                if !BkCutWorkbench.qc-bgm-fav-only: MiniAction { label: "↓"; clicked => { BkCutWorkbench.qc-move-bgm(track.id, 1); } }
+                                MiniAction { label: "×"; clicked => { BkCutWorkbench.qc-delete-bgm(track.id); } }
                             }
                         }
                     }
@@ -740,7 +889,7 @@ export component BkCutMaterialsView inherits Rectangle {
                         if BkCutWorkbench.mat-link-input == "": Text {
                             x: 10px;
                             y: (parent.height - self.height) / 2;
-                            text: "粘贴抖音 / 快手 / 小红书 / Instagram 作品链接并回车收录…";
+                            text: "粘贴抖音 / 快手 / 小红书 / Instagram 作品链接并回车收录（自动抓取页面元数据）…";
                             font-size: 12px;
                             color: Theme.fg-dim;
                         }

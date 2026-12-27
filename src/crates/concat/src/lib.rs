@@ -1140,9 +1140,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             std::sync::Arc::new(|path: &str, open_assistant: bool| {
                 let mut outcome = Ok(());
                 Shell::with(|shell, app| {
-                    outcome = shell.studio.borrow_mut().open_project_at(path);
+                    let mut studio = shell.studio.borrow_mut();
+                    studio.recents = concat_host::projects::recents(&studio.host.dirs.config);
+                    outcome = studio.open_project_at(path);
                     if outcome.is_ok() {
-                        shell.studio.borrow_mut().refresh_art();
+                        studio.refresh_art();
+                        drop(studio);
                         shell.studio.borrow().publish(&app, &shell.models);
                         if open_assistant {
                             app.global::<AgentUi>().set_sidebar_open(true);
@@ -1150,6 +1153,15 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                     }
                 });
                 outcome
+            }),
+            std::sync::Arc::new(|| {
+                Shell::with(|shell, app| {
+                    let mut studio = shell.studio.borrow_mut();
+                    studio.recents = concat_host::projects::recents(&studio.host.dirs.config);
+                    studio.refresh_art();
+                    drop(studio);
+                    shell.studio.borrow().publish(&app, &shell.models);
+                });
             }),
         );
     }

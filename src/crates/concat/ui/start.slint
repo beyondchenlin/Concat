@@ -2108,10 +2108,84 @@ component NarrowHome inherits Rectangle {
     property <length> pad: 16px;
     property <bool> searchable: root.recents-total > 8;
 
-    flick := Flickable {
-        content-width: self.width;
-        content-height: Math.max(self.height, stack.preferred-height);
-        interactive: stack.preferred-height > self.height;
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+
+        // Compact 3-workspace switcher for narrow windows (parity with WideHome)
+        HorizontalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 10px;
+            spacing: 6px;
+            height: 44px;
+
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 9px;
+                background: BkCutWorkbench.active-section == 0 ? Theme.accent-soft : Theme.launch-field;
+                border-width: 1px;
+                border-color: BkCutWorkbench.active-section == 0 ? Theme.accent : Theme.line;
+                Text {
+                    text: I18n.t("bkcut.nav.edit");
+                    font-size: 12px;
+                    font-weight: BkCutWorkbench.active-section == 0 ? 700 : 500;
+                    color: BkCutWorkbench.active-section == 0 ? Theme.accent : Theme.fg-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.active-section = 0; } }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 9px;
+                background: BkCutWorkbench.active-section == 1 ? Theme.accent-soft : Theme.launch-field;
+                border-width: 1px;
+                border-color: BkCutWorkbench.active-section == 1 ? Theme.accent : Theme.line;
+                Text {
+                    text: I18n.t("bkcut.nav.quickcut");
+                    font-size: 12px;
+                    font-weight: BkCutWorkbench.active-section == 1 ? 700 : 500;
+                    color: BkCutWorkbench.active-section == 1 ? Theme.accent : Theme.fg-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.active-section = 1; } }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 9px;
+                background: BkCutWorkbench.active-section == 2 ? Theme.accent-soft : Theme.launch-field;
+                border-width: 1px;
+                border-color: BkCutWorkbench.active-section == 2 ? Theme.accent : Theme.line;
+                Text {
+                    text: I18n.t("bkcut.nav.materials");
+                    font-size: 12px;
+                    font-weight: BkCutWorkbench.active-section == 2 ? 700 : 500;
+                    color: BkCutWorkbench.active-section == 2 ? Theme.accent : Theme.fg-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.active-section = 2; } }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            if BkCutWorkbench.active-section == 1: BkCutQuickCutView {
+                x: 0; y: 0; width: parent.width; height: parent.height;
+            }
+            if BkCutWorkbench.active-section == 2: BkCutMaterialsView {
+                x: 0; y: 0; width: parent.width; height: parent.height;
+            }
+
+            flick := Flickable {
+                visible: BkCutWorkbench.active-section == 0;
+                x: 0; y: 0; width: parent.width; height: parent.height;
+                content-width: self.width;
+                content-height: Math.max(self.height, stack.preferred-height);
+                interactive: stack.preferred-height > self.height;
 
         stack := VerticalLayout {
             x: 0;
@@ -2265,6 +2339,8 @@ component NarrowHome inherits Rectangle {
                         clicked => { root.link(item.name); }
                     }
                 }
+            }
+        }
             }
         }
     }

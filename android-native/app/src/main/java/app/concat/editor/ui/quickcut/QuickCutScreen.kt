@@ -2,6 +2,7 @@
 package app.concat.editor.ui.quickcut
 
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -55,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -127,6 +130,7 @@ fun QuickCutScreen(
     seedCopyText: String?,
     seedPresetId: String? = null,
     seedBgmPath: String? = null,
+    seedOpenBgmSheet: Boolean = false,
     onSeedConsumed: () -> Unit,
     onOpenProject: (path: String, openAssistant: Boolean) -> Unit,
     onBatchCreated: () -> Unit,
@@ -185,8 +189,8 @@ fun QuickCutScreen(
     var showTypographySheet by remember { mutableStateOf(false) }
     var generating by remember { mutableStateOf(false) }
 
-    LaunchedEffect(seedMediaPaths, seedCopyText, seedPresetId, seedBgmPath) {
-        if (seedMediaPaths.isNotEmpty() || !seedCopyText.isNullOrBlank() || !seedPresetId.isNullOrBlank() || !seedBgmPath.isNullOrBlank()) {
+    LaunchedEffect(seedMediaPaths, seedCopyText, seedPresetId, seedBgmPath, seedOpenBgmSheet) {
+        if (seedMediaPaths.isNotEmpty() || !seedCopyText.isNullOrBlank() || !seedPresetId.isNullOrBlank() || !seedBgmPath.isNullOrBlank() || seedOpenBgmSheet) {
             if (seedMediaPaths.isNotEmpty()) {
                 selectedMedia.clear()
                 selectedMedia.addAll(seedMediaPaths)
@@ -201,6 +205,9 @@ fun QuickCutScreen(
             }
             if (!seedBgmPath.isNullOrBlank()) {
                 bgmPath = seedBgmPath
+            }
+            if (seedOpenBgmSheet) {
+                showBgmSheet = true
             }
             onSeedConsumed()
         }
@@ -474,10 +481,12 @@ fun QuickCutScreen(
 
             // Centered WYSIWYG transparent-text preview stage with direct drag + magnetic center snap
             val previewAspect = (canvasWidth.toFloat() / canvasHeight.coerceAtLeast(1)).coerceIn(0.45f, 1.9f)
-            val firstMediaPreview = remember(selectedMedia.firstOrNull()) {
-                val p = selectedMedia.firstOrNull()
-                if (p != null && File(p).isFile) {
-                    runCatching {
+            val firstMediaPath = selectedMedia.firstOrNull()
+            val firstMediaPreview by produceState<ImageBitmap?>(initialValue = null, firstMediaPath) {
+                value = withContext(Dispatchers.IO) {
+                    val p = firstMediaPath
+                    if (p == null || !File(p).isFile) return@withContext null
+                    val decodedImage = runCatching {
                         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeFile(p, b)
                         if (b.outWidth <= 0 || b.outHeight <= 0) null
@@ -487,7 +496,18 @@ fun QuickCutScreen(
                             BitmapFactory.decodeFile(p, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
                         }
                     }.getOrNull()
-                } else null
+                    if (decodedImage != null) return@withContext decodedImage
+                    // Video file fallback: extract first video frame asynchronously on IO dispatcher
+                    val mmr = MediaMetadataRetriever()
+                    try {
+                        mmr.setDataSource(p)
+                        mmr.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.asImageBitmap()
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        runCatching { mmr.release() }
+                    }
+                }
             }
             val formattedPreviewText = remember(copyText, style.wrapMode, style.fixedCharsPerLine) {
                 TextLayoutFormatter.format(copyText, style.wrapMode, style.fixedCharsPerLine)
@@ -508,8 +528,9 @@ fun QuickCutScreen(
                     val stageW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
                     val stageH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
-                    if (firstMediaPreview != null) {
-                        Image(firstMediaPreview, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    val previewBmp = firstMediaPreview
+                    if (previewBmp != null) {
+                        Image(previewBmp, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     } else {
                         AlphaCheckerboard(Modifier.fillMaxSize())
                     }
@@ -914,10 +935,14 @@ private fun BgmLibrarySheet(
         runCatching {
             val mp = MediaPlayer().apply {
                 setDataSource(path)
+                setOnPreparedListener { prepared ->
+                    if (playingPath == path && player === prepared) {
+                        runCatching { prepared.start() }
+                    }
+                }
                 setOnCompletionListener { stopPreview() }
                 setOnErrorListener { _, _, _ -> stopPreview(); true }
-                prepare()
-                start()
+                prepareAsync()
             }
             player = mp
             playingPath = path

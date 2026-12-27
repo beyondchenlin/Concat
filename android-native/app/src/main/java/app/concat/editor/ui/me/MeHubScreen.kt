@@ -84,6 +84,7 @@ fun MeHubScreen(
     onJumpToMaterials: () -> Unit,
     onJumpToEdit: () -> Unit,
     onSendToQuickCut: (List<String>, String?, String?, String?) -> Unit,
+    onOpenBgmLibrary: () -> Unit,
     onOpenMaterialRoute: (MaterialRoute) -> Unit,
 ) {
     val context = LocalContext.current
@@ -293,7 +294,7 @@ fun MeHubScreen(
                             icon = ConcatIcons.Music,
                             title = locale.text("bkcut.quickcut.bgmLibrary"),
                             value = "${bgmTracks.size} 首",
-                            onClick = { onSendToQuickCut(emptyList(), null, null, bgmTracks.firstOrNull()?.path) },
+                            onClick = onOpenBgmLibrary,
                         )
                         HorizontalDivider(Modifier.padding(start = 48.dp), color = ConcatColors.line)
                         MeRow(

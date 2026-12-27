@@ -305,6 +305,7 @@ private fun WorkbenchShell(
     var quickCutSeedCopy by remember { mutableStateOf<String?>(null) }
     var quickCutSeedPreset by remember { mutableStateOf<String?>(null) }
     var quickCutSeedBgm by remember { mutableStateOf<String?>(null) }
+    var quickCutOpenBgmSheet by remember { mutableStateOf(false) }
     var prefillMaterialLink by remember { mutableStateOf<String?>(null) }
 
     fun pushMaterialRoute(route: MaterialRoute) {
@@ -464,11 +465,13 @@ private fun WorkbenchShell(
                     seedCopyText = quickCutSeedCopy,
                     seedPresetId = quickCutSeedPreset,
                     seedBgmPath = quickCutSeedBgm,
+                    seedOpenBgmSheet = quickCutOpenBgmSheet,
                     onSeedConsumed = {
                         quickCutSeedMedia = emptyList()
                         quickCutSeedCopy = null
                         quickCutSeedPreset = null
                         quickCutSeedBgm = null
+                        quickCutOpenBgmSheet = false
                     },
                     onOpenProject = { p, launchAssistant -> openEditor(p, launchAssistant = launchAssistant) },
                     onBatchCreated = { activeTab = WorkbenchTab.Edit },
@@ -502,6 +505,11 @@ private fun WorkbenchShell(
                         quickCutSeedCopy = copy
                         quickCutSeedPreset = presetId
                         quickCutSeedBgm = bgm
+                        quickCutOpenBgmSheet = false
+                        activeTab = WorkbenchTab.QuickCut
+                    },
+                    onOpenBgmLibrary = {
+                        quickCutOpenBgmSheet = true
                         activeTab = WorkbenchTab.QuickCut
                     },
                     onOpenMaterialRoute = ::pushMaterialRoute,

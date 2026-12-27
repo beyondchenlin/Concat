@@ -172,6 +172,13 @@ data class QuickCutStyleConfig(
         .put("backgroundPaddingX", if (plateEnabled) preset.platePadX.coerceAtLeast(0.032) else 0.0)
         .put("backgroundPaddingY", if (plateEnabled) preset.platePadY.coerceAtLeast(0.018) else 0.0)
         .put("backgroundRadius", if (plateEnabled) preset.plateRadius.coerceAtLeast(0.012) else 0.0)
+        .apply {
+            if (plateEnabled && (preset == TransparentTextPreset.ART_FRAME || preset == TransparentTextPreset.FROSTED_CARD)) {
+                val edgeHex = if (preset == TransparentTextPreset.ART_FRAME) "#FAF7F0CC" else "#FFFFFF38"
+                val edgeWidth = if (preset == TransparentTextPreset.ART_FRAME) 0.025 else 0.018
+                put("finish", JSONObject().put("plate", JSONObject().put("edge", edgeHex).put("edgeWidth", edgeWidth)))
+            }
+        }
 }
 
 /**
