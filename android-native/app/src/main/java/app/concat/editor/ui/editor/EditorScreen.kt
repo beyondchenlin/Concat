@@ -110,6 +110,7 @@ import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.components.ToolButton
 import app.concat.editor.ui.icons.ConcatIcons
+import app.concat.editor.ui.material.MaterialPickerPanel
 import app.concat.editor.ui.shortTimecode
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -139,7 +140,7 @@ private class Tool(val icon: ImageVector, val label: String, val enabled: Boolea
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: String? = null) {
+fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: String? = null, openAssistantOnStart: Boolean = false) {
     val application = LocalContext.current.applicationContext as Application
     val model: EditorViewModel = viewModel(
         key = "$path#$session",
@@ -182,7 +183,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var renaming by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }
-    var assistantOpen by rememberSaveable(path, session) { mutableStateOf(false) }
+    var materialPickerMode by remember { mutableStateOf<String?>(null) } // "media", "overlay", "audio"
+    var assistantOpen by rememberSaveable(path, session) { mutableStateOf(openAssistantOnStart) }
     var assistantExitBlocked by remember(path, session) { mutableStateOf(false) }
     fun closeProject() {
         if (assistantExitBlocked) { model.pause(); assistantOpen = true }
@@ -221,6 +223,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     BackHandler {
         when {
             assistantOpen -> Unit // The in-window assistant handles its own guarded close.
+            materialPickerMode != null -> materialPickerMode = null
             inlineEdit != null -> inlineEdit = null
             fullscreen -> fullscreen = false
             panel != null -> panel = null
@@ -248,7 +251,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val pickReplacementSound = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         model.replace(uri)
     }
-    fun addMedia() = pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+    fun addMedia() { materialPickerMode = "media" }
 
     val view = ui.view
     // Opened for captions on a project with nothing in it to caption (the
@@ -513,8 +516,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 panel = null
                             },
                             addMedia = ::addMedia,
-                            addOverlay = { pickOverlay.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                            addAudio = { pickAudio.launch(arrayOf("audio/*")) },
+                            addOverlay = { materialPickerMode = "overlay" },
+                            addAudio = { materialPickerMode = "audio" },
                             replace = { sound ->
                                 if (sound) pickReplacementSound.launch(arrayOf("audio/*"))
                                 else pickReplacement.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -563,6 +566,29 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 onExitBlocked = { assistantExitBlocked = it },
                 onOpenRequired = { model.pause(); assistantOpen = true },
                 onClosed = { assistantOpen = false })
+        }
+        materialPickerMode?.let { mode ->
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable { materialPickerMode = null })
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                MaterialPickerPanel(
+                    audioOnlyDefault = mode == "audio",
+                    onPickGallery = {
+                        when (mode) {
+                            "overlay" -> pickOverlay.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                            "audio" -> pickAudio.launch(arrayOf("audio/*"))
+                            else -> pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        }
+                    },
+                    onPickFiles = {
+                        if (mode == "audio") pickAudio.launch(arrayOf("audio/*"))
+                        else pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    },
+                    onConfirmFiles = { paths ->
+                        model.importLocalFiles(paths, audio = mode == "audio", overlay = mode == "overlay")
+                    },
+                    onClose = { materialPickerMode = null },
+                )
+            }
         }
     }
 

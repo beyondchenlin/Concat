@@ -1126,6 +1126,33 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_start_link(on_window!(|state, name: SharedString| {
         state.handle(Msg::Start(StartMsg::Link(name.to_string())));
     }));
+    {
+        let dirs = concat_api::AppDirs::locate().unwrap_or_else(|_| {
+            let fallback = dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from(".")).join("app.concat.editor");
+            concat_api::AppDirs {
+                config: fallback.clone(),
+                data: fallback,
+            }
+        });
+        panes::bkcut_workbench::wire(
+            &app,
+            dirs,
+            std::sync::Arc::new(|path: &str, open_assistant: bool| {
+                let mut outcome = Ok(());
+                Shell::with(|shell, app| {
+                    outcome = shell.studio.borrow_mut().open_project_at(path);
+                    if outcome.is_ok() {
+                        shell.studio.borrow_mut().refresh_art();
+                        shell.studio.borrow().publish(&app, &shell.models);
+                        if open_assistant {
+                            app.global::<AgentUi>().set_sidebar_open(true);
+                        }
+                    }
+                });
+                outcome
+            }),
+        );
+    }
 
     // ── the workspace's arrangement ──
     editor.on_workspace_resized(on_dock!(|state, width: f32, height: f32| {

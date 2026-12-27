@@ -411,6 +411,10 @@ object Commands {
     fun setMediaPlaceholder(mediaId: String, placeholder: Boolean) =
         op("setMediaPlaceholder").put("mediaId", mediaId).put("placeholder", placeholder)
 
+    /** Marks beats on a media asset ("every", "second", "bar", "zoom", or null to clear). */
+    fun setMediaBeats(mediaId: String, marks: String? = "every") =
+        op("setMediaBeats").put("mediaId", mediaId).put("marks", marks ?: JSONObject.NULL)
+
     /** A transition as a clip of its own over the lanes beneath it. */
     fun addTransitionClip(transitionId: String, name: String, start: Double, duration: Double? = null, trackId: String? = null) =
         op("addTransitionClip").put("transitionId", transitionId).put("name", name).put("start", start)

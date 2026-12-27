@@ -91,6 +91,7 @@ import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.icons.ConcatIcons
+import app.concat.editor.ui.material.MaterialPickerPanel
 import app.concat.editor.ui.secondsLabel
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -274,6 +275,41 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         return result.path
     }
 
+    /** Creates a new native project directly from local Material Library file paths. */
+    fun createFromLocalPaths(paths: List<String>, title: String) {
+        val valid = paths.filter { File(it).isFile }
+        if (valid.isEmpty() || _ui.value.importingMedia || _ui.value.prepared != null) return
+        val locale = app.mobileLocales.state.value
+        val access = app.api.engine as? InitialProjectAccess
+        if (access == null || valid.size > 50) {
+            _ui.update { it.copy(message = locale.text("mobile.importLimit")) }
+            return
+        }
+        _ui.update { it.copy(importingMedia = true, message = null) }
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val items = valid.map { p -> InitialProjectMedia(p, File(p).name) }
+                    val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.ROOT).format(Date())
+                    val name = "$title $stamp-${UUID.randomUUID().toString().take(8)}"
+                    val reply = JSONObject(access.createFromMedia(app.projectsDir.absolutePath, name, items))
+                    val rejected = reply.getJSONArray("rejected")
+                    val path = if (reply.isNull("path")) null else reply.getString("path")
+                    if (path == null) null else InitialImportResult(path, rejected.length())
+                }
+                if (result == null) _ui.update { it.copy(message = locale.text("mobile.importNoMedia")) }
+                else _ui.update { it.copy(prepared = result) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                _ui.update { it.copy(message = locale.text("mobile.importFailed")) }
+                reload()
+            } finally {
+                _ui.update { it.copy(importingMedia = false) }
+            }
+        }
+    }
+
     fun create(name: String, aspect: Aspect, onOpen: (String) -> Unit) {
         viewModelScope.launch {
             try {
@@ -373,7 +409,10 @@ private fun tileColumns() = (LocalConfiguration.current.screenWidthDp / 200).coe
 @Composable
 fun ProjectsScreen(
     onOpen: (path: String, tool: String?) -> Unit,
-    onSettings: () -> Unit = {},
+    onSettings: (() -> Unit)? = null,
+    onSecondaryPageChange: (Boolean) -> Unit = {},
+    externalOpenTemplatesToken: String? = null,
+    onExternalTemplatesConsumed: () -> Unit = {},
     model: ProjectsViewModel = viewModel(),
 ) {
     val ui by model.ui.collectAsStateWithLifecycle()
@@ -446,6 +485,24 @@ fun ProjectsScreen(
         }
         return
     }
+    var templatesVisible by rememberSaveable { mutableStateOf(false) }
+    var templateEntry by rememberSaveable { mutableStateOf("") }
+    var templateSource by rememberSaveable { mutableStateOf<String?>(null) }
+    var templateSourceName by rememberSaveable { mutableStateOf("") }
+    var materialPickerOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(externalOpenTemplatesToken) {
+        if (!externalOpenTemplatesToken.isNullOrBlank()) {
+            templateSource = null
+            templateSourceName = ""
+            templateEntry = externalOpenTemplatesToken
+            templatesVisible = true
+            onExternalTemplatesConsumed()
+        }
+    }
+    LaunchedEffect(templatesVisible, importState != null, prepared != null) {
+        onSecondaryPageChange(templatesVisible || importState != null || prepared != null)
+    }
     if (prepared != null) {
         BackHandler { }
         Column(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding().padding(24.dp),
@@ -473,10 +530,6 @@ fun ProjectsScreen(
         )
         return
     }
-    var templatesVisible by rememberSaveable { mutableStateOf(false) }
-    var templateEntry by rememberSaveable { mutableStateOf("") }
-    var templateSource by rememberSaveable { mutableStateOf<String?>(null) }
-    var templateSourceName by rememberSaveable { mutableStateOf("") }
     if (templatesVisible) {
         TemplatesScreen(
             entryToken = templateEntry, sourcePath = templateSource, sourceName = templateSourceName,
@@ -497,9 +550,10 @@ fun ProjectsScreen(
     )
     val shown = ui.projects.filter { query.isBlank() || it.info.name.contains(query.trim(), ignoreCase = true) }
 
+    Box(Modifier.fillMaxSize().background(ConcatColors.page)) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(tileColumns()),
-        modifier = Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding(),
+        modifier = Modifier.fillMaxSize().background(ConcatColors.page),
         contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -508,7 +562,13 @@ fun ProjectsScreen(
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("BK CUT", style = ConcatType.display, color = ConcatColors.fg, modifier = Modifier.weight(1f))
-                    IconAction(ConcatIcons.Settings, app.concat.editor.settings.LocalMobileLocale.current.text("common.settings"), onSettings)
+                    IconAction(if (searching) ConcatIcons.Close else ConcatIcons.Search, if (searching) locale.text("bkcut.mobile.stopSearching") else locale.text("start.searchProjects"), {
+                        searching = !searching
+                        if (!searching) query = ""
+                    }, size = 20.dp)
+                    if (onSettings != null) {
+                        IconAction(ConcatIcons.Settings, app.concat.editor.settings.LocalMobileLocale.current.text("common.settings"), onSettings)
+                    }
                 }
                 if (ui.fake) {
                     Text(locale.text("bkcut.mobile.fakeEngineWarning"), style = ConcatType.caption, color = ConcatColors.fgDim)
@@ -519,14 +579,17 @@ fun ProjectsScreen(
             NewProjectCard { album.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            TextButton(onClick = { files.launch(arrayOf("image/*", "video/*", "audio/*")) }) {
-                Text(locale.text("start.newFromFiles"))
-            }
-        }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.fillMaxWidth()) {
-                TextButton(onClick = importer::requestProjectPicker) {
-                    Text(locale.text("bkcut.mobile.importOldProject"))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    HomeCompactPill(ConcatIcons.Import, locale.text("bkcut.home.fromMaterials"), Modifier.weight(1f)) {
+                        materialPickerOpen = true
+                    }
+                    HomeCompactPill(ConcatIcons.Folder, locale.text("bkcut.home.localFiles"), Modifier.weight(1f)) {
+                        files.launch(arrayOf("image/*", "video/*", "audio/*"))
+                    }
+                    HomeCompactPill(ConcatIcons.Clock, locale.text("bkcut.home.legacyProject"), Modifier.weight(1f)) {
+                        importer.requestProjectPicker()
+                    }
                 }
                 if (pendingImports.isNotEmpty()) {
                     TextButton(onClick = importer::showPending) {
@@ -553,11 +616,6 @@ fun ProjectsScreen(
                 if (ui.projects.isNotEmpty()) {
                     Text("  ${ui.projects.size}", style = ConcatType.label, color = ConcatColors.fgDim)
                 }
-                Spacer(Modifier.weight(1f))
-                IconAction(if (searching) ConcatIcons.Close else ConcatIcons.Search, if (searching) locale.text("bkcut.mobile.stopSearching") else locale.text("start.searchProjects"), {
-                    searching = !searching
-                    if (!searching) query = ""
-                }, size = 20.dp)
             }
         }
         if (searching) {
@@ -588,6 +646,21 @@ fun ProjectsScreen(
                 onDelete = { deleting = card.info },
             )
         }
+    }
+    if (materialPickerOpen) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable { materialPickerOpen = false })
+        Box(Modifier.align(Alignment.BottomCenter)) {
+            MaterialPickerPanel(
+                audioOnlyDefault = false,
+                onPickGallery = { album.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                onPickFiles = { files.launch(arrayOf("image/*", "video/*", "audio/*")) },
+                onConfirmFiles = { paths ->
+                    model.createFromLocalPaths(paths, locale.text("common.untitledProject"))
+                },
+                onClose = { materialPickerOpen = false },
+            )
+        }
+    }
     }
 
     creating?.let { tool ->
@@ -640,23 +713,44 @@ fun ProjectsScreen(
 @Composable
 private fun NewProjectCard(onClick: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(Radii.xl))
+        Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(Radii.xl))
             .background(ConcatColors.launchRaised)
             .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.xl))
             .clickable(onClickLabel = app.concat.editor.settings.LocalMobileLocale.current.text("start.newProject"), onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Row(Modifier.padding(horizontal = Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(ConcatColors.accent), contentAlignment = Alignment.Center) {
-                ConcatIcon(ConcatIcons.Plus, tint = ConcatColors.onAccent, size = 28.dp)
+        Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(CircleShape).background(ConcatColors.accent), contentAlignment = Alignment.Center) {
+                ConcatIcon(ConcatIcons.Plus, tint = ConcatColors.onAccent, size = 26.dp)
             }
             Spacer(Modifier.width(Spacing.lg))
-            Column {
-                Text(app.concat.editor.settings.LocalMobileLocale.current.text("start.newProject"), style = ConcatType.title.copy(fontSize = ConcatType.title.fontSize * 1.15f), color = ConcatColors.fg)
-                Spacer(Modifier.height(2.dp))
-                Text(app.concat.editor.settings.LocalMobileLocale.current.text("start.filesNote"), style = ConcatType.label, color = ConcatColors.fgMuted)
-            }
+            Text(
+                app.concat.editor.settings.LocalMobileLocale.current.text("start.newProject"),
+                style = ConcatType.title.copy(fontSize = ConcatType.title.fontSize * 1.15f),
+                color = ConcatColors.fg,
+                modifier = Modifier.weight(1f),
+            )
+            ConcatIcon(ConcatIcons.ChevronRight, tint = ConcatColors.fgDim, size = 18.dp)
         }
+    }
+}
+
+@Composable
+private fun HomeCompactPill(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(19.dp))
+            .background(ConcatColors.launchPanel)
+            .border(1.dp, ConcatColors.line, RoundedCornerShape(19.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        ConcatIcon(icon, tint = ConcatColors.fgMuted, size = 15.dp)
+        Spacer(Modifier.width(5.dp))
+        Text(label, style = ConcatType.caption, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -1,0 +1,93 @@
+(() => {
+  const text = document.body?.innerText || '';
+  const result = {url: location.href, items: [], author: '', gate:0, end: false,
+    rendered: !!text.trim(),login:/登录|Log in|Sign in/i.test(text),anchors:document.links.length,
+    cards:document.querySelectorAll('[data-e2e="user-post-list"] li,.photo-card,.video-card,.note-item,main article a[href]').length};
+  if (/请完成.{0,6}验证|请拖动滑块|访问过于频繁|请先登录|登录后继续|登录后(?:即可)?查看|验证后继续|验证码登录|所在地区暂不支持|页面不存在|该用户设置了隐私|This account is private|Log in to continue/i.test(text)) {
+    result.gate=1;
+    return result;
+  }
+  const info = document.querySelector('[data-e2e="user-info"] h1,.user-nickname,.user-name,header h2,header h1,.profile-user-name');
+  result.author = info?.innerText?.trim().slice(0,100) || '';
+  const count = str => (str || '').match(/\d[\d,.]*[万亿wWkKmM]?/)?.[0] || '';
+  result.followers = count(document.querySelector('[data-e2e="user-info-fans"],.fans-count,.follower-count')?.innerText);
+  const dy = /(^|\.)(ies)?douyin\.com$/.test(location.hostname);
+  const ks = /(^|\.)kuaishou\.com$/.test(location.hostname);
+  const ig = /(^|\.)instagram\.com$/.test(location.hostname);
+  const posts = ig ? document.querySelector('main,[role="main"]') : document.querySelector('[data-e2e="user-post-list"],.feeds-tab-container,.user-post-list,.user-work-list,.profile-feed,.user-note-list,main article');
+  const list = posts || document.querySelector('main') || document.body;
+  if (!list) return result;
+  const unique = new Set();
+  // The mobile share page can render a public work card without an anchor.
+  // Only associate a published item if both its owner and a rendered caption agree.
+  if (dy && !posts && text.includes('作品')) {
+    const owner = location.pathname.split('/').filter(Boolean).pop();
+    const visible = text.replace(/\s+/g,'');
+    let remaining=10000;
+    const visit = (obj,depth) => {
+      if (!obj || typeof obj !== 'object' || depth>12 || --remaining<0) return;
+      const id=String(obj.aweme_id || obj.awemeId || '');
+      if (/^\d{10,24}$/.test(id)) {
+        const who=obj.author || {};
+        const cap=String(obj.desc || '').trim();
+        if ((who.sec_uid || who.secUid) !== owner || (!obj.video && !obj.images?.length) ||
+            cap.length<5 || !visible.includes(cap.replace(/\s+/g,'').slice(0,18))) return;
+        const path=(obj.images?.length ? '/note/' : '/video/')+id;
+        if (unique.has(path)) return;
+        unique.add(path);
+        result.author=who.nickname || result.author;
+        result.items.push({link:'https://www.douyin.com'+path,title:cap.slice(0,350),cover:obj.images?.[0]?.url_list?.[0] || obj.video?.cover?.url_list?.[0],
+          likes:String(obj.statistics?.digg_count ?? ''),views:String(obj.statistics?.play_count || '')});
+        return;
+      }
+      for(const key of Object.keys(obj)) {
+        if (remaining<0) break;
+        if(!/related|recommend|favorite|likeList/i.test(key)) visit(obj[key],depth+1);
+      }
+    };
+    visit(window._ROUTER_DATA?.loaderData,0);
+  }
+  for (const a of list.querySelectorAll('a[href]')) {
+    if(!a.getClientRects().length || getComputedStyle(a).visibility!=='visible' ||
+       a.closest('aside,nav,footer,[class*="recommend"],[class*="related"]')) continue;
+    if(dy && !posts && !a.closest('[class*="aweme"],[class*="post-list"]'))continue;
+    if(ks && !posts && !a.closest('.photo-card') && !a.querySelector('.photo-card'))continue;
+    const modal=dy&&a.pathname.replace(/\/$/,'')===location.pathname.replace(/\/$/,'') &&
+      /^\d{10,24}$/.test(new URL(a.href).searchParams.get('modal_id')||'');
+    const path = modal ? '/video/'+new URL(a.href).searchParams.get('modal_id') : a.pathname || '';
+    if(!/\/(video|note|slides|short-video|photo|explore|discovery\/item|reels?|p|tv)\/[^/]+\/?$/.test(path) &&
+       !/^\/user\/profile\/[^/]+\/[a-f0-9]{16,32}\/?$/i.test(path)) continue;
+    if(unique.has(path)) continue;
+    const card = a.closest('li,section.note-item,.photo-card,.video-card,.feed-card,.work-card') || a;
+    const owner = card.querySelector('a[href*="/profile/"],a[href*="/user/"]');
+    if(owner && owner!==a && owner.pathname.replace(/\/$/,'')!==location.pathname.replace(/\/$/,''))continue;
+    if(card.querySelector('.live-tag'))continue;
+    if(ig&&card.closest('article')&&card.closest('article').querySelector('header a[href]')&&
+      card.closest('article').querySelector('header a[href]').pathname.replace(/\/$/,'')!==location.pathname.replace(/\/$/,''))continue;
+    const lines = (card.innerText || '').split(/\n+/).map(s=>s.trim()).filter(s=>s && s!=='置顶');
+    const firstLike = dy && /^\d+(\.\d+)?[万亿]?$/.test(lines[0]) ? lines.shift() : '';
+    const cap = card.querySelector('.caption,.title,[data-e2e="user-post-desc"],.desc')?.innerText ||
+      (dy && lines.join(' ')) ||
+      card.querySelector('img[alt]')?.alt || a.getAttribute('aria-label') || a.innerText || '';
+    const metric = selector => count(card.querySelector(selector)?.innerText);
+    const views = metric('.play-count,.view-count,[data-e2e="video-play-count"]') ||
+      (card.innerText || '').match(/([\d.,]+[万亿wWkKmM]?)\s*(?:次播放|播放量|views\b)/i)?.[1];
+    const likes = metric('.like-count,.like-wrapper .count,[data-e2e="like-count"],.like-num') || firstLike;
+    unique.add(path);
+    const image=a.querySelector('img') || card.querySelector('img');
+    const cover=image?.currentSrc || image?.src || '';
+    result.items.push({link:a.href,title:cap.slice(0,350),views,likes,
+      cover:cover.startsWith('https://') && cover.length<=4096 ? cover : ''});
+  }
+  if (/想看更多视频，快去登录|打开抖音看更多内容|登录后查看更多/.test(text))result.gate=2;
+  const parents=[];
+  for(let el=list;el;el=el.parentElement) parents.push(el);
+  const target = [...parents,...list.querySelectorAll('[class*="scroll"]')].find(el=>el.scrollHeight>el.clientHeight+30&&/auto|scroll/.test(getComputedStyle(el).overflowY)) || document.scrollingElement;
+  result.end = !!target && target.scrollTop+target.clientHeight>=target.scrollHeight-10 &&
+    /^(没有更多(?:作品|视频|内容|了)|已到底[了啦]?|已经到底|No more (?:posts|videos))[~。！!]*$/im.test(text);
+  result.scroll=Math.round(target?.scrollTop || 0);
+  result.height=target?.scrollHeight || 0;
+  // Android decides whether this batch has room before advancing the page.
+  if(target && !result.end && !result.gate)window.__materialPostScrollTarget=target;
+  return result;
+})()

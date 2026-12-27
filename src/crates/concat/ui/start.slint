@@ -13,6 +13,7 @@ import { NumberField } from "primitives/number-field.slint";
 import { Select } from "primitives/select.slint";
 import { CanvasPicker } from "dialogs/canvas-picker.slint";
 import { SegmentedControl } from "primitives/segmented-control.slint";
+import { BkCutMaterialsView, BkCutQuickCutView, BkCutWorkbench } from "bkcut-workbench.slint";
 
 // The launch screen: the app's home, and the window's own ground under all
 // of it — no card around the whole thing, no shadow. A setup screen is not
@@ -1823,6 +1824,60 @@ component WideHome inherits Rectangle {
             padding: 12px;
             spacing: 8px;
 
+            // BK CUT Desktop Option A: native 3-workspace switcher integrated at top of sidebar.
+            HorizontalLayout {
+                height: 34px;
+                spacing: 4px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 9px;
+                    background: BkCutWorkbench.active-section == 0 ? Theme.accent-soft : Theme.launch-field;
+                    border-width: 1px;
+                    border-color: BkCutWorkbench.active-section == 0 ? Theme.accent : Theme.line;
+                    Text {
+                        text: I18n.t("bkcut.nav.edit");
+                        font-size: 12px;
+                        font-weight: BkCutWorkbench.active-section == 0 ? 700 : 500;
+                        color: BkCutWorkbench.active-section == 0 ? Theme.accent : Theme.fg-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.active-section = 0; } }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 9px;
+                    background: BkCutWorkbench.active-section == 1 ? Theme.accent-soft : Theme.launch-field;
+                    border-width: 1px;
+                    border-color: BkCutWorkbench.active-section == 1 ? Theme.accent : Theme.line;
+                    Text {
+                        text: I18n.t("bkcut.nav.quickcut");
+                        font-size: 12px;
+                        font-weight: BkCutWorkbench.active-section == 1 ? 700 : 500;
+                        color: BkCutWorkbench.active-section == 1 ? Theme.accent : Theme.fg-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.active-section = 1; } }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 9px;
+                    background: BkCutWorkbench.active-section == 2 ? Theme.accent-soft : Theme.launch-field;
+                    border-width: 1px;
+                    border-color: BkCutWorkbench.active-section == 2 ? Theme.accent : Theme.line;
+                    Text {
+                        text: I18n.t("bkcut.nav.material");
+                        font-size: 12px;
+                        font-weight: BkCutWorkbench.active-section == 2 ? 700 : 500;
+                        color: BkCutWorkbench.active-section == 2 ? Theme.accent : Theme.fg-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.active-section = 2; } }
+                }
+            }
+
             SideButton {
                 primary: true;
                 glyph: Glyph.plus;
@@ -1876,7 +1931,22 @@ component WideHome inherits Rectangle {
         background: Theme.launch-panel;
         clip: true;
 
+        if BkCutWorkbench.active-section == 1: BkCutQuickCutView {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+
+        if BkCutWorkbench.active-section == 2: BkCutMaterialsView {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+
         flick := Flickable {
+            visible: BkCutWorkbench.active-section == 0;
             content-width: self.width;
             content-height: Math.max(self.height, body.preferred-height);
             interactive: body.preferred-height > self.height;
@@ -2002,7 +2072,7 @@ component WideHome inherits Rectangle {
             }
         }
 
-        if flick.interactive: ThinScrollbar {
+        if BkCutWorkbench.active-section == 0 && flick.interactive: ThinScrollbar {
             x: I18n.rtl ? 3px : parent.width - self.width - 3px;
             y: 0;
             height: parent.height;

@@ -944,6 +944,35 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /** Imports local filesystem paths (from BK CUT Material Library / extracted M4A audio) directly into the project. */
+    fun importLocalFiles(paths: List<String>, audio: Boolean, overlay: Boolean = false) {
+        val valid = paths.filter { File(it).isFile }
+        if (valid.isEmpty()) return
+        change(api.locale.text(if (overlay) "bkcut.mobile.overlay" else "mediaPane.import")) {
+            var view: ProjectView? = null
+            val ids = mutableListOf<String>()
+            for (filePath in valid) {
+                val after = api.import(path, filePath)
+                view = after
+                val id = after.createdId ?: after.media.firstOrNull { it.path == filePath || File(it.path).name == File(filePath).name }?.id
+                if (id != null) ids += id
+            }
+            if (ids.isEmpty()) return@change view
+            if (overlay) {
+                for (id in ids) {
+                    val lane = apply(Commands.addTrack(bottom = false))
+                    val trackId = lane.createdId ?: lane.tracks.last().id
+                    view = apply(Commands.addClip(id, trackId, _ui.value.position, ripple = false))
+                    view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+                }
+                view
+            } else {
+                val start = if (audio) _ui.value.position else view?.pictureEnd ?: 0.0
+                apply(Commands.addClipsInSequence(ids, start))
+            }
+        }
+    }
+
     /**
      * Picked pictures over the main track: each onto a new lane on top, at
      * the playhead.

@@ -9,8 +9,11 @@ import app.concat.editor.api.ConcatApi
 import app.concat.editor.engine.EngineBridge
 import app.concat.editor.engine.EngineFactory
 import app.concat.editor.export.ExportManager
+import app.concat.editor.material.MaterialStore
 import app.concat.editor.media.MediaCache
 import app.concat.editor.models.ModelStore
+import app.concat.editor.quickcut.BgmLibraryStore
+import app.concat.editor.quickcut.CopyLibraryStore
 import app.concat.editor.settings.MobileLocaleStore
 import app.concat.editor.ui.projects.LegacyProjectImportController
 import app.concat.editor.ui.settings.AppLanguage
@@ -43,6 +46,9 @@ class ConcatApplication : Application() {
     internal val legacyImports by lazy { LegacyProjectImportController(this) }
     /** The timeline's filmstrips and waveforms, cached in memory. */
     val media: MediaCache by lazy { MediaCache(api, scope) }
+    val materials: MaterialStore by lazy { MaterialStore(this) }
+    val copyLibrary: CopyLibraryStore by lazy { CopyLibraryStore(this) }
+    val bgmLibrary: BgmLibraryStore by lazy { BgmLibraryStore(this) }
 
     /**
      * New projects in this candidate use only its own package directory.

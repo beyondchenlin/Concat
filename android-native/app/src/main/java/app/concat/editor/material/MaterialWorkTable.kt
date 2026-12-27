@@ -1,0 +1,570 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.concat.editor.material
+
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/**
+ * Full 40-column WorkTable model, UTF-8 CSV & Manifest ZIP codec (with strict privacy exclusions,
+ * formula-injection protection, long-ID protection, zip-slip defense, and backward compatibility
+ * with legacy material-library CSV/ZIP files).
+ */
+object MaterialWorkTable {
+    val COLUMNS: List<String> = (
+        "标题|博主|播放量|点赞|评论|收藏|分享|平台|发布日期|主页排序|下载状态|作品编号|作品链接|" +
+            "博主主页|博主编号|粉丝|关注|博主获赞|博主作品数|认证|话题|音乐|音乐作者|作品描述|" +
+            "画面宽|画面高|时长毫秒|文件字节|码率|帧率|格式|封面|音频|采集时间|下载时间|" +
+            "下载耗时毫秒|SHA256|作品类型|图片数|总页数"
+        ).split("|")
+
+    val KEYS: List<String> = (
+        "title author views likes comments favorites shares site published rank state id url " +
+            "profile authorId followers following totalLikes workCount verified tags music musician description " +
+            "width height duration bytes bitrate fps mime cover audio observed time elapsed sha256 " +
+            "mediaType imageCount pageCount"
+        ).split(" ")
+
+    private val LONG_ID_KEYS = setOf("id", "authorId")
+    private val TIMESTAMP_KEYS = setOf("published", "observed", "time")
+    private val EXCLUDED_PRIVACY_KEYS = setOf("cookie", "cookies", "token", "accessToken", "signedUrl", "studyDraft", "localPath", "audioPath")
+
+    const val MAX_ITEMS = 5000
+    const val MAX_ARCHIVE_BYTES = 8L * 1024 * 1024
+    const val EXPORT_DOWNLOAD_DIR = "Download/BK CUT/"
+    const val EXPORT_MUSIC_DIR = "Music/BK CUT/"
+
+    data class ParsedWorkList(
+        val items: LinkedHashMap<String, JSONObject> = LinkedHashMap(),
+        val duplicates: Int = 0,
+        val rejected: Int = 0,
+        val issues: List<String> = emptyList(),
+    )
+
+    fun formatDate(millis: Long): String =
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(millis))
+
+    fun captureFacts(site: MaterialSite, title: String, target: JSONObject, work: JSONObject, author: JSONObject?) {
+        fun copyFirst(name: String, from: JSONObject?, vararg keys: String) {
+            if (from == null) return
+            for (k in keys) {
+                val v = from.opt(k)
+                if ((v is String || v is Number) && v.toString().trim().isNotEmpty() && v.toString() != "null") {
+                    target.put(name, v)
+                    return
+                }
+            }
+        }
+        for (bucket in listOf("", "statistics", "counts", "interactInfo")) {
+            val src = if (bucket.isEmpty()) work else work.optJSONObject(bucket)
+            copyFirst("views", src, "play_count", "playCount", "viewCount", "video_view_count", "video_play_count", "view_count", "views")
+            copyFirst("likes", src, "digg_count", "likeCount", "likedCount", "like_count", "likes")
+            copyFirst("comments", src, "comment_count", "commentCount", "commentsCount", "comments_count")
+            copyFirst("favorites", src, "collect_count", "collectedCount", "collectCount", "favoriteCount", "save_count")
+            copyFirst("shares", src, "share_count", "shareCount", "sharedCount", "forwardCount")
+        }
+        copyFirst("published", work, "create_time", "createTime", "timestamp", "time", "taken_at_timestamp", "taken_at", "publishTime")
+        copyFirst("description", work, "desc", "caption", "description")
+        copyFirst("description", work.optJSONObject("caption"), "text")
+        work.optJSONObject("edge_media_to_caption")?.optJSONArray("edges")?.optJSONObject(0)
+            ?.optJSONObject("node")?.let { copyFirst("description", it, "text") }
+
+        copyFirst("authorId", author, "unique_id", "userId", "uid", "username", "id")
+        copyFirst("followers", author, "follower_count", "fansCount", "followers")
+        copyFirst("following", author, "following_count", "follows")
+        copyFirst("totalLikes", author, "total_favorited", "liked")
+        copyFirst("workCount", author, "aweme_count", "photoCount", "media_count")
+        copyFirst("verified", author, "custom_verify", "enterprise_verify_reason", "verification")
+        copyFirst("music", work.optJSONObject("music"), "title", "name")
+        copyFirst("musician", work.optJSONObject("music"), "author", "artist")
+        if (site == MaterialSite.KS) copyFirst("authorId", work, "userEid", "userId")
+
+        val handle = if (site == MaterialSite.KS) {
+            MaterialSourceParser.firstNonBlank(work, "userEid")
+        } else if (author != null) {
+            MaterialSourceParser.firstNonBlank(author, "sec_uid", "userId", "username")
+        } else ""
+        val prof = site.profileUrl(handle)
+        if (prof.isNotEmpty()) target.put("profile", prof)
+
+        val tags = LinkedHashSet<String>()
+        Regex("#[^\\s#]+").findAll(title).forEach { tags.add(it.value) }
+        if (tags.isNotEmpty()) target.put("tags", tags.joinToString(" "))
+    }
+
+    fun captureTechnical(info: JSONObject, probe: MediaMetadataRetriever, durationMs: Long) {
+        probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.let { info.put("bitrate", it) }
+        probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.let { info.put("mime", it) }
+        val frames = probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
+        if (frames != null && durationMs > 0L && frames.matches(Regex("[0-9]{1,12}"))) {
+            val fps = Math.round(100000.0 * frames.toLong() / durationMs) / 100.0
+            info.put("fps", fps)
+        }
+    }
+
+    fun cell(row: JSONObject, colIndex: Int): String {
+        val key = KEYS.getOrNull(colIndex) ?: return ""
+        if (key == "url") return cleanWorkUrl(row)
+        val raw = row.opt(key) ?: return ""
+        if (raw == JSONObject.NULL) return ""
+        val str = raw.toString().trim()
+        if (str.isEmpty()) return ""
+        if (key in TIMESTAMP_KEYS) {
+            val num = str.toLongOrNull()
+            if (num != null && num > 0L) {
+                val millis = if (num < 10_000_000_000L) num * 1000L else num
+                return formatDate(millis)
+            }
+        }
+        return str
+    }
+
+    fun cleanWorkUrl(row: JSONObject): String {
+        val key = workKey(row)
+        val site = MaterialSite.fromCode(key.substringBefore('-')) ?: return ""
+        val id = key.substringAfter('-', "")
+        if (id.isEmpty()) return ""
+        val isAlbum = row.optString("mediaType") in setOf("单图", "图集") || row.optInt("pageCount", 0) > 0
+        return site.canonicalWorkUrl(id, album = isAlbum)
+    }
+
+    fun workKey(row: JSONObject): String {
+        val id = row.optString("id").trim()
+        val site = MaterialSite.fromCode(row.optString("site").trim())
+        if (site != null && id.isNotEmpty()) return "${site.code}-$id"
+        val url = row.optString("url").trim()
+        if (url.isNotEmpty()) {
+            val parsed = runCatching { MaterialSourceParser(url) }.getOrNull()
+            if (parsed != null && parsed.workKey.isNotEmpty()) return parsed.workKey
+        }
+        return ""
+    }
+
+    /** Sanitizes a row for external sharing: strips all private, device-local and credential fields. */
+    fun sanitizeForShare(row: JSONObject): JSONObject {
+        val out = JSONObject()
+        for (i in KEYS.indices) {
+            val k = KEYS[i]
+            if (k in EXCLUDED_PRIVACY_KEYS || k == "audio") continue
+            val v = if (k == "url") cleanWorkUrl(row) else row.opt(k)
+            if (v != null && v != JSONObject.NULL && v.toString().isNotBlank()) {
+                out.put(k, v)
+            }
+        }
+        return out
+    }
+
+    fun writeCsv(rows: List<JSONObject>, output: OutputStream) {
+        // UTF-8 BOM for clean Excel opening on Windows
+        output.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+        val sb = StringBuilder()
+        sb.append(COLUMNS.joinToString(",") { csvCell(it, protectLongId = false) }).append("\r\n")
+        for (row in rows) {
+            for (i in KEYS.indices) {
+                if (i > 0) sb.append(',')
+                val key = KEYS[i]
+                val value = cell(row, i)
+                sb.append(csvCell(value, protectLongId = key in LONG_ID_KEYS))
+            }
+            sb.append("\r\n")
+        }
+        output.write(sb.toString().toByteArray(StandardCharsets.UTF_8))
+        output.flush()
+    }
+
+    private fun csvCell(raw: String, protectLongId: Boolean): String {
+        var v = raw
+        if (protectLongId && v.length >= 12 && v.all { it.isDigit() }) {
+            v = "\t$v"
+        } else if (v.isNotEmpty() && v[0] in charArrayOf('=', '+', '-', '@')) {
+            // Formula injection defense
+            v = "'$v"
+        }
+        val needsQuote = v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+        return if (needsQuote) "\"${v.replace("\"", "\"\"")}\"" else v
+    }
+
+    fun writeSharePackage(rows: List<JSONObject>, target: File, asZip: Boolean) {
+        if (rows.size > MAX_ITEMS) throw MaterialReasonException("单次最多分享 $MAX_ITEMS 条作品")
+        val clean = rows.map(::sanitizeForShare)
+        if (!asZip) {
+            FileOutputStream(target).use { writeCsv(clean, it) }
+            if (target.length() > MAX_ARCHIVE_BYTES) {
+                target.delete()
+                throw MaterialReasonException("导出文件超过 8 MiB 上限")
+            }
+            return
+        }
+        val manifest = JSONObject()
+            .put("schema", 1)
+            .put("brand", "BK CUT")
+            .put("exportedAt", System.currentTimeMillis())
+            .put("count", clean.size)
+            .put("works", JSONArray().apply { clean.forEach { put(it) } })
+        val manifestBytes = manifest.toString(2).toByteArray(StandardCharsets.UTF_8)
+        val csvBytes = ByteArrayOutputStream().also { writeCsv(clean, it) }.toByteArray()
+        if (manifestBytes.size > MAX_ARCHIVE_BYTES || csvBytes.size > MAX_ARCHIVE_BYTES) {
+            throw MaterialReasonException("清单条目超过 8 MiB 上限")
+        }
+        ZipOutputStream(FileOutputStream(target)).use { zos ->
+            zos.putNextEntry(ZipEntry("manifest.json"))
+            zos.write(manifestBytes)
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("作品表.csv"))
+            zos.write(csvBytes)
+            zos.closeEntry()
+        }
+    }
+
+    fun readSharePackage(stream: InputStream): ParsedWorkList {
+        val buffered = BufferedInputStream(stream)
+        buffered.mark(4)
+        val head = ByteArray(4)
+        val read = buffered.read(head)
+        buffered.reset()
+        val isZip = read >= 2 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
+        return if (isZip) readZip(buffered) else readCsv(buffered)
+    }
+
+    private fun readZip(input: InputStream): ParsedWorkList {
+        var manifestJson: String? = null
+        var csvText: String? = null
+        val seenEntries = HashSet<String>()
+        var totalUnpacked = 0L
+        ZipInputStream(input).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                val name = entry.name
+                if (name.contains("..") || name.startsWith("/") || name.startsWith("\\") || !seenEntries.add(name)) {
+                    throw MaterialReasonException("清单压缩包包含不安全或重复路径")
+                }
+                if (entry.isDirectory) continue
+                val baos = ByteArrayOutputStream()
+                val buf = ByteArray(16384)
+                var entryBytes = 0L
+                while (true) {
+                    val n = zis.read(buf)
+                    if (n < 0) break
+                    entryBytes += n
+                    totalUnpacked += n
+                    if (entryBytes > MAX_ARCHIVE_BYTES || totalUnpacked > MAX_ARCHIVE_BYTES * 2) {
+                        throw MaterialReasonException("清单压缩包超过 8 MiB 安全上限")
+                    }
+                    baos.write(buf, 0, n)
+                }
+                val text = baos.toString(StandardCharsets.UTF_8.name())
+                if (name.equals("manifest.json", ignoreCase = true)) manifestJson = text
+                else if (name.endsWith(".csv", ignoreCase = true) && csvText == null) csvText = text
+            }
+        }
+        val manifest = manifestJson
+        if (manifest != null) {
+            val root = JSONObject(manifest)
+            val arr = root.optJSONArray("works") ?: root.optJSONArray("items")
+                ?: throw MaterialReasonException("清单 JSON 缺少 works 列表")
+            val result = LinkedHashMap<String, JSONObject>()
+            val issues = ArrayList<String>()
+            var dups = 0
+            var rejected = 0
+            for (i in 0 until minOf(arr.length(), MAX_ITEMS)) {
+                val obj = arr.optJSONObject(i)
+                if (obj == null) { rejected++; continue }
+                val key = workKey(obj)
+                if (key.isEmpty()) {
+                    rejected++
+                    issues.add("第 ${i + 1} 条缺少有效平台和作品编号")
+                    continue
+                }
+                if (result.containsKey(key)) { dups++; continue }
+                val clean = sanitizeForShare(obj)
+                clean.put("site", MaterialSite.fromCode(key.substringBefore('-'))?.labelZh ?: clean.optString("site"))
+                clean.put("id", key.substringAfter('-'))
+                result[key] = clean
+            }
+            return ParsedWorkList(result, dups, rejected, issues)
+        }
+        val csv = csvText ?: throw MaterialReasonException("压缩包中未找到 manifest.json 或作品表 CSV")
+        return parseCsvText(csv)
+    }
+
+    private fun readCsv(input: InputStream): ParsedWorkList {
+        val baos = ByteArrayOutputStream()
+        val buf = ByteArray(16384)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            if (baos.size() + n > MAX_ARCHIVE_BYTES) throw MaterialReasonException("CSV 文件超过 8 MiB 上限")
+            baos.write(buf, 0, n)
+        }
+        return parseCsvText(baos.toString(StandardCharsets.UTF_8.name()))
+    }
+
+    fun parseCsvText(rawText: String): ParsedWorkList {
+        val text = rawText.removePrefix("\uFEFF")
+        val rows = parseCsvRecords(text)
+        if (rows.isEmpty()) throw MaterialReasonException("CSV 文件为空")
+        val headers = rows[0].map { it.trim() }
+        val colToKey = HashMap<Int, String>()
+        for ((idx, header) in headers.withIndex()) {
+            val stdIdx = COLUMNS.indexOf(header)
+            if (stdIdx >= 0) colToKey[idx] = KEYS[stdIdx]
+            else if (header in KEYS) colToKey[idx] = header
+        }
+        if ("url" !in colToKey.values && !("site" in colToKey.values && "id" in colToKey.values)) {
+            throw MaterialReasonException("CSV 至少需要“作品链接”列，或“平台”和“作品编号”两列")
+        }
+        val result = LinkedHashMap<String, JSONObject>()
+        val issues = ArrayList<String>()
+        var dups = 0
+        var rejected = 0
+        for (lineIdx in 1 until minOf(rows.size, MAX_ITEMS + 1)) {
+            val fields = rows[lineIdx]
+            if (fields.all { it.isBlank() }) continue
+            val obj = JSONObject()
+            for ((col, key) in colToKey) {
+                var rawVal = fields.getOrNull(col)?.trim()?.removePrefix("\t") ?: ""
+                if (rawVal.length >= 2 && rawVal[0] == '\'' && rawVal[1] in charArrayOf('=', '+', '-', '@')) {
+                    rawVal = rawVal.substring(1)
+                }
+                if (rawVal.isNotEmpty()) obj.put(key, rawVal)
+            }
+            // Reject corrupted scientific notation IDs
+            val rawId = obj.optString("id")
+            if (rawId.contains("E+", ignoreCase = true) && obj.optString("url").isBlank()) {
+                rejected++
+                issues.add("第 ${lineIdx + 1} 行：作品编号已被科学计数法损坏")
+                continue
+            }
+            val key = workKey(obj)
+            if (key.isEmpty()) {
+                rejected++
+                issues.add("第 ${lineIdx + 1} 行：未识别到有效作品链接或平台编号")
+                continue
+            }
+            if (result.containsKey(key)) { dups++; continue }
+            val site = MaterialSite.fromCode(key.substringBefore('-'))!!
+            obj.put("site", site.labelZh)
+            obj.put("id", key.substringAfter('-'))
+            obj.put("url", cleanWorkUrl(obj))
+            result[key] = sanitizeForShare(obj)
+        }
+        return ParsedWorkList(result, dups, rejected, issues)
+    }
+
+    private fun parseCsvRecords(text: String): List<List<String>> {
+        val records = ArrayList<List<String>>()
+        var current = ArrayList<String>()
+        val cell = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < text.length && text[i + 1] == '"') {
+                        cell.append('"')
+                        i++
+                    } else {
+                        inQuotes = false
+                    }
+                } else {
+                    cell.append(ch)
+                }
+            } else {
+                when (ch) {
+                    '"' -> inQuotes = true
+                    ',' -> {
+                        current.add(cell.toString())
+                        cell.setLength(0)
+                    }
+                    '\r' -> {
+                        if (i + 1 < text.length && text[i + 1] == '\n') i++
+                        current.add(cell.toString())
+                        cell.setLength(0)
+                        records.add(current)
+                        current = ArrayList()
+                    }
+                    '\n' -> {
+                        current.add(cell.toString())
+                        cell.setLength(0)
+                        records.add(current)
+                        current = ArrayList()
+                    }
+                    else -> cell.append(ch)
+                }
+            }
+            i++
+        }
+        if (cell.isNotEmpty() || current.isNotEmpty()) {
+            current.add(cell.toString())
+            records.add(current)
+        }
+        return records
+    }
+
+    fun exportCsvToDownloads(resolver: ContentResolver, rows: List<JSONObject>): Uri {
+        val stamp = formatDate(System.currentTimeMillis()).replace(":", "").replace(" ", "-")
+        val filename = "BK-CUT-作品表-$stamp.csv"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+            if (Build.VERSION.SDK_INT >= 29) {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, EXPORT_DOWNLOAD_DIR)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+        }
+        val collection = if (Build.VERSION.SDK_INT >= 29) {
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Files.getContentUri("external")
+        }
+        val uri = resolver.insert(collection, values) ?: throw IOException("无法在下载目录创建 CSV 文件")
+        var ok = false
+        try {
+            resolver.openOutputStream(uri)?.use { writeCsv(rows, it) } ?: throw IOException("无法写入 CSV")
+            if (Build.VERSION.SDK_INT >= 29) {
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                ok = resolver.update(uri, values, null, null) == 1
+            } else {
+                ok = true
+            }
+            if (!ok) throw IOException("无法提交 CSV 文件")
+            return uri
+        } finally {
+            if (!ok) runCatching { resolver.delete(uri, null, null) }
+        }
+    }
+}
+
+/** Lossless AAC -> M4A audio track remuxer (no re-encoding) saving to Music/BK CUT/ + local mirror for editor. */
+object MaterialAudioExport {
+    data class ExportedAudio(val publicUri: Uri, val localCopy: File)
+
+    fun extract(resolver: ContentResolver, input: File, baseName: String, localDir: File): ExportedAudio {
+        val source = MediaExtractor()
+        var outputUri: Uri? = null
+        var published = false
+        val localMirror = File(localDir, "$baseName.m4a")
+        try {
+            source.setDataSource(input.absolutePath)
+            var selected = -1
+            var hasAnyAudio = false
+            for (i in 0 until source.trackCount) {
+                val fmt = source.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME)
+                if (mime != null && mime.startsWith("audio/")) hasAnyAudio = true
+                if (MediaFormat.MIMETYPE_AUDIO_AAC == mime) {
+                    selected = i
+                    break
+                }
+            }
+            if (selected < 0) {
+                throw MaterialReasonException(if (hasAnyAudio) "当前支持无损分离 AAC 音轨，原视频已保留" else "这条视频没有音轨")
+            }
+            source.selectTrack(selected)
+            val trackFormat = source.getTrackFormat(selected)
+
+            // Write verified local copy first so BK CUT editor can directly read a filesystem path
+            localDir.mkdirs()
+            val temp = File(localDir, "$baseName.tmp.m4a")
+            try {
+                val muxer = MediaMuxer(temp.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                try {
+                    val destTrack = muxer.addTrack(trackFormat)
+                    muxer.start()
+                    val buffer = ByteBuffer.allocateDirect(256 * 1024)
+                    val info = MediaCodec.BufferInfo()
+                    if (source.sampleTrackIndex != selected) throw MaterialReasonException("音轨为空")
+                    val begin = source.sampleTime
+                    do {
+                        if (source.sampleSize > buffer.capacity() || (source.sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) != 0) {
+                            throw MaterialReasonException("该音轨不支持直接分离")
+                        }
+                        buffer.clear()
+                        val bytes = source.readSampleData(buffer, 0)
+                        if (bytes <= 0) throw MaterialReasonException("音轨数据不完整")
+                        info.set(0, bytes, (source.sampleTime - begin).coerceAtLeast(0L), MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                        muxer.writeSampleData(destTrack, buffer, info)
+                    } while (source.advance())
+                    muxer.stop()
+                } finally {
+                    runCatching { muxer.release() }
+                }
+
+                // Independent read-back verification
+                val check = MediaExtractor()
+                try {
+                    check.setDataSource(temp.absolutePath)
+                    if (check.trackCount != 1 || MediaFormat.MIMETYPE_AUDIO_AAC != check.getTrackFormat(0).getString(MediaFormat.KEY_MIME)) {
+                        throw MaterialReasonException("导出音轨校验不匹配")
+                    }
+                    check.selectTrack(0)
+                    if (check.sampleSize <= 0) throw MaterialReasonException("未读到音频数据")
+                } finally {
+                    runCatching { check.release() }
+                }
+                if (localMirror.exists()) localMirror.delete()
+                if (!temp.renameTo(localMirror)) {
+                    temp.copyTo(localMirror, overwrite = true)
+                    temp.delete()
+                }
+            } catch (e: Exception) {
+                temp.delete()
+                throw e
+            }
+
+            // Publish to public Music/BK CUT/
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "$baseName.m4a")
+                put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4")
+                if (Build.VERSION.SDK_INT >= 29) {
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, MaterialWorkTable.EXPORT_MUSIC_DIR)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+            }
+            outputUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw MaterialReasonException("音乐目录不可用")
+            resolver.openOutputStream(outputUri)?.use { out ->
+                localMirror.inputStream().use { it.copyTo(out) }
+            } ?: throw MaterialReasonException("无法写入公共音频目录")
+            if (Build.VERSION.SDK_INT >= 29) {
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                if (resolver.update(outputUri, values, null, null) != 1) {
+                    throw MaterialReasonException("无法保存音频")
+                }
+            }
+            published = true
+            return ExportedAudio(outputUri, localMirror)
+        } finally {
+            runCatching { source.release() }
+            if (outputUri != null && !published) runCatching { resolver.delete(outputUri, null, null) }
+        }
+    }
+}
