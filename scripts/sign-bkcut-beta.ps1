@@ -42,7 +42,7 @@ if ($LASTEXITCODE) { throw 'Cannot prepare signer' }
 $lines = & "$env:JAVA_HOME/bin/java.exe" -cp "$classes;$jar" BkCutBetaSigner $inputFile $outputFile $key $Sha256 $expected
 $code = $LASTEXITCODE
 $cert = ($lines | Where-Object { $_ -cmatch '^certificate-sha256=[0-9a-f]{64}$' }) -replace '^certificate-sha256=',''
-if ($Enroll -and $cert) { Set-Content -LiteralPath $pin -Value $cert -Encoding ascii -NoClobber }
+if ($Enroll -and $cert) { $cert | Out-File -LiteralPath $pin -Encoding ascii -NoClobber }
 if ($code -or !$cert) { throw 'Signing cancelled or failed' }
 $hash = (Get-FileHash -LiteralPath $outputFile).Hash.ToLowerInvariant()
 python $gate @common --android-beta $outputFile --sha256 $hash --stage publish --certificate $cert
