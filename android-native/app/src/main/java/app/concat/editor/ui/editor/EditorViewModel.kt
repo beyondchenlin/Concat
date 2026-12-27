@@ -9,7 +9,6 @@ import app.concat.editor.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.Surface
@@ -49,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 data class EditorUi(
@@ -96,11 +96,12 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         Log.w(TAG, "preview surface operation failed", error)
     }
     private val edits = Mutex()
-    // One consumer sends transport commands in order. A pause before
-    // preview creation replaces an outstanding play, including on app cover.
-    private val playback = Channel<Boolean>(Channel.CONFLATED)
-    private val seeks = Channel<Double>(Channel.CONFLATED)
-    @Volatile private var scrubbedAt = 0L
+    // Conflate the desired transport state, not separate play/seek streams:
+    // a late seek to the end must never land after a restart from zero.
+    private val playback = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var transportRevision = 0L
+    private var appliedRevision = 0L
+    private var pendingSeek: Double? = null
     @Volatile private var closed = false
     private var closing = false
     /**
@@ -118,27 +119,31 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             try {
                 val view = api.open(path)
                 _ui.update { it.copy(view = view) }
-                val made = withContext(Dispatchers.IO) {
-                    val created = api.engine.preview(path)
-                    var transferred = false
-                    try {
-                        created.refresh()
-                        transferred = surfaces.activate(object : PreviewSurfaceCoordinator.Renderer<Surface> {
-                            override fun attach(surface: Surface, width: Int, height: Int) =
-                                created.attachSurface(surface, width, height, MODE)
-                            override fun detach() = created.detachSurface()
-                            override fun release() {
-                                try { created.pause() } finally { created.release() }
-                            }
-                        })
-                        if (transferred) created else null
-                    } finally {
-                        // Registration transfers ownership before this cancellable
-                        // coroutine returns to the UI. A closed editor rejects it.
-                        if (!transferred) created.release()
+                // Native Preview::open already refreshes the document. Hold the edit
+                // queue until publication so no concurrent edit can miss its refresh.
+                val made = edits.withLock {
+                    val opened = withContext(Dispatchers.IO) {
+                        val created = api.engine.preview(path)
+                        var transferred = false
+                        try {
+                            transferred = surfaces.activate(object : PreviewSurfaceCoordinator.Renderer<Surface> {
+                                override fun attach(surface: Surface, width: Int, height: Int) =
+                                    created.attachSurface(surface, width, height, MODE)
+                                override fun detach() = created.detachSurface()
+                                override fun release() {
+                                    try { created.pause() } finally { created.release() }
+                                }
+                            })
+                            if (transferred) created else null
+                        } finally {
+                            // Registration transfers ownership before this cancellable
+                            // coroutine returns to the UI. A closed editor rejects it.
+                            if (!transferred) created.release()
+                        }
                     }
+                    synchronized(previewState) { if (!closed) preview = opened }
+                    opened
                 }
-                synchronized(previewState) { if (!closed) preview = made }
                 if (made != null && !closed) {
                     _ui.update { it.copy(previewReady = true) }
                     runPlayback(made)
@@ -195,20 +200,17 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 Log.w(TAG, "shapes.list failed", error)
             }
         }
-        // Scrubs, the latest one only: a drag sends far more than a frame can show.
-        viewModelScope.launch(Dispatchers.IO) {
-            for (seconds in seeks) preview?.seek(seconds)
-        }
         // The playhead, from the engine's clock while it plays.
         viewModelScope.launch {
             while (!closed) {
                 val shown = preview
-                if (shown != null && SystemClock.uptimeMillis() - scrubbedAt > 300) {
+                val revision = transportRevision
+                if (shown != null && revision == appliedRevision) {
                     val (at, playing, slower) = withContext(Dispatchers.IO) {
                         Triple(shown.position(), shown.isPlaying(), shown.slower())
                     }
                     synchronized(previewState) {
-                        if (!closed && preview === shown) {
+                        if (!closed && preview === shown && revision == transportRevision) {
                             _ui.update { ui ->
                                 // A delayed final frame can leave the preview clock past the end.
                                 val end = ui.view?.duration ?: 0.0
@@ -217,7 +219,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                         }
                     }
                 }
-                delay(if (_ui.value.playing) 33 else 250)
+                // Wake immediately on play. A fixed idle/scrub delay can hide
+                // most of a short clip's progress. Revisions reject stale reads.
+                if (_ui.value.playing) delay(33)
+                else withTimeoutOrNull(250) { ui.first { it.playing } }
             }
         }
     }
@@ -240,29 +245,55 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         if (closed || closing || hidden || state.previewFailed || state.playPending) return
         if (state.playing) return pause()
         _ui.update { it.copy(playPending = true) }
-        playback.trySend(true)
+        requestTransport()
+    }
+
+    private fun requestTransport() {
+        transportRevision++
+        playback.trySend(Unit)
     }
 
     fun pause() {
-        _ui.update { it.copy(playPending = false) }
-        playback.trySend(false)
+        _ui.update { it.copy(playing = false, playPending = false) }
+        requestTransport()
     }
 
     private suspend fun runPlayback(shown: PreviewBridge) {
-        for (play in playback) {
+        for (signal in playback) {
             if (closed || preview !== shown) return
-            if (play && (closing || hidden || !_ui.value.playPending)) continue
+            val revision = transportRevision
+            if (revision == appliedRevision) continue
+            val play = _ui.value.playPending
+            val seek = pendingSeek
             try {
+                if (play) {
+                    // Wait for an import's committed preview and an attached renderer.
+                    // An app pause or scrub can supersede this request while waiting.
+                    edits.withLock { /* wait for the current refresh */ }
+                    val attached = withTimeoutOrNull(10_000) {
+                        while (revision == transportRevision && !surfaces.isAttached()) delay(16)
+                        surfaces.isAttached()
+                    }
+                    if (revision != transportRevision || closed || closing || hidden) continue
+                    check(attached == true) { "Preview surface unavailable" }
+                }
                 val playing = withContext(Dispatchers.IO) {
-                    if (play) shown.play() else shown.pause()
+                    if (closed || revision != transportRevision) return@withContext false
+                    if (!play && shown.isPlaying()) shown.pause()
+                    if (seek != null) shown.seek(seek)
+                    // A slow seek may have yielded to ON_PAUSE or a new drag.
+                    if (play && !closed && revision == transportRevision) shown.play()
                     shown.isPlaying()
                 }
-                if (!closed && preview === shown) _ui.update {
-                    it.copy(playing = playing, playPending = !play && it.playPending)
-                }
+                if (closed || preview !== shown || revision != transportRevision) continue
+                pendingSeek = null
+                appliedRevision = revision
+                _ui.update { it.copy(playing = playing, playPending = false) }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
+                if (closed || revision != transportRevision) continue
+                appliedRevision = revision
                 _ui.update { it.copy(playPending = false) }
                 Log.w(TAG, "preview transport failed", error)
                 say(api.locale.text("bkcut.mobile.operationFailed"))
@@ -274,10 +305,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun scrubTo(seconds: Double) {
         val duration = _ui.value.view?.duration ?: 0.0
         val at = seconds.coerceIn(0.0, duration)
-        scrubbedAt = SystemClock.uptimeMillis()
-        if (_ui.value.playing || _ui.value.playPending) pause()
-        _ui.update { it.copy(position = at) }
-        seeks.trySend(at)
+        pendingSeek = at
+        _ui.update { it.copy(position = at, playing = false, playPending = false) }
+        requestTransport()
+    }
+
+    /** A fling from a previous gesture must not cancel a newer play tap. */
+    fun coastTo(seconds: Double) {
+        val state = _ui.value
+        if (!state.playing && !state.playPending && !closed && !closing && !hidden) scrubTo(seconds)
     }
 
     fun select(clipId: String?) = _ui.update { it.copy(selected = clipId) }
@@ -1063,7 +1099,6 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                         // The activity retains a separate ViewModel per session.
                         // Stop the old transport workers once closing has committed.
                         playback.close()
-                        seeks.close()
                         surfaces.closeAsync()
                         try {
                             surfaces.awaitClosed()

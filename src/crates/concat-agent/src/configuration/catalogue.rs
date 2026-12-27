@@ -440,6 +440,27 @@ fn validate_facts(facts: &CatalogueFacts) -> Result<(), ConfigurationError> {
     Ok(())
 }
 
+impl CatalogueFacts {
+    /// Respect both the user's ceiling and this exact model's advertised limit.
+    /// Never write a model-specific limit back onto the whole connection.
+    pub fn output_limit(&self, channel: &ModelChannel) -> u32 {
+        self.directory
+            .as_ref()
+            .filter(|directory| directory.source == CatalogueSource::Official)
+            .and_then(|directory| {
+                directory
+                    .models
+                    .iter()
+                    .find(|model| model.id == channel.model)
+            })
+            .and_then(|model| model.max_output_tokens)
+            .filter(|limit| *limit > 0)
+            .map_or(channel.max_output_tokens, |limit| {
+                limit.min(channel.max_output_tokens)
+            })
+    }
+}
+
 /// One shared native/adapter capacity contract. User overrides and configured
 /// directory facts precede the exact authored metadata in the fixed Pi commit.
 pub fn resolve_context(

@@ -549,12 +549,46 @@ fn call_with(api: &Mutex<Api>, request: &str) -> String {
 }
 
 fn dispatch_request(api: &Mutex<Api>, request: Request) -> String {
-    encode_response(match api.lock() {
-        Ok(mut api) => api.dispatch(request),
-        Err(_) => Response::Error(ApiError::failed(
-            "the editor's API stopped after an earlier failure; restart the app",
-        )),
-    })
+    let lock = || {
+        api.lock().map_err(|_| {
+            ApiError::failed("the editor's API stopped after an earlier failure; restart the app")
+        })
+    };
+    // The timeline is already visible while Preview::open needs the editor.
+    // File decoding, PNG compression and peak extraction must not own that lock.
+    let response = match request {
+        Request::MediaFilmstrip {
+            file,
+            from,
+            to,
+            count,
+            height,
+        } => concat_api::filmstrip(&file, from, to, count, height, true)
+            .map(Reply::Picture)
+            .into(),
+        Request::MediaPeaks {
+            path,
+            file,
+            stream,
+            per_second,
+        } => {
+            let project = path
+                .as_deref()
+                .map(|path| Ok(lock()?.open_session(path)?.path().to_owned()))
+                .transpose();
+            project
+                .and_then(|project| {
+                    concat_api::peaks(&file, stream, project.as_deref(), per_second)
+                })
+                .map(Reply::Peaks)
+                .into()
+        }
+        other => match lock() {
+            Ok(mut api) => api.dispatch(other),
+            Err(error) => Response::Error(error),
+        },
+    };
+    encode_response(response)
 }
 
 fn encode_response(response: Response) -> String {
@@ -588,6 +622,31 @@ mod tests {
             data: dir.path().join("data"),
         };
         (Mutex::new(Api::with_dirs(dirs, events)), dir)
+    }
+
+    #[test]
+    fn timeline_decode_does_not_queue_behind_the_editor_lock() {
+        let (api, dir) = api();
+        let missing = dir.path().join("missing.mp4");
+        let guard = api.lock().unwrap();
+        std::thread::scope(|scope| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let editor = &api;
+            scope.spawn(move || {
+                for request in [
+                    json!({"method":"media.filmstrip","file":missing,"from":0.0,"to":0.0,"count":1,"height":64}),
+                    json!({"method":"media.peaks","file":missing,"path":null,"perSecond":20}),
+                ] {
+                    let decoded: Request = serde_json::from_value(request).unwrap();
+                    let reply = dispatch_request(editor, decoded);
+                    assert!(serde_json::from_str::<Value>(&reply).unwrap().get("error").is_some());
+                }
+                let _ = tx.send(());
+            });
+            let finished = rx.recv_timeout(std::time::Duration::from_secs(5));
+            drop(guard);
+            finished.expect("standalone media requests must not take the editor lock");
+        });
     }
 
     /// One request as the app sends it, and the result it gets; a refusal

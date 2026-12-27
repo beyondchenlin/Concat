@@ -10,7 +10,7 @@ use concat_agent::configuration::{
 use concat_agent::credentials::{CredentialStatus, Secret, platform_store};
 use concat_agent::model_settings::{SettingsMutation, apply_mutation, credential_error, scope};
 use concat_agent::network::catalogue::{
-    ConfigurationCancellation, now_seconds, refresh_directory, verify_model,
+    ConfigurationCancellation, now_seconds, refresh_directory, setup_model, verify_model,
 };
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -163,7 +163,11 @@ impl MobileModelSettings {
         let facts = self.store.catalogue(&c).map_err(config_error)?;
         let current = self.expected(version)?;
         self.store.assert_current(&current).map_err(config_error)?;
-        encode(json!({"credential":status,"facts":facts,"now":now_seconds()}))
+        let context = concat_agent::configuration::catalogue::resolve_context(&c, &c.model, &facts);
+        encode(
+            json!({"credential":status,"facts":facts,"now":now_seconds(),
+            "context":context,"outputLimit":facts.output_limit(&c)}),
+        )
     }
 
     /// Save validated non-secret metadata for a real connection. New IDs are
@@ -285,11 +289,19 @@ impl MobileModelSettings {
         let _admission = crate::mobile_assistant::reserve_model_settings()?;
         let _busy = self.enter()?;
         let id = parse_id(&id)?;
-        let mut channel = self.saved_channel(version, &id)?;
+        let expected = self.expected(version)?;
+        let mut channel = expected
+            .channel(&id)
+            .cloned()
+            .ok_or_else(|| failure("modelSettings.missingChannel"))?;
         // The chosen model for a probe is independent of the application
         // default. All destination, version and credential checks stay native.
-        if action == "inference" || action == "tools" {
-            concat_agent::configuration::validate_model_id(&model).map_err(config_error)?;
+        if matches!(action.as_str(), "inference" | "tools" | "setup") {
+            // A blank setup draft explicitly asks for automatic selection.
+            // The saved model is still needed as a fallback if testing fails.
+            if action != "setup" || !model.is_empty() {
+                concat_agent::configuration::validate_model_id(&model).map_err(config_error)?;
+            }
             channel.model = model;
         }
         let cancel = Arc::new(ConfigurationCancellation::default());
@@ -310,6 +322,17 @@ impl MobileModelSettings {
         let _request = NetworkRequest(&self.network);
         let vault = platform_store().map_err(|e| failure(credential_error(e)))?;
         match action.as_str() {
+            "setup" => {
+                // One admission and cancellation epoch covers the complete operation.
+                let result = setup_model(
+                    &self.store,
+                    &expected,
+                    &mut channel,
+                    vault.as_ref(),
+                    &cancel,
+                );
+                encode(json!({"model":channel.model,"error":result.err()}))
+            }
             "directory" => {
                 refresh_directory(&self.store, &channel, vault.as_ref(), &cancel)
                     .map_err(|e| failure(e.code()))?;

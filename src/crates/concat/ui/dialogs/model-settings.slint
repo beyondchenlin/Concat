@@ -18,6 +18,9 @@ export global AgentSettingsUi {
     in-out property <bool> cancellable;
     in-out property <bool> can-modify;
     in-out property <bool> has-saved-channel;
+    in-out property <bool> default-channel;
+    in-out property <bool> credential-present;
+    in-out property <string> model-limits;
     in-out property <[string]> channel-labels;
     in-out property <int> channel-index;
     in-out property <[string]> provider-labels;
@@ -189,7 +192,10 @@ export component AgentSettingsContent inherits VerticalLayout {
             }
         }
         Caption { text: AgentSettingsUi.credential-status; color: Theme.fg-muted; }
-        Button { enabled: !AgentSettingsUi.busy;
+        Caption { text: I18n.t("modelSettings.setupNotice"); color: Theme.fg-muted; font-size: Theme.fs-sm; }
+        Button { enabled: !AgentSettingsUi.busy && (key-input.text != "" ||
+                (AgentSettingsUi.credential-present && AgentSettingsUi.draft.protocol == AgentSettingsUi.saved-draft.protocol
+                 && AgentSettingsUi.draft.endpoint == AgentSettingsUi.saved-draft.endpoint));
             label: I18n.t("modelSettings.saveLoad"); primary: true; large: true; block: true; elide-label: true;
             clicked => { let entered = key-input.text; key-input.text = ""; AgentSettingsUi.save-load-requested(AgentSettingsUi.draft, entered); }
         }
@@ -231,7 +237,9 @@ export component AgentSettingsContent inherits VerticalLayout {
             }
         }
         if AgentSettingsUi.has-saved-channel && AgentSettingsUi.draft.model != "": SettingsGroup {
-            Button { enabled: !AgentSettingsUi.busy; label: I18n.t("modelSettings.setDefault"); block: true; elide-label: true;
+            if form.verification-current: Caption { text: AgentSettingsUi.model-limits; color: Theme.fg-muted; }
+            if !AgentSettingsUi.default-channel || AgentSettingsUi.draft.model != AgentSettingsUi.saved-draft.model: Button {
+                enabled: !AgentSettingsUi.busy; label: I18n.t("modelSettings.setDefault"); block: true; elide-label: true;
                 clicked => { AgentSettingsUi.activate-requested(AgentSettingsUi.draft); } }
             HorizontalLayout {
                 spacing: 6px;

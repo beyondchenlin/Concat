@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 //! Provider/connection/model settings. Native discovery never needs a project
-//! or edit permit; inference and tool probes are separate explicit actions.
+//! or edit permit. Setup and individual retries are explicit native actions.
 
 use crate::agent::AgentBridge;
 use crate::embedded::EmbeddedRuntime;
@@ -21,7 +21,8 @@ use concat_agent::credentials::{
 };
 use concat_agent::model_settings::credential_error;
 use concat_agent::network::catalogue::{
-    CatalogueError, ConfigurationCancellation, now_seconds, refresh_directory, verify_model,
+    CatalogueError, ConfigurationCancellation, now_seconds, refresh_directory, setup_model,
+    verify_model,
 };
 use concat_agent::{Phase, SessionOwner};
 use concat_api::AppDirs;
@@ -65,6 +66,7 @@ impl AgentSettingsPane {
             t(&self.message).into()
         });
         ui.set_credential_status(t(&self.credential_status).into());
+        ui.set_credential_present(self.credential_status == "modelSettings.credentialPresent");
     }
 }
 
@@ -597,11 +599,27 @@ fn project_fact_labels(
     ui.set_tools_status(detail.into());
     ui.set_tools_summary(summary.into());
     ui.set_tools_result(result);
-    ui.set_context_status(
+    let context = channel.and_then(|channel| {
+        concat_agent::configuration::catalogue::resolve_context(channel, model, facts)
+    });
+    ui.set_model_limits(
         channel
-            .and_then(|channel| {
-                concat_agent::configuration::catalogue::resolve_context(channel, model, facts)
+            .map(|channel| {
+                let capacity = context
+                    .as_ref()
+                    .map_or_else(|| "—".to_owned(), |v| v.0.to_string());
+                let mut selected = channel.clone();
+                selected.model = model.into();
+                tf(
+                    "modelSettings.modelLimits",
+                    &[&capacity, &facts.output_limit(&selected)],
+                )
             })
+            .unwrap_or_default()
+            .into(),
+    );
+    ui.set_context_status(
+        context
             .map(|(capacity, source)| {
                 // The stable cache prefix predates custom endpoints. Present
                 // the actual provenance without claiming vendor endorsement.
@@ -710,6 +728,11 @@ fn publish(
                         .map_or(0, |i| i as i32 + 1),
                 );
                 ui.set_has_saved_channel(selected.is_some());
+                ui.set_default_channel(
+                    snapshot
+                        .active()
+                        .is_some_and(|c| Some(&c.id) == pane.selected.as_ref()),
+                );
                 let mut draft = draft_to_ui(selected);
                 if let Some(model) = inspection.model_override.as_ref() {
                     draft.model = model.as_str().into();
@@ -886,7 +909,7 @@ fn maintenance_owner(
     std::fs::create_dir_all(&storage).map_err(|_| "modelSettings.sessionStorage".to_owned())?;
     SessionOwner::acquire(storage).map_err(|_| "modelSettings.sessionBusy".to_owned())
 }
-fn mutate(mutation: Mutation, supplied: Option<ModelChannelDraftData>) {
+fn mutate(mut mutation: Mutation, supplied: Option<ModelChannelDraftData>) {
     Shell::with(|shell, app| {
         let mut pane = shell.agent_settings.borrow_mut();
         let ui = app.global::<AgentSettingsUi>();
@@ -918,7 +941,21 @@ fn mutate(mutation: Mutation, supplied: Option<ModelChannelDraftData>) {
             pane.show_error(&ui, "modelSettings.saveFirst".to_owned());
             return;
         }
-        let load = matches!(&mutation, Mutation::SaveConnection { load: true, .. });
+        let candidate = if let Mutation::SaveConnection {
+            draft, load: true, ..
+        } = &mut mutation
+        {
+            let candidate = draft.model.clone();
+            // A failed test must not overwrite the current default during save.
+            if let Some(active) = expected.active()
+                && selected.as_ref() == Some(&active.id)
+            {
+                draft.model.clone_from(&active.model);
+            }
+            Some(candidate)
+        } else {
+            None
+        };
         let new_connection = selected.is_none()
             && matches!(
                 &mutation,
@@ -1006,19 +1043,27 @@ fn mutate(mutation: Mutation, supplied: Option<ModelChannelDraftData>) {
                         })
                         .flatten()
                 });
-            let succeeded = outcome.is_ok();
+            let setup = candidate.and_then(|model| {
+                let (saved, id, _) = outcome.as_ref().ok()?;
+                Some(SettingsRequest::Setup(saved.version(), id.clone()?, model))
+            });
             let inspection = inspect(&store, chosen, false);
             let message = outcome.map(|(_, _, message)| message);
             let _ = slint::invoke_from_event_loop(move || {
                 Shell::with(|shell, app| publish(shell, &app, request, inspection, message));
-                if succeeded && load {
-                    configuration_request(None);
+                if let Some(setup) = setup {
+                    configuration_request(setup);
                 }
             });
         });
     });
 }
-fn configuration_request(capability: Option<VerificationCapability>) {
+enum SettingsRequest {
+    Refresh,
+    Verify(VerificationCapability),
+    Setup(u64, ChannelId, String),
+}
+fn configuration_request(action: SettingsRequest) {
     Shell::with(|shell, app| {
         let mut pane = shell.agent_settings.borrow_mut();
         if pane.busy {
@@ -1030,14 +1075,14 @@ fn configuration_request(capability: Option<VerificationCapability>) {
             return;
         };
         let selected = pane.selected.clone();
-        let channel = match checked_connection(&snapshot, selected.as_ref(), &ui.get_draft(), true)
-        {
-            Ok(channel) => channel,
-            Err(error) => {
-                pane.show_error(&ui, error);
-                return;
-            }
-        };
+        let mut channel =
+            match checked_connection(&snapshot, selected.as_ref(), &ui.get_draft(), true) {
+                Ok(channel) => channel,
+                Err(error) => {
+                    pane.show_error(&ui, error);
+                    return;
+                }
+            };
         if PROVIDERS
             .get(ui.get_provider_index() as usize)
             .is_none_or(|p| p.id != channel.provider_id)
@@ -1045,7 +1090,14 @@ fn configuration_request(capability: Option<VerificationCapability>) {
             pane.show_error(&ui, "modelSettings.saveChangesFirst".to_owned());
             return;
         }
-        if capability.is_some() && channel.model.is_empty() {
+        if let SettingsRequest::Setup(version, id, model) = &action {
+            if snapshot.version() != *version || &channel.id != id {
+                pane.show_error(&ui, "modelSettings.staleConfiguration".to_owned());
+                return;
+            }
+            channel.model.clone_from(model);
+        }
+        if matches!(action, SettingsRequest::Verify(_)) && channel.model.is_empty() {
             pane.show_error(&ui, "modelSettings.invalidModel".to_owned());
             return;
         }
@@ -1061,7 +1113,17 @@ fn configuration_request(capability: Option<VerificationCapability>) {
         host::spawn_detached(move || {
             let outcome = (|| {
                 let credentials = platform_store().map_err(|_| CatalogueError::Credential);
-                if let Some(capability) = capability {
+                if matches!(action, SettingsRequest::Setup(..)) {
+                    let vault = credentials.map_err(|e| e.code().to_owned())?;
+                    setup_model(
+                        &store,
+                        &snapshot,
+                        &mut channel,
+                        vault.as_ref(),
+                        &cancellation,
+                    )?;
+                    Ok("modelSettings.setupComplete".to_owned())
+                } else if let SettingsRequest::Verify(capability) = action {
                     let result = credentials
                         .as_ref()
                         .map_err(|e| *e)
@@ -1327,7 +1389,7 @@ pub(crate) fn install(app: &App) {
     });
     ui.on_save_requested(|draft| save(draft, None, false));
     ui.on_save_load_requested(|draft, secret| save(draft, Some(secret), true));
-    ui.on_refresh_models_requested(|_| configuration_request(None));
+    ui.on_refresh_models_requested(|_| configuration_request(SettingsRequest::Refresh));
     ui.on_activate_requested(|draft| {
         mutate(Mutation::SelectModel(draft.model.to_string()), Some(draft))
     });
@@ -1355,7 +1417,7 @@ pub(crate) fn install(app: &App) {
         );
     });
     ui.on_verify_requested(|_, tools| {
-        configuration_request(Some(if tools {
+        configuration_request(SettingsRequest::Verify(if tools {
             VerificationCapability::Tools
         } else {
             VerificationCapability::Inference

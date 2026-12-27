@@ -64,6 +64,24 @@ public final class PreviewSurfaceCoordinatorTest {
     }
 
     public static void main(String[] args) throws Exception {
+        test("playback waits for the current surface and stops waiting on detach", () -> {
+            Fake fake = new Fake(1); fake.blockFirst = true;
+            PreviewSurfaceCoordinator<String> owner = new PreviewSurfaceCoordinator<>(error -> {});
+            owner.surfaceChanged("cold", 640, 360);
+            check(!owner.isAttached(), "No renderer yet");
+            owner.activate(fake);
+            await(fake.firstEntered);
+            check(!owner.isAttached(), "Starting the audio clock here could skip a short clip");
+            fake.permit.countDown();
+            await(fake.finished);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!owner.isAttached() && System.nanoTime() < deadline) Thread.sleep(1);
+            check(owner.isAttached(), "Ready surface did not admit playback");
+            owner.surfaceDestroyed();
+            check(!owner.isAttached(), "Destroyed surface still admits playback");
+            owner.awaitClosed();
+            check(!owner.isAttached(), "Closed preview still admits playback");
+        });
         test("attachment uses a worker and does not wait on the caller", () -> {
             Fake fake = new Fake(1); fake.blockFirst = true;
             PreviewSurfaceCoordinator<String> owner = new PreviewSurfaceCoordinator<>(error -> {});

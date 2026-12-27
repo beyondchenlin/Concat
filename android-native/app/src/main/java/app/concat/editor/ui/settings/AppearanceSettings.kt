@@ -66,7 +66,16 @@ internal fun AppearanceSettings() {
                                     if (selected) Icon(ConcatIcons.Check, null, Modifier.size(21.dp), tint = Color.Black)
                                 }
                                 Spacer(Modifier.height(6.dp))
-                                Text(locale.text("settings.$key"), color = if (selected) Palette.accent else Palette.text, fontSize = 13.sp)
+                                val label = when (key) {
+                                    "lime" -> locale.text("settings.lime")
+                                    "sky" -> locale.text("settings.sky")
+                                    "violet" -> locale.text("settings.violet")
+                                    "rose" -> locale.text("settings.rose")
+                                    "amber" -> locale.text("settings.amber")
+                                    "mint" -> locale.text("settings.mint")
+                                    else -> key
+                                }
+                                Text(label, color = if (selected) Palette.accent else Palette.text, fontSize = 13.sp)
                             }
                         }
                     }

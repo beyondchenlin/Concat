@@ -39,7 +39,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +51,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.concat.editor.BuildConfig
-import app.concat.editor.R
 import app.concat.editor.api.ModelInfo
 import app.concat.editor.api.VersionInfo
 import app.concat.editor.concat
@@ -103,8 +101,8 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
         ModelConnectionsScreen(onBack = back)
         return
     }
-    val captions = stringResource(R.string.phoneSettings_captionsModels)
-    val speech = stringResource(R.string.phoneSettings_readAloudModels)
+    val captions = locale.text("phoneSettings.captionsModels")
+    val speech = locale.text("phoneSettings.readAloudModels")
     val title = when (page) {
         Page.Appearance -> locale.text("settings.appearance")
         Page.Captions -> captions
@@ -132,7 +130,7 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
         }
         val home = androidx.compose.foundation.lazy.rememberLazyListState()
         val detail = androidx.compose.runtime.key(page) { androidx.compose.foundation.lazy.rememberLazyListState() }
-        val profile = remember(locale.code) { ProfileTransferText(context) }
+        val profileText = remember(locale.code) { ProfileTransferText(context) }
         fun installed(list: List<ModelInfo>) = if (models.loaded)
             "${list.count { it.downloaded }} / ${list.size}" else ""
         LazyColumn(
@@ -178,11 +176,11 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                     item { Heading(locale.text("bkcut.mobile.projects")) }
                     item {
                         Group {
-                            Setting(ConcatIcons.Folder, profile.text("title")) {
+                            Setting(ConcatIcons.Folder, profileText.text("title")) {
                                 context.startActivity(Intent(context, ProfileTransferActivity::class.java))
                             }
                             Rule()
-                            Setting(ConcatIcons.Lock, profile.text("reauthorizeProjects")) {
+                            Setting(ConcatIcons.Lock, profileText.text("reauthorizeProjects")) {
                                 context.concat.legacyImports.requestProjectPicker()
                                 onBack()
                             }

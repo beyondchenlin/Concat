@@ -189,9 +189,8 @@ internal class ModelConnectionsViewModel(application: Application) : AndroidView
         operate { b, s -> persist(b, s, ByteArray(0)) }
     }
 
-    /** Persist credentials and refresh the directory without committing a
-     * candidate model as the active connection's application default. */
-    fun saveAndLoad(bytes: ByteArray): Boolean {
+    /** The native setup request commits the default only after both probes pass. */
+    fun saveLoadAndTest(bytes: ByteArray): Boolean {
         val s = mutable.value
         if (!s.canOperate || !validate(s)) { bytes.fill(0); return false }
         val epoch = try { access?.networkEpoch() ?: error("modelSettings.readFirst") }
@@ -206,12 +205,19 @@ internal class ModelConnectionsViewModel(application: Application) : AndroidView
             val saved = try { persist(b, connection, bytes) } finally { bytes.fill(0) }
             check(saved.selected.isNotEmpty() && saved.version != null)
             try {
-                val message = b.requestNetwork(saved.version, saved.selected, "directory", "", epoch)
-                project(b, b.snapshot(), saved.providers, saved.selected, message).keepingModel(old)
+                val result = JSONObject(b.requestNetwork(saved.version, saved.selected, "setup", old.draft.model, epoch))
+                val error = result.optionalString("error")
+                val current = project(b, b.snapshot(), saved.providers, saved.selected,
+                    if (error == null) "modelSettings.setupComplete" else saved.message)
+                // Show the tested candidate for single-capability retries, even
+                // when another model is still the committed application default.
+                if (error != null && current.version == saved.version && current.selected == saved.selected)
+                    current.copy(draft = current.draft.copy(model = result.getString("model")), error = error)
+                else current.copy(error = error)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // A directory failure is not a save failure. Reflect actual
+                // A network failure is not a save failure. Reflect actual
                 // committed state without repeating the write or the request.
                 project(b, b.snapshot(), saved.providers, saved.selected, saved.message)
                     .keepingModel(old).copy(error = errorKey(e))

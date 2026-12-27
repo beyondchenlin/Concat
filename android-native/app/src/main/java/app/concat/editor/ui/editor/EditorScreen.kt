@@ -420,6 +420,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 position = ui.position,
                                 selected = ui.selected,
                                 onScrub = model::scrubTo,
+                                onCoast = model::coastTo,
+                                transportActive = ui.playing || ui.playPending,
                                 onSelect = {
                                     model.select(it)
                                     if (it != null) menu = Menu.Root

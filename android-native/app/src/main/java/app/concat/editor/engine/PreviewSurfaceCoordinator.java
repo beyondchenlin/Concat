@@ -79,6 +79,14 @@ public final class PreviewSurfaceCoordinator<S> {
         }
     }
 
+    /** Playback must not consume a short clip while its surface is still attaching. */
+    public boolean isAttached() {
+        synchronized (lock) {
+            return !closing && renderer != null && desired != null
+                && appliedRevision == revision && failure == null;
+        }
+    }
+
     /** Main-thread lifecycle fence. No old attachment can finish after this returns. */
     public void surfaceDestroyed() {
         long ticket;

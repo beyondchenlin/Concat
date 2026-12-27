@@ -3,10 +3,12 @@
 //! Native configuration requests: bounded discovery and explicit probe actions.
 //! No project, media, agent owner or edit permit is accepted by this module.
 use crate::configuration::catalogue::{
-    CatalogueModel, CatalogueSource, DirectorySnapshot, VerificationCapability,
+    CatalogueModel, CatalogueSource, DirectorySnapshot, VerificationCapability, VerificationRecord,
 };
 use crate::configuration::providers::{DirectoryProtocol, directory_protocol, preset};
-use crate::configuration::{ConfigurationStore, ModelChannel, ModelProtocol, validate_model_id};
+use crate::configuration::{
+    ConfigurationSnapshot, ConfigurationStore, ModelChannel, ModelProtocol, validate_model_id,
+};
 use crate::credentials::{CredentialScope, CredentialStore, Secret};
 use reqwest::header::{HeaderMap, HeaderValue};
 use reqwest::{Client, Method};
@@ -794,7 +796,12 @@ pub fn verify_model(
 ) -> Result<(), CatalogueError> {
     validate_model_id(&channel.model).map_err(|_| CatalogueError::InvalidProbeParameters)?;
     check(store, channel, cancel)?;
-    let (url, body) = probe_request(channel, capability)?;
+    let facts = store
+        .catalogue(channel)
+        .map_err(|_| CatalogueError::Storage)?;
+    let mut probe = channel.clone();
+    probe.max_output_tokens = facts.output_limit(channel);
+    let (url, body) = probe_request(&probe, capability)?;
     let secret = read_secret(channel, credentials)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -828,6 +835,136 @@ pub fn verify_model(
         )
         .await
     })
+}
+
+/// Pick only from this response. Never probe a guessed ID or walk the list
+/// with paid requests. Explicit selections (including manual IDs) take priority.
+fn setup_candidate(directory: &DirectorySnapshot) -> Option<&str> {
+    directory
+        .models
+        .iter()
+        .filter(|model| {
+            let id = model.id.to_ascii_lowercase();
+            model.tools != Some(false)
+                && ![
+                    "embedding",
+                    "rerank",
+                    "moderation",
+                    "whisper",
+                    "tts",
+                    "transcrib",
+                    "image",
+                    "audio",
+                    "realtime",
+                    "dall-e",
+                    "video",
+                    "speech",
+                    "imagen",
+                    "sora",
+                ]
+                .iter()
+                .any(|kind| id.contains(kind))
+        })
+        .min_by_key(|model| {
+            let id = model.id.to_ascii_lowercase();
+            let conversational = [
+                "chat", "instruct", "flash", "mini", "gpt-", "claude", "gemini", "glm-",
+            ]
+            .iter()
+            .any(|kind| id.contains(kind));
+            let lightweight = ["flash", "mini", "haiku"]
+                .iter()
+                .any(|kind| id.contains(kind));
+            (model.tools != Some(true), !conversational, !lightweight)
+        })
+        .map(|model| model.id.as_str())
+}
+
+/// One explicit setup action covers directory discovery and two fixed probes.
+/// Return the attempted model to the UI even when a capability fails.
+pub fn setup_model(
+    store: &ConfigurationStore,
+    expected: &ConfigurationSnapshot,
+    channel: &mut ModelChannel,
+    credentials: &dyn CredentialStore,
+    cancel: &Arc<ConfigurationCancellation>,
+) -> Result<(), String> {
+    store
+        .assert_current(expected)
+        .map_err(|e| e.code().to_owned())?;
+    check(store, channel, cancel).map_err(|e| e.code().to_owned())?;
+    let directory =
+        refresh_directory(store, channel, credentials, cancel).map_err(|e| e.code().to_owned())?;
+    if channel.model.is_empty() {
+        channel.model = setup_candidate(&directory)
+            .ok_or("modelSettings.chooseModel")?
+            .to_owned();
+    }
+    validate_model_id(&channel.model).map_err(|e| e.code().to_owned())?;
+    finish_setup(store, expected, channel, cancel, |capability| {
+        verify_model(store, channel, capability, credentials, cancel)
+    })
+}
+
+fn finish_setup(
+    store: &ConfigurationStore,
+    expected: &ConfigurationSnapshot,
+    channel: &ModelChannel,
+    cancel: &ConfigurationCancellation,
+    mut probe: impl FnMut(VerificationCapability) -> Result<(), CatalogueError>,
+) -> Result<(), String> {
+    let guard = || {
+        if cancel.cancelled() {
+            return Err(CatalogueError::Cancelled.code().to_owned());
+        }
+        store
+            .assert_current(expected)
+            .map_err(|e| e.code().to_owned())
+    };
+    let mut failed = None;
+    for capability in [
+        VerificationCapability::Inference,
+        VerificationCapability::Tools,
+    ] {
+        guard()?;
+        let result = probe(capability);
+        guard()?;
+        store
+            .record_verification(
+                channel,
+                VerificationRecord {
+                    connection_version: channel.version,
+                    credential_version: channel.credential_version,
+                    model: channel.model.clone(),
+                    capability,
+                    checked_at: now_seconds(),
+                    succeeded: result.is_ok(),
+                    error_code: result.as_ref().err().map(|e| e.code().into()),
+                },
+            )
+            .map_err(|e| e.code().to_owned())?;
+        // An unexpected reply can still be a tool-capable model. Do not
+        // repeat authentication, transport, billing or rate-limit failures.
+        if let Err(error) = result {
+            if error != CatalogueError::ProbeFailed {
+                return Err(error.code().into());
+            }
+            failed = Some(error);
+        }
+    }
+    if let Some(error) = failed {
+        return Err(error.code().into());
+    }
+    guard()?;
+    if !expected
+        .active()
+        .is_some_and(|active| active.id == channel.id && active.model == channel.model)
+    {
+        store
+            .select_model(expected, &channel.id, &channel.model)
+            .map_err(|e| e.code().to_owned())?;
+    }
+    Ok(())
 }
 
 fn probe_request(
@@ -1050,6 +1187,113 @@ mod refresh_publication_tests {
             )
             .unwrap();
         (directory, store, snapshot.channels()[0].clone())
+    }
+
+    #[test]
+    fn setup_chooses_one_conversational_model_and_respects_limits() {
+        let (_dir, store, mut channel) = fixture();
+        let mut directory = DirectorySnapshot {
+            source: CatalogueSource::Official,
+            source_url: channel.endpoint.clone(),
+            fetched_at: now_seconds(),
+            models: vec![CatalogueModel::manual("text-embedding-3-small")],
+        };
+        assert_eq!(setup_candidate(&directory), None);
+        directory
+            .models
+            .push(CatalogueModel::manual("deepseek-pro"));
+        directory
+            .models
+            .push(CatalogueModel::manual("deepseek-flash"));
+        assert_eq!(setup_candidate(&directory), Some("deepseek-flash"));
+        directory.models[1].tools = Some(true);
+        assert_eq!(setup_candidate(&directory), Some("deepseek-pro"));
+        directory.models[1].tools = Some(false);
+        directory.models[2].max_output_tokens = Some(512);
+        directory.models[2].context_window = Some(8192);
+        directory.models[2].context_source = Some("fixture".into());
+        channel.model = setup_candidate(&directory).unwrap().into();
+        assert_eq!(channel.model, "deepseek-flash");
+        let facts = store
+            .publish_catalogue(&channel, now_seconds(), Ok(directory))
+            .unwrap();
+        assert_eq!(facts.output_limit(&channel), 512);
+        let runtime =
+            crate::network::runtime_configuration_for(&store, &store.load().unwrap(), &channel);
+        assert_eq!(runtime["maxOutputTokens"], 512);
+        assert_eq!(runtime["contextWindow"], 8192);
+        channel.max_output_tokens = 128;
+        assert_eq!(facts.output_limit(&channel), 128);
+        channel.model = "manual".into();
+        channel.max_output_tokens = 1024;
+        assert_eq!(facts.output_limit(&channel), 1024);
+    }
+
+    #[test]
+    fn setup_only_activates_after_two_independent_successes() {
+        use VerificationCapability::{Inference, Tools};
+        let (_dir, store, mut channel) = fixture();
+        let expected = store
+            .select_model(&store.load().unwrap(), &channel.id, "old")
+            .unwrap();
+        channel.model = "selected".into();
+        let cancel = ConfigurationCancellation::default();
+        let mut calls = Vec::new();
+        let result = finish_setup(&store, &expected, &channel, &cancel, |kind| {
+            calls.push(kind);
+            if kind == Tools {
+                Err(CatalogueError::ProbeFailed)
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(result.unwrap_err(), "catalogue.probeFailed");
+        assert_eq!(calls, [Inference, Tools]);
+        assert_eq!(store.load().unwrap(), expected);
+        let records = store.catalogue(&channel).unwrap().verification;
+        assert!(records[0].succeeded && !records[1].succeeded);
+        assert_eq!(records[1].model, "selected");
+        finish_setup(&store, &expected, &channel, &cancel, |_| Ok(())).unwrap();
+        let current = store.load().unwrap();
+        assert_eq!(current.active().unwrap().model, "selected");
+        assert_eq!(current.active().unwrap().version, channel.version);
+        assert_eq!(store.catalogue(&channel).unwrap().verification.len(), 4);
+    }
+
+    #[test]
+    fn setup_stops_on_authentication_cancellation_or_concurrent_change() {
+        let (_dir, store, mut channel) = fixture();
+        let expected = store.load().unwrap();
+        channel.model = "candidate".into();
+        let cancel = ConfigurationCancellation::default();
+        let error = finish_setup(&store, &expected, &channel, &cancel, |kind| {
+            assert_eq!(kind, VerificationCapability::Inference);
+            Err(CatalogueError::Authentication)
+        });
+        assert_eq!(error.unwrap_err(), "agent.errorAuthentication");
+        assert_eq!(store.catalogue(&channel).unwrap().verification.len(), 1);
+        let error = finish_setup(&store, &expected, &channel, &cancel, |kind| {
+            assert_eq!(kind, VerificationCapability::Inference);
+            cancel.cancel();
+            Ok(())
+        });
+        assert_eq!(error.unwrap_err(), "catalogue.cancelled");
+        assert_eq!(store.load().unwrap(), expected);
+        let error = finish_setup(
+            &store,
+            &expected,
+            &channel,
+            &ConfigurationCancellation::default(),
+            |_| {
+                store
+                    .select_model(&expected, &channel.id, "concurrent")
+                    .unwrap();
+                Ok(())
+            },
+        );
+        assert_eq!(error.unwrap_err(), "modelSettings.staleConfiguration");
+        assert_eq!(store.load().unwrap().active().unwrap().model, "concurrent");
+        assert_eq!(store.catalogue(&channel).unwrap().verification.len(), 1);
     }
 
     #[test]

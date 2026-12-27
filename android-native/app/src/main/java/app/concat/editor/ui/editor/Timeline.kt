@@ -167,6 +167,8 @@ fun Timeline(
     position: Double,
     selected: String?,
     onScrub: (Double) -> Unit,
+    onCoast: (Double) -> Unit,
+    transportActive: Boolean,
     onSelect: (String?) -> Unit,
     onMove: (clipId: String, start: Double, target: LaneTarget) -> Unit,
     onTrim: (clipId: String, edge: String, delta: Double) -> Unit,
@@ -196,6 +198,8 @@ fun Timeline(
     val currentPosition by rememberUpdatedState(position)
     val currentSelected by rememberUpdatedState(selected)
     val scrub by rememberUpdatedState(onScrub)
+    val coast by rememberUpdatedState(onCoast)
+    LaunchedEffect(transportActive) { if (transportActive) fling?.cancel() }
     val choose by rememberUpdatedState(onSelect)
     val move by rememberUpdatedState(onMove)
     val trim by rememberUpdatedState(onTrim)
@@ -450,7 +454,9 @@ fun Timeline(
                                 val end = currentView.duration
                                 fling = scope.launch {
                                     animateDecay(0f, -velocity, FloatExponentialDecaySpec()) { value, _ ->
-                                        scrub((from + value / flingScale).coerceIn(0.0, end))
+                                        val target = from + value / flingScale
+                                        coast(target.coerceIn(0.0, end))
+                                        if (target <= 0.0 || target >= end) fling?.cancel()
                                     }
                                 }
                             }
@@ -820,11 +826,9 @@ private fun DrawScope.drawFilmstrip(media: MediaCache, file: String, clip: Clip,
     val from = if (clip.kind == ClipKind.Image) 0.0 else clip.sourceStart
     val to = if (clip.kind == ClipKind.Image) 0.0 else clip.sourceStart + clip.duration * clip.speed
     val key = StripKey(file, round2(from), round2(to), count, tile.roundToInt().coerceIn(16, 240))
-    val strip: ImageBitmap = media.strip(key) ?: return
-    val stripCount = max(1, (strip.width.toFloat() / max(1, strip.height) + 0.5f).toInt()).let { guess ->
-        // The strip is `count` tiles wide; a nearest stand-in may hold another count.
-        if (strip.width % count == 0 && strip.width / count > 0) count else guess
-    }
+    val loaded = media.strip(key) ?: return
+    val strip = loaded.bitmap
+    val stripCount = loaded.count
     val srcTileWidth = strip.width / stripCount
     val srcSide = min(srcTileWidth, strip.height)
     val first = max(0, floor((0f - box.left) / tile).toInt())

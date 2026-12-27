@@ -713,7 +713,9 @@ impl Api {
                 to,
                 count,
                 height,
-            } => Ok(Reply::Picture(filmstrip(&file, from, to, count, height)?)),
+            } => Ok(Reply::Picture(filmstrip(
+                &file, from, to, count, height, false,
+            )?)),
             Request::MediaPeaks {
                 path,
                 file,
@@ -2388,15 +2390,22 @@ impl Api {
     }
 }
 
-/// [`Request::MediaFilmstrip`].
-fn filmstrip(
+/// Render a timeline strip without borrowing an editor session. Native phone
+/// previews can opt into the pixel-bounded sampler used for timeline glances.
+pub fn filmstrip(
     file: &str,
     from: Option<f64>,
     to: Option<f64>,
     count: u32,
     height: u32,
+    glance: bool,
 ) -> Result<Picture, ApiError> {
-    let strip = media::filmstrip_between(
+    let sample = if glance {
+        media::filmstrip_glance
+    } else {
+        media::filmstrip_between
+    };
+    let strip = sample(
         file,
         from.unwrap_or(0.0),
         to.unwrap_or(f64::INFINITY),
@@ -2415,8 +2424,9 @@ fn filmstrip(
 }
 
 /// [`Request::MediaPeaks`]: the file's outline, gathered down to
-/// `per_second` slices a second.
-fn peaks(
+/// `per_second` slices a second. Native callers resolve the optional project
+/// through the open session before releasing their editor lock.
+pub fn peaks(
     file: &str,
     stream: Option<u32>,
     project: Option<&str>,

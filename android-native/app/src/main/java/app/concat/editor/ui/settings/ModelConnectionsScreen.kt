@@ -157,6 +157,15 @@ internal fun ModelConnectionsScreen(onBack: () -> Unit, model: ModelConnectionsV
     val savedCapacity = channel?.optJSONObject("context_overrides")?.optionalString(d.model).orEmpty()
     var capacity by remember(s.selected, d.model, savedCapacity) { mutableStateOf(savedCapacity) }
     val capacityChanged = capacity != savedCapacity
+    val metadata = models.firstOrNull { it.optString("id") == d.model }
+    val committed = d.model.isNotBlank() && d.model == channel?.optString("model")
+    val resolved = if (committed) s.detail?.optJSONArray("context") else null
+    val context = resolved?.optLong(0)?.takeIf { it > 0 } ?: savedCapacity.toLongOrNull()
+        ?: metadata?.optLong("context_window")?.takeIf { it > 0 }
+    val output = if (committed) s.detail?.optLong("outputLimit")?.takeIf { it > 0 } else
+        d.output.toLongOrNull()?.let { limit ->
+            metadata?.optLong("max_output_tokens")?.takeIf { it > 0 }?.coerceAtMost(limit) ?: limit
+        }
     fun leave(action: () -> Unit) {
         focus.clearFocus()
         val next = { password = ""; advanced = false; capacity = savedCapacity; action() }
@@ -249,10 +258,12 @@ internal fun ModelConnectionsScreen(onBack: () -> Unit, model: ModelConnectionsV
                             shape = RoundedCornerShape(10.dp))
                         val status = if (s.credentialScopeMatches) s.detail?.optionalString("credential") else null
                         Hint(l.text(status ?: "modelSettings.credentialNew"))
+                        Hint(l.text("modelSettings.setupNotice"))
                         Button(onClick = {
                             focus.clearFocus()
-                            if (model.saveAndLoad(password.toByteArray(Charsets.UTF_8))) password = ""
-                        }, enabled = s.canOperate, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                            if (model.saveLoadAndTest(password.toByteArray(Charsets.UTF_8))) password = ""
+                        }, enabled = s.canOperate && !capacityChanged &&
+                            (password.isNotBlank() || (password.isEmpty() && status == "modelSettings.credentialPresent")), modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                             shape = RoundedCornerShape(12.dp)) { Text(l.text("modelSettings.saveLoad")) }
                     }
                 }
@@ -281,6 +292,9 @@ internal fun ModelConnectionsScreen(onBack: () -> Unit, model: ModelConnectionsV
                                     Text(l.text("modelSettings.manualModel"))
                                 }
                             }
+                            if (d.model.isNotBlank() && output != null) {
+                                Hint(l.text("modelSettings.modelLimits", context?.toString() ?: "—", output.toString()))
+                            }
                             if (capacityChanged) Hint(l.text("common.unsavedChanges") + " · " + l.text("modelSettings.saveCapacity"))
                             if (d.model.isNotBlank() && !isDefault) {
                                 Button(onClick = model::chooseDefault, enabled = ready,
@@ -299,11 +313,11 @@ internal fun ModelConnectionsScreen(onBack: () -> Unit, model: ModelConnectionsV
                         CardSection(ConcatIcons.Check, l.text("modelSettings.verification")) {
                             Hint(l.text("modelSettings.verifyCostNotice"))
                             for ((kind, label) in listOf("inference" to "modelSettings.inference", "tools" to "modelSettings.tools")) {
-                                val current = facts?.optJSONArray("verification").objects().filter {
+                                val current = facts?.optJSONArray("verification").objects().lastOrNull {
                                     password.isEmpty() && it.optString("model") == d.model && it.optString("capability") == kind &&
                                         it.optLong("connection_version") == channel.optLong("version") &&
                                         it.optLong("credential_version") == channel.optLong("credential_version")
-                                }.maxByOrNull { it.optLong("checked_at") }
+                                }
                                 val status = if (current == null) "modelSettings.notVerified" else if (current.optBoolean("succeeded"))
                                     "modelSettings.verified" else "modelSettings.verificationFailed"
                                 val action = if (kind == "inference") "modelSettings.verifyInference" else "modelSettings.verifyTools"
@@ -312,6 +326,9 @@ internal fun ModelConnectionsScreen(onBack: () -> Unit, model: ModelConnectionsV
                                         Modifier.weight(1f), fontSize = 13.sp, color = Palette.text)
                                     TextButton(onClick = { model.network(kind) }, enabled = ready,
                                         modifier = Modifier.widthIn(max = 140.dp)) { Text(l.text(action)) }
+                                }
+                                current?.optionalString("error_code")?.let {
+                                    Text(l.text(it), color = ConcatColors.danger, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -366,10 +383,10 @@ internal fun ModelConnectionsScreen(onBack: () -> Unit, model: ModelConnectionsV
                             Hint(l.text("modelSettings.configurationOnly"))
                             if (s.connectionMatches && d.model.isNotBlank()) {
                                 HorizontalDivider(color = ConcatColors.line)
-                                val metadata = models.firstOrNull { it.optString("id") == d.model }
-                                val known = metadata?.optLong("context_window")?.takeIf { it > 0 }
-                                Hint(if (known == null) l.text("modelSettings.contextUnknown")
-                                    else l.text("modelSettings.contextKnown", known.toString(), metadata.optString("context_source")))
+                                val source = resolved?.optString(1) ?: if (savedCapacity.isNotEmpty())
+                                    "user-conservative:${d.model}" else metadata?.optionalString("context_source").orEmpty()
+                                Hint(if (context == null) l.text("modelSettings.contextUnknown")
+                                    else l.text("modelSettings.contextKnown", context.toString(), source))
                                 Field(capacity, l.text("modelSettings.conservativeCapacity"), ready, KeyboardType.Number) { capacity = it }
                                 TextButton(onClick = { focus.clearFocus(); model.capacity(capacity) }, enabled = ready && capacityChanged) {
                                     Text(l.text("modelSettings.saveCapacity"))

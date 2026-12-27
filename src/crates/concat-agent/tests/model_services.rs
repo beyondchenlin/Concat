@@ -13,7 +13,8 @@ use concat_agent::configuration::{
 };
 use concat_agent::credentials::{CredentialError, CredentialScope, CredentialStore, Secret};
 use concat_agent::network::catalogue::{
-    CatalogueError, ConfigurationCancellation, parse_page, refresh_directory, verify_model,
+    CatalogueError, ConfigurationCancellation, parse_page, refresh_directory, setup_model,
+    verify_model,
 };
 use serde_json::{Value, json};
 use std::io::{Read, Write};
@@ -1057,6 +1058,122 @@ fn public_recommendations_are_marked_and_make_no_credential_read_or_network_call
         assert!(!result.is_fresh(result.fetched_at));
     }
     assert_eq!(credentials.reads.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn setup_never_probes_a_cached_model_after_a_failed_or_unsuitable_directory() {
+    for status in [401, 200] {
+        let listener = listener();
+        let (_dir, store, mut channel) = connection(
+            &format!("http://{}/v1", listener.local_addr().unwrap()),
+            ModelProtocol::OpenAiCompletions,
+        );
+        let expected = store
+            .select_model(&store.load().unwrap(), &channel.id, "old")
+            .unwrap();
+        store
+            .publish_catalogue(&channel, 1, Ok(directory(&["cached-chat"], 1)))
+            .unwrap();
+        channel.model.clear();
+        let server = std::thread::spawn(move || {
+            let mut socket = accept(&listener);
+            assert_eq!(request(&mut socket).0, "GET /v1/models HTTP/1.1");
+            respond(
+                &mut socket,
+                status,
+                json!({"data":[{"id":"text-embedding-small"}]}),
+            );
+        });
+        let credentials = Credentials::default();
+        let error = setup_model(
+            &store,
+            &expected,
+            &mut channel,
+            &credentials,
+            &Arc::default(),
+        )
+        .unwrap_err();
+        server.join().unwrap();
+        assert_eq!(
+            error,
+            if status == 401 {
+                "agent.errorAuthentication"
+            } else {
+                "modelSettings.chooseModel"
+            }
+        );
+        assert_eq!(credentials.reads.load(Ordering::Relaxed), 1);
+        assert_eq!(store.load().unwrap(), expected);
+        assert!(store.catalogue(&channel).unwrap().verification.is_empty());
+    }
+}
+
+#[test]
+fn one_click_setup_uses_one_model_for_both_probes_and_persists_the_default() {
+    for manual in ["", "manual-model"] {
+        let listener = listener();
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigurationStore::new(dir.path());
+        let mut draft = draft(
+            &format!("http://{}/v1", listener.local_addr().unwrap()),
+            ModelProtocol::OpenAiCompletions,
+        );
+        draft.model.clear();
+        let expected = store
+            .save_connection(&store.load().unwrap(), None, draft, "custom", "custom")
+            .unwrap();
+        let mut channel = expected.channels()[0].clone();
+        channel.model = manual.into();
+        let chosen = if manual.is_empty() {
+            "deepseek-flash"
+        } else {
+            manual
+        };
+        let server = std::thread::spawn(move || {
+            let mut socket = accept(&listener);
+            assert_eq!(request(&mut socket).0, "GET /v1/models HTTP/1.1");
+            respond(
+                &mut socket,
+                200,
+                json!({"data":[
+                    {"id":"text-embedding-small"}, {"id":"deepseek-flash","max_output_tokens":96,"context_window":8192}
+                ]}),
+            );
+            for tools in [false, true] {
+                let mut socket = accept(&listener);
+                let (line, _, body) = request(&mut socket);
+                assert_eq!(line, "POST /v1/chat/completions HTTP/1.1");
+                assert_eq!(body["model"], chosen);
+                assert_eq!(body["max_tokens"], if manual.is_empty() { 96 } else { 128 });
+                assert_eq!(body.get("tools").is_some(), tools);
+                let response = if tools {
+                    json!({"tool_calls":[{"function":{"name":"bkcut_connection_probe","arguments":json!({"value":"ok"}).to_string()}}]})
+                } else {
+                    json!({"content":"OK"})
+                };
+                respond(&mut socket, 200, json!({"choices":[{"message":response}]}));
+            }
+        });
+        setup_model(
+            &store,
+            &expected,
+            &mut channel,
+            &Credentials::default(),
+            &Arc::default(),
+        )
+        .unwrap();
+        server.join().unwrap();
+        let current = store.load().unwrap();
+        assert_eq!(current.active().unwrap().model, chosen);
+        let records = store
+            .catalogue(current.active().unwrap())
+            .unwrap()
+            .verification;
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].capability, VerificationCapability::Inference);
+        assert_eq!(records[1].capability, VerificationCapability::Tools);
+        assert!(records.iter().all(|r| r.succeeded && r.model == chosen));
+    }
 }
 
 #[test]

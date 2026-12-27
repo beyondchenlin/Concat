@@ -173,7 +173,7 @@ pub fn runtime_configuration_for(
     let source = metadata.map(|value| value.1);
     json!({"id":selected.id.as_str(),"version":selected.version.to_string(),"configurationVersion":snapshot.version().to_string(),
         "providerId":selected.provider_id,"protocol":selected.protocol.as_str(),"endpoint":selected.endpoint,"model":selected.model,
-        "requestTimeoutMs":selected.request_timeout_ms,"maxOutputTokens":selected.max_output_tokens,
+        "requestTimeoutMs":selected.request_timeout_ms,"maxOutputTokens":facts.output_limit(selected),
         "contextWindow":capacity, "contextSource":source})
 }
 

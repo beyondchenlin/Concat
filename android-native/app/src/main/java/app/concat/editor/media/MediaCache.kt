@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.concat.editor.api.ConcatApi
 import app.concat.editor.api.Peaks
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,6 +26,9 @@ data class StripKey(val file: String, val from: Double, val to: Double, val coun
     /** The same strip at any count: what stands in while the right count loads. */
     val range get() = RangeKey(file, from, to, height)
 }
+
+/** The rendered count is part of the image, even while another zoom level loads. */
+data class TimelineStrip(val bitmap: ImageBitmap, val count: Int)
 
 data class RangeKey(val file: String, val from: Double, val to: Double, val height: Int)
 
@@ -40,28 +44,51 @@ class MediaCache(private val api: ConcatApi, private val scope: CoroutineScope) 
     var version by mutableIntStateOf(0)
         private set
 
-    private val strips = object : LruCache<StripKey, ImageBitmap>(STRIP_BYTES) {
-        override fun sizeOf(key: StripKey, value: ImageBitmap) = value.width * value.height * 4
+    private val strips = object : LruCache<StripKey, TimelineStrip>(STRIP_BYTES) {
+        override fun sizeOf(key: StripKey, value: TimelineStrip) = value.bitmap.width * value.bitmap.height * 4
     }
-    private val nearest = object : LruCache<RangeKey, ImageBitmap>(STRIP_BYTES / 4) {
-        override fun sizeOf(key: RangeKey, value: ImageBitmap) = value.width * value.height * 4
+    private val nearest = object : LruCache<RangeKey, TimelineStrip>(STRIP_BYTES / 4) {
+        override fun sizeOf(key: RangeKey, value: TimelineStrip) = value.bitmap.width * value.bitmap.height * 4
     }
     private val peaks = LruCache<String, Peaks>(48)
     private val pending = HashSet<Any>()
     private val refused = HashSet<Any>()
-    private val gate = Semaphore(2)
+    // Keep one slot for getting a picture on screen, even when a waveform
+    // or another clip's full strip is still decoding.
+    private val firstFrame = Semaphore(1)
+    private val gate = Semaphore(1)
+
+    private suspend fun load(key: StripKey): TimelineStrip? = withContext(Dispatchers.Default) {
+        val bytes = api.mediaFilmstrip(key.file, key.from, key.to, key.count, key.height)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { TimelineStrip(it.asImageBitmap(), key.count) }
+    }
 
     /** The strip for [key], or the nearest one held for the same stretch, or null while it loads. */
-    fun strip(key: StripKey): ImageBitmap? {
+    fun strip(key: StripKey): TimelineStrip? {
         strips.get(key)?.let { return it }
         if (key !in pending && key !in refused) {
             pending += key
             scope.launch(Dispatchers.Main) {
                 try {
-                    val image = gate.withPermit {
-                        val bytes = api.mediaFilmstrip(key.file, key.from, key.to, key.count, key.height)
-                        withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+                    if (key.to - key.from >= 1.0 && nearest.get(key.range) == null) {
+                        // A one-frame window at the cut, not the midpoint of
+                        // the whole file. Failure here must not reject the strip.
+                        try {
+                            firstFrame.withPermit {
+                                if (nearest.get(key.range) == null) {
+                                    load(key.copy(to = key.from, count = 1))?.let {
+                                        nearest.put(key.range, it)
+                                        version++
+                                    }
+                                }
+                            }
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) { /* try the regular strip below */ }
                     }
+                    // Covers and sub-second cuts already have a tiny window.
+                    val queue = if (key.to - key.from < 1.0) firstFrame else gate
+                    val image = queue.withPermit { load(key) }
                     if (image != null) {
                         strips.put(key, image)
                         nearest.put(key.range, image)
@@ -69,6 +96,8 @@ class MediaCache(private val api: ConcatApi, private val scope: CoroutineScope) 
                     } else {
                         refused += key
                     }
+                } catch (cancel: CancellationException) {
+                    throw cancel
                 } catch (error: Exception) {
                     // An engine without the method, a file that will not decode:
                     // the clip keeps its plain colour.
@@ -93,6 +122,8 @@ class MediaCache(private val api: ConcatApi, private val scope: CoroutineScope) 
                     val outline = gate.withPermit { api.mediaPeaks(projectPath, file, PER_SECOND) }
                     peaks.put(file, outline)
                     version++
+                } catch (cancel: CancellationException) {
+                    throw cancel
                 } catch (error: Exception) {
                     Log.w(TAG, "no peaks for $file: ${error.message}")
                     refused += key
