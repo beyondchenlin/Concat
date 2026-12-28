@@ -1,0 +1,3 @@
+e134275376ad356de849b547e675f988c7040aa4383d20045359c6424fcb9987  BK-CUT-0.2.14-beta.4-7392bcc3-FullLogo-Windows-x64-setup.exe
+aa13e9791e1506080892a5bbbdbb9d587a6f7f9e6b9a175b51fa5f1f38193545  BK-CUT-0.2.14-beta.5-c0a4b4f7-FullLogo-Android-arm64.apk
+e5f8e93f273f29d0974dd27ea02413a76215694ce325c8bbfac34c3d04712feb  BK-CUT-0.2.14-beta.5-c0a4b4f7-FullLogo-Android-universal.apk
