@@ -113,7 +113,8 @@ internal class ModelConnectionsViewModel(application: Application) : AndroidView
             message = message ?: snapshot.optionalString("message"))
     }
     private fun errorKey(error: Exception): String =
-        Regex("""(?:modelSettings|modelCatalogue|catalogue)\.[A-Za-z0-9]+""").find(error.message.orEmpty())?.value
+        Regex("""(?:modelSettings|modelCatalogue|catalogue)\.[A-Za-z0-9]+|agent\.error(?:Authentication|Billing|Access)\b""")
+            .find(error.message.orEmpty())?.value
             ?: "modelSettings.configurationUnavailable"
 
     private fun operate(network: Boolean = false, cleanup: () -> Unit = {},

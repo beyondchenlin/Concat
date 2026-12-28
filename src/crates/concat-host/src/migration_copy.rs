@@ -836,12 +836,32 @@ impl Stage {
                 .handle
                 .take()
                 .expect("all cleanup handles were pinned");
-            delete_owned(&file)?;
+            if entry.is_dir {
+                delete_staging_directory(&file)?;
+            } else {
+                delete_owned(&file)?;
+            }
             drop(file);
         }
         // Foreign extra children make directory deletion fail; they are not removed.
-        delete_owned(&self.root.file)
+        delete_staging_directory(&self.root.file)
     }
+}
+
+fn delete_staging_directory(directory: &File) -> Result<()> {
+    use windows_sys::Win32::Foundation::ERROR_DIR_NOT_EMPTY;
+
+    // Windows can keep a child pending deletion until a concurrent reader closes
+    // its handle. Retry only the pinned directory, never enumerate or remove extras.
+    for delay_ms in [2, 5, 10, 20, 40, 80, 160] {
+        match delete_owned(directory) {
+            Err(error) if error.os_error == Some(ERROR_DIR_NOT_EMPTY as i32) => {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            }
+            result => return result,
+        }
+    }
+    delete_owned(directory)
 }
 
 pub(crate) fn delete_owned(file: &File) -> Result<()> {

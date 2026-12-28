@@ -213,41 +213,53 @@ fun QuickCutScreen(
         }
     }
 
-    fun copyUriToMedia(uri: Uri): File? = runCatching {
-        val display = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "media"
+    // Some document providers serve a stream but do not expose a display name.
+    fun displayName(uri: Uri, fallback: String): String = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: fallback
+
+    fun copyUriToMedia(uri: Uri, display: String = displayName(uri, "media")): File? = runCatching {
         val safe = display.replace(Regex("[^A-Za-z0-9_.-]"), "_").takeLast(80)
-        val out = File.createTempFile("qc-", "-$safe", app.mediaDir)
         context.contentResolver.openInputStream(uri)?.use { input ->
-            out.outputStream().use { output -> input.copyTo(output) }
-        } ?: return null
-        if (out.length() > 0L) out else { out.delete(); null }
+            val out = File.createTempFile("qc-", "-$safe", app.mediaDir)
+            try {
+                out.outputStream().use { output -> input.copyTo(output) }
+                if (out.length() > 0L) out else { out.delete(); null }
+            } catch (error: Exception) {
+                out.delete()
+                throw error
+            }
+        }
     }.getOrNull()
 
-    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+    fun importVisualMedia(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         scope.launch {
             val copied = withContext(Dispatchers.IO) { uris.mapNotNull { copyUriToMedia(it)?.absolutePath } }
             selectedMedia.addAll(copied)
+            if (copied.size != uris.size) {
+                Toast.makeText(context, "已导入 ${copied.size} 项，另有 ${uris.size - copied.size} 项无法读取", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
+    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { uris ->
+        importVisualMedia(uris)
+    }
+
     val fileMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        scope.launch {
-            val copied = withContext(Dispatchers.IO) { uris.mapNotNull { copyUriToMedia(it)?.absolutePath } }
-            selectedMedia.addAll(copied)
-        }
+        importVisualMedia(uris)
     }
 
     val audioFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val imported = withContext(Dispatchers.IO) {
-                val display = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "bgm.m4a"
-                val copied = copyUriToMedia(uri) ?: return@withContext null
+                val display = displayName(uri, "bgm.m4a")
+                val copied = copyUriToMedia(uri, display) ?: return@withContext null
                 app.bgmLibrary.importFile(copied, display, sourceLabel = "本地导入")
+                    .also { if (it == null) copied.delete() }
             }
             if (imported != null) {
                 bgmPath = imported.path
@@ -262,13 +274,14 @@ fun QuickCutScreen(
     val copyFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val (displayName, bytes) = withContext(Dispatchers.IO) {
-                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "文案.txt"
-                val data = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-                name to data
+            val parsed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = displayName(uri, "文案.txt")
+                    context.contentResolver.openInputStream(uri)?.use { CopyFileParser.read(name, it) }
+                }.getOrNull()
             }
-            when (val parsed = CopyFileParser.parseBytes(displayName, bytes)) {
+            when (parsed) {
+                null -> Toast.makeText(context, locale.text("bkcut.mobile.providerOpenFailed", uri.toString()), Toast.LENGTH_LONG).show()
                 is CopyImportResult.TextPack -> {
                     val saved = app.copyLibrary.savePack(parsed.name, parsed.lines)
                     activePackName = saved.name
@@ -281,8 +294,12 @@ fun QuickCutScreen(
                 is CopyImportResult.ImageMedia -> {
                     // Transparent PNG / image automatically routed to visual media preserving alpha
                     val copied = withContext(Dispatchers.IO) { copyUriToMedia(uri)?.absolutePath }
-                    if (copied != null) selectedMedia.add(copied)
-                    Toast.makeText(context, locale.text("bkcut.quickcut.imageRouted"), Toast.LENGTH_LONG).show()
+                    if (copied != null) {
+                        selectedMedia.add(copied)
+                        Toast.makeText(context, locale.text("bkcut.quickcut.imageRouted"), Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(context, locale.text("bkcut.mobile.providerOpenFailed", uri.toString()), Toast.LENGTH_LONG).show()
+                    }
                 }
                 is CopyImportResult.BinaryRejected -> {
                     Toast.makeText(context, "${locale.text("bkcut.quickcut.binaryRejected")}：${parsed.reason}", Toast.LENGTH_LONG).show()

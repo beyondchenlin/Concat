@@ -7,6 +7,7 @@ import android.media.MediaMetadataRetriever
 import app.concat.editor.api.Commands
 import app.concat.editor.api.ConcatApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -14,6 +15,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
@@ -284,6 +287,23 @@ sealed interface CopyImportResult {
  * Never decodes PNG or binary blobs into garbled text.
  */
 object CopyFileParser {
+    fun read(fileName: String, input: InputStream): CopyImportResult {
+        val out = ByteArrayOutputStream()
+        val chunk = ByteArray(8192)
+        while (true) {
+            val n = input.read(chunk)
+            if (n < 0) break
+            if (out.size() + n > 8 * 1024 * 1024) return CopyImportResult.BinaryRejected("文案文件超过 8 MiB")
+            val wasShort = out.size() < 12
+            out.write(chunk, 0, n)
+            if (wasShort && out.size() >= 12) {
+                val header = out.toByteArray()
+                detectImage(header)?.let { return CopyImportResult.ImageMedia(it) }
+                detectBinary(header)?.let { return CopyImportResult.BinaryRejected(it) }
+            }
+        }
+        return parseBytes(fileName, out.toByteArray())
+    }
     private val NUMBERED_PREFIX = Regex("^\\s*(?:\\d{1,3}[.、)）]|[(（]\\d{1,3}[)）])\\s*")
 
     fun parseBytes(fileName: String, bytes: ByteArray): CopyImportResult {
@@ -341,7 +361,9 @@ object CopyFileParser {
     private fun decodeText(bytes: ByteArray): Pair<String, String>? {
         // 1. UTF-8 BOM
         if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
-            return String(bytes, 3, bytes.size - 3, StandardCharsets.UTF_8) to "UTF-8"
+            return runCatching {
+                StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes, 3, bytes.size - 3)).toString() to "UTF-8"
+            }.getOrNull()
         }
         // 2. Strict UTF-8 (rejects invalid byte sequences so GBK files cleanly fall through)
         runCatching {
@@ -837,8 +859,14 @@ class BgmLibraryStore(private val context: Context) {
         } else {
             val ext = source.extension.ifBlank { "m4a" }.take(8)
             val safe = displayName.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N}_-]"), "_").take(40).ifBlank { "bgm" }
-            val dest = File(bgmDir, "${System.currentTimeMillis()}-$safe.$ext")
-            runCatching { source.copyTo(dest, overwrite = true) }.getOrNull() ?: return null
+            // Timestamp-only names can collide when several files are imported together.
+            val dest = runCatching { File.createTempFile("bgm-", "-$safe.$ext", bgmDir) }.getOrNull() ?: return null
+            try {
+                source.inputStream().use { input -> dest.outputStream().use { input.copyTo(it) } }
+            } catch (_: Exception) {
+                dest.delete()
+                return null
+            }
             if (source.parentFile?.name == "media" && source.name.startsWith("qc-")) {
                 runCatching { source.delete() }
             }
@@ -958,12 +986,15 @@ object QuickCutProjectBuilder {
         bgmVolume: Double = 0.25,
         bgmFadeOut: Double = 1.5,
     ): String = withContext(Dispatchers.IO) {
-        val path = api.createProject(projectsDir.absolutePath, projectName, width, height, 30)
+        if (mediaPaths.any { !File(it).isFile } || (!bgmPath.isNullOrBlank() && !File(bgmPath).isFile)) {
+            error(api.locale.text("agent.mediaMissing"))
+        }
+        val name = "$projectName-${UUID.randomUUID().toString().take(8)}"
+        val path = api.createProject(projectsDir.absolutePath, name, width, height, 30)
         try {
             var view = api.open(path)
             val importedMediaIds = ArrayList<String>()
             for (file in mediaPaths) {
-                if (!File(file).isFile) continue
                 view = api.import(path, file)
                 val id = view.createdId ?: view.media.firstOrNull { it.path == file }?.id
                 if (id != null) importedMediaIds.add(id)
@@ -971,7 +1002,7 @@ object QuickCutProjectBuilder {
             if (importedMediaIds.isNotEmpty()) {
                 view = api.apply(path, Commands.addClipsInSequence(importedMediaIds, 0.0))
             }
-            if (!bgmPath.isNullOrBlank() && File(bgmPath).isFile) {
+            if (!bgmPath.isNullOrBlank()) {
                 view = api.import(path, bgmPath)
                 val bgmId = view.createdId ?: view.media.firstOrNull { it.path == bgmPath }?.id
                 if (bgmId != null) {
@@ -988,24 +1019,27 @@ object QuickCutProjectBuilder {
                             if (bgmFadeOut > 0.0) {
                                 patch.put("fadeIn", 0.3).put("fadeOut", bgmFadeOut.coerceIn(0.0, 5.0))
                             }
-                            runCatching { view = api.apply(path, Commands.updateClip(bgmClipId, patch)) }
+                            view = api.apply(path, Commands.updateClip(bgmClipId, patch))
                         }
                     }
                 }
             }
             val formatted = TextLayoutFormatter.format(copyLine, style.wrapMode, style.fixedCharsPerLine)
             if (formatted.isNotBlank()) {
-                val clipDuration = view.duration.takeIf { it > 0.5 } ?: if (beatSync) 6.0 else 5.0
+                val clipDuration = view.duration.takeIf { it > 0.0 } ?: if (beatSync) 6.0 else 5.0
                 val textStyleJson = style.toWireTextStyle(formatted)
                 val added = api.apply(path, Commands.addTextClip(0.0, textStyleJson, duration = clipDuration))
                 added.createdId?.let { clipId ->
                     api.apply(path, Commands.setClipTransform(clipId, 1.0, style.offsetX, style.offsetY, 0.0))
                 }
             }
-            api.save(path)
-        } finally {
-            runCatching { api.close(path, save = true) }
+        } catch (failure: Throwable) {
+            withContext(NonCancellable) {
+                runCatching { api.close(path, save = false) }.onFailure { failure.addSuppressed(it) }
+            }
+            throw failure
         }
+        withContext(NonCancellable) { api.close(path, save = true) }
         path
     }
 

@@ -999,7 +999,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun importSubtitles(uri: Uri, placement: String, size: String) {
         change(t(R.string.captions_captions)) {
             withContext(Dispatchers.IO) {
-                val bytes = app.contentResolver.openInputStream(uri)?.use { MobileSubtitleFile.readBytes(it) }
+                val bytes = app.contentResolver.openInputStream(uri)?.use { MobileSubtitleFile.timelineBytes(it) }
                     ?: throw IOException(api.locale.text("bkcut.mobile.providerOpenFailed", uri.toString()))
                 val file = File.createTempFile("timeline-", ".srt", app.cacheDir)
                 try {

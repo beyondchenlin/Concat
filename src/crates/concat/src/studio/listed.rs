@@ -472,7 +472,15 @@ impl Studio {
             .cloned()
             .collect();
         if items.is_empty() {
+            // The visible cards may all have been requested individually.
+            // No worker will be spawned to clear the bulk progress in that case.
+            if why == For::Bulk {
+                listed.bulk = None;
+            }
             return;
+        }
+        if why == For::Bulk && let Some(bulk) = &mut listed.bulk {
+            bulk.of = items.len();
         }
         let round = if why == For::Stock {
             // Not among those that are coming: a press on one is to fetch
@@ -495,7 +503,7 @@ impl Studio {
             .spawn(move || {
                 let hub = concat_host::account::Hub::new();
                 let mut missed = 0;
-                for some in items.chunks(round) {
+                for (index, some) in items.chunks(round).enumerate() {
                     let gone = packs::fetch_items(&hub, &dirs, some, &|_| {
                         if why == For::Bulk {
                             crate::host::on_ui(|studio, _, _| {
@@ -511,7 +519,7 @@ impl Studio {
                     tell_arrived(&dirs, some, packages, text);
                     // The rest would go the same way.
                     if gone == some.len() {
-                        missed = items.len();
+                        missed += items.len() - (index * round + some.len());
                         break;
                     }
                 }

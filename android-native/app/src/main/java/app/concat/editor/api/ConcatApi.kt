@@ -58,15 +58,30 @@ class ConcatApi(val engine: EngineBridge, private val locales: MobileLocaleStore
 
     /** Makes a project folder named after [name] under [location], opens it and says where it is. */
     suspend fun createProject(location: String, name: String, width: Int, height: Int, fps: Int): String {
-        request(
+        return createdProjectPath(request(
             method("project.create")
                 .put("location", location)
                 .put("name", name)
                 .put("video", JSONObject().put("width", width).put("height", height).put("rateNum", fps).put("rateDen", 1)),
-        )
-        // The reply is the editor view, which names no folder; recents put
-        // the new project first.
-        return listProjects().firstOrNull()?.path ?: throw ApiException("failed", locale.text("bkcut.mobile.newProjectMissing"))
+        ) as JSONObject)
+    }
+
+    private suspend fun createdProjectPath(created: JSONObject): String {
+        created.optString("createdPath").takeIf { it.isNotBlank() }?.let { return it }
+        // Older native builds only return the session ID. project.get never opens
+        // another project, even if the recent list changed between requests.
+        val session = created.optLong("sessionId", -1L)
+        if (session >= 0) {
+            for (recent in listProjects()) {
+                val view = try {
+                    request(method("project.get").put("path", recent.path)) as JSONObject
+                } catch (_: ApiException) {
+                    continue
+                }
+                if (view.optLong("sessionId", -1L) == session) return recent.path
+            }
+        }
+        throw ApiException("failed", locale.text("bkcut.mobile.newProjectMissing"))
     }
 
     /** Publishes a complete native copy with a fresh identity, without opening either project. */
@@ -83,12 +98,10 @@ class ConcatApi(val engine: EngineBridge, private val locales: MobileLocaleStore
 
     /** A new project under [location] from [template], each slot filled by its file ([fills]: slot media id to path); where it is. */
     suspend fun useTemplate(template: String, location: String, name: String, fills: List<Pair<String, String>>): String {
-        request(
+        return createdProjectPath(request(
             method("template.instantiate").put("template", template).put("location", location).put("name", name)
                 .put("fills", JSONArray().apply { fills.forEach { (id, file) -> put(JSONObject().put("mediaId", id).put("file", file)) } }),
-        )
-        // The reply is the new project's view, which names no folder; recents put it first.
-        return listProjects().firstOrNull()?.path ?: throw ApiException("failed", "the new project is not in recents")
+        ) as JSONObject)
     }
 
     /** `template.save`: an open project packed into a new template. */

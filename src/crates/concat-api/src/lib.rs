@@ -836,14 +836,15 @@ impl Api {
         )
         .map_err(ApiError::failed)?;
         let path = info.path.clone();
-        let view = self.adopt(info)?;
+        let mut view = self.adopt(info)?;
         // The colour the timeline is output in is the document's, not the
         // manifest's.
         if frame.color != dm::ColorSpace::Sdr
             && let Some(sequence) = self.session(&path)?.showing()
         {
-            return self.apply_doc(&path, DocCommand::SetTimelineVideo { sequence, frame });
+            view = self.apply_doc(&path, DocCommand::SetTimelineVideo { sequence, frame })?;
         }
+        view.created_path = Some(path);
         Ok(view)
     }
 
@@ -1130,7 +1131,10 @@ impl Api {
             .collect::<Result<Vec<SlotFill>, ApiError>>()?;
         let info =
             templates::instantiate(template, location, name, fills).map_err(ApiError::failed)?;
-        self.adopt(info)
+        let path = info.path.clone();
+        let mut view = self.adopt(info)?;
+        view.created_path = Some(path);
+        Ok(view)
     }
 
     /// [`Request::TemplateSave`].
@@ -2717,6 +2721,7 @@ fn lane_of(document: &Model, id: &str) -> Result<dm::LaneId, ApiError> {
 pub fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
     let frame = session.frame();
     EditorView {
+        created_path: None,
         session_id: session.session_id(),
         revision: session.revision(),
         project: document_json(&session.document()),
@@ -3479,6 +3484,21 @@ mod tests {
             refused,
             json!({ "error": { "code": "refused", "message": "no" } })
         );
+    }
+
+    #[test]
+    fn creation_identifies_its_session_even_if_recents_cannot_be_written() {
+        let (mut api, scratch, _) = api();
+        std::fs::create_dir_all(scratch.path().join("config/recents.json")).unwrap();
+        let created = view(ok(api.dispatch(Request::ProjectCreate {
+            location: scratch.path().to_string_lossy().into_owned(),
+            name: "No recents".to_owned(),
+            video: None,
+        })));
+        assert!(api.recents().is_empty());
+        let path = created.created_path.expect("published folder");
+        assert!(projects::is_project(Path::new(&path)));
+        assert_eq!(api.open_session(&path).unwrap().session_id(), created.session_id);
     }
 
     #[test]

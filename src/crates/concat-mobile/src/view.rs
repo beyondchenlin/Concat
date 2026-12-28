@@ -75,6 +75,9 @@ use serde_json::{Map, Value, json};
 pub(crate) fn reply(view: &EditorView, document: &Model) -> Value {
     let mut out = Map::new();
     out.insert("project".into(), project(document));
+    if let Some(path) = &view.created_path {
+        out.insert("createdPath".into(), json!(path));
+    }
     out.insert("sessionId".into(), json!(view.session_id));
     out.insert("revision".into(), json!(view.revision));
     out.insert("canUndo".into(), json!(view.can_undo));

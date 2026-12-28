@@ -93,6 +93,20 @@ public final class WorkbenchCoreLogicTest {
     }
 
     private static void testCopyFileParser() {
+        byte[] badBom = {(byte) 0xef, (byte) 0xbb, (byte) 0xbf, (byte) 0xff};
+        check(CopyFileParser.INSTANCE.parseBytes("bad.txt", badBom) instanceof CopyImportResult.BinaryRejected,
+            "invalid UTF-8 after a BOM is not saved as replacement characters");
+        byte[] oversized = new byte[8 * 1024 * 1024 + 1];
+        java.util.Arrays.fill(oversized, (byte) 'x');
+        check(CopyFileParser.INSTANCE.read("large.txt", new java.io.ByteArrayInputStream(oversized))
+            instanceof CopyImportResult.BinaryRejected, "oversized text is rejected before parsing");
+        oversized[0] = (byte) 0x89;
+        oversized[1] = 'P';
+        oversized[2] = 'N';
+        oversized[3] = 'G';
+        java.io.ByteArrayInputStream image = new java.io.ByteArrayInputStream(oversized);
+        check(CopyFileParser.INSTANCE.read("overlay.png", image) instanceof CopyImportResult.ImageMedia
+            && image.available() > 0, "large images are routed without buffering the whole file");
         // 1. UTF-8 numbered copy pack (人设.txt style)
         String numbered = "\uFEFF1. 第一条人设开场文案\n2、第二条核心观点文案\n3) 第三条结尾引导文案\n";
         CopyImportResult r1 = CopyFileParser.INSTANCE.parseBytes("人设.txt", numbered.getBytes(StandardCharsets.UTF_8));

@@ -52,7 +52,6 @@ class MaterialSourceParser(rawText: String) {
     private var bestRate: Int = -1
     private var rejectedMarked: Boolean = false
     private var explicitAlbum: Boolean = false
-    private var incompleteAlbum: Boolean = false
     private var visitedNodes: Int = 0
 
     init {
@@ -151,8 +150,6 @@ class MaterialSourceParser(rawText: String) {
                 throw MaterialReasonException("页面未确认同一作品，已停止")
             }
         }
-
-        if (incompleteAlbum) throw MaterialReasonException("平台未提供完整图文，未入库")
 
         if (coverUrl.isEmpty() && canonicalRaw.isNotEmpty()) {
             val ogImage = HtmlSnippet.metaProperty(html, "og:image")
@@ -339,7 +336,7 @@ class MaterialSourceParser(rawText: String) {
         throw MaterialReasonException("链接跳转次数过多")
     }
 
-    private fun ready(): Boolean = slides.isNotEmpty() || (mediaUrl.isNotEmpty() && !incompleteAlbum)
+    private fun ready(): Boolean = slides.isNotEmpty() || mediaUrl.isNotEmpty()
 
     private fun matchesWork(obj: JSONObject): Boolean {
         val key = when (site) {
@@ -455,14 +452,22 @@ class MaterialSourceParser(rawText: String) {
         }
     }
 
+    private inline fun readAlbum(count: Int, readPage: (Int) -> Unit) {
+        if (count > MAX_ALBUM_PAGES) throw MaterialReasonException("图集超过 $MAX_ALBUM_PAGES 页，未入库")
+        explicitAlbum = true
+        repeat(count) { index ->
+            readPage(index)
+            if (slides.size != index + 1) throw MaterialReasonException("图集第 ${index + 1} 页不完整，未入库")
+        }
+    }
+
     private fun parseAlbumSlides(o: JSONObject, parent: JSONObject?) {
         when (site) {
             MaterialSite.DY -> {
                 val imgs = o.optJSONArray("images") ?: return
                 if (imgs.length() == 0) return
-                explicitAlbum = true
-                for (i in 0 until minOf(imgs.length(), MAX_ALBUM_PAGES)) {
-                    val item = imgs.optJSONObject(i) ?: continue
+                readAlbum(imgs.length()) { i ->
+                    val item = imgs.optJSONObject(i) ?: return@readAlbum
                     val u = item.optJSONArray("url_list")?.optString(0).orEmpty()
                     addImageSlide(u, item.optInt("width"), item.optInt("height"))
                 }
@@ -473,9 +478,8 @@ class MaterialSourceParser(rawText: String) {
                 if (noteType == "video" || hasVideo) return
                 val imgs = o.optJSONArray("imageList") ?: return
                 if (imgs.length() == 0) return
-                explicitAlbum = true
-                for (i in 0 until minOf(imgs.length(), MAX_ALBUM_PAGES)) {
-                    val item = imgs.optJSONObject(i) ?: continue
+                readAlbum(imgs.length()) { i ->
+                    val item = imgs.optJSONObject(i) ?: return@readAlbum
                     val u = firstNonBlank(item, "urlDefault", "url", "urlPre")
                     addImageSlide(u, item.optInt("width"), item.optInt("height"))
                 }
@@ -484,10 +488,9 @@ class MaterialSourceParser(rawText: String) {
                 val atlas = o.optJSONObject("atlas") ?: parent?.optJSONObject("atlas")
                 val list = atlas?.optJSONArray("list")
                 if (list != null && list.length() > 0) {
-                    explicitAlbum = true
                     val cdn = atlas.optJSONArray("cdnList")?.optJSONObject(0)?.optString("cdn").orEmpty()
                         .ifEmpty { atlas.optJSONArray("cdn")?.optString(0).orEmpty() }
-                    for (i in 0 until minOf(list.length(), MAX_ALBUM_PAGES)) {
+                    readAlbum(list.length()) { i ->
                         val rel = list.optString(i)
                         val full = if (rel.startsWith("http")) rel else if (cdn.isNotEmpty()) "https://$cdn$rel" else ""
                         addImageSlide(full, 0, 0)
@@ -498,9 +501,8 @@ class MaterialSourceParser(rawText: String) {
                 val carousel = o.optJSONArray("carousel_media")
                     ?: o.optJSONObject("edge_sidecar_to_children")?.optJSONArray("edges")
                 if (carousel != null && carousel.length() > 0) {
-                    explicitAlbum = true
-                    for (i in 0 until minOf(carousel.length(), MAX_ALBUM_PAGES)) {
-                        val entry = carousel.optJSONObject(i)?.let { it.optJSONObject("node") ?: it } ?: continue
+                    readAlbum(carousel.length()) { i ->
+                        val entry = carousel.optJSONObject(i)?.let { it.optJSONObject("node") ?: it } ?: return@readAlbum
                         val vUrl = entry.optJSONArray("video_versions")?.optJSONObject(0)?.optString("url").orEmpty()
                             .ifEmpty { firstNonBlank(entry, "video_url", "videoUrl") }
                         if (vUrl.isNotEmpty()) {
@@ -522,10 +524,9 @@ class MaterialSourceParser(rawText: String) {
         val normalized = raw.replaceFirst(Regex("^http:"), "https:")
         val url = runCatching { URL(normalized) }.getOrNull() ?: return
         if (!MaterialSite.permitted(url, site.imageDomains)) return
-        if (slides.none { it.url == normalized }) {
-            slides.add(SlideCandidate(normalized, isVideo = false, width = w, height = h))
-            if (coverUrl.isEmpty()) coverUrl = normalized
-        }
+        // Repeated pages are meaningful in a carousel.
+        slides.add(SlideCandidate(normalized, isVideo = false, width = w, height = h))
+        if (coverUrl.isEmpty()) coverUrl = normalized
     }
 
     private fun addVideoSlide(raw: String) {
@@ -533,9 +534,7 @@ class MaterialSourceParser(rawText: String) {
         val normalized = raw.replaceFirst(Regex("^http:"), "https:")
         val url = runCatching { URL(normalized) }.getOrNull() ?: return
         if (!MaterialSite.permitted(url, site.mediaDomains) || isWatermarked(url)) return
-        if (slides.none { it.url == normalized }) {
-            slides.add(SlideCandidate(normalized, isVideo = true))
-        }
+        slides.add(SlideCandidate(normalized, isVideo = true))
     }
 
     private fun parseVariants(list: JSONArray?) {

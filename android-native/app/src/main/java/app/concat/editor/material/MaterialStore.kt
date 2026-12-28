@@ -103,8 +103,8 @@ class MaterialStore(private val context: Context) {
                     }
                 }
             }
-            val downloaded = videoFile != null || albumFiles.isNotEmpty()
-            merged.put("state", if (downloaded) "已下载" else merged.optString("state").ifBlank { "仅清单" })
+            val downloaded = videoFile != null || (albumArr != null && albumArr.length() > 0 && albumFiles.size == albumArr.length())
+            merged.put("state", if (downloaded) "已下载" else "仅清单")
             val thumb = File(dir, "$key.thumb").takeIf { it.isFile }
             val cover = File(dir, "$key.cover").takeIf { it.isFile }
             val avatar = File(dir, "$key.avatar").takeIf { it.isFile }
@@ -210,16 +210,20 @@ class MaterialStore(private val context: Context) {
 
     fun recordDownloadedItem(key: String, data: JSONObject) {
         val existing = runCatching { JSONObject(prefs.getString(PREFIX_ITEM + key, "{}") ?: "{}") }.getOrDefault(JSONObject())
+        // A work can change between video and album; do not retain the old media reference.
+        if (data.has("album")) existing.remove("file")
+        if (data.has("file")) existing.remove("album")
         val keys = data.keys()
         while (keys.hasNext()) {
             val k = keys.next()
             val v = data.opt(k)
             if (v != null && v != JSONObject.NULL) existing.put(k, v)
         }
-        prefs.edit()
+        val saved = prefs.edit()
             .putString(PREFIX_ITEM + key, existing.toString())
             .remove(PREFIX_QUEUE + key)
-            .apply()
+            .commit()
+        check(saved) { "无法保存素材索引" }
         recordWork(key, existing, "已下载")
         reload()
     }

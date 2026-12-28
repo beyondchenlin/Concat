@@ -24,6 +24,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -184,6 +185,17 @@ class MaterialTransferService : Service() {
         info.put("id", parser.workId)
         info.put("url", parser.site.canonicalWorkUrl(parser.workId, album = parser.slides.isNotEmpty()))
 
+        // Projects reference these files by path. Refresh metadata without invalidating
+        // existing edits, and keep any surviving pages when repairing a partial album.
+        val current = store.itemByKey(key)
+        if (current?.downloaded == true &&
+            ((parser.slides.isEmpty() && current.localFile?.let { it.isFile && it.length() > 0L } == true) ||
+                (parser.slides.isNotEmpty() && current.albumFiles.size == parser.slides.size &&
+                    current.albumFiles.all { it.isFile && it.length() > 0L }))) {
+            store.recordDownloadedItem(key, info)
+            return SystemClock.elapsedRealtime() - started
+        }
+        val downloadId = UUID.randomUUID().toString()
         if (parser.slides.isNotEmpty()) {
             // Album / single image / mixed carousel
             var budget = MaterialSourceParser.MAX_WORK_BYTES
@@ -196,7 +208,8 @@ class MaterialTransferService : Service() {
                     val pct = ((idx * 100) / parser.slides.size).coerceIn(0, 99)
                     store.updateTransferStatus(busy = true, text = "$prefixLabel · 图集 ${idx + 1}/${parser.slides.size}", progress = pct)
                     val ext = if (slide.isVideo) "mp4" else "img"
-                    val f = File(dir, "$key-p${idx + 1}.$ext")
+                    val f = File(dir, "$key-$downloadId-p${idx + 1}.$ext")
+                    downloadedFiles.add(f)
                     val bytes = parser.downloadSlide(slide, f, budget)
                     if (!slide.isVideo) {
                         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -206,7 +219,6 @@ class MaterialTransferService : Service() {
                         }
                         imgCount++
                     }
-                    downloadedFiles.add(f)
                     budget -= bytes
                     totalBytes += bytes
                     albumMeta.put(JSONObject().put("file", f.name).put("video", slide.isVideo).put("bytes", bytes))
@@ -229,8 +241,8 @@ class MaterialTransferService : Service() {
             // Video work
             val candidates = parser.candidates()
             if (candidates.isEmpty()) throw MaterialReasonException("未找到可用视频源")
-            val target = File(dir, "$key.mp4")
-            val temp = File(dir, "$key.part")
+            val target = File(dir, "$key-$downloadId.mp4")
+            val temp = File(dir, "$key-$downloadId.part")
             var sha = ""
             var lastError: Exception? = null
             for (cand in candidates) {
@@ -255,18 +267,28 @@ class MaterialTransferService : Service() {
                 } catch (e: MaterialInvalidMediaException) {
                     temp.delete()
                     lastError = e
+                } catch (e: Exception) {
+                    temp.delete()
+                    throw e
                 }
             }
             if (lastError != null) throw lastError
-            if (target.exists()) target.delete()
             if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
-                temp.delete()
+                try {
+                    temp.copyTo(target)
+                } catch (e: Exception) {
+                    target.delete()
+                    throw e
+                } finally {
+                    temp.delete()
+                }
             }
             info.put("file", target.name)
             info.put("bytes", target.length())
             info.put("sha256", sha)
             info.put("mediaType", "视频")
+            info.put("pageCount", 0)
+            info.put("imageCount", 0)
             store.writeThumbnailFromVideo(target, File(dir, "$key.thumb"))
         }
 

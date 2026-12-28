@@ -316,10 +316,9 @@ private fun WorkbenchShell(
         if (materialBackStack.isNotEmpty()) materialBackStack.removeAt(materialBackStack.lastIndex)
     }
 
-    // Route incoming external share / view intents without altering normal cold start
-    LaunchedEffect(sharedLink) {
-        if (!sharedLink.isNullOrBlank()) {
-            open = null
+    // Keep the editor mounted until its normal save-and-close has succeeded.
+    LaunchedEffect(sharedLink, open) {
+        if (open == null && !sharedLink.isNullOrBlank()) {
             tool = null
             openAssistant = false
             prefillMaterialLink = sharedLink
@@ -329,9 +328,8 @@ private fun WorkbenchShell(
             onSharedLinkConsumed()
         }
     }
-    LaunchedEffect(importUri) {
-        if (importUri != null) {
-            open = null
+    LaunchedEffect(importUri, open) {
+        if (open == null && importUri != null) {
             tool = null
             openAssistant = false
             activeTab = WorkbenchTab.Material

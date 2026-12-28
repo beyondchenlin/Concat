@@ -49,6 +49,16 @@ public final class MobileSubtitleFile {
         return bytes.toByteArray();
     }
 
+    /** Use Android's Chinese decoding for timeline imports, retaining native's fallback. */
+    static byte[] timelineBytes(InputStream input) throws IOException {
+        byte[] bytes = readBytes(input);
+        try {
+            return decode(bytes).getBytes(StandardCharsets.UTF_8);
+        } catch (CharacterCodingException invalidChinese) {
+            return bytes;
+        }
+    }
+
     static String decode(byte[] bytes) throws CharacterCodingException {
         if (bytes.length >= 2 && (bytes[0] & 255) == 255 && (bytes[1] & 255) == 254)
             return decodeAs(bytes, StandardCharsets.UTF_16LE, 2);

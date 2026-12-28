@@ -11,6 +11,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -631,6 +632,23 @@ pub fn wrap_prevent_line_start(text: &str, max_units: usize) -> String {
     out.join("\n")
 }
 
+const MAX_IMPORT_BYTES: u64 = 8 * 1024 * 1024;
+
+fn read_import(mut input: impl Read, allow_image: bool) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    if allow_image {
+        input.by_ref().take(12).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        if matches!(parse_copy_bytes(&bytes), CopyParseResult::ImageMedia(_)) {
+            return Ok(bytes);
+        }
+    }
+    input.take(MAX_IMPORT_BYTES + 1 - bytes.len() as u64).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_IMPORT_BYTES {
+        return Err("导入文件超过 8 MiB 上限".into());
+    }
+    Ok(bytes)
+}
+
 /// Sniffs magic bytes and decodes UTF-8 / GBK `人设.txt` files without garbling PNG/binary files.
 pub fn parse_copy_bytes(bytes: &[u8]) -> CopyParseResult {
     if bytes.is_empty() {
@@ -817,7 +835,7 @@ pub fn parse_material_link(raw: &str) -> Result<(String, String, String, String)
     }
     let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
     let path_and_query = after_scheme.strip_prefix(authority).unwrap_or("");
-    let path = path_and_query.split('?').next().unwrap_or("");
+    let path = path_and_query.split(['?', '#']).next().unwrap_or("");
 
     let host_matches = |domains: &[&str]| {
         domains
@@ -825,21 +843,29 @@ pub fn parse_material_link(raw: &str) -> Result<(String, String, String, String)
             .any(|d| host == *d || host.ends_with(&format!(".{d}")))
     };
 
+    // Short links have no canonical work ID until resolved. Keep their local key
+    // stable across imports without passing it off as a platform ID on Android.
+    let link_id = || {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(url.split('#').next().unwrap_or("").as_bytes());
+        format!("url:{digest:x}")
+    };
     let (site_code, site_label, work_id) = if host_matches(&["douyin.com", "iesdouyin.com"]) {
         let id = extract_segment_after(path, &["video", "note", "slides"])
-            .unwrap_or_else(|| short_id("dy"));
+            .unwrap_or_else(link_id);
         ("DY", "抖音", id)
     } else if host_matches(&["kuaishou.com", "chenzhongtech.com", "gifshow.com"]) {
-        let id = extract_segment_after(path, &["short-video", "photo", "fw"])
-            .unwrap_or_else(|| short_id("ks"));
+        let id = extract_segment_after(path, &["short-video", "photo", "f"])
+            .unwrap_or_else(link_id);
         ("KS", "快手", id)
     } else if host_matches(&["xiaohongshu.com", "xhslink.com"]) {
         let id = extract_segment_after(path, &["explore", "item"])
-            .unwrap_or_else(|| short_id("xhs"));
+            .or_else(|| path.strip_prefix("/user/profile/")?.split('/').nth(1).filter(|id| !id.is_empty()).map(str::to_string))
+            .unwrap_or_else(link_id);
         ("XHS", "小红书", id)
     } else if host_matches(&["instagram.com", "instagr.am"]) {
         let id = extract_segment_after(path, &["reel", "reels", "p", "tv"])
-            .unwrap_or_else(|| short_id("ig"));
+            .unwrap_or_else(link_id);
         ("IG", "Instagram", id)
     } else {
         return Err("仅支持抖音、快手、小红书和 Instagram 链接".to_string());
@@ -853,7 +879,7 @@ fn extract_segment_after(path: &str, markers: &[&str]) -> Option<String> {
     for (i, seg) in segs.iter().enumerate() {
         if markers.iter().any(|m| seg.eq_ignore_ascii_case(m)) {
             if let Some(next) = segs.get(i + 1) {
-                if !next.is_empty() && next.len() <= 64 {
+                if !next.is_empty() && next.len() <= 80 {
                     return Some((*next).to_string());
                 }
             }
@@ -893,7 +919,11 @@ pub fn encode_worktable_csv(records: &[MaterialRecord]) -> Vec<u8> {
         let row = WORKTABLE_KEYS
             .iter()
             .map(|k| {
-                let val = rec.fields.get(*k).map(String::as_str).unwrap_or("");
+                let val = match *k {
+                    "description" => rec.fields.get("description").or_else(|| rec.fields.get("desc")),
+                    "audio" => None, // device-local, as in Android's shared table
+                    _ => rec.fields.get(*k),
+                }.map(String::as_str).unwrap_or("");
                 let long_id = matches!(*k, "id" | "authorId");
                 format_csv_cell(val, long_id)
             })
@@ -908,7 +938,7 @@ pub fn encode_worktable_csv(records: &[MaterialRecord]) -> Vec<u8> {
 /// Parses a 40-column WorkTable CSV exported by either Windows or Android BK CUT.
 pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String> {
     let text = raw_text.trim_start_matches('\u{FEFF}');
-    let rows = parse_csv_records(text);
+    let rows = parse_csv_records(text)?;
     if rows.is_empty() {
         return Err("CSV 文件为空".to_string());
     }
@@ -921,11 +951,12 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
             col_map.push((idx, WORKTABLE_KEYS[pos]));
         }
     }
-    if col_map.is_empty() {
-        return Err("未识别到 BK CUT 作品表列头".to_string());
+    let has = |key: &str| col_map.iter().any(|(_, k)| *k == key);
+    if !(has("url") || (has("site") && has("id"))) {
+        return Err("CSV 至少需要作品链接，或平台和作品编号".to_string());
     }
     let mut out = Vec::new();
-    for row in rows.iter().skip(1).take(5000) {
+    for (index, row) in rows.iter().enumerate().skip(1) {
         if row.iter().all(|c| c.trim().is_empty()) {
             continue;
         }
@@ -939,32 +970,24 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
                 fields.insert(key.to_string(), val);
             }
         }
+        let link = fields.get("url").and_then(|url| parse_material_link(url).ok());
         let site_code = match fields.get("site").map(String::as_str).unwrap_or("") {
             "抖音" | "DY" | "dy" => "DY",
             "快手" | "KS" | "ks" => "KS",
             "小红书" | "XHS" | "xhs" => "XHS",
-            "Instagram" | "IG" | "ig" => "IG",
-            _ => {
-                if let Some(url) = fields.get("url") {
-                    match parse_material_link(url) {
-                        Ok((code, _, _, _)) => match code.as_str() {
-                            "DY" => "DY",
-                            "KS" => "KS",
-                            "XHS" => "XHS",
-                            _ => "IG",
-                        },
-                        Err(_) => "LOCAL",
-                    }
-                } else {
-                    "LOCAL"
-                }
-            }
+            "Instagram" | "Ins" | "IG" | "ig" => "IG",
+            _ => link.as_ref().map_or("LOCAL", |(code, ..)| code.as_str()),
         };
         let id = fields
             .get("id")
             .cloned()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| short_id("csv"));
+            .filter(|s| !s.is_empty() && !s.to_ascii_lowercase().contains("e+"))
+            .or_else(|| link.as_ref().filter(|(code, ..)| code == site_code).map(|(_, _, id, _)| id.clone()))
+            .ok_or_else(|| format!("第 {} 条记录没有有效作品编号或链接", index + 1))?;
+        fields.insert("id".into(), id.clone());
+        if let Some((_, label, ..)) = &link {
+            fields.entry("site".into()).or_insert_with(|| label.clone());
+        }
         let key = format!("{site_code}-{id}");
         out.push(MaterialRecord {
             key,
@@ -979,7 +1002,7 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
     Ok(out)
 }
 
-fn parse_csv_records(text: &str) -> Vec<Vec<String>> {
+fn parse_csv_records(text: &str) -> Result<Vec<Vec<String>>, String> {
     let mut records = Vec::new();
     let mut cur = Vec::new();
     let mut cell = String::new();
@@ -987,6 +1010,9 @@ fn parse_csv_records(text: &str) -> Vec<Vec<String>> {
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0usize;
     while i < chars.len() {
+        if records.len() > 5000 || cur.len() >= 256 {
+            return Err("CSV 超过 5000 条作品或 256 列".into());
+        }
         let ch = chars[i];
         if in_quotes {
             if ch == '"' {
@@ -1019,11 +1045,14 @@ fn parse_csv_records(text: &str) -> Vec<Vec<String>> {
         }
         i += 1;
     }
+    if in_quotes {
+        return Err("CSV 引号未闭合".into());
+    }
     if !cell.is_empty() || !cur.is_empty() {
         cur.push(cell);
         records.push(cur);
     }
-    records
+    Ok(records)
 }
 
 fn preset_text_style_json(style: &QuickCutStyleParams, formatted: &str) -> Value {
@@ -1152,7 +1181,7 @@ fn view_duration_sec(view: &concat_api::EditorView) -> Option<f64> {
         .filter_map(|(_, item)| item.end())
         .map(|t| t.display_seconds())
         .fold(0.0_f64, f64::max);
-    if max_sec > 0.05 { Some(max_sec) } else { None }
+    if max_sec > 0.0 { Some(max_sec) } else { None }
 }
 
 /// Builds a 100% real, editable BK CUT native project on Windows using the shared `concat_api::Api`.
@@ -1175,9 +1204,12 @@ pub fn build_desktop_quickcut_project(
     let (w, h) = aspect_dimensions(aspect, custom_w, custom_h);
     let mut api = Api::with_dirs(dirs, Arc::new(|_| {}));
 
-    // `project.create` returns `Reply::View(EditorView)` (without folder path);
-    // immediately query `project.list` where the newly created project sits at index 0.
-    let _ = dispatch_view(
+    for file in media_paths.iter().map(String::as_str).chain(bgm_path.filter(|p| !p.is_empty())) {
+        if !Path::new(file).is_file() {
+            return Err(format!("找不到选中的素材：{file}"));
+        }
+    }
+    let created = dispatch_view(
         &mut api,
         json!({
             "method": "project.create",
@@ -1186,25 +1218,11 @@ pub fn build_desktop_quickcut_project(
             "video": { "width": w, "height": h, "rateNum": 30, "rateDen": 1 }
         }),
     )?;
-    let list_val = dispatch_json(&mut api, json!({ "method": "project.list" }))?;
-    let path = list_val
-        .as_array()
-        .and_then(|arr| {
-            arr.iter()
-                .find(|entry| entry.get("name").and_then(Value::as_str) == Some(project_name))
-                .or_else(|| arr.first())
-                .and_then(|entry| entry.get("path"))
-                .and_then(Value::as_str)
-        })
-        .ok_or_else(|| "引擎未返回工程路径".to_string())?
-        .to_string();
+    let path = created.created_path.ok_or_else(|| "引擎未返回工程路径".to_string())?;
 
     let mut duration_sec = if beat_sync { 6.0 } else { 5.0 };
     let mut imported_ids = Vec::new();
     for file in media_paths {
-        if !Path::new(file).is_file() {
-            continue;
-        }
         let imported = dispatch_view(
             &mut api,
             json!({ "method": "media.import", "path": path, "file": file }),
@@ -1229,13 +1247,13 @@ pub fn build_desktop_quickcut_project(
             }),
         )?;
         if let Some(d) = view_duration_sec(&added) {
-            if d > 0.5 {
+            if d > 0.0 {
                 duration_sec = d;
             }
         }
     }
 
-    if let Some(bgm) = bgm_path.filter(|p| !p.is_empty() && Path::new(p).is_file()) {
+    if let Some(bgm) = bgm_path.filter(|p| !p.is_empty()) {
         let imp = dispatch_view(
             &mut api,
             json!({ "method": "media.import", "path": path, "file": bgm }),
@@ -1275,8 +1293,8 @@ pub fn build_desktop_quickcut_project(
                     }),
                 )?;
                 if let Some(d) = view_duration_sec(&bgm_clip) {
-                    if d > 0.5 && imported_ids.is_empty() {
-                        duration_sec = d.min(180.0);
+                    if imported_ids.is_empty() {
+                        duration_sec = d;
                     }
                 }
                 if let Some(clip_id) = bgm_clip.created_id {
@@ -1295,14 +1313,14 @@ pub fn build_desktop_quickcut_project(
                         patch.insert("fadeIn".to_string(), json!(0.3));
                         patch.insert("fadeOut".to_string(), json!(bgm_fade_out.clamp(0.0, 5.0)));
                     }
-                    let _ = dispatch_view(
+                    dispatch_view(
                         &mut api,
                         json!({
                             "method": "edit.apply",
                             "path": path,
                             "command": { "op": "updateClip", "clipId": clip_id, "patch": Value::Object(patch) }
                         }),
-                    );
+                    )?;
                 }
             }
         }
@@ -1327,7 +1345,7 @@ pub fn build_desktop_quickcut_project(
             }),
         )?;
         if let Some(clip_id) = added_txt.created_id {
-            let _ = dispatch_view(
+            dispatch_view(
                 &mut api,
                 json!({
                     "method": "edit.apply",
@@ -1341,11 +1359,11 @@ pub fn build_desktop_quickcut_project(
                         "rotation": 0.0
                     }
                 }),
-            );
+            )?;
         }
     }
 
-    let _ = dispatch_json(&mut api, json!({ "method": "project.close", "path": path, "save": true }));
+    dispatch_json(&mut api, json!({ "method": "project.close", "path": path, "save": true }))?;
     Ok(path)
 }
 
@@ -1579,6 +1597,7 @@ fn extract_html_meta(html: &str) -> (Option<String>, Option<String>) {
 
 struct DesktopWorkbenchState {
     store_file: PathBuf,
+    load_error: Option<String>,
     bgm_dir: PathBuf,
     persisted: PersistedWorkbench,
     selected_media: Vec<String>,
@@ -1600,10 +1619,15 @@ impl DesktopWorkbenchState {
         let bgm_dir = root.join("bgm");
         let _ = fs::create_dir_all(&bgm_dir);
         let store_file = root.join("workbench.json");
-        let mut persisted: PersistedWorkbench = fs::read_to_string(&store_file)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let loaded = match fs::read(&store_file) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(PersistedWorkbench::default()),
+            Err(e) => Err(e.to_string()),
+        };
+        let (mut persisted, load_error) = match loaded {
+            Ok(data) => (data, None),
+            Err(e) => (PersistedWorkbench::default(), Some(format!("工作台数据读取失败，已保留原文件：{e}"))),
+        };
         if persisted.last_custom_w < 360 {
             persisted.last_custom_w = 1080;
         }
@@ -1620,6 +1644,7 @@ impl DesktopWorkbenchState {
         style.wrap_mode = persisted.last_wrap.clamp(0, 3);
         Self {
             store_file,
+            load_error,
             bgm_dir,
             persisted,
             selected_media: Vec::new(),
@@ -1636,13 +1661,20 @@ impl DesktopWorkbenchState {
         }
     }
 
-    fn save(&self) {
-        if let Some(parent) = self.store_file.parent() {
-            let _ = fs::create_dir_all(parent);
+    fn save(&self) -> std::io::Result<()> {
+        if let Some(error) = &self.load_error {
+            return Err(std::io::Error::other(error.clone()));
         }
-        if let Ok(text) = serde_json::to_string_pretty(&self.persisted) {
-            let _ = fs::write(&self.store_file, text);
+        let bytes = serde_json::to_vec_pretty(&self.persisted)?;
+        let temp = self.store_file.with_extension(short_id("tmp"));
+        let mut file = fs::File::create_new(&temp)?;
+        let result = file.write_all(&bytes).and_then(|_| file.sync_all());
+        drop(file);
+        let published = result.and_then(|_| fs::rename(&temp, &self.store_file));
+        if published.is_err() {
+            let _ = fs::remove_file(&temp);
         }
+        published
     }
 
     fn publish(&self, app: &App) {
@@ -1832,6 +1864,24 @@ pub fn wire(
 
     let wb = app.global::<BkCutWorkbench>();
 
+    if let Some(err) = &state.borrow().load_error {
+        wb.set_status_notice(SharedString::from(err.as_str()));
+    }
+
+    macro_rules! save_or_report {
+        ($st:ident, $weak:ident) => {
+            if let Err(error) = $st.save() {
+                if let Some(a) = $weak.upgrade() {
+                    $st.publish(&a);
+                    a.global::<BkCutWorkbench>().set_status_notice(
+                        SharedString::from(format!("工作台更改未保存：{error}")),
+                    );
+                }
+                return;
+            }
+        };
+    }
+
     macro_rules! bind_simple {
         ($cb:ident, |$st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
             let state = Rc::clone(&state);
@@ -1839,7 +1889,7 @@ pub fn wire(
             wb.$cb(move |$($arg: $ty),*| {
                 let mut $st = state.borrow_mut();
                 $body
-                $st.save();
+                save_or_report!($st, weak);
                 if let Some(a) = weak.upgrade() {
                     $st.publish(&a);
                 }
@@ -2116,7 +2166,7 @@ pub fn wire(
                 .and_then(|n| n.to_str())
                 .unwrap_or("文案.txt")
                 .to_string();
-            let bytes = match fs::read(&file) {
+            let bytes = match fs::File::open(&file).map_err(|e| e.to_string()).and_then(|f| read_import(f, true)) {
                 Ok(b) => b,
                 Err(e) => {
                     if let Some(a) = weak.upgrade() {
@@ -2144,7 +2194,7 @@ pub fn wire(
                     st.persisted.copy_packs.retain(|p| p.name != name);
                     st.persisted.copy_packs.insert(0, pack);
                     st.persisted.copy_packs = normalize_copies(std::mem::take(&mut st.persisted.copy_packs));
-                    st.save();
+                    save_or_report!(st, weak);
                     format!("已导入 {name}（{count} 条 · {charset}）")
                 }
                 CopyParseResult::ImageMedia(kind) => {
@@ -2179,7 +2229,7 @@ pub fn wire(
                 .unwrap_or("BGM")
                 .to_string();
             let ext = file.extension().and_then(|s| s.to_str()).unwrap_or("m4a");
-            let dest = st.bgm_dir.join(format!("{}-{}.{ext}", now_ms(), display.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_")));
+            let dest = st.bgm_dir.join(format!("{}.{ext}", short_id("bgm")));
             if fs::copy(&file, &dest).is_ok() {
                 let id = short_id("bgm");
                 let track = BgmTrack {
@@ -2198,7 +2248,7 @@ pub fn wire(
                 st.persisted.bgm_tracks = normalize_bgms(std::mem::take(&mut st.persisted.bgm_tracks));
                 st.active_bgm_id = Some(id.clone());
                 st.persisted.last_bgm_id = Some(id);
-                st.save();
+                save_or_report!(st, weak);
                 if let Some(a) = weak.upgrade() {
                     st.publish(&a);
                     a.global::<BkCutWorkbench>()
@@ -2256,7 +2306,7 @@ pub fn wire(
             let open_done = Arc::clone(&open_qc);
             let refresh_done = Arc::clone(&refresh_qc);
             std::thread::spawn(move || {
-                let stamp = now_ms() % 100_000;
+                let stamp = short_id("qc");
                 let res: Result<(Vec<String>, bool), String> = (|| {
                     if let Some(lines) = batch_lines {
                         let mut created = Vec::new();
@@ -2396,7 +2446,7 @@ pub fn wire(
                         );
                     }
                     st.selected_mat_key = key.clone();
-                    st.save();
+                    save_or_report!(st, weak);
                     bg_fetch = Some((key, url));
                     format!("已收录 {label} 链接至 40 列作品表，正在抓取页面标题与简介…")
                 }
@@ -2423,7 +2473,7 @@ pub fn wire(
                                             rec.fields.insert("title".to_string(), t.chars().take(120).collect());
                                         }
                                         if let Some(d) = og_desc {
-                                            rec.fields.insert("desc".to_string(), d.chars().take(400).collect());
+                                            rec.fields.insert("description".to_string(), d.chars().take(400).collect());
                                         }
                                         rec.fields.insert("author".to_string(), "已抓页面元数据".to_string());
                                         rec.fields.insert("state".to_string(), "已抓元数据".to_string());
@@ -2431,7 +2481,7 @@ pub fn wire(
                                         rec.fields.insert("author".to_string(), "仅清单".to_string());
                                     }
                                     rec.updated_at = now_ms();
-                                    st.save();
+                                    save_or_report!(st, weak_meta);
                                     if let Some(a) = weak_meta.upgrade() {
                                         st.publish(&a);
                                     }
@@ -2494,7 +2544,7 @@ pub fn wire(
                 st.selected_mat_key = key;
                 added += 1;
             }
-            st.save();
+            save_or_report!(st, weak);
             if let Some(a) = weak.upgrade() {
                 st.publish(&a);
                 a.global::<BkCutWorkbench>()
@@ -2509,7 +2559,10 @@ pub fn wire(
             let Some(file) = rfd::FileDialog::new().add_filter("BK CUT 作品表 CSV", &["csv"]).pick_file() else {
                 return;
             };
-            let notice = match fs::read_to_string(&file).map_err(|e| e.to_string()).and_then(|t| parse_worktable_csv(&t)) {
+            let notice = match fs::File::open(&file).map_err(|e| e.to_string())
+                .and_then(|f| read_import(f, false))
+                .and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()))
+                .and_then(|t| parse_worktable_csv(&t)) {
                 Ok(records) => {
                     let mut st = state.borrow_mut();
                     let mut added = 0usize;
@@ -2519,7 +2572,7 @@ pub fn wire(
                             added += 1;
                         }
                     }
-                    st.save();
+                    save_or_report!(st, weak);
                     if let Some(a) = weak.upgrade() {
                         st.publish(&a);
                     }
@@ -2605,7 +2658,7 @@ pub fn wire(
                     st.persisted.bgm_tracks = normalize_bgms(std::mem::take(&mut st.persisted.bgm_tracks));
                     st.active_bgm_id = Some(id.clone());
                     st.persisted.last_bgm_id = Some(id);
-                    st.save();
+                    save_or_report!(st, weak);
                     format!("已将「{title}」存入常用 BGM")
                 } else {
                     "当前条目暂无本地音频文件".to_string()
@@ -2807,12 +2860,54 @@ mod tests {
     }
 
     #[test]
+    fn worktable_recovers_ids_from_shared_links() {
+        let rows = parse_worktable_csv(
+            "作品链接\nhttps://www.kuaishou.com/fw/photo/abc123?from=share\nhttps://www.kuaishou.com/fw/photo/def456#part",
+        ).unwrap();
+        assert_eq!(rows[0].key, "KS-abc123");
+        assert_eq!(rows[1].key, "KS-def456");
+        let csv = String::from_utf8(encode_worktable_csv(&rows)).unwrap();
+        let reopened = parse_worktable_csv(&csv).unwrap();
+        assert_eq!(reopened[0].key, rows[0].key);
+        assert_eq!(reopened[1].fields["site"], "快手");
+        assert_eq!(parse_worktable_csv("平台,作品编号\nIns,abc123").unwrap()[0].key, "IG-abc123");
+        assert!(parse_worktable_csv("标题\n无作品编号").is_err());
+        assert!(parse_worktable_csv("平台,作品编号\n抖音,7.31E+18").is_err());
+        assert!(parse_worktable_csv("作品链接\n\"https://v.douyin.com/abc").is_err());
+        let short = "作品链接\nhttps://v.douyin.com/abc/";
+        assert_eq!(parse_worktable_csv(short).unwrap()[0].key, parse_worktable_csv(short).unwrap()[0].key);
+    }
+
+    #[test]
+    fn workbench_bounds_text_import_and_routes_images_by_header() {
+        assert!(read_import(std::io::repeat(b'x'), false).is_err());
+        assert!(read_import(std::io::repeat(b'x'), true).is_err());
+        let png = b"\x89PNG\r\n\x1a\nextra data";
+        assert_eq!(read_import(&png[..], true).unwrap().len(), 12);
+        assert_eq!(read_import(&b"short"[..], true).unwrap(), b"short");
+    }
+
+    #[test]
     fn material_link_enforces_four_platform_allowlist() {
         let (code, _, id, _) = parse_material_link("复制 https://www.douyin.com/video/7312345678901234567").unwrap();
         assert_eq!(code, "DY");
         assert_eq!(id, "7312345678901234567");
         assert!(parse_material_link("https://evil.example/video/123").is_err());
         assert!(parse_material_link("https://user:pass@www.douyin.com/video/123").is_err());
+    }
+
+    #[test]
+    fn workbench_replaces_saved_state_and_preserves_unreadable_data() {
+        let root = std::env::temp_dir().join(short_id("bkcut-store"));
+        let mut state = DesktopWorkbenchState::load(&root);
+        state.save().unwrap();
+        state.persisted.last_custom_w = 1440;
+        state.save().unwrap();
+        assert_eq!(DesktopWorkbenchState::load(&root).persisted.last_custom_w, 1440);
+        fs::write(&state.store_file, b"{broken").unwrap();
+        assert!(DesktopWorkbenchState::load(&root).save().is_err());
+        assert_eq!(fs::read(&state.store_file).unwrap(), b"{broken");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -2824,6 +2919,14 @@ mod tests {
         let _ = fs::create_dir_all(&cfg);
         let _ = fs::create_dir_all(&data);
         let dirs = AppDirs { config: cfg, data };
+        let missing = root.join("missing.mp4").to_string_lossy().into_owned();
+        let failed = build_desktop_quickcut_project(
+            dirs.clone(), &projects, "Missing", 0, 1080, 1920, &QuickCutStyleParams::for_preset(0),
+            &[missing], None, 0.25, 1.5, false, "文案",
+        );
+        assert!(failed.is_err());
+        assert!(!projects.join("Missing").exists());
+        fs::create_dir_all(dirs.config.join("recents.json")).unwrap();
 
         // Test 1: Pure transparent White Stroke preset (preset 0) with custom offset
         let mut s0 = QuickCutStyleParams::for_preset(0);

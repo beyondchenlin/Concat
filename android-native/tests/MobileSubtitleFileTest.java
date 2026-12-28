@@ -22,6 +22,9 @@ public final class MobileSubtitleFileTest {
         check(MobileSubtitleFile.parse("00:00:00.250 --> 00:00:00.750\ntext").size() == 1, "optional index and dot timestamps");
         String gb = "1\n00:00:00,000 --> 00:00:01,000\n\u4f60\u597d";
         check(MobileSubtitleFile.read(new ByteArrayInputStream(gb.getBytes(Charset.forName("GB18030")))).get(0).text.equals("\u4f60\u597d"), "legacy Chinese encoding");
+        check(new String(MobileSubtitleFile.timelineBytes(new ByteArrayInputStream(gb.getBytes(Charset.forName("GB18030")))), StandardCharsets.UTF_8).equals(gb), "timeline import converts GB18030 to UTF-8");
+        byte[] western = {(byte) 0xe9};
+        check(java.util.Arrays.equals(western, MobileSubtitleFile.timelineBytes(new ByteArrayInputStream(western))), "timeline import retains native fallback for non-GB18030 text");
         check(MobileSubtitleFile.read(new ByteArrayInputStream(("\uFEFF" + gb).getBytes(StandardCharsets.UTF_16LE))).size() == 1, "UTF-16 BOM");
         check(MobileSubtitleFile.parse("").isEmpty(), "empty document");
         byte[] timeline = gb.getBytes(StandardCharsets.UTF_8);

@@ -627,6 +627,9 @@ pub struct ExportSpec {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorView {
+    /// Published folder on project creation or template instantiation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_path: Option<String>,
     /// Identity of this particular native open.
     pub session_id: u64,
     /// Monotonic native edit version.

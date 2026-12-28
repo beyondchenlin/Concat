@@ -665,8 +665,7 @@ mod tests {
         )
     }
 
-    /// Makes a project as the app does, and says where it is: the reply
-    /// names no folder, and recents put the new one first.
+    /// Makes a project as the app does, using the published path from the reply.
     fn create(api: &Mutex<Api>, dir: &tempfile_dir::Dir) -> (Value, String) {
         let created = result(
             api,
@@ -677,8 +676,7 @@ mod tests {
                 "video": { "width": 1080, "height": 1920, "rateNum": 30, "rateDen": 1 },
             }),
         );
-        let recents = result(api, json!({ "method": "project.list" }));
-        let path = recents[0]["path"].as_str().expect("in recents").to_owned();
+        let path = created["createdPath"].as_str().expect("published folder").to_owned();
         (created, path)
     }
 

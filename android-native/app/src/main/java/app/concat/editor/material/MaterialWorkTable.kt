@@ -156,7 +156,8 @@ object MaterialWorkTable {
     fun workKey(row: JSONObject): String {
         val id = row.optString("id").trim()
         val site = MaterialSite.fromCode(row.optString("site").trim())
-        if (site != null && id.isNotEmpty()) return "${site.code}-$id"
+        if (site != null && id.isNotEmpty() && !id.contains("E+", ignoreCase = true) &&
+            site.extractWorkId(java.net.URL(site.canonicalWorkUrl(id))) == id) return "${site.code}-$id"
         val url = row.optString("url").trim()
         if (url.isNotEmpty()) {
             val parsed = runCatching { MaterialSourceParser(url) }.getOrNull()
@@ -291,7 +292,8 @@ object MaterialWorkTable {
             val issues = ArrayList<String>()
             var dups = 0
             var rejected = 0
-            for (i in 0 until minOf(arr.length(), MAX_ITEMS)) {
+            if (arr.length() > MAX_ITEMS) throw MaterialReasonException("单次最多导入 $MAX_ITEMS 条作品")
+            for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i)
                 if (obj == null) { rejected++; continue }
                 val key = workKey(obj)
@@ -342,7 +344,7 @@ object MaterialWorkTable {
         val issues = ArrayList<String>()
         var dups = 0
         var rejected = 0
-        for (lineIdx in 1 until minOf(rows.size, MAX_ITEMS + 1)) {
+        for (lineIdx in 1 until rows.size) {
             val fields = rows[lineIdx]
             if (fields.all { it.isBlank() }) continue
             val obj = JSONObject()
@@ -383,6 +385,9 @@ object MaterialWorkTable {
         var inQuotes = false
         var i = 0
         while (i < text.length) {
+            if (records.size > MAX_ITEMS || current.size >= 256) {
+                throw MaterialReasonException("CSV 超过 $MAX_ITEMS 条作品或 256 列")
+            }
             val ch = text[i]
             if (inQuotes) {
                 if (ch == '"') {
@@ -420,6 +425,7 @@ object MaterialWorkTable {
             }
             i++
         }
+        if (inQuotes) throw MaterialReasonException("CSV 引号未闭合")
         if (cell.isNotEmpty() || current.isNotEmpty()) {
             current.add(cell.toString())
             records.add(current)
@@ -503,7 +509,8 @@ object MaterialAudioExport {
                     if (source.sampleTrackIndex != selected) throw MaterialReasonException("音轨为空")
                     val begin = source.sampleTime
                     do {
-                        if (source.sampleSize > buffer.capacity() || (source.sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) != 0) {
+                        if ((Build.VERSION.SDK_INT >= 28 && source.sampleSize > buffer.capacity()) ||
+                            (source.sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) != 0) {
                             throw MaterialReasonException("该音轨不支持直接分离")
                         }
                         buffer.clear()
@@ -525,15 +532,13 @@ object MaterialAudioExport {
                         throw MaterialReasonException("导出音轨校验不匹配")
                     }
                     check.selectTrack(0)
-                    if (check.sampleSize <= 0) throw MaterialReasonException("未读到音频数据")
+                    if (check.readSampleData(ByteBuffer.allocateDirect(256 * 1024), 0) <= 0) {
+                        throw MaterialReasonException("未读到音频数据")
+                    }
                 } finally {
                     runCatching { check.release() }
                 }
-                if (localMirror.exists()) localMirror.delete()
-                if (!temp.renameTo(localMirror)) {
-                    temp.copyTo(localMirror, overwrite = true)
-                    temp.delete()
-                }
+                android.system.Os.rename(temp.absolutePath, localMirror.absolutePath)
             } catch (e: Exception) {
                 temp.delete()
                 throw e

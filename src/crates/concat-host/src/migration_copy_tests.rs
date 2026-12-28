@@ -375,6 +375,27 @@ fn migration_copy_real_partial_write_error_cleans_only_owned_staging() {
     no_stage_left(&f, &parent);
 }
 
+#[test]
+fn migration_copy_cleanup_waits_for_a_reader_of_an_owned_file() {
+    let f = Fixture::new();
+    let parent = open_directory(&f.parent, false).unwrap();
+    let mut stage = Stage::create(&f.parent, &parent).unwrap();
+    let path = stage.path.clone();
+    stage.directory(Path::new("audio")).unwrap();
+    let child = Path::new("audio/partial.bin");
+    stage.file(child).unwrap().write_all(b"partial").unwrap();
+    let reader = File::open(path.join(child)).unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        drop(reader);
+    });
+    let result = stage.cleanup();
+    release.join().unwrap();
+    result.unwrap();
+    drop(stage);
+    assert!(!path.exists());
+}
+
 struct SourceMembershipChange(PathBuf);
 impl Observer for SourceMembershipChange {
     fn before_publish(&mut self, _: &Path, _: &Path) -> io::Result<()> {

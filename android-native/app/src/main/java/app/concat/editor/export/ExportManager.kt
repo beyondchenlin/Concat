@@ -226,7 +226,8 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
             resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 20) } }
                 ?: error(api.locale.text("bkcut.mobile.mediaLibraryOpenFailed"))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                val updated = resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                check(updated == 1) { api.locale.text("bkcut.mobile.mediaLibraryCreateFailed") }
             }
         } catch (error: Exception) {
             resolver.delete(uri, null, null)
