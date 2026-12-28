@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import math
+import subprocess
 from pathlib import Path
 
 from PIL import Image, ImageChops, __version__ as pillow_version
@@ -20,11 +21,12 @@ SOURCE_SHA256 = "2d0d0775b513cb417ec48507cce54b9c72b726a94f310eb16fec77d3fe5c23e
 # Reviewed bounds around the upper graphic. The lettering begins below this
 # rectangle and remains unchanged in the complete logo used at large sizes.
 MARK_CROP = (128, 128, 1174, 914)
-# Desktop/legacy icons use nearly all of the available square. Adaptive
-# icons use Android's 108dp layer and the central 66dp circular safe zone.
+# Keep the cropped mark for the existing Linux and macOS icon sets.
 ICON_FILL = 0.92
 ANDROID_ADAPTIVE_LAYER_DP = 108
 ANDROID_ADAPTIVE_SAFE_RADIUS_DP = 32.0
+ANDROID_LOGO_DP = 52
+WINDOW_ICON = "assets/brand/bk-cut-full-256.png"
 ICON_SIZES = (16, 32, 64, 128, 256, 512)
 ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
 ANDROID_SIZES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
@@ -56,19 +58,17 @@ def icon(source: Image.Image, size: int) -> Image.Image:
     return render_mark(centered_mark(source), size, round(size * ICON_FILL))
 
 
-def adaptive_foreground(source: Image.Image, density_size: int) -> Image.Image:
-    mark = centered_mark(source)
-    width, height = mark.size
-    alpha = mark.getchannel("A")
-    # Bound actual visible pixels, not the corners of the transparent rectangle.
-    radius = max(
-        math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2)
-        for y in range(height) for x in range(width) if alpha.getpixel((x, y)) >= 8
-    )
-    density = density_size / 48
-    layer_size = round(ANDROID_ADAPTIVE_LAYER_DP * density)
-    max_edge = max(mark.size) * ANDROID_ADAPTIVE_SAFE_RADIUS_DP * density / radius
-    return render_mark(mark, layer_size, min(66 * density, max_edge))
+def full_logo(*args: str) -> bytes:
+    """Use the same conversion as the Windows and Android full-logo packages."""
+    try:
+        return subprocess.check_output(["magick", str(SOURCE), "-alpha", "on", "-filter", "Lanczos", *args])
+    except FileNotFoundError:
+        raise SystemExit("Install ImageMagick 7 to generate full-logo icons.") from None
+
+
+def full_png(size: int, canvas: int | None = None) -> bytes:
+    padding = ["-background", "none", "-gravity", "center", "-extent", f"{canvas}x{canvas}"] if canvas else []
+    return full_logo("-resize", f"{size}x{size}", *padding, "-depth", "8", "-strip", "PNG32:-")
 
 
 def png_bytes(image: Image.Image) -> bytes:
@@ -87,12 +87,16 @@ def expected_assets(source: Image.Image) -> dict[str, bytes]:
     assets["assets/brand/bk-cut-full-512.png"] = png_bytes(
         source.resize((512, 512), Image.Resampling.LANCZOS)
     )
+    assets[WINDOW_ICON] = full_png(256)
+    sizes = ",".join(map(str, reversed(ICO_SIZES)))
+    assets["assets/icons/bk-cut-app.ico"] = full_logo(
+        "-define", f"icon:auto-resize={sizes}", "-depth", "8", "ico:-"
+    )
     for density, size in ANDROID_SIZES.items():
-        assets[f"android-native/app/src/main/res/mipmap-{density}/bk_cut_launcher.png"] = png_bytes(
-            icon(source, size)
-        )
-        assets[f"android-native/app/src/main/res/mipmap-{density}/bk_cut_launcher_foreground.png"] = png_bytes(
-            adaptive_foreground(source, size)
+        prefix = f"android-native/app/src/main/res/mipmap-{density}/bk_cut_launcher"
+        assets[f"{prefix}.png"] = full_png(size)
+        assets[f"{prefix}_foreground.png"] = full_png(
+            round(ANDROID_LOGO_DP * size / 48), round(ANDROID_ADAPTIVE_LAYER_DP * size / 48)
         )
     assets["android-native/app/src/main/res/mipmap-anydpi-v26/bk_cut_launcher.xml"] = (
         '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -101,15 +105,6 @@ def expected_assets(source: Image.Image) -> dict[str, bytes]:
         '    <foreground android:drawable="@mipmap/bk_cut_launcher_foreground" />\n'
         '</adaptive-icon>\n'
     ).encode("utf-8")
-    buffer = io.BytesIO()
-    images = [icon(source, size) for size in ICO_SIZES]
-    images[-1].save(
-        buffer,
-        format="ICO",
-        sizes=[(size, size) for size in ICO_SIZES],
-        append_images=images[:-1],
-    )
-    assets["assets/icons/bk-cut-app.ico"] = buffer.getvalue()
     return assets
 
 
@@ -118,7 +113,8 @@ def verify_geometry(assets: dict[str, bytes]) -> None:
     for name, data in assets.items():
         if not name.endswith(".png"):
             continue
-        if not (name.startswith("assets/icons/") or "mipmap-" in name):
+        full = name == WINDOW_ICON or "mipmap-" in name
+        if not (name.startswith("assets/icons/") or full):
             continue
         with Image.open(io.BytesIO(data)) as image:
             alpha = image.convert("RGBA").getchannel("A")
@@ -127,15 +123,20 @@ def verify_geometry(assets: dict[str, bytes]) -> None:
                 raise ValueError(f"Empty icon: {name}")
             w, h = image.size
             width = bounds[2] - bounds[0]
+            # The wordmark sits below the upper graphic, also on adaptive icons.
+            if full and bounds[3] < h * (0.67 if "foreground" in name else 0.89):
+                raise ValueError(f"Missing full logo lettering: {name}")
             if "foreground" in name:
                 radius = max(
                     math.hypot(x + 0.5 - w / 2, y + 0.5 - h / 2)
                     for y in range(h) for x in range(w) if alpha.getpixel((x, y)) >= 8
                 ) * ANDROID_ADAPTIVE_LAYER_DP / w
-                if radius > 33 or width * ANDROID_ADAPTIVE_LAYER_DP / w < 48:
+                if radius > ANDROID_ADAPTIVE_SAFE_RADIUS_DP or width * ANDROID_ADAPTIVE_LAYER_DP / w < 43:
                     raise ValueError(f"Unsafe or undersized adaptive foreground: {name}")
-            elif width / w < (0.75 if w <= 32 else 0.85):
-                raise ValueError(f"Excessive transparent padding: {name}")
+            else:
+                min_fill = 0.80 if full else (0.75 if w <= 32 else 0.85)
+                if width / w < min_fill:
+                    raise ValueError(f"Excessive transparent padding: {name}")
 
 
 def same_pixels(actual: Path, expected: bytes) -> bool:
@@ -188,7 +189,9 @@ def main() -> None:
         "brand": "BK CUT",
         "original": {"path": "assets/brand/bkcut.png", "sha256": SOURCE_SHA256, "width": 1254, "height": 1254, "mode": "RGBA"},
         "smallIcon": {"sourceCrop": list(MARK_CROP), "maximumCanvasFraction": ICON_FILL, "resampling": "LANCZOS", "background": "transparent"},
+        "fullLogo": {"window": WINDOW_ICON, "windowsIcon": "assets/icons/bk-cut-app.ico", "androidLauncher": True},
         "androidAdaptive": {"layerDp": ANDROID_ADAPTIVE_LAYER_DP, "safeRadiusDp": ANDROID_ADAPTIVE_SAFE_RADIUS_DP,
+                            "logoDp": ANDROID_LOGO_DP,
                             "background": "@android:color/white", "foreground": "@mipmap/bk_cut_launcher_foreground"},
         "largeLogo": "assets/brand/bk-cut-full-512.png",
         "pillowVersion": pillow_version,

@@ -53,6 +53,7 @@ LicenseFile=..\..\LICENSE
 OutputDir={#Out}
 OutputBaseFilename=BK CUT-{#Version}-windows-{#Suffix}-setup
 SetupIconFile=..\icons\bk-cut-app.ico
+WizardSmallImageFile=..\brand\bk-cut-full-256.png
 ChangesAssociations=yes
 UninstallDisplayIcon={app}\bk-cut-app.ico
 UninstallDisplayName=BK CUT
