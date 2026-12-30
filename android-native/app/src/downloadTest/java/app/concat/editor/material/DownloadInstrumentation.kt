@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.concat.editor.material
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.os.SystemClock
+import app.concat.editor.MainActivity
+import app.concat.editor.concat
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
+
+/** Runs only in the isolated debug test package. All platform responses are local fixtures. */
+class DownloadInstrumentation : Instrumentation() {
+    private var phase = ""
+    private var sample: String? = null
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        phase = arguments?.getString("phase").orEmpty()
+        sample = arguments?.getString("publicWork")
+        start()
+    }
+
+    override fun onStart() {
+        val result = Bundle()
+        try {
+            check(targetContext.packageName == "com.beyondchenlin.bkcut.synctest")
+            if (phase == "seed" || phase == "restore") {
+                checkRestart()
+                result.putString("status", "passed-$phase")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val store = targetContext.concat.materials
+            val queue = store.downloads
+            sample?.let { link ->
+                val source = MaterialSourceParser(link)
+                check(source.publicDownloadLink() == link && !source.isProfile)
+                val job = queue.admit(DownloadKind.SINGLE, listOf(DownloadRequest(source))).single()
+                activity.startForegroundService(Intent(activity, MaterialTransferService::class.java)
+                    .putExtra("download_group", job.group))
+                val deadline = SystemClock.elapsedRealtime() + 240000
+                while (queue.jobs.value[job.id]?.live == true && SystemClock.elapsedRealtime() < deadline) {
+                    Thread.sleep(250)
+                }
+                val pending = queue.jobs.value[job.id]
+                check(pending == null) { pending?.status.orEmpty() }
+                val saved = checkNotNull(store.itemByKey(source.workKey))
+                check(saved.downloaded)
+                result.putString("status", "passed-public-work")
+                result.putString("media", "${saved.key} ${saved.width}x${saved.height} ${saved.durationMs}ms ${saved.bytes}B")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            val seed = System.currentTimeMillis().toString()
+            val movie = File(targetContext.cacheDir, "download-test.mp4").readBytes()
+            val picture = ByteArrayOutputStream().apply {
+                val image = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888)
+                image.eraseColor(0xffab7733.toInt())
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, this))
+                image.recycle()
+            }.toByteArray()
+            val bad = "https://v1.douyinvod.com/bad"
+            val good = "https://v2.douyinvod.com/good"
+            val pictureUrl = "https://a.douyinpic.com/slide"
+            val media = mapOf(bad to "0000ftypisom-not-a-video".toByteArray(), good to movie, pictureUrl to picture)
+            val seen = mutableListOf<String>()
+            fun source(id: String, note: Boolean): DownloadRequest {
+                val work = if (note) "note" else "video"
+                val page = if (note) "slides" else "video"
+                val html = if (note) {
+                    val slide = """{"url_list":["$pictureUrl"]}"""
+                    """<script>{"aweme_id":"$id","image_count":2,"images":[$slide,$slide]}</script>"""
+                } else """<script>{"aweme_id":"$id","video":{"play_addr":{"url_list":["$bad","$good"]}}}</script>"""
+                val parser = MaterialSourceParser("https://www.douyin.com/$work/$id", { url ->
+                    val link = url.toString()
+                    seen.add(link)
+                    val data = if (link == "https://www.iesdouyin.com/share/$page/$id/") html.toByteArray()
+                        else media[link] ?: error("Unexpected HTTP request")
+                    Reply(url, data)
+                }, { false })
+                return DownloadRequest(parser)
+            }
+            val inputs = listOf(source(seed + "01", false), source(seed + "02", true))
+            val jobs = queue.admit(DownloadKind.PROFILE, inputs)
+            check(jobs.size == 2)
+            activity.startForegroundService(Intent(activity, MaterialTransferService::class.java)
+                .putExtra("download_group", jobs.first().group))
+            val deadline = SystemClock.elapsedRealtime() + 90000
+            while (jobs.any { queue.jobs.value[it.id]?.live == true } && SystemClock.elapsedRealtime() < deadline) {
+                Thread.sleep(150)
+            }
+            jobs.forEach { task ->
+                val remaining = queue.jobs.value[task.id]
+                check(remaining == null) { remaining?.status.orEmpty() }
+            }
+            check(seen.indexOf(bad) >= 0 && seen.indexOf(bad) < seen.indexOf(good))
+            check(seen.count { it == pictureUrl } == 2)
+            val restored = MaterialStore(targetContext)
+            val video = checkNotNull(restored.itemByKey(jobs.first().key))
+            check(video.downloaded && video.width == 320 && video.height == 180 && video.durationMs > 0)
+            check(video.localFile!!.readBytes().contentEquals(movie))
+            val album = checkNotNull(restored.itemByKey(jobs.last().key))
+            check(album.downloaded && album.albumFiles.size == 2 && album.albumFiles.distinct().size == 2)
+            check(album.albumFiles.all { it.readBytes().contentEquals(picture) })
+            result.putString("checks", "foreground,invalid-video-fallback,320x180,album-two-pages,index-reopen")
+            result.putString("status", "passed")
+            finish(Activity.RESULT_OK, result)
+        } catch (error: Throwable) {
+            android.util.Log.e("DownloadTest", "Failed", error)
+            result.putString("failure", error.toString())
+            finish(Activity.RESULT_CANCELED, result)
+        }
+    }
+
+    // Two separate instrumentation launches prove cold-start behavior using real SharedPreferences.
+    private fun checkRestart() {
+        val prefs = targetContext.getSharedPreferences("download-test-only", 0)
+        val store = targetContext.concat.materials
+        val queue = store.downloads
+        if (phase == "seed") {
+            check(queue.jobs.value.isEmpty())
+            val seed = System.currentTimeMillis()
+            val jobs = queue.admit(DownloadKind.TABLE, listOf(1, 2, 3).map {
+                DownloadRequest(MaterialSourceParser("https://www.douyin.com/video/$seed$it"))
+            })
+            val active = jobs.first()
+            queue.begin(active.id)
+            queue.progress(active.id, "下载测试", 45)
+            val partial = DownloadFiles(store.mediaRoot, active.id)
+            partial.prepare()
+            File(partial.stage, "video.mp4").writeText("partial")
+            val ready = jobs.last()
+            val files = DownloadFiles(store.mediaRoot, ready.id)
+            files.prepare()
+            val file = File(files.stage, "video.mp4")
+            File(targetContext.cacheDir, "download-test.mp4").copyTo(file)
+            val info = JSONObject().put("site", "DY").put("id", ready.key.substringAfter('-'))
+                .put("file", "${files.target.name}/video.mp4").put("bytes", file.length())
+            val staged = ready.copy(phase = DownloadPhase.PUBLISHING, ready = info.toString())
+            check(targetContext.getSharedPreferences("bkcut-material-index", 0).edit()
+                .putString("download:" + ready.id, staged.encode()).commit())
+            check(prefs.edit().putString("id", active.id).putString("key", ready.key)
+                .putInt("process", android.os.Process.myPid()).commit())
+        } else {
+            check(prefs.getInt("process", -1) != android.os.Process.myPid())
+            val id = checkNotNull(prefs.getString("id", null))
+            check(queue.jobs.value.size == 2)
+            check(queue.jobs.value.values.all { it.phase == DownloadPhase.INTERRUPTED })
+            check(queue.jobs.value[id]?.percent == 45)
+            check(!DownloadFiles(store.mediaRoot, id).stage.exists())
+            val row = checkNotNull(store.itemByKey(checkNotNull(prefs.getString("key", null))))
+            check(row.downloaded && row.localFile!!.readBytes().contentEquals(
+                File(targetContext.cacheDir, "download-test.mp4").readBytes()))
+            check(!store.state.value.busy)
+            queue.jobs.value.keys.toList().forEach { queue.dismiss(it) }
+            check(queue.jobs.value.isEmpty() && row.localFile!!.isFile)
+        }
+    }
+
+    private class Reply(url: URL, private val data: ByteArray) : HttpURLConnection(url) {
+        override fun connect() {}
+        override fun disconnect() {}
+        override fun usingProxy() = false
+        override fun getResponseCode() = 200
+        override fun getHeaderField(name: String?): String? = null
+        override fun getContentLengthLong() = data.size.toLong()
+        override fun getInputStream() = data.inputStream()
+    }
+}

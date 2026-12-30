@@ -407,6 +407,22 @@ pub(crate) fn language_lock() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Studio startup selects the saved language, even in a test without an
+/// explicit language switch. Restore the exact previous catalog on every exit.
+#[cfg(test)]
+pub(crate) fn studio_language_scope() -> impl Drop {
+    struct Scope {
+        _lock: std::sync::MutexGuard<'static, ()>,
+        previous: Option<Arc<Catalog>>,
+    }
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            *active().write().unwrap() = self.previous.take();
+        }
+    }
+    Scope { _lock: language_lock(), previous: active().read().unwrap().clone() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

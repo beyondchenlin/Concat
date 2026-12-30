@@ -7,6 +7,7 @@ import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { I18n } from "../i18n.slint";
 import { Glyph } from "../icons.slint";
 import { Editor } from "../editor.slint";
+import { BkCutWorkbench } from "../bkcut-workbench.slint";
 import { ContextMenu, MenuItemData, MenuMetrics, MenuRow } from "../primitives/context-menu.slint";
 import { HairlineSplitter } from "splitter.slint";
 import { ThinHScrollbar, ThinScrollbar } from "../primitives/scrollbar.slint";
@@ -201,7 +202,7 @@ export component TimelinePane inherits Rectangle {
     in-out property <length> header-width: 188px;
     /// The switches and their gutters, and nothing spare: below this the row
     /// has nowhere left to take the squeeze from and the buttons overlap.
-    in property <length> min-header: 150px;
+    in property <length> min-header: 188px;
 
     /// Where the column was when the divider went down. A drag is one pointer,
     /// so one slot is enough.
@@ -614,6 +615,77 @@ export component TimelinePane inherits Rectangle {
                 // reported as it changes, and once at first layout.
                 changed width => { root.lanes-resized(self.width / 1px); }
                 init => { root.lanes-resized(self.width / 1px); }
+            }
+
+            // Same timeline for ordinary and quick projects. The header stays
+            // fixed while the append button follows the picture lane's end.
+            if Editor.picture-row >= 0 && Editor.picture-row < root.tracks.length: Rectangle {
+                property <TrackData> lane: root.tracks[Editor.picture-row];
+                x: 0;
+                y: root.ruler-height;
+                height: Math.max(0px, parent.height - self.y);
+                width: lanes.x + lanes.width;
+                clip: true;
+                property <length> mid: self.lane.top + self.lane.height / 2 - root.at;
+                if root.headers-w >= 180px: Rectangle {
+                    x: root.headers-w - 68px;
+                    y: parent.mid - self.height / 2;
+                    height: Math.min(46px, parent.lane.height - 6px);
+                    width: 36px;
+                    clip: true;
+                    border-radius: 5px;
+                    background: Theme.field;
+                    if Editor.cover-strip.frames > 0: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: Editor.cover-strip.image;
+                        source-clip-x: Editor.cover-index * Editor.cover-strip.frame-width;
+                        source-clip-width: Editor.cover-strip.frame-width;
+                        source-clip-height: Editor.cover-strip.height;
+                        image-fit: cover;
+                    }
+                    Rectangle {
+                        height: 16px;
+                        y: parent.height - self.height;
+                        background: #000b;
+                        Text { text: "封面"; color: white; font-size: 10px; }
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { cover-options.show(); } }
+                    cover-options := PopupWindow {
+                        width: 152px;
+                        height: 72px;
+                        y: -74px;
+                        Rectangle {
+                            background: Theme.raised;
+                            border-radius: 8px;
+                            VerticalLayout {
+                                padding: 4px;
+                                for label[index] in ["用当前帧作封面", "恢复默认封面"]: Rectangle {
+                                    background: action.has-hover ? Theme.field-hover : transparent;
+                                    Text { text: label; color: Theme.fg; font-size: 12px; }
+                                    action := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { Editor.choose-cover(index == 0); cover-options.close(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    x: lanes.x + (Editor.picture-end - root.scroll-left) / root.seconds-per-pixel * 1px + 8px;
+                    y: parent.mid - self.height / 2;
+                    visible: self.x >= lanes.x;
+                    width: 32px;
+                    height: Math.min(32px, parent.lane.height - 4px);
+                    border-radius: 7px;
+                    background: append-touch.has-hover ? Theme.accent : white;
+                    Text { text: "+"; color: #161616; font-size: 21px; font-weight: 600; }
+                    append-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { BkCutWorkbench.replace-open("append", false); }
+                    }
+                }
             }
 
             // Across the bottom of the lanes: where the view is along the

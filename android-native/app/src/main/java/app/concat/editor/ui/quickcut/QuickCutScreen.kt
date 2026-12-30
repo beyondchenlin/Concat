@@ -912,7 +912,7 @@ private fun ConfigRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 @Composable
-private fun BgmLibrarySheet(
+internal fun BgmLibrarySheet(
     tracks: List<BgmTrack>,
     activePath: String?,
     onSelect: (String?) -> Unit,

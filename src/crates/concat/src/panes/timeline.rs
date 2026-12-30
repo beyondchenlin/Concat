@@ -104,6 +104,8 @@ pub struct TimelinePane {
     /// Hand tool: wheel and drag pan time instead of scrolling the stack.
     pub pan_mode: bool,
     pub lane_view: HashMap<String, LaneView>,
+    /// Track the full duration until the user pans or zooms manually.
+    pub overview: bool,
     /// The lanes' width on screen, in logical pixels; zero until Slint has
     /// said, and then every clip is published.
     pub width: f32,
@@ -118,6 +120,7 @@ impl Default for TimelinePane {
             snap: true,
             pan_mode: false,
             lane_view: HashMap::new(),
+            overview: true,
             width: 0.0,
         }
     }
@@ -183,11 +186,9 @@ impl TimelinePane {
                 self.zoom(factor, anchor);
             }
             TimelineMsg::ZoomToFit(width) => {
-                let span = studio.duration().max(1.0) * 1.05;
-                if width > 1.0 {
-                    self.seconds_per_pixel = (span / width).clamp(ZOOM_IN_LIMIT, ZOOM_OUT_LIMIT);
-                    self.scroll_left = 0.0;
-                }
+                self.overview = true;
+                self.width = width;
+                self.fit(studio.duration());
             }
             TimelineMsg::ZoomIn => {
                 let anchor = self.default_anchor(studio);
@@ -199,17 +200,33 @@ impl TimelinePane {
             }
             TimelineMsg::Resized(width) => {
                 self.width = width.max(0.0);
+                self.fit(studio.duration());
             }
             TimelineMsg::Reset => {
                 self.scroll_left = 0.0;
                 self.lane_view.clear();
+                self.overview = true;
+                self.fit(studio.duration());
             }
+        }
+    }
+
+    /// Reserve the main lane's trailing append button even in short windows.
+    pub fn fit(&mut self, duration: f32) {
+        if self.overview && self.width > 52.0 {
+            self.scroll_left = 0.0;
+            self.seconds_per_pixel = if duration > 0.0 {
+                (duration / (self.width - 48.0).min(self.width * 0.94)).max(ZOOM_IN_LIMIT)
+            } else {
+                0.05
+            };
         }
     }
 
     /// The lanes scrolled to `seconds` at their left edge. See `Scrolled`.
     fn scrolled(&mut self, seconds: f32) {
         self.scroll_left = seconds.max(0.0);
+        if self.scroll_left > 0.0 { self.overview = false; }
     }
 
     /// The anchor point for a zoom that has no pointer position (e.g. keyboard
@@ -235,6 +252,7 @@ impl TimelinePane {
             return;
         }
         let after = (before * factor).clamp(ZOOM_IN_LIMIT, ZOOM_OUT_LIMIT);
+        self.overview = false;
         self.seconds_per_pixel = after;
         if anchor >= 0.0 {
             let left = anchor - (anchor - self.scroll_left) * (after / before);
@@ -274,6 +292,21 @@ mod tests {
             seconds_per_pixel,
             ..TimelinePane::default()
         }
+    }
+
+    #[test]
+    fn overview_fits_the_entire_cut_and_keeps_manual_zoom() {
+        let mut view = pane(540.0, 15.0, 0.05);
+        for span in [3.0, 18.0, 7200.0] {
+            view.fit(span);
+            assert_eq!(view.scroll_left, 0.0);
+            assert!((span / view.seconds_per_pixel - 492.0).abs() < 0.01);
+        }
+        view.fit(18.0);
+        view.zoom(0.5, 4.0);
+        let held = view.seconds_per_pixel;
+        view.fit(120.0);
+        assert_eq!(view.seconds_per_pixel, held);
     }
 
     #[test]

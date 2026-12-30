@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.concat.editor.material
 
+import java.security.MessageDigest
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -13,6 +15,10 @@ import android.media.MediaMetadataRetriever
 import android.os.Environment
 import androidx.core.content.FileProvider
 import app.concat.editor.MainActivity
+import app.concat.editor.concat
+import app.concat.editor.export.ExportState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -23,17 +29,17 @@ import java.io.FileOutputStream
 import java.util.Locale
 
 data class MaterialLibraryUi(
+    val trash: List<MaterialItem> = emptyList(),
     val allWorks: List<MaterialItem> = emptyList(),
     val downloadedWorks: List<MaterialItem> = emptyList(),
     val extractedAudios: List<MaterialItem> = emptyList(),
     val favorites: List<MaterialItem> = emptyList(),
     val pendingQueueKeys: List<String> = emptyList(),
     val busy: Boolean = false,
-    val backfillRunning: Boolean = false,
-    val backfillPausing: Boolean = false,
     val progressPercent: Int = -1,
     val statusText: String = "",
     val lastResult: String = "",
+    val browserRetry: String? = null,
     val overlayActive: Boolean = false,
     val pendingProfileUrl: String? = null,
     val totalBytes: Long = 0L,
@@ -44,10 +50,10 @@ data class MaterialLibraryUi(
  * Keeps large downloaded media outside ProfileTransferActivity's 8 GiB archive directory,
  * while persisting 40-column metadata, favorites, private study drafts and backfill queue cleanly.
  */
-class MaterialStore(private val context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_INDEX, Context.MODE_PRIVATE)
-    private val studyPrefs: SharedPreferences = context.getSharedPreferences(PREFS_STUDY, Context.MODE_PRIVATE)
-    private val favPrefs: SharedPreferences = context.getSharedPreferences(PREFS_FAV, Context.MODE_PRIVATE)
+class MaterialStore(internal val context: Context) {
+    internal val prefs: SharedPreferences = context.getSharedPreferences(PREFS_INDEX, Context.MODE_PRIVATE)
+    internal val studyPrefs: SharedPreferences = context.getSharedPreferences(PREFS_STUDY, Context.MODE_PRIVATE)
+    internal val favPrefs: SharedPreferences = context.getSharedPreferences(PREFS_FAV, Context.MODE_PRIVATE)
 
     val mediaRoot: File
         get() = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir, "bkcut-materials")
@@ -59,11 +65,30 @@ class MaterialStore(private val context: Context) {
     private val _state = MutableStateFlow(MaterialLibraryUi())
     val state: StateFlow<MaterialLibraryUi> = _state
 
+    private val ledger = MutableStateFlow(TaskLedger.decode(prefs.getString(TaskLedger.KEY,null)))
+    internal val taskLog: StateFlow<TaskLedger> = ledger
+
+    @Synchronized
+    internal fun captureEvent(event: TaskEvent, site: String, count: Int, reason: String,
+                              batch: String = java.util.UUID.randomUUID().toString(), counts: ImportCounts? = null) {
+        val next = ledger.value.append(listOf(TaskRecord(batch,batch,site,count,0,event,taskReason(reason),counts=counts)))
+        prefs.edit().putString(TaskLedger.KEY,next.encode()).apply()
+        ledger.value = next
+    }
+
+    internal val downloads = MaterialDownloads({ mediaRoot }, ::commitDownloadEdit)
+
     init {
         MaterialDiagnostics.init(context)
+        val previous = prefs.all.mapNotNull { (name, value) ->
+            if (!name.startsWith(PREFIX_DOWNLOAD) || value !is String) return@mapNotNull null
+            runCatching { DownloadJob.decode(value) }.getOrNull()?.takeIf { name == PREFIX_DOWNLOAD + it.id }
+        }
+        downloads.restore(previous)
         reload()
     }
 
+    @Synchronized
     fun reload() {
         val dir = mediaRoot
         val allEntries = prefs.all
@@ -73,6 +98,7 @@ class MaterialStore(private val context: Context) {
             else if (k.startsWith(PREFIX_ITEM)) keys.add(k.removePrefix(PREFIX_ITEM))
         }
         val items = ArrayList<MaterialItem>()
+        val trash = ArrayList<MaterialItem>()
         var bytesSum = 0L
         for (key in keys) {
             val site = MaterialSite.fromCode(key.substringBefore('-')) ?: continue
@@ -91,7 +117,7 @@ class MaterialStore(private val context: Context) {
             merged.put("id", workId)
 
             val videoFile = itemJson.optString("file").takeIf { it.isNotEmpty() }?.let { File(dir, it) }
-                ?.takeIf { it.isFile && it.length() > 0L }
+                ?.takeIf { it.completeOriginal(itemJson.optLong("bytes")) }
             val albumArr = itemJson.optJSONArray("album")
             val albumFiles = ArrayList<File>()
             if (albumArr != null) {
@@ -99,7 +125,7 @@ class MaterialStore(private val context: Context) {
                     val fn = albumArr.optJSONObject(i)?.optString("file") ?: albumArr.optString(i)
                     if (fn.isNotEmpty()) {
                         val f = File(dir, fn)
-                        if (f.isFile && f.length() > 0L) albumFiles.add(f)
+                        if (f.completeOriginal(albumArr.optJSONObject(i)?.optLong("bytes") ?: 0L)) albumFiles.add(f)
                     }
                 }
             }
@@ -110,11 +136,15 @@ class MaterialStore(private val context: Context) {
             val avatar = File(dir, "$key.avatar").takeIf { it.isFile }
             val fav = favPrefs.getBoolean(key, false)
             val draft = studyPrefs.getString(key, "").orEmpty()
-            if (videoFile != null) bytesSum += videoFile.length()
-            albumFiles.forEach { bytesSum += it.length() }
-
-            items.add(
+            val personal = runCatching { JSONObject(prefs.getString("personal:$key", "{}")!!) }.getOrDefault(JSONObject())
+            val bucket = if (personal.has("trashed")) trash else items
+            if (bucket === items) {
+                if (videoFile != null) bytesSum += videoFile.length()
+                albumFiles.forEach { bytesSum += it.length() }
+            }
+            bucket.add(
                 MaterialItem(
+                    personal = personal,
                     key = key,
                     site = site,
                     workId = workId,
@@ -139,6 +169,7 @@ class MaterialStore(private val context: Context) {
         _state.update {
             it.copy(
                 allWorks = items,
+                trash = trash,
                 downloadedWorks = downloaded,
                 extractedAudios = audios,
                 favorites = favs,
@@ -180,20 +211,6 @@ class MaterialStore(private val context: Context) {
         return "第 ${higher + 1} / ${peers.size}"
     }
 
-    fun deleteWork(key: String) {
-        val item = itemByKey(key)
-        item?.localFile?.delete()
-        item?.albumFiles?.forEach { it.delete() }
-        item?.thumbFile?.delete()
-        item?.coverFile?.delete()
-        item?.avatarFile?.delete()
-        if (!item?.audioLocalPath.isNullOrEmpty()) File(item!!.audioLocalPath).delete()
-        prefs.edit().remove(PREFIX_ITEM + key).remove(PREFIX_WORK + key).remove(PREFIX_QUEUE + key).apply()
-        favPrefs.edit().remove(key).apply()
-        studyPrefs.edit().remove(key).apply()
-        reload()
-    }
-
     fun recordWork(key: String, data: JSONObject, stateLabel: String) {
         val existing = runCatching { JSONObject(prefs.getString(PREFIX_WORK + key, "{}") ?: "{}") }.getOrDefault(JSONObject())
         val keys = data.keys()
@@ -208,24 +225,61 @@ class MaterialStore(private val context: Context) {
         prefs.edit().putString(PREFIX_WORK + key, existing.toString()).apply()
     }
 
-    fun recordDownloadedItem(key: String, data: JSONObject) {
-        val existing = runCatching { JSONObject(prefs.getString(PREFIX_ITEM + key, "{}") ?: "{}") }.getOrDefault(JSONObject())
-        // A work can change between video and album; do not retain the old media reference.
-        if (data.has("album")) existing.remove("file")
-        if (data.has("file")) existing.remove("album")
-        val keys = data.keys()
-        while (keys.hasNext()) {
-            val k = keys.next()
-            val v = data.opt(k)
-            if (v != null && v != JSONObject.NULL) existing.put(k, v)
+    // Final media references, work metadata and removal of both queue records commit together.
+    @Synchronized
+    private fun commitDownloadEdit(edit: DownloadEdit) {
+        val writer = prefs.edit()
+        for (job in edit.put) {
+            check(!_state.value.trash.any { it.key == job.key }) { "请先从回收站恢复这条作品" }
         }
-        val saved = prefs.edit()
-            .putString(PREFIX_ITEM + key, existing.toString())
-            .remove(PREFIX_QUEUE + key)
-            .commit()
-        check(saved) { "无法保存素材索引" }
-        recordWork(key, existing, "已下载")
-        reload()
+        var refresh = false
+        for (id in edit.remove) writer.remove(PREFIX_DOWNLOAD + id)
+        for (job in edit.put) {
+            writer.putString(PREFIX_DOWNLOAD + job.id, job.encode())
+            if(job.key.isNotEmpty() && job.origin.isNotEmpty() && downloads.jobs.value[job.id]?.key != job.key) {
+                val flags=JSONObject(prefs.getString("personal:"+job.key,"{}")!!)
+                Origins.attach(flags,JSONObject(job.origin))
+                writer.putString("personal:"+job.key,flags.toString())
+                refresh=true
+            }
+            val name = PREFIX_WORK + job.key
+            if (job.key.isNotBlank() && !prefs.contains(name) && !prefs.contains(PREFIX_ITEM + job.key)) {
+                val row = JSONObject().put("url", job.link).put("observed", System.currentTimeMillis())
+                if (job.link.contains("/note/")) row.put("mediaType", "图集")
+                writer.putString(name, row.toString())
+                refresh = true
+            }
+        }
+        val key = edit.clearPending
+        if (key.isNotBlank()) {
+            writer.remove(PREFIX_QUEUE + key)
+            refresh = true
+        }
+        edit.publish?.let { data ->
+            require(key.isNotBlank())
+            val personal = JSONObject(prefs.getString("personal:$key", "{}")!!)
+            personal.remove("noMedia")
+            personal.remove("offline")
+            personal.remove("review")
+            writer.putString("personal:$key", personal.toString())
+            val work = JSONObject(prefs.getString(PREFIX_WORK + key, "{}") ?: "{}")
+            val item = JSONObject(prefs.getString(PREFIX_ITEM + key, "{}") ?: "{}")
+            for (row in listOf(work, item)) {
+                for (field in listOf("file", "album", "sha256", "duration", "width", "height")) row.remove(field)
+                for (field in data.keys()) {
+                    if (field == "author" && row.has(field) && data.optString(field) == "未识别博主") continue
+                    row.put(field, data.get(field))
+                }
+                row.put("state", "已下载")
+            }
+            writer.putString(PREFIX_ITEM + key, item.toString())
+            writer.putString(PREFIX_WORK + key, work.put("observed", System.currentTimeMillis()).toString())
+        }
+        val next = ledger.value.edited(downloads.jobs.value,edit)
+        if (next !== ledger.value) writer.putString(TaskLedger.KEY,next.encode())
+        if (!writer.commit()) throw MaterialReasonException("无法保存下载记录，请检查存储空间")
+        ledger.value = next
+        if (refresh) reload()
     }
 
     fun recordAudio(key: String, publicUri: String, localPath: String) {
@@ -263,12 +317,27 @@ class MaterialStore(private val context: Context) {
         return ImportPreview(parsed, added, updated, alreadyLocal, missing)
     }
 
+    @Synchronized
     fun commitImport(parsed: MaterialWorkTable.ParsedWorkList, queueMissing: Boolean): List<String> {
         val byKey = _state.value.allWorks.associateBy { it.key }
         val queued = ArrayList<String>()
         val editor = prefs.edit()
+        val file=MessageDigest.getInstance("SHA-256").apply {
+            for ((key,record) in parsed.items) {
+                update(key.toByteArray());update(record.toString().toByteArray())
+                update(parsed.origins[key].toString().toByteArray())
+            }
+        }.digest().joinToString("") { "%02x".format(it) }
         for ((key, incoming) in parsed.items) {
+            if (_state.value.trash.any { it.key == key }) continue
             val cur = byKey[key]
+            val personal=JSONObject(cur?.personal?.toString() ?: "{}")
+            for(src in parsed.origins[key].orEmpty().ifEmpty { listOf(JSONObject()) }){
+                val source=Origins.clean(src).put("file",file)
+                if (!source.has("batch")) source.put("batch",file)
+                Origins.attach(personal,source)
+            }
+            editor.putString("personal:$key",personal.toString())
             val merged = JSONObject(cur?.row?.toString() ?: "{}")
             merged.put("sourceSnapshot", incoming)
             val keys = incoming.keys()
@@ -284,7 +353,7 @@ class MaterialStore(private val context: Context) {
             merged.put("state", if (downloaded) "已下载" else "仅清单")
             merged.put("observed", System.currentTimeMillis())
             editor.putString(PREFIX_WORK + key, merged.toString())
-            if (queueMissing && !downloaded) {
+            if (queueMissing && !downloaded && cur?.personal?.has("noMedia") != true && cur?.personal?.has("offline") != true) {
                 val url = MaterialWorkTable.cleanWorkUrl(incoming)
                 if (url.isNotEmpty()) {
                     editor.putString(PREFIX_QUEUE + key, url)
@@ -292,11 +361,12 @@ class MaterialStore(private val context: Context) {
                 }
             }
         }
-        editor.apply()
+        check(editor.commit()) { "无法保存导入清单" }
         reload()
         return queued
     }
 
+    @Synchronized
     fun enqueueMissingKeys(keys: List<String>) {
         val editor = prefs.edit()
         for (k in keys) {
@@ -310,7 +380,11 @@ class MaterialStore(private val context: Context) {
     }
 
     fun pendingQueueKeys(): List<String> =
-        prefs.all.keys.filter { it.startsWith(PREFIX_QUEUE) }.map { it.removePrefix(PREFIX_QUEUE) }
+        prefs.all.keys.filter { it.startsWith(PREFIX_QUEUE) }.map { it.removePrefix(PREFIX_QUEUE) }.filter {
+            val flags = prefs.getString("personal:$it", null) ?: return@filter true
+            val personal = JSONObject(flags)
+            !personal.has("trashed") && !personal.has("noMedia") && !personal.has("offline")
+        }
 
     fun pendingUrlForKey(key: String): String = prefs.getString(PREFIX_QUEUE + key, "").orEmpty()
 
@@ -319,19 +393,16 @@ class MaterialStore(private val context: Context) {
         reload()
     }
 
-    fun updateTransferStatus(busy: Boolean, text: String, progress: Int = -1, result: String? = null) {
+    fun updateTransferStatus(busy: Boolean, text: String, progress: Int = -1, result: String? = null, browserRetry: String? = null) {
         _state.update {
             it.copy(
                 busy = busy,
                 statusText = text,
                 progressPercent = progress,
                 lastResult = result ?: it.lastResult,
+                browserRetry = browserRetry,
             )
         }
-    }
-
-    fun updateBackfillState(running: Boolean, pausing: Boolean) {
-        _state.update { it.copy(backfillRunning = running, backfillPausing = running && pausing) }
     }
 
     fun setOverlayActive(active: Boolean) {
@@ -446,6 +517,7 @@ class MaterialStore(private val context: Context) {
         private const val PREFS_FAV = "bkcut-material-favorites"
         private const val PREFIX_WORK = "work:"
         private const val PREFIX_ITEM = "item:"
+        private const val PREFIX_DOWNLOAD = "download:"
         private const val PREFIX_QUEUE = "queue:"
     }
 }

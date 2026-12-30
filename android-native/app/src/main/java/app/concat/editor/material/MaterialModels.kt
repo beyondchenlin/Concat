@@ -2,7 +2,6 @@
 package app.concat.editor.material
 
 import android.content.Context
-import android.net.Uri
 import android.webkit.CookieManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -81,12 +80,15 @@ enum class MaterialSite(
         loginOrigin = "https://www.instagram.com/accounts/login/",
         loginDomains = listOf("instagram.com"),
         defaultDesktopWeb = false,
-    );
+    ),
+    LOCAL("LOCAL", "本地", "Local", emptyList(), emptyList(), emptyList(),
+        Regex("(?!)"), Regex("(?!)"), "", emptyList(), false);
 
     fun extractWorkId(url: URL): String {
         val path = url.path ?: ""
+        if (this == IG && path.startsWith("/share/")) return ""
         if (this == DY && path.startsWith("/user/")) {
-            val modal = runCatching { Uri.parse(url.toString()).getQueryParameter("modal_id") }.getOrNull()
+            val modal = url.parameters("modal_id").firstOrNull()
             if (modal != null && modal.matches(Regex("[0-9]{10,24}"))) return modal
         }
         return workRegex.matchEntire(path)?.groupValues?.getOrNull(1) ?: ""
@@ -99,6 +101,7 @@ enum class MaterialSite(
     }
 
     fun canonicalWorkUrl(id: String, album: Boolean = false): String = when (this) {
+        LOCAL -> ""
         DY -> if (album) "https://www.douyin.com/note/$id" else "https://www.douyin.com/video/$id"
         KS -> "https://www.kuaishou.com/short-video/$id"
         XHS -> "https://www.xiaohongshu.com/explore/$id"
@@ -108,6 +111,7 @@ enum class MaterialSite(
     fun profileUrl(handle: String): String {
         if (!handle.matches(Regex("[a-zA-Z0-9._-]{1,180}")) || handle == "." || handle == "..") return ""
         return when (this) {
+            LOCAL -> ""
             DY -> "https://www.douyin.com/user/$handle"
             KS -> "https://www.kuaishou.com/profile/$handle"
             XHS -> "https://www.xiaohongshu.com/user/profile/$handle"
@@ -129,6 +133,13 @@ enum class MaterialSite(
             return domains.any { d -> host == d || host.endsWith(".$d") }
         }
     }
+}
+
+/** Older library entries may lack an expected size. Require an exact match whenever it is available. */
+internal fun File.completeOriginal(expectedBytes: Long): Boolean {
+    if (!isFile || !canRead()) return false
+    val size = length()
+    return size > 0L && (expectedBytes <= 0 || size == expectedBytes)
 }
 
 /** One slide inside an image album or mixed carousel work. */
@@ -154,6 +165,7 @@ data class MaterialItem(
     val downloaded: Boolean,
     val favorite: Boolean,
     val studyDraft: String,
+    val personal: JSONObject = JSONObject(),
 ) {
     val title: String
         get() {
@@ -170,7 +182,7 @@ data class MaterialItem(
     val width: Int get() = row.optInt("width", 0)
     val height: Int get() = row.optInt("height", 0)
     val audioUri: String get() = row.optString("audio")
-    val audioLocalPath: String get() = row.optString("audioPath")
+    val audioLocalPath: String get() = row.optString("audioPath").takeIf { it.isNotBlank() && File(it).let { f -> f.isFile && f.length() > 0 } }.orEmpty()
     val isAlbum: Boolean get() = albumFiles.isNotEmpty() || row.optInt("pageCount", 0) > 0
     val pageCount: Int get() = albumFiles.size.takeIf { it > 0 } ?: row.optInt("pageCount", 0)
     val likes: Long get() = row.optLong("likes", -1L)
@@ -182,7 +194,7 @@ data class MaterialItem(
     /** Stable creator identity key: never merge different accounts by display nickname alone. */
     val creatorKey: String
         get() {
-            val p = profileUrl.trim().trimEnd('/').lowercase(Locale.ROOT)
+            val p = profileUrl.trim().substringBefore('?').substringBefore('#').trimEnd('/').lowercase(Locale.ROOT)
             if (p.isNotEmpty()) return "${site.code}:p:$p"
             val a = authorId.trim().lowercase(Locale.ROOT)
             if (a.isNotEmpty()) return "${site.code}:a:$a"
@@ -240,7 +252,7 @@ object HtmlSnippet {
     private val TITLE_RE = Pattern.compile("<title\\b[^>]*>([\\s\\S]*?)</title>", Pattern.CASE_INSENSITIVE)
     private val ATTR_RE = Pattern.compile("([a-zA-Z0-9_:-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))")
 
-    data class ScriptBlock(val type: String, val data: String)
+    data class ScriptBlock(val type: String, val data: String, val id: String)
 
     fun scripts(html: String): List<ScriptBlock> {
         val out = ArrayList<ScriptBlock>()
@@ -249,7 +261,7 @@ object HtmlSnippet {
             val attrs = parseAttrs(m.group(1).orEmpty())
             val body = m.group(2).orEmpty().trim()
             if (body.isNotEmpty()) {
-                out.add(ScriptBlock(attrs["type"].orEmpty().lowercase(Locale.ROOT), body))
+                out.add(ScriptBlock(attrs["type"].orEmpty().lowercase(Locale.ROOT), body, attrs["id"].orEmpty()))
             }
         }
         return out
@@ -310,6 +322,7 @@ object PlatformSession {
         val cookie = runCatching { CookieManager.getInstance().getCookie(site.loginOrigin) }.getOrNull().orEmpty()
         if (cookie.isBlank()) return false
         return when (site) {
+            MaterialSite.LOCAL -> false
             MaterialSite.DY -> cookie.contains("sessionid") || cookie.contains("passport_csrf_token")
             MaterialSite.KS -> cookie.contains("userId=") || cookie.contains("kuaishou.server.web_st")
             MaterialSite.XHS -> cookie.contains("web_session=") || cookie.contains("a1=")
@@ -358,9 +371,15 @@ object MaterialDiagnostics {
     }
 
     fun failure(kind: String, error: Throwable) {
-        event("$kind.error", "${error.javaClass.simpleName}: ${error.message.orEmpty().take(160)}")
+        // Transport exceptions may contain signed URLs or server response bodies.
+        val reason = if (error is MaterialReasonException || error is MaterialInvalidMediaException) error.message else null
+        event("$kind.error", error.javaClass.simpleName + reason?.let { ": " + it.take(160) }.orEmpty())
     }
 }
 
-class MaterialReasonException(message: String) : IOException(message)
+class MaterialReasonException(
+    message: String,
+    val pauseSite: Boolean = false,
+    val pauseBatch: Boolean = false,
+) : IOException(message)
 class MaterialInvalidMediaException(message: String) : IOException(message)

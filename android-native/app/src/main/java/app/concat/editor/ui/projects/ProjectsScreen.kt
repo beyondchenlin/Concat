@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -141,7 +142,14 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     fun reload() {
         viewModelScope.launch {
             try {
+                try {
+                    app.quickProjects.initialize()
+                } catch (error: Exception) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    _ui.update { it.copy(message = "创建快剪示例失败，稍后重试。") }
+                }
                 val list = app.api.listProjects()
+                app.quickProjects.refresh(list)
                 val cards = withContext(Dispatchers.IO) {
                     list.filter { File(it.path).isDirectory }.map { info -> card(info) }
                 }
@@ -326,8 +334,13 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 app.api.open(project.path)
-                app.api.rename(project.path, name.trim())
-                app.api.close(project.path, save = false)
+                try {
+                    app.api.rename(project.path, name.trim())
+                } finally {
+                    app.api.close(project.path, save = false)
+                }
+                app.api.refreshRecentName(project.path)
+                app.quickProjects.refresh(listOf(project.copy(name = name.trim())))
             } catch (error: Exception) {
                 _ui.update { it.copy(message = error.message) }
             }
@@ -386,7 +399,7 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                     app.api.close(project.path, save = false)
                 } catch (_: Exception) {
                 }
-                withContext(Dispatchers.IO) { File(project.path).deleteRecursively() }
+                withContext(Dispatchers.IO) { if (File(project.path).deleteRecursively()) app.quickProjects.remove(project.path) }
             } catch (error: Exception) {
                 _ui.update { it.copy(message = error.message) }
             }
@@ -417,7 +430,8 @@ fun ProjectsScreen(
 ) {
     val ui by model.ui.collectAsStateWithLifecycle()
     val locale = LocalMobileLocale.current
-    val importer = LocalContext.current.concat.legacyImports
+    val appContext = LocalContext.current.concat
+    val importer = appContext.legacyImports
     val importState by importer.ui.collectAsStateWithLifecycle()
     val pendingImports by importer.pending.collectAsStateWithLifecycle()
     val importPicker by importer.picker.collectAsStateWithLifecycle()
@@ -637,6 +651,10 @@ fun ProjectsScreen(
                 onOpen = { onOpen(card.info.path, null) },
                 onRename = { renaming = card.info },
                 onDuplicate = { model.duplicate(card.info) },
+                onSaveQuick = {
+                    appContext.quickProjects.add(card.info)
+                    android.widget.Toast.makeText(appContext, "已保存为快剪", android.widget.Toast.LENGTH_SHORT).show()
+                },
                 onSaveTemplate = {
                     templateSource = card.info.path
                     templateSourceName = card.info.name
@@ -801,7 +819,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveTemplate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveQuick: () -> Unit, onSaveTemplate: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val project = card.info
@@ -850,6 +868,10 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                     DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("phone.duplicate")) }, leadingIcon = { ConcatIcon(ConcatIcons.Copy, size = 18.dp) }, onClick = {
                         menu = false
                         onDuplicate()
+                    })
+                    DropdownMenuItem(text = { Text("保存为快剪") }, leadingIcon = { ConcatIcon(ConcatIcons.Sparkle, size = 18.dp) }, onClick = {
+                        menu = false
+                        onSaveQuick()
                     })
                     DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("studio.saveAsTemplate")) }, leadingIcon = { ConcatIcon(ConcatIcons.Slot, size = 18.dp) }, onClick = {
                         menu = false
@@ -908,3 +930,70 @@ private fun NameDialog(title: String, current: String, action: String, onDismiss
     )
 }
 
+
+@Composable
+fun QuickProjectsScreen(onOpen: (String) -> Unit, onCompose: () -> Unit, model: ProjectsViewModel = viewModel()) {
+    val context = LocalContext.current
+    val store = context.concat.quickProjects
+    val rows by store.entries.collectAsStateWithLifecycle()
+    val ui by model.ui.collectAsStateWithLifecycle()
+    var favorites by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf<ProjectInfo?>(null) }
+    LaunchedEffect(Unit) { model.reload() }
+    LaunchedEffect(ui.message) {
+        ui.message?.let {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+            model.dismissMessage()
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("快剪", Modifier.weight(1f), style = ConcatType.title, color = ConcatColors.fg)
+            ChoiceChip("批量创建", selected = false, onClick = onCompose)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceChip("全部", selected = !favorites, onClick = { favorites = false })
+            ChoiceChip("收藏", selected = favorites, onClick = { favorites = true })
+        }
+        Spacer(Modifier.height(12.dp))
+        val visible = rows.filter { !favorites || it.favorite }
+        if (visible.isEmpty() && !ui.loading) Text(if (favorites) "还没有收藏的快剪" else "在剪辑工程的 ⋯ 菜单中选择「保存为快剪」", color = ConcatColors.fgMuted)
+        androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(visible.size, key = { visible[it].project.path }) { index ->
+                val row = visible[index]
+                val info = row.project
+                var menu by remember { mutableStateOf(false) }
+                val present = app.concat.editor.quickcut.hasProjectManifest(File(info.path))
+                val card = ui.projects.find { it.info.path == info.path }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ConcatColors.launchPanel)
+                    .clickable(enabled = present) { onOpen(info.path) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(64.dp).clip(RoundedCornerShape(9.dp)).background(ConcatColors.launchRaised), contentAlignment = Alignment.Center) {
+                        if (card?.thumbnail != null) Image(card.thumbnail, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else ConcatIcon(ConcatIcons.Film, tint = ConcatColors.fgMuted, size = 26.dp)
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(info.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ConcatColors.fg, style = ConcatType.label)
+                        Spacer(Modifier.height(5.dp))
+                        Text(if (!present) "工程文件不可用" else (if (row.pinned) "置顶 · " else "") + "${info.width} × ${info.height}",
+                            style = ConcatType.caption, color = ConcatColors.fgMuted)
+                    }
+                    Text(if (row.favorite) "★" else "☆", Modifier.clickable { store.change(row.copy(favorite = !row.favorite)) }.padding(10.dp),
+                        color = if (row.favorite) ConcatColors.accent else ConcatColors.fgMuted, fontSize = 24.sp)
+                    Box {
+                        IconAction(ConcatIcons.More, "更多", { menu = true }, tint = ConcatColors.fg, size = 20.dp, box = 40.dp)
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ConcatColors.launchRaised) {
+                            val i = rows.indexOf(row)
+                            DropdownMenuItem(text = { Text(if (row.pinned) "取消置顶" else "置顶") }, onClick = { menu = false; store.change(row.copy(pinned = !row.pinned)) })
+                            for (delta in listOf(-1, 1)) DropdownMenuItem(text = { Text(if (delta < 0) "上移" else "下移") },
+                                enabled = rows.getOrNull(i + delta)?.pinned == row.pinned && !favorites,
+                                onClick = { menu = false; store.move(row, delta) })
+                            DropdownMenuItem(text = { Text("重命名") }, enabled = present, onClick = { menu = false; rename = info })
+                            DropdownMenuItem(text = { Text("移出快剪") }, onClick = { menu = false; store.remove(info.path) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+    rename?.let { p -> NameDialog("重命名", p.name, "保存", { rename = null }) { model.rename(p, it); rename = null } }
+}

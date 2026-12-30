@@ -248,6 +248,12 @@ pub fn offer_remembered_folder(prefs: &crate::prefs::Preferences, default: &str)
 
 /// Where a new project goes unless told otherwise; see [`location_on`].
 fn default_location() -> String {
+    if concat_host::dirs::AppDirs::is_isolated_build()
+        && let Some(root) = std::env::var_os("BK_CUT_SYNC_TEST_ROOT")
+        && let Some(parent) = std::path::Path::new(&root).parent()
+    {
+        return parent.join("Projects").to_string_lossy().into_owned();
+    }
     location_on(dirs::document_dir(), home_folder)
 }
 

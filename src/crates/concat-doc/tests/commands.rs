@@ -1489,6 +1489,29 @@ fn a_file_much_shorter_than_its_clip_is_refused() {
 }
 
 #[test]
+fn replacing_either_half_of_a_detached_clip_keeps_the_other_source() {
+    for replace_sound in [false, true] {
+        let mut h = project();
+        let original = add_media(&mut h, video("original", 5.0));
+        let picture = clip_at(&mut h, original, 0.0);
+        let sound: ItemId = created(&exec(&mut h, Command::DetachAudio { item: picture }));
+        let (target, other) = if replace_sound { (sound, picture) } else { (picture, sound) };
+        let mut file = video("new", 6.0);
+        if replace_sound { file.kind = MediaKind::Audio; }
+        exec(&mut h, Command::ReplaceClipMedia {
+            item: target, file, enhanced: false, copy_start: TickDur::ZERO,
+            source_start: Some(Tick::ZERO),
+        });
+        assert!(item(&h, picture).sound.muted);
+        assert!(item(&h, sound).link.is_none());
+        let Content::Media(kept) = item(&h, other).content else { panic!() };
+        let Content::Media(changed) = item(&h, target).content else { panic!() };
+        assert_eq!(kept.media, original);
+        assert_ne!(changed.media, original);
+    }
+}
+
+#[test]
 fn detach_and_reattach() {
     let mut h = project();
     let a = add_media(&mut h, video("a", 2.0));

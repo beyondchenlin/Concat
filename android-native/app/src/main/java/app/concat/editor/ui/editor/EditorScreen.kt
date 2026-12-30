@@ -96,6 +96,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -130,7 +131,18 @@ private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, 
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters)
 
 /** One tool of the bottom toolbar. */
-private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val onClick: () -> Unit)
+private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val replacement: Boolean = false, val onClick: () -> Unit)
+
+// Count whole cells after the back button. Only the initial viewport determines
+// the order; every tool scrolls together, even when a label is wider than a cell.
+internal fun clipToolColumns(availableDp: Float): Int =
+    (availableDp / 64f + 0.5f).toInt().coerceAtLeast(2)
+
+internal fun <T> placeReplacement(items: List<T>, replacement: T, columns: Int): List<T> =
+    items.toMutableList().apply {
+        remove(replacement)
+        add((columns - 2).coerceIn(0, size), replacement)
+    }
 
 /**
  * The editor: a top bar, the preview (at most about 42% of
@@ -140,7 +152,7 @@ private class Tool(val icon: ImageVector, val label: String, val enabled: Boolea
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: String? = null, openAssistantOnStart: Boolean = false) {
+fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: String? = null, openAssistantOnStart: Boolean = false, speechSeed: String? = null) {
     val application = LocalContext.current.applicationContext as Application
     val model: EditorViewModel = viewModel(
         key = "$path#$session",
@@ -153,7 +165,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     )
     val speech: SpeechViewModel = viewModel(
         key = "$path#$session#speech",
-        factory = viewModelFactory { initializer { SpeechViewModel(application, path) } },
+        factory = viewModelFactory { initializer {
+            SpeechViewModel(application, path).also { vm ->
+                if (startTool == "speech" && !speechSeed.isNullOrBlank()) vm.setText(speechSeed)
+            }
+        } },
     )
     val voiceover: VoiceoverViewModel = viewModel(
         key = "$path#$session#voiceover",
@@ -183,6 +199,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var renaming by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }
+    var replaceTarget by rememberSaveable(path, session) { mutableStateOf<String?>(null) }
     var materialPickerMode by remember { mutableStateOf<String?>(null) } // "media", "overlay", "audio"
     var assistantOpen by rememberSaveable(path, session) { mutableStateOf(openAssistantOnStart) }
     var assistantExitBlocked by remember(path, session) { mutableStateOf(false) }
@@ -243,13 +260,16 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         model.import(uris, audio = true)
     }
     val pickReplacement = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        model.replace(uri)
+        model.replace(replaceTarget, uri)
     }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         model.setCoverPicture(uri)
     }
     val pickReplacementSound = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        model.replace(uri)
+        model.replace(replaceTarget, uri)
+    }
+    val replacementFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        model.replace(replaceTarget, uri)
     }
     fun addMedia() { materialPickerMode = "media" }
 
@@ -288,6 +308,12 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         val shape = editorShape()
         Box(Modifier.fillMaxSize().then(if (assistantOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
         EditorFrame(
+            occupiedRows = view?.let { project ->
+                remember(project.tracks, project.clips) {
+                    val main = mainTrackIndex(project)
+                    TimelineTrackVisibility.topFirst(project.tracks.map { it.id }, project.clips.map { it.trackId }.toSet(), main).size
+                }
+            } ?: 0,
             linkedBar = captionLane != null && !imeVisible,
             shape = shape,
             fullscreen = fullscreen,
@@ -460,11 +486,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook(R.string.clipInspector_crop, patch) }, close) }
                                 Panel.Mask -> selected?.let { MaskPanel(it, { patch -> model.setLook(R.string.mask_title, patch) }, close) }
                                 Panel.Animation -> selected?.let { AnimationPanel(it, { patch -> model.setLook(R.string.phoneClipLook_animation, patch) }, close) }
-                                Panel.TextNew -> TextPanel(null, { c, s, col, wt -> model.saveText(null, c, s, col, wt) }, close)
+                                Panel.TextNew -> TextPanel(null, { c, s, col, wt, extras -> model.saveText(null, c, s, col, wt, extras) }, close)
                                 Panel.TextEdit -> selected?.let { clip ->
                                     TextPanel(
                                         clip,
-                                        { c, s, col, wt -> model.saveText(clip.id, c, s, col, wt) },
+                                        { c, s, col, wt, extras -> model.saveText(clip.id, c, s, col, wt, extras) },
                                         close,
                                         caption = view?.tracks?.firstOrNull { it.id == clip.trackId }?.captions != null,
                                     )
@@ -519,8 +545,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             addOverlay = { materialPickerMode = "overlay" },
                             addAudio = { materialPickerMode = "audio" },
                             replace = { sound ->
-                                if (sound) pickReplacementSound.launch(arrayOf("audio/*"))
-                                else pickReplacement.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                model.pause()
+                                replaceTarget = model.replacementTarget()
+                                materialPickerMode = if (sound) "replaceAudio" else "replaceVisual"
                             },
                             reversing = ui.reversing,
                             view = view,
@@ -536,7 +563,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             model = model,
                         ),
                     )
-                    Toolbar(tools, key = "${selected?.kind}-${selected != null}-$menu")
+                    Toolbar(tools, selectionId = selected?.id, key = "${selected?.kind}-${selected != null}-$menu")
             },
         )
         }
@@ -570,21 +597,43 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         materialPickerMode?.let { mode ->
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable { materialPickerMode = null })
             Box(Modifier.align(Alignment.BottomCenter)) {
-                MaterialPickerPanel(
+                if (mode == "replaceAudio") {
+                    val library = application.concat.bgmLibrary
+                    val tracks by library.tracks.collectAsStateWithLifecycle()
+                    app.concat.editor.ui.quickcut.BgmLibrarySheet(
+                        tracks = tracks, activePath = null,
+                        onSelect = { chosen ->
+                            materialPickerMode = null
+                            if (chosen != null) model.replace(replaceTarget, local = chosen)
+                        },
+                        onImportAudio = { materialPickerMode = null; pickReplacementSound.launch(arrayOf("audio/*")) },
+                        onSaveExtractedToLibrary = { file, title ->
+                            application.concat.scope.launch { library.importFile(java.io.File(file), title, "素材库音频") }
+                        },
+                        onTogglePin = library::togglePin, onToggleFavorite = library::toggleFavorite,
+                        onMoveUp = library::moveUp, onMoveDown = library::moveDown,
+                        onCycleVolume = library::cycleVolume, onToggleFade = library::toggleFadeOut,
+                        onDelete = library::deleteTrack, onClose = { materialPickerMode = null },
+                    )
+                } else MaterialPickerPanel(
+                    replacing = mode == "replaceVisual",
                     audioOnlyDefault = mode == "audio",
                     onPickGallery = {
                         when (mode) {
+                            "replaceVisual" -> pickReplacement.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                             "overlay" -> pickOverlay.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                             "audio" -> pickAudio.launch(arrayOf("audio/*"))
                             else -> pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                         }
                     },
                     onPickFiles = {
-                        if (mode == "audio") pickAudio.launch(arrayOf("audio/*"))
+                        if (mode == "replaceVisual") replacementFile.launch(arrayOf("video/*", "image/*"))
+                        else if (mode == "audio") pickAudio.launch(arrayOf("audio/*"))
                         else pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                     },
                     onConfirmFiles = { paths ->
-                        model.importLocalFiles(paths, audio = mode == "audio", overlay = mode == "overlay")
+                        if (mode == "replaceVisual") model.replace(replaceTarget, local = paths.single())
+                        else model.importLocalFiles(paths, audio = mode == "audio", overlay = mode == "overlay")
                     },
                     onClose = { materialPickerMode = null },
                 )
@@ -635,6 +684,7 @@ private fun editorShape(): EditorShape {
  */
 @Composable
 private fun EditorFrame(
+    occupiedRows: Int,
     linkedBar: Boolean,
     shape: EditorShape,
     fullscreen: Boolean,
@@ -670,7 +720,12 @@ private fun EditorFrame(
             }
             else -> {
                 val desk = shape == EditorShape.Desk
-                val under = bar + (height * (if (desk) Dimens.DESK_PREVIEW_SHARE else Dimens.PREVIEW_SHARE)).toInt()
+                val normal = (height * (if (desk) Dimens.DESK_PREVIEW_SHARE else Dimens.PREVIEW_SHARE)).toInt()
+                // On short screens reclaim space from the preview before
+                // scrolling any tracks out of reach. Keep the preview usable.
+                val needed = (Dimens.ruler + 16.dp + 48.dp + 34.dp * (occupiedRows - 1).coerceAtLeast(0)).roundToPx()
+                val budget = height - bar - toolbar - controls - needed
+                val under = bar + if (typing) normal else budget.coerceIn((height * 0.27f).toInt(), normal)
                 val foot = (height - toolbar).coerceAtLeast(under + controls)
                 val work = IntRect(0, under + controls, width, foot)
                 val side = if (desk && panelOpen) width - Dimens.sidePanel.roundToPx() else width
@@ -804,71 +859,83 @@ private fun Transport(
 }
 
 @Composable
-private fun Toolbar(tools: List<Tool>, key: String) {
+private fun Toolbar(tools: List<Tool>, selectionId: String?, key: String) {
     Box(Modifier.fillMaxWidth().height(Dimens.toolbar).background(ConcatColors.launchPanel)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(ConcatColors.line))
         // Keyed by what is selected, not by the tools' states, so a tool
         // lighting up does not swap the row (and lose its scroll).
         Crossfade(targetState = key, animationSpec = Motion.tweenShort(), label = "toolbar") { _ ->
-            val shown = tools
-            Row(
-                Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.xs, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for ((i, tool) in shown.withIndex()) {
-                    if (i == 0 && tool.label.isEmpty()) {
-                        // The way back: a narrow chevron and a rule after it.
-                        Box(
-                            Modifier.width(44.dp).fillMaxHeight().clip(RoundedCornerShape(Radii.md)).clickable(onClickLabel = app.concat.editor.settings.LocalMobileLocale.current.text("phone.back"), onClick = tool.onClick),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val backIcon = if (LocalLayoutDirection.current == LayoutDirection.Rtl) ConcatIcons.ChevronRight else tool.icon
-                            ConcatIcon(backIcon, size = 22.dp, label = app.concat.editor.settings.LocalMobileLocale.current.text("phone.back"))
+            val back = tools.firstOrNull()?.takeIf { it.label.isEmpty() }
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                if (back != null) {
+                    val label = app.concat.editor.settings.LocalMobileLocale.current.text("phone.back")
+                    Box(
+                        Modifier.width(44.dp).fillMaxHeight().clip(RoundedCornerShape(Radii.md))
+                            .clickable(onClickLabel = label, onClick = back.onClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val icon = if (LocalLayoutDirection.current == LayoutDirection.Rtl) ConcatIcons.ChevronRight else back.icon
+                        ConcatIcon(icon, size = 22.dp, label = label)
+                    }
+                    Box(Modifier.width(1.dp).height(32.dp).background(ConcatColors.lineStrong))
+                }
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                    val items = if (back == null) tools else tools.drop(1)
+                    val replace = items.firstOrNull { it.replacement }
+                    val columns = clipToolColumns(maxWidth.value).coerceAtMost(items.size)
+                    val cell = if (replace != null) maxWidth / columns else null
+                    val shown = if (replace != null) placeReplacement(items, replace, columns) else items
+                    val scroll = androidx.compose.runtime.key(selectionId, columns) { rememberScrollState() }
+                    Row(
+                        Modifier.fillMaxSize().horizontalScroll(scroll)
+                            .padding(horizontal = if (cell == null) Spacing.xs else 0.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (tool in shown) {
+                            val label = when (tool.label) {
+                                "Edit" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.edit")
+                                "Audio" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.audio")
+                                "Text" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.text")
+                                "Stickers" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.stickers")
+                                "Effects" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.effects")
+                                "Filters" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.filters")
+                                "Captions" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.captions")
+                                "Transitions" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.transitions")
+                                "Background" -> app.concat.editor.settings.LocalMobileLocale.current.text("configPane.background")
+                                "Adjust" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.adjust")
+                                "Media" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.media")
+                                "Voiceover" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.voiceover")
+                                "Text to speech" -> app.concat.editor.settings.LocalMobileLocale.current.text("speech.textToSpeech")
+                                "Auto captions" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.autoCaptions")
+                                "Split" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.split")
+                                "Speed" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.speed")
+                                "Volume" -> app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.volumeLevel")
+                                "Delete" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.delete")
+                                "Duplicate" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.duplicate")
+                                "Opacity" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.opacity")
+                                "Animation" -> app.concat.editor.settings.LocalMobileLocale.current.text("motion.animate")
+                                "Crop" -> app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.crop")
+                                "Mask" -> app.concat.editor.settings.LocalMobileLocale.current.text("mask.title")
+                                "Reverse" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.reverse")
+                                "Replace" -> app.concat.editor.settings.LocalMobileLocale.current.text("export.replace")
+                                "Overlay" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.overlay")
+                                "Aspect" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.aspectRatio")
+                                "Sounds" -> app.concat.editor.settings.LocalMobileLocale.current.text("sounds.sounds")
+                                "Add text" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.addText")
+                                "Change" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.change")
+                                "Fade" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.fade")
+                                "Flip" -> app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.flipHorizontal")
+                                "Freeze" -> app.concat.editor.settings.LocalMobileLocale.current.text("timelinePane.freeze")
+                                "Unmute" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.unmute")
+                                "Mute" -> app.concat.editor.settings.LocalMobileLocale.current.text("studio.mute")
+                                "Reset" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.reset")
+                                "Transition" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.transitions")
+                                else -> tool.label
+                            }
+                            ToolButton(tool.icon, label, tool.onClick,
+                                modifier = if (cell == null) Modifier else Modifier.width(cell),
+                                active = tool.active, enabled = tool.enabled)
                         }
-                        Box(Modifier.width(1.dp).height(32.dp).background(ConcatColors.lineStrong))
-                        Spacer(Modifier.width(Spacing.xs))
-                    } else {
-                        val label = when (tool.label) {
-                            "Edit" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.edit")
-                            "Audio" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.audio")
-                            "Text" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.text")
-                            "Stickers" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.stickers")
-                            "Effects" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.effects")
-                            "Filters" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.filters")
-                            "Captions" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.captions")
-                            "Transitions" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.transitions")
-                            "Background" -> app.concat.editor.settings.LocalMobileLocale.current.text("configPane.background")
-                            "Adjust" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.adjust")
-                            "Media" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.media")
-                            "Voiceover" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.voiceover")
-                            "Text to speech" -> app.concat.editor.settings.LocalMobileLocale.current.text("speech.textToSpeech")
-                            "Auto captions" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.autoCaptions")
-                            "Split" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.split")
-                            "Speed" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.speed")
-                            "Volume" -> app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.volumeLevel")
-                            "Delete" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.delete")
-                            "Duplicate" -> app.concat.editor.settings.LocalMobileLocale.current.text("phone.duplicate")
-                            "Opacity" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.opacity")
-                            "Animation" -> app.concat.editor.settings.LocalMobileLocale.current.text("motion.animate")
-                            "Crop" -> app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.crop")
-                            "Mask" -> app.concat.editor.settings.LocalMobileLocale.current.text("mask.title")
-                            "Reverse" -> app.concat.editor.settings.LocalMobileLocale.current.text("common.reverse")
-                            "Replace" -> app.concat.editor.settings.LocalMobileLocale.current.text("export.replace")
-                            "Overlay" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.overlay")
-                            "Aspect" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.aspectRatio")
-                            "Sounds" -> app.concat.editor.settings.LocalMobileLocale.current.text("sounds.sounds")
-                            "Add text" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.addText")
-                            "Change" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.change")
-                            "Fade" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.fade")
-                            "Flip" -> app.concat.editor.settings.LocalMobileLocale.current.text("clipInspector.flipHorizontal")
-                            "Freeze" -> app.concat.editor.settings.LocalMobileLocale.current.text("timelinePane.freeze")
-                            "Unmute" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.unmute")
-                            "Mute" -> app.concat.editor.settings.LocalMobileLocale.current.text("studio.mute")
-                            "Reset" -> app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.reset")
-                            "Transition" -> app.concat.editor.settings.LocalMobileLocale.current.text("mediaPane.transitions")
-                            else -> tool.label
-                        }
-                        ToolButton(tool.icon, label, tool.onClick, active = tool.active, enabled = tool.enabled)
                     }
                 }
             }
@@ -981,7 +1048,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                 else -> add(Tool(ConcatIcons.Reverse, "Reverse", enabled = running == null, onClick = m::reverse))
             }
         }
-        if (picture || selected.kind == ClipKind.Audio) add(Tool(ConcatIcons.Import, stringResource(R.string.export_replace)) { a.replace(selected.kind == ClipKind.Audio) })
+        if (picture || selected.kind == ClipKind.Audio) add(Tool(ConcatIcons.Import, stringResource(R.string.export_replace), replacement = true) { a.replace(selected.kind == ClipKind.Audio) })
         // A file the template asks a person for, when this project is saved as one.
         if (picture || selected.kind == ClipKind.Audio) {
             val slot = a.view?.media?.firstOrNull { it.id == selected.mediaId }?.placeholder == true

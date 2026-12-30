@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.concat.editor.material
+
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.URLEncoder
+
+/** Offline HTTP transcripts. Any unexpected request fails the test before it reaches the network. */
+class MaterialDownloadTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val id = "7312345678901234567"
+    private val work = "https://www.douyin.com/video/$id"
+    private val share = "https://www.iesdouyin.com/share/video/$id/"
+    private val first = "https://v1.douyinvod.com/file?sig=a%2Fb+c"
+    private val second = "https://v2.douyinvod.com/other"
+    private val edge = "https://a.b.c.jspcdn.cn/original"
+    private val movie = "0000ftypisom-test"
+    private val temp get() = File(folder.root, "download.part")
+    private val responses = mutableMapOf<String, Reply>()
+    private val requests = mutableListOf<HttpURLConnection>()
+
+    private data class Reply(
+        val body: String = "", val status: Int = 200, val location: String? = null,
+        val retryAfter: String? = null, val size: Long = body.toByteArray().size.toLong(),
+    )
+
+    private fun parser(link: String = work, signedIn: Boolean = false) = MaterialSourceParser(link, { url ->
+        val reply = responses[url.toString()] ?: error("Unexpected request to $url")
+        object : HttpURLConnection(url) {
+            override fun connect() {}
+            override fun disconnect() {}
+            override fun usingProxy() = false
+            override fun getResponseCode(): Int {
+                if (reply.status == -1) throw SocketTimeoutException()
+                return reply.status
+            }
+            override fun getHeaderField(name: String?) = when (name) {
+                "Location" -> reply.location
+                "Retry-After" -> reply.retryAfter
+                else -> null
+            }
+            override fun getContentLengthLong() = reply.size
+            override fun getInputStream(): java.io.InputStream = if (reply.status == 200 && reply.body == "TRUNCATED") {
+                object : java.io.InputStream() {
+                    override fun read(): Int = throw java.net.ProtocolException("unexpected end of stream")
+                }
+            } else reply.body.byteInputStream()
+            override fun getErrorStream() = reply.body.byteInputStream()
+        }.also { requests.add(it) }
+    }, { signedIn })
+
+    private fun script(video: String, key: String = id) =
+        """<script>{"aweme_id":"$key","video":$video}</script>"""
+    private fun twoRoutes() = script("""{"play_addr":{"url_list":["$first","$second"]}}""")
+    private fun fetch(p: MaterialSourceParser, verify: (File) -> Unit = {}) =
+        p.downloadVerified(temp, { _, _, _ -> }, verify)
+
+    @Test fun originalSizeMustMatchWhileLegacyFilesRemainUsable() {
+        assertFalse(temp.completeOriginal(0))
+        temp.writeText("test")
+        assertTrue(temp.completeOriginal(0))
+        assertTrue(temp.completeOriginal(4))
+        assertFalse(temp.completeOriginal(100))
+        temp.writeText("")
+        assertFalse(temp.completeOriginal(0))
+    }
+
+    @Test fun fullRenditionListStillKeepsDirectAndLaterHighQualityRoutes() {
+        val many = (1..100).joinToString(",") {
+            """{"width":720,"height":1280,"url":"https://v1.douyinvod.com/$it"}"""
+        }
+        responses[share] = Reply(script("""{"play_addr":"$first","bit_rate":[$many]}""") +
+            script("""{"playAddrH264":{"width":2160,"height":3840,"urlList":["$second"]}}"""))
+        val p = parser()
+        p.resolve()
+        assertEquals(96, p.candidates().size)
+        assertEquals(first, p.candidates().last().url)
+        assertEquals(second, p.candidates().first().url)
+    }
+
+    @Test fun failedStorageNeverRetriesAnotherRendition() {
+        responses[share] = Reply(twoRoutes())
+        responses[first] = Reply(movie)
+        val p = parser()
+        p.resolve()
+        assertThrows(java.io.IOException::class.java) { fetch(p) { throw java.io.IOException("no space") } }
+        assertFalse(temp.exists())
+        assertEquals(first, requests.last().url.toString())
+    }
+
+    @Test fun nestedAndEncodedRenditionsAreRankedOnlyWithinMatchedWork() {
+        val data = """{"awemeId":"$id","video":{"bitRateList":[{"gearName":"hd_720p","playAddr":{"Width":1080,"Height":1920,"UrlList":["$second"]}}]}}"""
+        val html = script("""{"play_addr":"$first","url":"https://v1.douyinvod.com/poster"}""") +
+            script("""{"play_addr":"https://v1.douyinvod.com/unrelated"}""", "7312345678901234568") +
+            """<script id="RENDER_DATA">${URLEncoder.encode(data, "UTF-8")}</script>"""
+        responses[share] = Reply(html)
+        val p = parser()
+        p.resolve()
+        assertEquals(listOf(second, first), p.candidates().map { it.url })
+        assertEquals(1080, p.candidates().first().grade)
+    }
+
+    @Test fun suppliedRoutesRemainAndOnlyMissingPlaybackLineIsAdded() {
+        val play = "https://aweme.snssdk.com/aweme/v1/play/?video_id=video1234&ratio=1080p&line=0"
+        responses[share] = Reply(script("""{"playAddr":{"urlList":["$play","$first","$first"]}}"""))
+        val p = parser()
+        p.resolve()
+        assertEquals(listOf(play, play.dropLast(1) + "1", first), p.candidates().map { it.url })
+    }
+
+    @Test fun transientOrInvalidMediaFallsBackAndOnlyVerifiedBytesSurvive() {
+        responses[share] = Reply(twoRoutes())
+        responses[second] = Reply(movie)
+        for (bad in listOf(Reply(status = -1), Reply(status = 503), Reply(status = 410),
+            Reply("<html>expired</html>"), Reply(movie, size = 2345), Reply("TRUNCATED"),
+            Reply(movie, size = MaterialSourceParser.MAX_WORK_BYTES + 1),
+            Reply(status = 302, location = "https://other.invalid/out"))) {
+            responses[first] = bad
+            val p = parser()
+            p.resolve()
+            assertEquals(64, fetch(p).length)
+            assertEquals(second, requests.last().url.toString())
+            assertEquals(movie, temp.readText())
+        }
+    }
+
+    @Test fun decodeFailureTriesNextAndCleansUpWhenExhausted() {
+        responses[share] = Reply(twoRoutes())
+        responses[first] = Reply(movie)
+        responses[second] = Reply(movie)
+        val p = parser()
+        p.resolve()
+        val failure = assertThrows(MaterialReasonException::class.java) {
+            fetch(p) { throw MaterialInvalidMediaException("无法解码") }
+        }
+        assertTrue(failure.message!!.contains("2 个地址"))
+        assertFalse(temp.exists())
+    }
+
+    @Test fun accessRefusalsNeverAdvanceToSecondAddress() {
+        responses[share] = Reply(twoRoutes())
+        for (bad in listOf(Reply(status = 401), Reply(status = 403), Reply(status = 429),
+            Reply(status = 503, retryAfter = "30"), Reply("<html>请完成验证</html>", status = 503),
+            Reply("""{"error":"login_required"}"""), Reply("<title>安全验证</title>"))) {
+            responses[first] = bad
+            val p = parser()
+            p.resolve()
+            val failure = assertThrows(MaterialReasonException::class.java) { fetch(p) }
+            assertTrue(failure.pauseSite)
+            assertEquals(first, requests.last().url.toString())
+            assertFalse(temp.exists())
+        }
+    }
+
+    @Test fun edgeIsFinalOnlyAndReceivesNoSession() {
+        responses[share] = Reply(twoRoutes())
+        responses[first] = Reply(status = 302, location = edge)
+        responses[edge] = Reply(movie)
+        val p = parser()
+        p.resolve()
+        fetch(p)
+        assertNull(requests.last().getRequestProperty("Cookie"))
+        assertEquals(edge, requests.last().url.toString())
+        responses[edge] = Reply(status = 302, location = "https://v1.douyinvod.com/unexpected")
+        responses[second] = Reply(movie)
+        fetch(p)
+        assertEquals(second, requests.last().url.toString())
+        assertFalse(MaterialSite.permitted(URL(edge), MaterialSite.DY.mediaDomains))
+        for (bad in listOf("http://a.jspcdn.cn/", "https://a.jspcdn.cn.fake.invalid/",
+            "https://user@a.jspcdn.cn/", "https://a.jspcdn.cn:8443/", "https://jspcdn.cn/")) {
+            assertFalse(MaterialVideoRoutes.delegatedVideo(URL(first), 302, URL(bad)))
+        }
+        assertFalse(MaterialVideoRoutes.delegatedVideo(URL(first), 301, URL(edge)))
+        assertFalse(MaterialVideoRoutes.delegatedVideo(URL(work), 302, URL(edge)))
+    }
+
+    @Test fun optionalDetailIsMergedWithItsOwnRefererAndDuplicateRemoved() {
+        responses[share] = Reply(twoRoutes())
+        responses[work] = Reply(script("""{"bit_rate":[{"width":1920,"height":1080,"play_addr":{"url_list":["$second"]}}]}"""))
+        responses[second] = Reply(movie)
+        val p = parser(signedIn = true)
+        p.resolve()
+        assertEquals(listOf(second, first), p.candidates().map { it.url })
+        fetch(p)
+        assertEquals("https://www.douyin.com/", requests.last().getRequestProperty("Referer"))
+    }
+
+    @Test fun optionalDetailFailureKeepsShareButMismatchAndLoginStop() {
+        responses[share] = Reply(twoRoutes())
+        responses[work] = Reply(status = 502)
+        val p = parser(signedIn = true)
+        p.resolve()
+        assertEquals(2, p.candidates().size)
+        for (bad in listOf(Reply(status = 302, location = work.dropLast(1) + "8"),
+            Reply("<title>请先登录</title>"), Reply(status = 429))) {
+            responses[work] = bad
+            assertThrows(MaterialReasonException::class.java) { parser(signedIn = true).resolve() }
+        }
+    }
+
+    @Test fun noVideoOnShareCanUseVerifiedDetailOnlyWhenSignedIn() {
+        responses[share] = Reply("<html>empty</html>")
+        assertThrows(MaterialReasonException::class.java) { parser().resolve() }
+        responses[work] = Reply(twoRoutes())
+        val p = parser(signedIn = true)
+        p.resolve()
+        assertEquals(2, p.candidates().size)
+    }
+
+    @Test fun conflictingIdsStopBeforeNetworkAndShareTokensAreNotWorks() {
+        assertThrows(MaterialReasonException::class.java) { parser("$work?modal_id=123456789012") }
+        assertTrue(requests.isEmpty())
+        val link = "https://www.instagram.com/share/reel/abc123456/"
+        val target = "https://www.instagram.com/reel/realid123/"
+        responses[link] = Reply(status = 302, location = target)
+        responses[target] = Reply("""<script>{"shortcode":"realid123","video_url":"https://a.cdninstagram.com/original"}</script>""")
+        val p = parser(link)
+        assertEquals("", p.workKey)
+        p.resolve()
+        assertEquals("IG-realid123", p.workKey)
+    }
+
+    @Test fun kuaishouRetainsDirectAlternativeAndExcludesOtherPhotos() {
+        val link = "https://www.kuaishou.com/short-video/abc123"
+        val variants = (1..6).joinToString(",") { """{"url":"https://a.kwaicdn.com/$it","width":640,"height":$it}""" }
+        responses[link] = Reply("""<script>[{"photoId":"other123","photoUrl":"https://a.kwaicdn.com/wrong"},
+            {"photoId":"abc123","manifest":{"adaptationSet":[{"representation":[$variants]}]},
+            "photoUrl":"https://a.kwaicdn.com/direct"}]</script>""")
+        val p = parser(link)
+        p.resolve()
+        assertEquals(listOf("6","5","4","3","direct"), p.candidates().map { it.url.substringAfterLast('/') })
+    }
+
+    @Test fun browserRequiresOwnerOrMatchingCanonicalAndDeclaredVideo() {
+        val p = parser()
+        val record = org.json.JSONObject().put("page", work).put("source", first)
+        assertNull(p.confirmedVideo(record))
+        assertNull(p.confirmedVideo(record.put("canonical", work)))
+        assertEquals(first, p.confirmedVideo(record.put("declared", first)))
+        assertNull(p.confirmedVideo(record.put("owner", "different")))
+        assertEquals(first, p.confirmedVideo(record.put("owner", id)))
+        assertNull(p.confirmedVideo(record.put("canonical", "https://www.douyin.com/video/12345678901")))
+        assertNull(p.confirmedVideo(record.put("canonical", work).put("source", edge)))
+        assertNull(p.confirmedVideo(record.put("source", "blob:https://www.douyin.com/1")))
+        assertFalse(p.sameVideoPage(work.replace("www.", "other.")))
+        assertFalse(p.sameVideoPage(work.replace("/video/", "/note/")))
+        assertFalse(p.sameVideoPage("$work?modal_id=123456789012"))
+    }
+
+    @Test fun browserOnlyDownloadsTheConfirmedSource() {
+        val p = parser(signedIn = true)
+        val play = "https://aweme.snssdk.com/aweme/v1/play/?video_id=abcde123456"
+        p.selectPlayer(play, null)
+        assertEquals(listOf(play), p.candidates().map { it.url })
+        responses[play] = Reply(status = 404)
+        assertThrows(MaterialReasonException::class.java) { fetch(p) }
+        assertEquals(listOf(play), requests.map { it.url.toString() })
+    }
+
+    @Test fun incompleteAlbumsWaitForAnEntireSnapshotAndNeverStitchAcrossScripts() {
+        fun album(images: String) = """<script>{"aweme_id":"$id","image_count":2,"images":[$images]}</script>"""
+        val a = """{"url_list":["https://a.douyinpic.com/a"]}"""
+        val b = """{"originImage":{"urlList":["https://a.douyinpic.com/b"]}}"""
+        val note = work.replace("/video/", "/note/")
+        val slides = share.replace("/video/", "/slides/")
+        responses[slides] = Reply(album(a) + album(b))
+        assertThrows(MaterialReasonException::class.java) { parser(note).resolve() }
+        responses[slides] = Reply(album(a) + album("$b,$a"))
+        val p = parser(note)
+        p.resolve()
+        assertEquals(listOf("b","a"), p.slides.map { it.url.substringAfterLast('/') })
+        assertNull(p.browserLink)
+    }
+
+    @Test fun atlasMirrorsAreNotSeparatePagesAndInvalidImagesCanRetry() {
+        val link = "https://www.kuaishou.com/short-video/abc123"
+        responses[link] = Reply("""<script>{"photoId":"abc123","photoType":"ATLAS","ext_params":{"atlas":{"list":["photo.jpg"],"cdn":["a.yximgs.com","b.yximgs.com"]}}}</script>""")
+        val p = parser(link)
+        p.resolve()
+        val page = p.slides.single()
+        assertEquals(2, page.mirrors.size)
+        responses[page.mirrors.first()] = Reply("bad")
+        responses[page.mirrors.last()] = Reply("good")
+        val bytes = p.downloadSlide(page, temp, 100) {
+            if (it.readText() != "good") throw MaterialInvalidMediaException("bad")
+        }
+        assertEquals(4L, bytes)
+        assertEquals("good", temp.readText())
+    }
+
+    @Test fun mirrorTimeoutAndTruncatedStreamRetryButRateLimitStops() {
+        val page = MaterialAlbum.Page(listOf("https://a.douyinpic.com/a", "https://b.douyinpic.com/b"), false)
+        val p = parser()
+        responses[page.mirrors.last()] = Reply("image")
+        for (failure in listOf(Reply(status = -1), Reply(status = 503), Reply("TRUNCATED"))) {
+            responses[page.url] = failure
+            assertEquals(5L, p.downloadSlide(page, temp, 100) {})
+        }
+        responses[page.url] = Reply(status = 429)
+        assertThrows(MaterialReasonException::class.java) { p.downloadSlide(page, temp, 100) {} }
+        assertEquals(page.url, requests.last().url.toString())
+    }
+
+    @Test fun instagramMixedCarouselKeepsVideoAndChoosesLargestPhotoFirst() {
+        val link = "https://www.instagram.com/p/test123/"
+        responses[link] = Reply("""<script>{"shortcode":"test123","carousel_media_count":2,"carousel_media":[
+            {"image_versions2":{"candidates":[{"width":10,"height":10,"url":"https://a.cdninstagram.com/small"},
+            {"width":20,"height":20,"url":"https://a.cdninstagram.com/big"}]}},
+            {"media_type":2,"video_url":"https://a.cdninstagram.com/video"}]}</script>""")
+        val p = parser(link)
+        p.resolve()
+        assertEquals(listOf(false,true), p.slides.map { it.isVideo })
+        assertTrue(p.slides.first().url.endsWith("/big"))
+    }
+
+    @Test fun xhsOnlyAcceptsItsOwnMediaAndPreservesOrderOfPictures() {
+        val key = "66a1b2c3000000001e01a2b3"
+        val link = "https://www.xiaohongshu.com/explore/$key"
+        responses[link] = Reply("""<script>{"noteId":"$key","imageList":[{"urlDefault":"https://a.xhscdn.com/2"},{"url":"https://a.xhscdn.com/1"}]}</script>""")
+        val p = parser(link)
+        p.resolve()
+        assertEquals(listOf("2","1"), p.slides.map { it.url.substringAfterLast('/') })
+        assertTrue(p.candidates().isEmpty())
+    }
+}

@@ -2753,6 +2753,9 @@ impl Studio {
                     !doc_view::items(self.doc()).is_empty(),
                 ),
                 row(
+                    "quick-save", "保存为快剪".into(), Glyph::Slot, "", true,
+                ),
+                row(
                     "template",
                     t("studio.saveAsTemplate"),
                     Glyph::Slot,

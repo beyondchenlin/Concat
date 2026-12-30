@@ -11,6 +11,7 @@ concat-core.workspace = true
 concat-doc.workspace = true
 concat-effects.workspace = true
 concat-export.workspace = true
+concat-footage.workspace = true
 concat-host.workspace = true
 # Transcription, for captions.transcribe: whisper.cpp, run on the
 # scheduler's background lane like the window's Captions sheet.

@@ -64,6 +64,7 @@ object MaterialWorkTable {
         val duplicates: Int = 0,
         val rejected: Int = 0,
         val issues: List<String> = emptyList(),
+        val origins: MutableMap<String,MutableList<JSONObject>> = linkedMapOf(),
     )
 
     fun formatDate(millis: Long): String =
@@ -156,6 +157,7 @@ object MaterialWorkTable {
     fun workKey(row: JSONObject): String {
         val id = row.optString("id").trim()
         val site = MaterialSite.fromCode(row.optString("site").trim())
+        if (site == MaterialSite.LOCAL) return ""
         if (site != null && id.isNotEmpty() && !id.contains("E+", ignoreCase = true) &&
             site.extractWorkId(java.net.URL(site.canonicalWorkUrl(id))) == id) return "${site.code}-$id"
         val url = row.optString("url").trim()
@@ -336,6 +338,7 @@ object MaterialWorkTable {
             val stdIdx = COLUMNS.indexOf(header)
             if (stdIdx >= 0) colToKey[idx] = KEYS[stdIdx]
             else if (header in KEYS) colToKey[idx] = header
+            else Origins.column(header)?.let { colToKey[idx]=it }
         }
         if ("url" !in colToKey.values && !("site" in colToKey.values && "id" in colToKey.values)) {
             throw MaterialReasonException("CSV 至少需要“作品链接”列，或“平台”和“作品编号”两列")
@@ -344,6 +347,7 @@ object MaterialWorkTable {
         val issues = ArrayList<String>()
         var dups = 0
         var rejected = 0
+        val origins=linkedMapOf<String,MutableList<JSONObject>>()
         for (lineIdx in 1 until rows.size) {
             val fields = rows[lineIdx]
             if (fields.all { it.isBlank() }) continue
@@ -356,6 +360,7 @@ object MaterialWorkTable {
                 if (rawVal.isNotEmpty()) obj.put(key, rawVal)
             }
             // Reject corrupted scientific notation IDs
+            if(obj.optString("id").matches(Regex("'[0-9]{15,}")))obj.put("id",obj.getString("id").drop(1))
             val rawId = obj.optString("id")
             if (rawId.contains("E+", ignoreCase = true) && obj.optString("url").isBlank()) {
                 rejected++
@@ -368,6 +373,9 @@ object MaterialWorkTable {
                 issues.add("第 ${lineIdx + 1} 行：未识别到有效作品链接或平台编号")
                 continue
             }
+            val origin=Origins.clean(obj)
+            if (!Origins.valid(origin)) { rejected++;continue }
+            origins.getOrPut(key){ mutableListOf() }.add(origin)
             if (result.containsKey(key)) { dups++; continue }
             val site = MaterialSite.fromCode(key.substringBefore('-'))!!
             obj.put("site", site.labelZh)
@@ -375,7 +383,7 @@ object MaterialWorkTable {
             obj.put("url", cleanWorkUrl(obj))
             result[key] = sanitizeForShare(obj)
         }
-        return ParsedWorkList(result, dups, rejected, issues)
+        return ParsedWorkList(result, dups, rejected, issues, origins)
     }
 
     private fun parseCsvRecords(text: String): List<List<String>> {

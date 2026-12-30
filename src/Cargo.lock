@@ -311,6 +311,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+dependencies = [
+ "derive_arbitrary",
+]
+
+[[package]]
 name = "arboard"
 version = "3.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1154,6 +1163,7 @@ dependencies = [
 name = "concat"
 version = "0.2.14"
 dependencies = [
+ "chrono",
  "concat-agent",
  "concat-api",
  "concat-core",
@@ -1178,19 +1188,26 @@ dependencies = [
  "libc",
  "log",
  "opener",
+ "percent-encoding",
  "pollster",
+ "regex",
  "rfd",
+ "roxmltree 0.21.1",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",
  "slint",
  "toml",
+ "ureq 2.12.1",
+ "url",
  "wayland-backend",
  "wayland-client",
  "webview2-com",
  "wgpu",
  "windows",
  "winresource",
+ "zip",
 ]
 
 [[package]]
@@ -1226,6 +1243,7 @@ dependencies = [
  "concat-doc",
  "concat-effects",
  "concat-export",
+ "concat-footage",
  "concat-host",
  "concat-speech",
  "png 0.17.16",
@@ -1326,14 +1344,17 @@ version = "0.2.14"
 dependencies = [
  "concat-core",
  "concat-doc",
+ "concat-export",
  "concat-host",
  "concat-log",
  "concat-media",
  "concat-speech",
  "concat-vision",
  "log",
+ "ort",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1435,6 +1456,7 @@ dependencies = [
  "concat-core",
  "concat-doc",
  "concat-export",
+ "concat-footage",
  "concat-host",
  "concat-mcp",
  "concat-media",
@@ -1890,6 +1912,17 @@ checksum = "a878c850e9e421b20262e9b41f9c860e4785fa07541c266b62ff9d1ef998a80a"
 dependencies = [
  "pem-rfc7468",
  "zeroize",
+]
+
+[[package]]
+name = "derive_arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -8844,6 +8877,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "zip"
+version = "4.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "caa8cd6af31c3b31c6631b8f483848b91589021b28fffe50adada48d4f4d2ed1"
+dependencies = [
+ "arbitrary",
+ "crc32fast",
+ "flate2",
+ "indexmap",
+ "memchr",
 ]
 
 [[package]]

@@ -308,7 +308,7 @@ fun MeHubScreen(
 
                 item { SectionTitle(locale.text("bkcut.me.tools"), "") }
                 item {
-                    val activeAccounts = MaterialSite.entries.filter { PlatformSession.hasSession(it) }.joinToString(" · ") { it.labelZh }
+                    val activeAccounts = MaterialSite.entries.filter { it != MaterialSite.LOCAL && PlatformSession.hasSession(it) }.joinToString(" · ") { it.labelZh }
                     MeCardGroup {
                         MeRow(
                             icon = ConcatIcons.Dopesheet,
@@ -425,7 +425,7 @@ fun MeHubScreen(
             title = { Text(locale.text("bkcut.me.platformAccounts"), style = ConcatType.title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (site in MaterialSite.entries) {
+                    for (site in MaterialSite.entries.filterNot { it == MaterialSite.LOCAL }) {
                         val ok = PlatformSession.hasSession(site)
                         Row(
                             Modifier

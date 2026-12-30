@@ -66,6 +66,7 @@ impl Studio {
             .session
             .as_ref()
             .map_or_else(Document::default, |session| session.document());
+        self.lanes.fit(self.duration());
     }
 
     /// The item an id the panels hold names, on the document drawn.
@@ -313,11 +314,14 @@ impl Studio {
 
     /// Every lane's height, top-most first.
     pub fn lane_heights(&self) -> Vec<f32> {
-        doc_view::lanes(self.doc())
-            .into_iter()
-            .rev()
-            .map(|lane| self.lane_height(lane))
-            .collect()
+        let mut lanes = doc_view::lanes(self.doc());
+        lanes.reverse();
+        let mut heights: Vec<_> = lanes.iter().map(|id| self.lane_height(*id)).collect();
+        if let Some(seat) = self.dock_layout().seats.iter().find(|s| s.kind == crate::ui::PaneKind::Timeline) {
+            let auto = lanes.iter().map(|id| self.lane_size(&id.to_string()) == TrackSize::Auto);
+            super::fit_tracks(&mut heights, auto, seat.height - 102.0);
+        }
+        heights
     }
 
     pub fn row_at(&self, y: f32) -> i32 {

@@ -604,13 +604,69 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    /** A picked file in place of the selected clip's, its place, length and look kept. */
-    fun replace(uri: Uri?) {
-        val clip = selectedClip() ?: return
-        if (uri == null) return
+    /** A picker result must still belong to the project, timeline, clip and source it opened for. */
+    fun replacementTarget(): String? {
+        val ui = _ui.value
+        val view = ui.view ?: return null
+        val clip = view.clip(ui.selected) ?: return null
+        if (clip.kind != ClipKind.Audio && clip.kind != ClipKind.Video && clip.kind != ClipKind.Image) return null
+        return org.json.JSONArray(listOf(path, view.timelineId, clip.id, clip.mediaId, clip.kind.name)).toString()
+    }
+
+    fun replace(target: String?, uri: Uri? = null, local: String? = null) {
+        if (target == null || (uri == null && local == null)) return
         change(api.locale.text("export.replace")) {
-            val file = withContext(Dispatchers.IO) { copyIn(uri) }
+            check(replacementTarget() == target) { "所选片段已变化" }
+            val clip = checkNotNull(selectedClip())
+            val audio = clip.kind == ClipKind.Audio
+            val file = withContext(Dispatchers.IO) {
+                val picked = if (uri != null) copyIn(uri) else File(checkNotNull(local))
+                var keepPicked = false
+                try {
+                    require(picked.isFile && picked.length() > 0) { "素材文件不可用" }
+                    // The provider's extension and MIME type can disagree with the actual streams.
+                    val kind = api.probeKind(picked.absolutePath)
+                    require(ReplacementMedia.accepts(kind, audio)) { "请选择匹配的素材类型" }
+                    check(replacementTarget() == target) { "所选片段已变化" }
+                    when {
+                        kind == "image" && (picked.extension.lowercase() in listOf("jpg", "jpeg") ||
+                            uri?.let { app.contentResolver.getType(it) } == "image/jpeg") -> previewStill(picked)
+                        uri != null -> picked.also { keepPicked = true }
+                        else -> ReplacementMedia.store(picked, app.mediaDir)
+                    }
+                } finally {
+                    if (uri != null && !keepPicked) picked.delete()
+                }
+            }
+            check(replacementTarget() == target) { "所选片段已变化" }
             api.clipsReplace(path, clip.id, file.absolutePath)
+        }
+    }
+
+    // The Android preview decoder can show a blank MJPEG still although export decodes it.
+    private fun previewStill(file: File): File {
+        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.path, options)
+        while (options.outWidth.toLong() * options.outHeight / options.inSampleSize.coerceAtLeast(1) /
+            options.inSampleSize.coerceAtLeast(1) > 16_000_000L) {
+            options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+        }
+        options.inJustDecodeBounds = false
+        val image = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(file)) { decoder, _, _ ->
+                decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize(options.inSampleSize.coerceAtLeast(1))
+            }
+        } else BitmapFactory.decodeFile(file.path, options) ?: error("无法读取图片")
+        val output = File.createTempFile("still-", ".png", app.mediaDir)
+        try {
+            output.outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+            return output
+        } catch (e: Exception) {
+            output.delete()
+            throw e
+        } finally {
+            image.recycle()
         }
     }
 
@@ -810,11 +866,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(api.locale.text("configPane.background")) { apply(Commands.setTimelineBackground(view.timelineId, background)) }
     }
 
+    private var renamed = false
+
     fun rename(name: String) {
         val clean = name.trim()
         if (clean.isEmpty()) return
         change(api.locale.text("bkcut.mobile.rename")) {
             api.rename(path, clean)
+            renamed = true
             api.get(path)
         }
     }
@@ -829,23 +888,29 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /** A new title at the playhead, or the selected one restyled when [clipId] names it. */
-    fun saveText(clipId: String?, content: String, fontSize: Double, color: String, fontWeight: Double? = null) {
+    fun saveText(clipId: String?, content: String, fontSize: Double, color: String, fontWeight: Double? = null, extras: JSONObject? = null) {
+        fun styled(words: String, base: JSONObject? = null) =
+            Commands.textStyle(words, fontSize, color, base, fontWeight).apply {
+                extras?.keys()?.forEach { put(it, extras.get(it)) }
+            }
         if (content.isBlank()) return
         val existing = _ui.value.view?.clip(clipId)
         val lane = existing?.let { clip -> _ui.value.view?.tracks?.firstOrNull { it.id == clip.trackId } }
         val captions = lane?.captions
+        val font = app.quickProjects.fontCommand(styled(content, existing?.text).optString("fontFamily"))
+        suspend fun commit(command: JSONObject) = apply(if (font == null) command else Commands.batch(listOf(font, command)))
         change(api.locale.text("common.text")) {
             if (existing != null && lane != null && captions != null) {
                 // A caption: its words are its own, its look is the lane's,
                 // and the lane's look restyles every caption on it - one edit.
-                val words = Commands.updateClip(existing.id, JSONObject().put("text", Commands.textStyle(content, fontSize, color, existing.text, fontWeight)))
-                val style = Commands.textStyle("", fontSize, color, captions.optJSONObject("style"), fontWeight)
+                val words = Commands.updateClip(existing.id, JSONObject().put("text", styled(content, existing.text)))
+                val style = styled("", captions.optJSONObject("style"))
                 val look = JSONObject(captions.toString()).put("style", style)
-                apply(Commands.batch(listOf(words, Commands.setCaptionLook(lane.id, look, preservePositions = true))))
+                commit(Commands.batch(listOf(words, Commands.setCaptionLook(lane.id, look, preservePositions = true))))
             } else if (existing != null) {
-                apply(Commands.updateClip(existing.id, JSONObject().put("text", Commands.textStyle(content, fontSize, color, existing.text, fontWeight))))
+                commit(Commands.updateClip(existing.id, JSONObject().put("text", styled(content, existing.text))))
             } else {
-                val view = apply(Commands.addTextClip(_ui.value.position, Commands.textStyle(content, fontSize, color, fontWeight = fontWeight)))
+                val view = commit(Commands.addTextClip(_ui.value.position, styled(content)))
                 view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
                 view
             }
@@ -926,21 +991,29 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    // The plus button belongs to the picture lane even when audio sits below it.
+    private fun appendMedia(view: ProjectView?, ids: List<String>, audio: Boolean): JSONObject {
+        if (audio) return Commands.addClipsInSequence(ids, _ui.value.position)
+        return pictureAppend(view, ids)
+    }
+
+    private fun pictureFile(file: File) =
+        if (file.extension.lowercase() in listOf("jpg", "jpeg")) previewStill(file) else file
+
     fun import(uris: List<Uri>, audio: Boolean) {
         if (uris.isEmpty()) return
         change(api.locale.text("mediaPane.import")) {
             var view: ProjectView? = null
             val ids = mutableListOf<String>()
             for (uri in uris) {
-                val file = withContext(Dispatchers.IO) { copyIn(uri) }
+                val file = withContext(Dispatchers.IO) { copyIn(uri).let { if (audio) it else pictureFile(it) } }
                 val after = api.import(path, file.absolutePath)
                 view = after
                 val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
                 if (id != null) ids += id
             }
             if (ids.isEmpty()) return@change view
-            val start = if (audio) _ui.value.position else view?.pictureEnd ?: 0.0
-            apply(Commands.addClipsInSequence(ids, start))
+            apply(appendMedia(view, ids, audio))
         }
     }
 
@@ -951,7 +1024,12 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(api.locale.text(if (overlay) "bkcut.mobile.overlay" else "mediaPane.import")) {
             var view: ProjectView? = null
             val ids = mutableListOf<String>()
-            for (filePath in valid) {
+            for (original in valid) {
+                val filePath = withContext(Dispatchers.IO) {
+                    val source = File(original)
+                    val picked = if (audio) source else pictureFile(source)
+                    if (picked == source) ReplacementMedia.store(source, app.mediaDir).path else picked.path
+                }
                 val after = api.import(path, filePath)
                 view = after
                 val id = after.createdId ?: after.media.firstOrNull { it.path == filePath || File(it.path).name == File(filePath).name }?.id
@@ -967,8 +1045,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 }
                 view
             } else {
-                val start = if (audio) _ui.value.position else view?.pictureEnd ?: 0.0
-                apply(Commands.addClipsInSequence(ids, start))
+                apply(appendMedia(view, ids, audio))
             }
         }
     }
@@ -1019,10 +1096,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             if (it.moveToFirst()) name = it.getString(0) ?: name
         }
         // Each pick its own file: two picks of one name are two files.
-        val target = File(app.mediaDir, "${System.currentTimeMillis()}-${name.replace('/', '_')}")
-        val input = resolver.openInputStream(uri) ?: throw IOException(api.locale.text("bkcut.mobile.providerOpenFailed", uri.toString()))
-        input.use { stream -> target.outputStream().use { stream.copyTo(it, 1 shl 20) } }
-        return target
+        val target = File.createTempFile("picked-", "-${name.replace('/', '_')}", app.mediaDir)
+        try {
+            val input = resolver.openInputStream(uri) ?: throw IOException(api.locale.text("bkcut.mobile.providerOpenFailed", uri.toString()))
+            input.use { stream -> target.outputStream().use { stream.copyTo(it, 1 shl 20) } }
+            return target
+        } catch (error: Throwable) {
+            target.delete()
+            throw error
+        }
     }
 
     // -- export --
@@ -1108,6 +1190,16 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 // The slider consumer may still have one latest value queued
                 // behind its current edit; locking edits alone cannot drain it.
                 completedLiveChain.first { it >= submittedLiveChain }
+                // A failed project.open created no session to save. A failed
+                // preview, by contrast, still owns a real editable document.
+                val initial = ui.first { it.view != null || it.previewFailed }
+                if (initial.view == null) {
+                    closed = true
+                    playback.close()
+                    surfaces.closeAsync()
+                    done()
+                    return@launch
+                }
                 edits.withLock {
                     withContext(NonCancellable + Dispatchers.IO) {
                         try {
@@ -1134,6 +1226,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                         } catch (error: Exception) {
                             previewReleaseFailed = true
                             Log.w(TAG, "preview release failed after project save", error)
+                        }
+                        if (renamed) {
+                            runCatching { api.refreshRecentName(path) }
+                                .onFailure { Log.w(TAG, "could not refresh renamed project in recents", it) }
                         }
                     }
                 }

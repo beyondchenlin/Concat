@@ -167,7 +167,7 @@ fun colourOf(hex: String): Color = try {
 @Composable
 fun TextPanel(
     existing: Clip?,
-    onSave: (content: String, size: Double, colour: String, weight: Double) -> Unit,
+    onSave: (content: String, size: Double, colour: String, weight: Double, extras: JSONObject) -> Unit,
     onClose: () -> Unit,
     caption: Boolean = false,
 ) {
@@ -179,8 +179,26 @@ fun TextPanel(
     var weight by remember(existing?.id) { mutableStateOf(style?.optDouble("fontWeight", 700.0) ?: 700.0) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(existing?.id) { if (existing == null) focus.requestFocus() }
+    var tab by remember(existing?.id) { mutableStateOf("字体") }
+    var extras by remember(existing?.id) { mutableStateOf(JSONObject()) }
+    var smartWrap by remember(existing?.id) { mutableStateOf(false) }
+    fun set(key: String, value: Any) { extras = JSONObject(extras.toString()).put(key, value) }
+    fun string(key: String, fallback: String = "") = extras.optString(key, style?.optString(key, fallback) ?: fallback)
+    fun number(key: String, fallback: Double = 0.0) = extras.optDouble(key, style?.optDouble(key, fallback) ?: fallback).toFloat()
+    val family = string("fontFamily")
+    val faces = listOf(Triple("默认", "Noto Sans CJK SC", ""), Triple("粗黑", "BK Bold", "bold.otf"),
+        Triple("特粗黑", "BK Heavy", "black.otf"), Triple("宋体", "BK Song", "song.otf"), Triple("楷体", "BK Kai", "kai.ttf"))
+    val assets = androidx.compose.ui.platform.LocalContext.current.assets
+    @Composable fun face(file: String) = remember(file) {
+        if (file.isEmpty()) androidx.compose.ui.text.font.FontFamily.Default
+        else androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.createFromAsset(assets, "quickcut/$file"))
+    }
+    @Composable fun slider(label: String, key: String, range: ClosedFloatingPointRange<Float>, fallback: Double = 0.0) {
+        ValueSlider(label, number(key, fallback), range, { "%.3f".format(it) }, onChange = { set(key, it.toDouble()) })
+    }
     fun save() {
-        if (content.isNotBlank()) onSave(content.trim(), size.toDouble(), colour, weight)
+        val text = if (smartWrap) app.concat.editor.quickcut.TextLayoutFormatter.format(content, app.concat.editor.quickcut.TextWrapMode.AUTO) else content
+        if (text.isNotBlank()) onSave(text, size.toDouble(), colour, weight, extras)
         onClose()
     }
 
@@ -189,7 +207,7 @@ fun TextPanel(
         BasicTextField(
             value = content,
             onValueChange = { content = it },
-            textStyle = ConcatType.title.copy(color = ConcatColors.fg),
+            textStyle = ConcatType.title.copy(color = ConcatColors.fg, fontFamily = face(faces.find { it.second == family }?.third.orEmpty())),
             cursorBrush = SolidColor(ConcatColors.accent),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             maxLines = 4,
@@ -204,23 +222,75 @@ fun TextPanel(
                 }
             },
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (t in listOf("字体", "样式", "排版")) ChoiceChip(t, tab == t, onClick = { tab = t })
+        }
+        if (tab == "字体") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((name, id, file) in faces) {
+                    Text(name, Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(if (family == id) ConcatColors.accentSoft else ConcatColors.launchField)
+                        .clickable { set("fontFamily", id) }.padding(12.dp, 8.dp),
+                        color = if (family == id) ConcatColors.accent else ConcatColors.fg,
+                        style = ConcatType.heading.copy(fontFamily = face(file)))
+                }
+            }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ChoiceChip(stringResource(R.string.textPanel_regular), selected = weight < 600, onClick = { weight = 400.0 })
             ChoiceChip(stringResource(R.string.textPanel_bold), selected = weight >= 600 && weight < 800, onClick = { weight = 700.0 })
-            ChoiceChip(stringResource(R.string.phonePanels_black), selected = weight >= 800, onClick = { weight = 900.0 })
+            ChoiceChip("特粗", selected = weight >= 800, onClick = { weight = 900.0 })
         }
         ValueSlider(stringResource(R.string.common_size), size, 0.03f..0.2f, { "${(it * 100).toInt()}" }, onChange = { size = it })
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (hex in TEXT_COLOURS) {
-                val picked = hex.equals(colour, ignoreCase = true)
-                Box(
-                    Modifier.size(32.dp).clip(CircleShape)
-                        .border(if (picked) 2.dp else 1.dp, if (picked) ConcatColors.accent else ConcatColors.lineStrong, CircleShape)
-                        .padding(if (picked) 4.dp else 0.dp)
-                        .clip(CircleShape)
-                        .background(colourOf(hex))
-                        .clickable { colour = hex },
-                )
+        } else if (tab == "排版") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((title, id) in listOf("左对齐" to "left", "居中" to "center", "右对齐" to "right"))
+                    ChoiceChip(title, string("align", "center") == id, onClick = { set("align", id) })
+            }
+            ChoiceChip("中文自动断行", smartWrap, onClick = { smartWrap = !smartWrap })
+            slider("行距", "lineHeight", 0.8f..2.5f, 1.2)
+            slider("字距", "tracking", -0.01f..0.04f)
+        } else {
+            val presets = listOf("白字黑边", "黄字黑边", "红字白边", "轻阴影", "黑底白字", "白底黑字", "黄色标签", "红色标签")
+            val bg = string("background")
+            val finish = extras.optJSONObject("finish") ?: style?.optJSONObject("finish")
+            val shade = finish?.optJSONArray("shadows")?.optJSONObject(0)?.optString("color")
+                ?: if (extras.optBoolean("shadow", style?.optBoolean("shadow") == true)) "#00000099" else "#00000000"
+            fun alpha(hex: String) = if (hex.length == 9) (hex.takeLast(2).toIntOrNull(16) ?: 255) / 255f else 1f
+            fun rgba(hex: String, opacity: Float) = hex.take(7) + "%02x".format((opacity * 255).toInt())
+            fun shadow(hex: String, strength: Float) {
+                val layer = JSONObject().put("color", rgba(hex, strength)).put("distance", 0.004).put("blur", 0.006)
+                set("finish", JSONObject(finish?.toString() ?: "{}").put("shadows", org.json.JSONArray().apply { if (strength > 0) put(layer) }))
+                set("shadow", false)
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                presets.forEachIndexed { i, title ->
+                    ChoiceChip(title, false, onClick = {
+                        colour = when (i) { 1 -> "#ffd60a"; 2 -> "#ff375f"; 5,6 -> "#000000"; else -> "#ffffff" }
+                        set("strokeWidth", if (i <= 2) 0.005 else 0.0)
+                        set("strokeColor", if (i == 2) "#ffffff" else "#000000")
+                        shadow("#000000", if (i == 3) 0.65f else 0f)
+                        set("background", when (i) { 4 -> "#000000cc"; 5 -> "#ffffff"; 6 -> "#ffd60a"; 7 -> "#ed3042"; else -> "" })
+                        set("backgroundPaddingX", 0.022); set("backgroundPaddingY", 0.012)
+                        set("backgroundRadius", 0.009); set("opacity", 1.0)
+                    })
+                }
+            }
+            ColourRow("文字", colour) { colour = it }
+            slider("透明度", "opacity", 0f..1f, 1.0)
+            ColourRow("描边", string("strokeColor", "#000000")) {
+                set("strokeColor", it)
+                if (number("strokeWidth") == 0f) set("strokeWidth", 0.004)
+            }
+            slider("描边粗细", "strokeWidth", 0f..0.025f)
+            ColourRow("阴影", shade) { shadow(it, alpha(shade).coerceAtLeast(0.6f)) }
+            ValueSlider("阴影强度", alpha(shade), 0f..1f, { "${(it*100).toInt()}%" }, onChange = { shadow(shade, it) })
+            ColourRow("底色", bg) { set("background", it) }
+            if (bg.startsWith("#")) {
+                ChoiceChip("移除底色", false, onClick = { set("background", "") })
+                ValueSlider("背景透明度", alpha(bg), 0f..1f, { "${(it*100).toInt()}%" }, onChange = { set("background", rgba(bg, it)) })
+                slider("圆角", "backgroundRadius", 0f..0.06f)
+                slider("横向边距", "backgroundPaddingX", 0f..0.08f)
+                slider("纵向边距", "backgroundPaddingY", 0f..0.08f)
             }
         }
     }
@@ -429,6 +499,20 @@ fun BackgroundPanel(onPick: (JSONObject) -> Unit, onClose: () -> Unit) {
                         .clickable { onPick(JSONObject().put("kind", "color").put("color", hex)) },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ColourRow(label: String, value: String, change: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(label, style = ConcatType.label, color = ConcatColors.fg)
+        for (hex in TEXT_COLOURS) {
+            val picked = hex.equals(value.take(7), true)
+            Box(Modifier.size(32.dp).clip(CircleShape).border(if (picked) 2.dp else 1.dp,
+                if (picked) ConcatColors.accent else ConcatColors.lineStrong, CircleShape)
+                .padding(4.dp).clip(CircleShape).background(colourOf(hex)).clickable { change(hex) })
         }
     }
 }

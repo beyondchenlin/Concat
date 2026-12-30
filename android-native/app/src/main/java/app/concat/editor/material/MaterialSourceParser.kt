@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.concat.editor.material
 
-import android.net.Uri
-import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.MalformedURLException
+import java.net.ProtocolException
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
@@ -24,9 +26,12 @@ import java.util.Locale
  * Enforces HTTPS domain allowlists on every redirect, excludes watermarked variants, supports
  * videos, single images, albums and mixed carousels, and extracts the 40-column WorkTable snapshot.
  */
-class MaterialSourceParser(rawText: String) {
-    data class MediaCandidate(val url: String, val kind: String, val pixels: Long, val bitrate: Int)
-    data class SlideCandidate(val url: String, val isVideo: Boolean, val width: Int = 0, val height: Int = 0)
+class MaterialSourceParser internal constructor(
+    rawText: String,
+    private val connect: (URL) -> HttpURLConnection,
+    private val signedIn: (MaterialSite) -> Boolean,
+) {
+    constructor(rawText: String) : this(rawText, { it.openConnection() as HttpURLConnection }, PlatformSession::hasSession)
 
     val site: MaterialSite
     var page: URL
@@ -39,19 +44,18 @@ class MaterialSourceParser(rawText: String) {
         private set
     var title: String = ""
         private set
-    var mediaUrl: String = ""
-        private set
     var coverUrl: String = ""
         private set
     var avatarUrl: String = ""
         private set
 
-    val slides: MutableList<SlideCandidate> = ArrayList()
-    private val ksSources = LinkedHashMap<String, MediaCandidate>()
-    private var bestPixels: Long = -1L
-    private var bestRate: Int = -1
+    private var album: MaterialAlbum
+    internal val slides get() = album.pages
+    private val routes: MaterialVideoRoutes
+    private var detailTried = false
+    private var detailHost: String? = null
+    private var optionalDetail = false
     private var rejectedMarked: Boolean = false
-    private var explicitAlbum: Boolean = false
     private var visitedNodes: Int = 0
 
     init {
@@ -71,6 +75,9 @@ class MaterialSourceParser(rawText: String) {
         site = detected
         page = parsed
         workId = site.extractWorkId(page)
+        checkIdentity(page)
+        routes = MaterialVideoRoutes(site)
+        album = MaterialAlbum(site)
     }
 
     val isProfile: Boolean
@@ -79,12 +86,105 @@ class MaterialSourceParser(rawText: String) {
     val workKey: String
         get() = if (workId.isEmpty()) "" else "${site.code}-$workId"
 
-    fun resolve() {
+    internal val browserLink: String?
+        get() = if (workId.isBlank() || slides.isNotEmpty() || album.incomplete || page.path.contains("/note/") ||
+            page.path.contains("/slides/")) null else site.canonicalWorkUrl(workId)
+
+    internal fun sameVideoPage(raw: String?): Boolean {
+        if (raw.isNullOrBlank() || browserLink == null) return false
+        return runCatching {
+            val url = URL(raw)
+            checkIdentity(url)
+            MaterialSite.permitted(url, site.pageDomains) && page.host.equals(url.host, true) &&
+                site.workRegex.matches(url.path) && site.extractWorkId(url) == workId &&
+                !url.path.contains("/note/") && !url.path.contains("/slides/")
+        }.getOrDefault(false)
+    }
+
+    internal fun confirmedVideo(data: JSONObject): String? {
+        if (!sameVideoPage(data.optString("page"))) return null
+        val canonical = data.optString("canonical")
+        if (canonical.isNotBlank() && !sameVideoPage(canonical)) return null
+        val owner = data.optString("owner")
+        val source = data.optString("source")
+        if (owner.isNotBlank()) {
+            if (owner != workId) return null
+        } else if (canonical.isBlank() || data.optString("declared") != source) return null
+        return source.takeIf { validPlayerSource(it) }
+    }
+
+    private fun validPlayerSource(raw: String) = raw.length in 1..16000 && runCatching {
+        val url = URL(raw)
+        MaterialSite.permitted(url, site.mediaDomains) && !isWatermarked(url)
+    }.getOrDefault(false)
+
+    internal fun selectPlayer(source: String, item: MaterialItem?) {
+        if (!sameVideoPage(page.toString()) || !validPlayerSource(source) || routes.hasVideo ||
+            (item != null && (item.key != workKey || item.isAlbum || item.downloaded)))
+            throw MaterialReasonException("作品已变化，请重新打开")
+        title = item?.title ?: "${site.labelZh}作品"
+        author = item?.author ?: "未识别博主"
+        detailTried = true
+        routes.add(MaterialVideoRoutes.Candidate(source, "player", 0, 0, 0, 0, page.host))
+    }
+
+    private fun checkIdentity(url: URL) {
+        val target = site.extractWorkId(url)
+        if (site == MaterialSite.DY && url.parameters("modal_id").any { it.isEmpty() || it != target })
+            throw MaterialReasonException("作品编号冲突，已停止")
+        if ((workId.isNotEmpty() && target.isNotEmpty() && target != workId) ||
+            (detailHost != null && (!url.host.equals(detailHost, true) || target != workId)))
+            throw MaterialReasonException("跳转后作品不一致，已停止")
+    }
+
+    fun resolve(onIdentified: () -> Unit = {}) {
         if (isProfile) return
         if (site == MaterialSite.DY && workId.isNotEmpty()) {
             val isNote = (page.path ?: "").matches(Regex(".*/(note|slides)/.*"))
             page = URL("https://www.iesdouyin.com/share/${if (isNote) "slides" else "video"}/$workId/")
         }
+        readPage(onIdentified)
+        if (isProfile || slides.isNotEmpty()) return
+        if (!routes.hasVideo && rejectedMarked) throw MaterialReasonException("平台只返回带水印版本，未保存")
+        if (!routes.hasVideo || site == MaterialSite.DY) tryDetail(optional = routes.hasVideo)
+        if (slides.isEmpty() && !routes.hasVideo)
+            throw MaterialReasonException("页面未提供可下载的图片或视频，请检查平台登录状态和链接")
+    }
+
+    /** The canonical page may add renditions, but must never change the work or erase a usable route. */
+    private fun tryDetail(optional: Boolean): Boolean {
+        if (detailTried || workId.isEmpty() || slides.isNotEmpty() || !signedIn(site)) return false
+        val note = site == MaterialSite.DY && page.path.matches(Regex(".*/(note|slides)/.*"))
+        if (note && optional) return false
+        val target = URL(site.canonicalWorkUrl(workId, note))
+        if (target.host.equals(page.host, true) && target.path.trimEnd('/') == page.path.trimEnd('/')) return false
+        detailTried = true
+        val extra = MaterialSourceParser(target.toString(), connect, signedIn)
+        if (extra.workKey != workKey || !target.host.equals(URL(site.loginOrigin).host, true)) return false
+        extra.detailHost = target.host
+        extra.optionalDetail = optional
+        try {
+            extra.readPage()
+        } catch (e: IOException) {
+            if (!optional || e is MaterialReasonException) throw e
+            MaterialDiagnostics.event("media.detail", "optional unavailable")
+            return false
+        }
+        if (extra.workKey != workKey || (optional && extra.slides.isNotEmpty()))
+            throw MaterialReasonException("详情页作品信息不一致，已停止")
+        if (!routes.hasVideo) {
+            album = extra.album
+            if (extra.title.isNotBlank()) title = extra.title
+            if (extra.author.isNotBlank()) author = extra.author
+            extra.facts.keys().forEach { key -> facts.put(key, extra.facts.opt(key)) }
+        }
+        if (coverUrl.isBlank()) coverUrl = extra.coverUrl
+        if (avatarUrl.isBlank()) avatarUrl = extra.avatarUrl
+        routes.merge(extra.routes)
+        return extra.routes.hasVideo || extra.slides.isNotEmpty()
+    }
+
+    private fun readPage(onIdentified: () -> Unit = {}) {
         val conn = open(page, video = false, allowed = site.pageDomains, portrait = false)
         val html = try {
             page = conn.url
@@ -94,7 +194,13 @@ class MaterialSourceParser(rawText: String) {
                 while (true) {
                     val n = input.read(buf)
                     if (n < 0) break
-                    if (out.size() + n > 6 * 1024 * 1024) throw MaterialReasonException("页面过大，未继续解析")
+                    if (out.size() + n > 6 * 1024 * 1024) {
+                        if (optionalDetail) {
+                            checkAccess(out.toString("UTF-8"))
+                            throw IOException("Optional detail too large")
+                        }
+                        throw MaterialReasonException("页面过大，未继续解析")
+                    }
                     out.write(buf, 0, n)
                 }
                 MaterialDiagnostics.event("page.read", "${site.code} bytes=${out.size()}")
@@ -104,12 +210,13 @@ class MaterialSourceParser(rawText: String) {
             conn.disconnect()
         }
 
+        checkAccess(html)
         val path = page.path ?: ""
         if (path.startsWith("/404/") || path == "/404") {
             throw MaterialReasonException("作品页不可用（404），请重新复制完整分享链接")
         }
         if (path.matches(Regex("/(?:accounts/)?(?:login|signin)(?:/.*)?"))) {
-            throw MaterialReasonException("请在平台账号中登录后重试")
+            throw MaterialReasonException("请在平台账号中登录后重试", pauseSite = true)
         }
         val resolvedId = site.extractWorkId(page)
         if (workId.isNotEmpty() && workId != resolvedId) {
@@ -121,9 +228,14 @@ class MaterialSourceParser(rawText: String) {
             throw MaterialReasonException("未能确认作品，可能需要登录或链接已过期")
         }
 
-        for (script in HtmlSnippet.scripts(html)) {
-            val raw = script.data
-            if (raw.length > 5_000_000) continue
+        onIdentified()
+        val scripts = HtmlSnippet.scripts(html)
+        for (script in scripts) {
+            if (script.data.length > 5_000_000) continue
+            val raw = if (site == MaterialSite.DY && script.id == "RENDER_DATA" && script.data.startsWith("%")) {
+                try { URLDecoder.decode(script.data.replace("+", "%2B"), "UTF-8") }
+                catch (_: IllegalArgumentException) { continue }
+            } else script.data
             val begin = if (raw.startsWith("[")) 0 else raw.indexOf('{')
             if (begin < 0 || begin > 160) continue
             val prefix = raw.substring(0, begin)
@@ -146,49 +258,84 @@ class MaterialSourceParser(rawText: String) {
         val canonicalRaw = HtmlSnippet.canonicalUrl(html)
         if (canonicalRaw.isNotEmpty()) {
             val canonUrl = runCatching { URL(page, canonicalRaw) }.getOrNull()
-            if (canonUrl != null && (!MaterialSite.permitted(canonUrl, site.pageDomains) || workId != site.extractWorkId(canonUrl))) {
+            if (canonUrl == null || !MaterialSite.permitted(canonUrl, site.pageDomains) || workId != site.extractWorkId(canonUrl)) {
                 throw MaterialReasonException("页面未确认同一作品，已停止")
             }
+            checkIdentity(canonUrl)
         }
 
+        if (album.incomplete) throw MaterialReasonException("平台未提供完整图集，未入库")
+        if (site == MaterialSite.IG && !routes.hasVideo && slides.isEmpty() && canonicalRaw.isNotEmpty() &&
+            page.path.contains("/p/")) {
+            for (script in scripts.filter { it.type == "application/ld+json" }) {
+                try { album.linkedImage(JSONObject(script.data), workId) } catch (_: JSONException) { continue }
+                if (slides.isNotEmpty()) break
+            }
+        }
         if (coverUrl.isEmpty() && canonicalRaw.isNotEmpty()) {
             val ogImage = HtmlSnippet.metaProperty(html, "og:image")
             if (ogImage.isNotEmpty()) considerImage(ogImage)
         }
-        if (mediaUrl.isEmpty() && slides.isEmpty() && canonicalRaw.isNotEmpty() && site != MaterialSite.DY) {
+        if (!routes.hasVideo && slides.isEmpty() && canonicalRaw.isNotEmpty() && site != MaterialSite.DY && !rejectedMarked) {
             val ogVideo = HtmlSnippet.metaProperty(html, "og:video:secure_url", "og:video:url", "og:video")
             if (ogVideo.isNotEmpty()) considerVideo(ogVideo, 0, 0, 0, "meta")
         }
 
-        if (slides.isNotEmpty() && mediaUrl.isNotEmpty() && site != MaterialSite.DY && !explicitAlbum) {
-            slides.clear()
-        }
-        if (slides.isEmpty() && mediaUrl.isEmpty() && rejectedMarked) {
-            throw MaterialReasonException("平台只返回带水印版本，未保存")
-        }
-        if (slides.isEmpty() && mediaUrl.isEmpty()) {
-            throw MaterialReasonException("页面未提供可下载的图片或视频，请检查平台登录状态和链接")
-        }
+        if (coverUrl.isEmpty()) coverUrl = slides.firstOrNull { !it.isVideo }?.url.orEmpty()
         if (title.isEmpty()) title = HtmlSnippet.title(html)
         if (title.isEmpty()) title = "${site.labelZh}作品"
         if (author.isEmpty()) author = "未识别博主"
     }
 
-    fun candidates(): List<MediaCandidate> {
-        if (site != MaterialSite.KS) {
-            return if (mediaUrl.isNotEmpty()) listOf(MediaCandidate(mediaUrl, "primary", bestPixels, bestRate)) else emptyList()
-        }
-        val sorted = ksSources.values.sortedWith(
-            compareByDescending<MediaCandidate> { it.pixels }.thenByDescending { it.bitrate },
-        )
-        val chosen = ArrayList(sorted.take(4))
-        sorted.firstOrNull { it.kind == "direct" && it !in chosen }?.let { chosen.add(it) }
-        return chosen
+    internal fun candidates() = routes.ranked()
+
+    /** Only rendition failures permit another attempt. Storage errors and access refusals propagate. */
+    internal fun downloadVerified(
+        file: File,
+        status: (attempt: Int, total: Int, percent: Int) -> Unit,
+        verify: (File) -> Unit,
+    ): String {
+        val tried = hashSetOf<String>()
+        var last = "未找到可用视频源"
+        do {
+            val pending = candidates().filterNot { it.url in tried }
+            val total = tried.size + pending.size
+            for (candidate in pending) {
+                if (!tried.add(candidate.url)) continue
+                val attempt = tried.size
+                MaterialDiagnostics.event("download.attempt", site.code + " $attempt/$total source=" +
+                    candidate.kind + " declared=" + candidate.width + "x" + candidate.height +
+                    " requested=" + candidate.requested + " hint=" + candidate.hint + " rate=" + candidate.bitrate)
+                var verified = false
+                try {
+                    status(attempt, total, -1)
+                    val sha = downloadVideo(file, candidate) { status(attempt, total, it) }
+                    verify(file)
+                    verified = true
+                    return sha
+                } catch (e: MaterialInvalidMediaException) {
+                    last = e.message ?: last
+                    MaterialDiagnostics.failure("download.candidate", e)
+                } catch (e: SocketTimeoutException) {
+                    if (site != MaterialSite.DY && attempt == total) throw e
+                    last = "视频线路超时"
+                } finally {
+                    if (!verified) file.delete()
+                }
+            }
+        } while (tryDetail(optional = true))
+        throw MaterialReasonException(last + "，已尝试 " + tried.size + " 个地址，未入库")
     }
 
-    fun downloadVideo(file: File, candidate: MediaCandidate, onProgress: (Int) -> Unit): String {
+    private fun sizeLimit(): Nothing {
+        if (site == MaterialSite.DY) throw MaterialInvalidMediaException("当前视频版本超过 512 MiB")
+        throw MaterialReasonException("原片超过 512 MiB")
+    }
+
+    private fun downloadVideo(file: File, candidate: MaterialVideoRoutes.Candidate, onProgress: (Int) -> Unit): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        val conn = open(URL(candidate.url), video = true, allowed = site.mediaDomains, portrait = false)
+        val conn = open(URL(candidate.url), video = true, allowed = site.mediaDomains, portrait = false,
+            original = true, referer = candidate.referer)
         var received = 0L
         var lastReport = 0L
         var lastPct = -1
@@ -196,25 +343,28 @@ class MaterialSourceParser(rawText: String) {
             BufferedInputStream(conn.inputStream).use { input ->
                 FileOutputStream(file).use { output ->
                     val expected = conn.contentLengthLong
-                    val fmt = sniffFormat(input)
+                    val fmt = mediaRead { sniffFormat(input) }
                     val mime = mimeType(conn)
-                    if (expected > MAX_WORK_BYTES) throw MaterialReasonException("原片超过 512 MiB")
+                    if (expected > MAX_WORK_BYTES) sizeLimit()
+                    if (fmt == "markup" || fmt == "json" || (fmt == "unknown" &&
+                            (mime.startsWith("text/") || mime.contains("json")))) {
+                        checkAccess(input.bufferedReader().readChunk())
+                    }
                     if (fmt != "mp4" && fmt != "webm" && (fmt != "unknown" || mime.startsWith("text/") ||
                             mime.startsWith("image/") || mime.contains("json") || mime.contains("mpegurl"))) {
                         throw MaterialInvalidMediaException("平台未返回完整视频（$fmt）")
                     }
                     val buf = ByteArray(65536)
                     while (true) {
-                        val n = input.read(buf)
+                        val n = mediaRead { input.read(buf) }
                         if (n < 0) break
                         val free = file.parentFile?.usableSpace ?: 0L
-                        if (received + n > MAX_WORK_BYTES || free < MIN_FREE_SPACE) {
-                            throw MaterialReasonException("文件过大或存储空间不足")
-                        }
+                        if (received + n > MAX_WORK_BYTES) sizeLimit()
+                        if (free < MIN_FREE_SPACE) throw MaterialReasonException("手机存储空间不足", pauseBatch = true)
                         output.write(buf, 0, n)
                         digest.update(buf, 0, n)
                         received += n
-                        val now = SystemClock.elapsedRealtime()
+                        val now = System.nanoTime() / 1_000_000
                         val pct = if (expected > 0) ((received * 100) / expected).toInt().coerceIn(0, 99) else -1
                         if (pct != lastPct && now - lastReport >= 200L) {
                             lastPct = pct
@@ -234,24 +384,55 @@ class MaterialSourceParser(rawText: String) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    fun downloadSlide(slide: SlideCandidate, file: File, remainingBudget: Long): Long {
-        val domains = if (slide.isVideo) site.mediaDomains else site.imageDomains
-        val cap = if (slide.isVideo) remainingBudget else minOf(MAX_IMAGE_BYTES, remainingBudget)
-        val conn = open(URL(slide.url), video = true, allowed = domains, portrait = false)
+    // Some HTTP clients throw before returning -1 on a truncated body. Scope the
+    // conversion to reads so disk failures never cause another network attempt.
+    private inline fun <T> mediaRead(block: () -> T): T = try {
+        block()
+    } catch (_: EOFException) {
+        throw MaterialInvalidMediaException("素材传输不完整")
+    } catch (_: ProtocolException) {
+        throw MaterialInvalidMediaException("素材响应不完整")
+    }
+
+    internal fun downloadSlide(slide: MaterialAlbum.Page, file: File, remainingBudget: Long, verify: (File) -> Unit): Long {
+        for (url in slide.mirrors) {
+            try {
+                val size = downloadPage(url, slide.isVideo, file, remainingBudget)
+                verify(file)
+                return size
+            } catch (bad: MaterialInvalidMediaException) {
+                file.delete()
+                MaterialDiagnostics.failure("album.mirror", bad)
+            } catch (timeout: SocketTimeoutException) {
+                file.delete()
+                if (url == slide.mirrors.last()) throw timeout
+            }
+        }
+        throw MaterialInvalidMediaException("图集页面不可用或无法解码")
+    }
+
+    private fun downloadPage(url: String, movie: Boolean, file: File, remainingBudget: Long): Long {
+        val domains = if (movie) site.mediaDomains else site.imageDomains
+        val cap = if (movie) remainingBudget else minOf(MAX_IMAGE_BYTES, remainingBudget)
+        val conn = open(URL(url), video = true, allowed = domains, portrait = false)
         var total = 0L
         try {
             BufferedInputStream(conn.inputStream).use { input ->
+                if (mediaRead { sniffFormat(input) } in setOf("markup", "json")) {
+                    checkAccess(input.bufferedReader().readChunk())
+                    throw MaterialInvalidMediaException("平台未返回原片")
+                }
                 FileOutputStream(file).use { output ->
                     val expected = conn.contentLengthLong
                     if (expected > cap) throw MaterialReasonException("图片或图集过大")
                     val buf = ByteArray(65536)
                     while (true) {
-                        val n = input.read(buf)
+                        val n = mediaRead { input.read(buf) }
                         if (n < 0) break
                         total += n
                         val free = file.parentFile?.usableSpace ?: 0L
                         if (total > cap) throw MaterialReasonException("图片或图集过大")
-                        if (free < MIN_FREE_SPACE) throw MaterialReasonException("手机存储空间不足")
+                        if (free < MIN_FREE_SPACE) throw MaterialReasonException("手机存储空间不足", pauseBatch = true)
                         output.write(buf, 0, n)
                     }
                     if (total == 0L || (expected >= 0 && total != expected)) {
@@ -290,17 +471,44 @@ class MaterialSourceParser(rawText: String) {
         }
     }
 
-    private fun open(start: URL, video: Boolean, allowed: List<String>, portrait: Boolean): HttpURLConnection {
+    private fun java.io.Reader.readChunk(): String {
+        val sample = CharArray(32768)
+        var n = 0
+        while (n < sample.size) {
+            val count = read(sample, n, sample.size - n)
+            if (count <= 0) break
+            n += count
+        }
+        return String(sample, 0, n)
+    }
+
+    private fun checkAccess(html: String) {
+        val title = HtmlSnippet.title(html)
+        val visible = html.replace(SCRIPT_STYLE, " ").replace(TAG, " ").replace(SPACES, " ").trim()
+        if (GATE.containsMatchIn(title) || (visible.length <= 1200 && GATE.containsMatchIn(visible)) ||
+            LOGIN_TITLE.matches(title) || LOGIN_FORM.containsMatchIn(html))
+            throw MaterialReasonException("平台要求登录或验证，请在平台账号中确认", pauseSite = true)
+    }
+
+    private fun open(start: URL, video: Boolean, allowed: List<String>, portrait: Boolean,
+                     original: Boolean = false, referer: String = page.host): HttpURLConnection {
         var current = start
+        var finalEdge = false
         val maxHops = if (portrait) 1 else 6
         for (hop in 0..maxHops) {
-            if (!MaterialSite.permitted(current, allowed)) {
+            if (!finalEdge && !MaterialSite.permitted(current, allowed)) {
+                if (original && hop > 0) throw MaterialInvalidMediaException("视频跳转到未支持的地址")
                 throw MaterialReasonException("平台返回了未支持的地址，未下载")
+            }
+            if (!video) {
+                checkIdentity(current)
+                if (LOGIN_PATH.matches(current.path)) throw MaterialReasonException("请在平台账号中登录后重试", pauseSite = true)
+                if (workId.isEmpty()) workId = site.extractWorkId(current)
             }
             if (video && isWatermarked(current)) {
                 throw MaterialReasonException("平台只返回带水印版本，未保存")
             }
-            val conn = current.openConnection() as HttpURLConnection
+            val conn = connect(current)
             conn.instanceFollowRedirects = false
             if (!video) PlatformSession.applyIfPermitted(site, current, conn)
             conn.connectTimeout = if (portrait) 2500 else 12000
@@ -310,22 +518,31 @@ class MaterialSourceParser(rawText: String) {
                 "User-Agent",
                 "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/129.0.0.0 Mobile Safari/537.36",
             )
-            if (video) conn.setRequestProperty("Referer", "https://${page.host}/")
+            if (video) conn.setRequestProperty("Referer", "https://$referer/")
             try {
                 val code = conn.responseCode
+                MaterialDiagnostics.event("http", site.code + " status=$code redirect=$hop edge=$finalEdge original=$original")
+                if (conn.getHeaderField("Retry-After") != null && code != 200)
+                    throw MaterialReasonException("平台要求稍后重试（HTTP $code）", pauseSite = true)
                 if (code in 300..399) {
+                    if (finalEdge) throw MaterialInvalidMediaException("视频分发地址再次跳转")
                     val loc = conn.getHeaderField("Location")
                     if (!loc.isNullOrBlank()) {
-                        current = URL(current, loc)
+                        val next = URL(current, loc)
+                        finalEdge = site == MaterialSite.DY && original &&
+                            MaterialVideoRoutes.delegatedVideo(current, code, next)
+                        current = next
                         conn.disconnect()
                         continue
                     }
                 }
-                if (video && (code == 404 || code == 410)) {
-                    throw MaterialInvalidMediaException("媒体地址已失效（$code）")
+                if (MaterialVideoRoutes.temporary(code) && (site == MaterialSite.DY && optionalDetail || video)) {
+                    conn.errorStream?.bufferedReader()?.use { checkAccess(it.readChunk()) }
+                    throw MaterialInvalidMediaException("媒体地址不可用（$code）")
                 }
                 if (code != 200) {
-                    throw MaterialReasonException("${if (video) "原片" else "作品页"}请求失败 HTTP $code")
+                    throw MaterialReasonException("${if (video) "原片" else "作品页"}请求失败 HTTP $code",
+                        pauseSite = code == 401 || code == 403 || code == 429)
                 }
                 return conn
             } catch (e: IOException) {
@@ -336,10 +553,12 @@ class MaterialSourceParser(rawText: String) {
         throw MaterialReasonException("链接跳转次数过多")
     }
 
-    private fun ready(): Boolean = slides.isNotEmpty() || mediaUrl.isNotEmpty()
+    private fun ready() = visitedNodes >= 40_000 || slides.isNotEmpty() ||
+        (routes.hasVideo && !album.incomplete && site != MaterialSite.DY)
 
     private fun matchesWork(obj: JSONObject): Boolean {
         val key = when (site) {
+            MaterialSite.LOCAL -> return false
             MaterialSite.DY -> firstNonBlank(obj, "aweme_id", "awemeId", "id")
             MaterialSite.KS -> firstNonBlank(obj, "photoId", "photo_id", "id")
             MaterialSite.XHS -> firstNonBlank(obj, "noteId", "note_id", "id")
@@ -351,7 +570,7 @@ class MaterialSourceParser(rawText: String) {
             (obj.has("mainMvUrls") || obj.has("photoType") || obj.has("ext_params"))) {
             val ref = obj.optString("share_info")
             if (ref.isNotEmpty() && ref.length <= 4096) {
-                val ids = runCatching { Uri.parse("https://www.kuaishou.com/?$ref").getQueryParameters("photoId") }.getOrNull()
+                val ids = runCatching { URL("https://www.kuaishou.com/?$ref").parameters("photoId") }.getOrNull()
                 if (ids != null && ids.size == 1 && ids[0] == workId) return true
             }
         }
@@ -369,7 +588,9 @@ class MaterialSourceParser(rawText: String) {
             }
             is JSONObject -> {
                 if (matchesWork(node)) {
-                    extractWorkObject(node, parent)
+                    if (site == MaterialSite.DY && routes.hasVideo && !album.incomplete) {
+                        node.optJSONObject("video")?.let(::douyinVideo)
+                    } else extractWorkObject(node, parent)
                 }
                 val keys = node.keys()
                 while (keys.hasNext() && !ready()) {
@@ -377,6 +598,13 @@ class MaterialSourceParser(rawText: String) {
                 }
             }
         }
+    }
+
+    private fun douyinVideo(video: JSONObject) {
+        collectDouyinVideo(video, ::isExcluded) { raw, meta, kind ->
+            considerVideo(raw, meta.width, meta.height, meta.rate, kind, meta.hint)
+        }
+        video.optJSONObject("cover")?.optJSONArray("url_list")?.optString(0)?.let(::considerImage)
     }
 
     private fun extractWorkObject(o: JSONObject, parent: JSONObject?) {
@@ -401,19 +629,11 @@ class MaterialSourceParser(rawText: String) {
             if (candidate.startsWith("https://")) avatarUrl = candidate
         }
 
-        parseAlbumSlides(o, parent)
+        album.inspect(o, parent)
 
         when (site) {
-            MaterialSite.DY -> {
-                val video = o.optJSONObject("video")
-                if (video != null) {
-                    parseVariants(video.optJSONArray("bit_rate"))
-                    video.optJSONObject("cover")?.optJSONArray("url_list")?.optString(0)?.let(::considerImage)
-                }
-                video?.optJSONObject("play_addr")?.optJSONArray("url_list")?.let { urls ->
-                    for (i in 0 until urls.length()) considerVideo(urls.optString(i), 0, 0, 0, "play_addr")
-                }
-            }
+            MaterialSite.LOCAL -> return
+            MaterialSite.DY -> o.optJSONObject("video")?.let(::douyinVideo)
             MaterialSite.KS -> {
                 o.optJSONArray("coverUrls")?.optJSONObject(0)?.optString("url")?.let(::considerImage)
                 var manifest = o.optJSONObject("manifest")
@@ -452,90 +672,6 @@ class MaterialSourceParser(rawText: String) {
         }
     }
 
-    private inline fun readAlbum(count: Int, readPage: (Int) -> Unit) {
-        if (count > MAX_ALBUM_PAGES) throw MaterialReasonException("图集超过 $MAX_ALBUM_PAGES 页，未入库")
-        explicitAlbum = true
-        repeat(count) { index ->
-            readPage(index)
-            if (slides.size != index + 1) throw MaterialReasonException("图集第 ${index + 1} 页不完整，未入库")
-        }
-    }
-
-    private fun parseAlbumSlides(o: JSONObject, parent: JSONObject?) {
-        when (site) {
-            MaterialSite.DY -> {
-                val imgs = o.optJSONArray("images") ?: return
-                if (imgs.length() == 0) return
-                readAlbum(imgs.length()) { i ->
-                    val item = imgs.optJSONObject(i) ?: return@readAlbum
-                    val u = item.optJSONArray("url_list")?.optString(0).orEmpty()
-                    addImageSlide(u, item.optInt("width"), item.optInt("height"))
-                }
-            }
-            MaterialSite.XHS -> {
-                val noteType = o.optString("type")
-                val hasVideo = o.optJSONObject("video")?.optJSONObject("media")?.optJSONObject("stream") != null
-                if (noteType == "video" || hasVideo) return
-                val imgs = o.optJSONArray("imageList") ?: return
-                if (imgs.length() == 0) return
-                readAlbum(imgs.length()) { i ->
-                    val item = imgs.optJSONObject(i) ?: return@readAlbum
-                    val u = firstNonBlank(item, "urlDefault", "url", "urlPre")
-                    addImageSlide(u, item.optInt("width"), item.optInt("height"))
-                }
-            }
-            MaterialSite.KS -> {
-                val atlas = o.optJSONObject("atlas") ?: parent?.optJSONObject("atlas")
-                val list = atlas?.optJSONArray("list")
-                if (list != null && list.length() > 0) {
-                    val cdn = atlas.optJSONArray("cdnList")?.optJSONObject(0)?.optString("cdn").orEmpty()
-                        .ifEmpty { atlas.optJSONArray("cdn")?.optString(0).orEmpty() }
-                    readAlbum(list.length()) { i ->
-                        val rel = list.optString(i)
-                        val full = if (rel.startsWith("http")) rel else if (cdn.isNotEmpty()) "https://$cdn$rel" else ""
-                        addImageSlide(full, 0, 0)
-                    }
-                }
-            }
-            MaterialSite.IG -> {
-                val carousel = o.optJSONArray("carousel_media")
-                    ?: o.optJSONObject("edge_sidecar_to_children")?.optJSONArray("edges")
-                if (carousel != null && carousel.length() > 0) {
-                    readAlbum(carousel.length()) { i ->
-                        val entry = carousel.optJSONObject(i)?.let { it.optJSONObject("node") ?: it } ?: return@readAlbum
-                        val vUrl = entry.optJSONArray("video_versions")?.optJSONObject(0)?.optString("url").orEmpty()
-                            .ifEmpty { firstNonBlank(entry, "video_url", "videoUrl") }
-                        if (vUrl.isNotEmpty()) {
-                            addVideoSlide(vUrl)
-                        } else {
-                            val iUrl = entry.optJSONObject("image_versions2")?.optJSONArray("candidates")
-                                ?.optJSONObject(0)?.optString("url").orEmpty()
-                                .ifEmpty { firstNonBlank(entry, "display_url", "thumbnail_src") }
-                            addImageSlide(iUrl, 0, 0)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun addImageSlide(raw: String, w: Int, h: Int) {
-        if (raw.isBlank() || slides.size >= MAX_ALBUM_PAGES) return
-        val normalized = raw.replaceFirst(Regex("^http:"), "https:")
-        val url = runCatching { URL(normalized) }.getOrNull() ?: return
-        if (!MaterialSite.permitted(url, site.imageDomains)) return
-        // Repeated pages are meaningful in a carousel.
-        slides.add(SlideCandidate(normalized, isVideo = false, width = w, height = h))
-        if (coverUrl.isEmpty()) coverUrl = normalized
-    }
-
-    private fun addVideoSlide(raw: String) {
-        if (raw.isBlank() || slides.size >= MAX_ALBUM_PAGES) return
-        val normalized = raw.replaceFirst(Regex("^http:"), "https:")
-        val url = runCatching { URL(normalized) }.getOrNull() ?: return
-        if (!MaterialSite.permitted(url, site.mediaDomains) || isWatermarked(url)) return
-        slides.add(SlideCandidate(normalized, isVideo = true))
-    }
 
     private fun parseVariants(list: JSONArray?) {
         if (list == null) return
@@ -573,12 +709,9 @@ class MaterialSourceParser(rawText: String) {
         }
     }
 
-    private fun considerVideo(raw: String, width: Int, height: Int, bitrate: Int, kind: String) {
+    private fun considerVideo(raw: String, width: Int, height: Int, bitrate: Int, kind: String, hint: Int = 0) {
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || trimmed.length > 16384) return
-        val area = width.coerceAtLeast(0).toLong() * height.coerceAtLeast(0).toLong()
-        val better = area > bestPixels || (area == bestPixels && bitrate > bestRate)
-        if (!better && site != MaterialSite.KS) return
         val normalized = runCatching {
             var u = URL(trimmed.replaceFirst(Regex("^http:"), "https:"))
             if (!MaterialSite.permitted(u, site.mediaDomains)) return
@@ -592,19 +725,8 @@ class MaterialSourceParser(rawText: String) {
             rejectedMarked = true
             return
         }
-        val key = normalized.toString()
-        if (site == MaterialSite.KS) {
-            val old = ksSources[key]
-            if (old == null && ksSources.size >= 96) return
-            if (old == null || area > old.pixels || (area == old.pixels && bitrate > old.bitrate)) {
-                ksSources[key] = MediaCandidate(key, kind, area, bitrate)
-            }
-        }
-        if (better) {
-            mediaUrl = key
-            bestPixels = area
-            bestRate = bitrate
-        }
+        routes.add(MaterialVideoRoutes.Candidate(normalized.toString(), kind, width.coerceAtLeast(0),
+            height.coerceAtLeast(0), bitrate.coerceAtLeast(0), hint, page.host))
     }
 
     private fun considerImage(raw: String) {
@@ -625,12 +747,19 @@ class MaterialSourceParser(rawText: String) {
     }
 
     companion object {
+        private val SCRIPT_STYLE = Regex("""(?is)<(script|style)\b[^>]*>.*?</\1\s*>""")
+        private val TAG = Regex("""<[^>]*>""")
+        private val SPACES = Regex("""\s+""")
+        private val GATE = Regex("(?i)请完成验证|安全验证|人机验证|访问受限|访问过于频繁|操作频繁|请先登录|登录后才能|验证后继续|请输入验证码|captcha|challenge_required|login_required|too many requests|sign in to continue|log in to continue")
+        private val LOGIN_TITLE = Regex("""(?i)(登录|log ?in|sign ?in)(\s*[-|·].*)?""")
+        private val LOGIN_FORM = Regex("""(?i)<iframe\b[^>]*src=[^>]*captcha|<input\b[^>]*type\s*=\s*["']?password\b""")
+        private val LOGIN_PATH = Regex("""(?i)/(accounts/)?(login|signin|challenge|captcha)(/.*)?""")
         const val MAX_WORK_BYTES = 512L * 1024 * 1024
         const val MAX_IMAGE_BYTES = 48L * 1024 * 1024
         const val MAX_ALBUM_PAGES = 100
         const val MIN_FREE_SPACE = 128L * 1024 * 1024
 
-        private val LINK_RE = Regex("https?://[a-zA-Z0-9_~.:%/?&=+#@!$'()*,-]+", RegexOption.IGNORE_CASE)
+        internal val LINK_RE = Regex("https?://[a-zA-Z0-9_~.:%/?&=+#@!$'()*,-]+", RegexOption.IGNORE_CASE)
         private val MARKED_RE = Regex("(?:^|&)(?:watermark|water_mark|is_watermark|with_watermark|wm)=(?:1|true)(?:&|$)", RegexOption.IGNORE_CASE)
 
         fun isWatermarked(url: URL): Boolean {

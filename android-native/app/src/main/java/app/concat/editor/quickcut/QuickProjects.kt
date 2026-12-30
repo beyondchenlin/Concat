@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package app.concat.editor.quickcut
+
+import app.concat.editor.ConcatApplication
+import app.concat.editor.api.Commands
+import app.concat.editor.api.ProjectInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+data class QuickEntry(val project: ProjectInfo, val pinned: Boolean = false, val favorite: Boolean = false)
+
+internal fun readQuickEntries(raw: String): List<QuickEntry> {
+    val array = JSONArray(raw)
+    val seen = HashSet<String>()
+    return buildList {
+        for (i in 0 until array.length()) {
+            val row = array.optJSONObject(i) ?: continue
+            if (row.isNull("path")) continue
+            val info = ProjectInfo.from(row)
+            if (info.path.isBlank() || !seen.add(info.path)) continue
+            add(QuickEntry(info, row.optBoolean("pin"), row.optBoolean("fav")))
+        }
+    }.sortedByDescending { it.pinned }
+}
+
+internal fun hasProjectManifest(folder: File) =
+    File(folder, "concat.json").isFile || File(folder, "wolfcut.json").isFile
+
+class QuickProjects(private val app: ConcatApplication) {
+    fun fontCommand(family: String): JSONObject? {
+        val file = when (family) {
+            "BK Heavy" -> "black.otf"
+            "BK Bold" -> "bold.otf"
+            "BK Song" -> "song.otf"
+            "BK Kai" -> "kai.ttf"
+            else -> return null
+        }
+        val folder = app.profileTransfers.selectedForEngine().config
+        return JSONObject().put("op", "addFont").put("family", family)
+            .put("path", File(folder, "fonts/quick-v1-$file").absolutePath)
+    }
+
+    private val prefs = app.getSharedPreferences("quick-projects", 0)
+    private val mutex = Mutex()
+    private val state = MutableStateFlow(runCatching { read() }.getOrDefault(emptyList()))
+    val entries = state.asStateFlow()
+
+    private fun read() = readQuickEntries(prefs.getString("list", null) ?: "[]")
+
+    @Synchronized
+    private fun update(installed: Sample? = null, transform: (List<QuickEntry>) -> List<QuickEntry>) {
+        val rows = transform(state.value).sortedByDescending { it.pinned }
+        if (installed == null && rows == state.value) return
+        val array = JSONArray()
+        for ((p, pin, fav) in rows) array.put(JSONObject()
+            .put("path", p.path).put("name", p.name).put("width", p.width).put("height", p.height)
+            .put("rateNum", p.rateNum).put("rateDen", p.rateDen).put("openedAt", p.openedAt)
+            .put("pin", pin).put("fav", fav))
+        val edit = prefs.edit().putString("list", array.toString())
+        if (installed != null) {
+            check(edit.putBoolean(installed.flag, true).remove(installed.pending).commit()) { "快剪列表保存失败" }
+        } else edit.apply()
+        state.value = rows
+    }
+
+    fun add(p: ProjectInfo) = update { (it + QuickEntry(p)).distinctBy { e -> e.project.path } }
+    fun remove(path: String) = update { it.filterNot { e -> e.project.path == path } }
+    fun refresh(list: List<ProjectInfo>) = update { rows ->
+        rows.map { e -> list.find { it.path == e.project.path }?.let { e.copy(project = it) } ?: e }
+    }
+    fun change(entry: QuickEntry) = update { rows ->
+        rows.map { if (it.project.path == entry.project.path) entry else it }
+    }
+    fun move(entry: QuickEntry, delta: Int) = update { rows ->
+        val i = rows.indexOf(entry)
+        if (i < 0 || rows.getOrNull(i + delta)?.pinned != entry.pinned) rows
+        else rows.toMutableList().apply { add(i + delta, removeAt(i)) }
+    }
+
+    // Keep the original installation keys. An upgrade must not resurrect
+    // a removed example or modify media belonging to an existing project.
+    private enum class Sample(val title: String, val oldTitle: String, val flag: String, val pending: String) {
+        Single("快剪一", "晴日 · 快剪示例", "initialized", "pending"),
+        Seven("快剪二", "晴日 · 七镜头", "initialized-seven", "pending-seven"),
+    }
+
+    suspend fun initialize() = withContext(Dispatchers.IO + NonCancellable) {
+        mutex.withLock {
+            for (sample in Sample.entries) {
+                if (!prefs.getBoolean(sample.flag, false)) install(sample)
+            }
+            if (!prefs.getBoolean("short-names-v1", false)) {
+                for (sample in Sample.entries) migrateName(sample)
+                prefs.edit().putBoolean("short-names-v1", true).apply()
+            }
+        }
+    }
+
+    private suspend fun migrateName(sample: Sample) {
+        val path = File(app.projectsDir, sample.oldTitle).absolutePath
+        val entry = state.value.firstOrNull {
+            it.project.path == path && it.project.name == sample.oldTitle
+        } ?: return
+        if (!hasProjectManifest(File(path))) return
+        val current = app.api.open(path)
+        try {
+            if (current.name != sample.oldTitle ||
+                current.media.none { File(it.path).parentFile == File(app.filesDir, "quick-demo") }) return
+            app.api.rename(path, sample.title)
+        } finally {
+            app.api.close(path, save = false)
+        }
+        app.api.refreshRecentName(path)
+        refresh(listOf(entry.project.copy(name = sample.title)))
+    }
+
+    private suspend fun install(sample: Sample) {
+        val api = app.api
+        val seven = sample == Sample.Seven
+        val duration = if (seven) 35.0 else 8.0
+        val pictures = if (seven) (1..7).map { "shot-$it.mp4" } else listOf("day.mp4")
+        val audio = if (seven) listOf("voice-35.m4a", "sun-35.m4a") else listOf("voice.m4a", "sun.m4a")
+        val folder = File(app.filesDir, "quick-demo").apply { mkdirs() }
+        for (name in pictures + audio) {
+            val dest = File(folder, name)
+            val temp = File(folder, "$name.tmp")
+            app.assets.open("quickcut/$name").use { input ->
+                temp.outputStream().use { input.copyTo(it) }
+            }
+            check(temp.renameTo(dest)) { "示例素材写入失败" }
+        }
+        val title = sample.title
+        val pending = prefs.getString(sample.pending, null)?.let(::File)?.takeIf {
+            it.parentFile == app.projectsDir && hasProjectManifest(it)
+        }
+        val name = pending?.name ?: generateSequence(1) { it + 1 }.map { if (it == 1) title else "$title $it" }
+            .first { !File(app.projectsDir, it).exists() }
+        val path = pending?.absolutePath ?: api.createProject(app.projectsDir.absolutePath, name, 1080, 1920, 30)
+        try {
+            if (pending == null) check(prefs.edit().putString(sample.pending, path).commit())
+            val current = api.open(path)
+            // A crash may have happened after saving the document but before saving the list.
+            // Never append the example again or overwrite work added during recovery.
+            if (pending != null && (current.clips.isNotEmpty() || current.media.isNotEmpty() || current.name != name)) {
+                api.close(path, save = false)
+                val saved = ProjectInfo(path, current.name, current.width, current.height, current.rateNum, current.rateDen, 0)
+                update(installed = sample) { (it + QuickEntry(saved)).distinctBy { entry -> entry.project.path } }
+                return
+            }
+            api.apply(path, checkNotNull(fontCommand("BK Heavy")))
+            suspend fun media(file: String) = checkNotNull(api.import(path, File(folder, file).path).createdId)
+            suspend fun lane(bottom: Boolean) = checkNotNull(api.apply(path, Commands.addTrack(bottom)).createdId)
+            val base = api.apply(path, Commands.addClipsInSequence(pictures.map { media(it) }, 0.0))
+            // Trim only unused starter lanes in the newly created example.
+            for (track in base.tracks.filter { t -> base.clips.none { it.trackId == t.id } }) {
+                api.apply(path, JSONObject().put("op", "removeTrack").put("trackId", track.id))
+            }
+            for (file in audio) {
+                val sound = api.apply(path, Commands.addClip(media(file), lane(true), 0.0, false))
+                if (file == audio.last()) api.apply(path, Commands.updateClip(checkNotNull(sound.createdId), JSONObject().put("volume", 0.18)))
+            }
+            fun sampleStyle(text: String, big: Boolean) =
+                Commands.textStyle(text, if (big) 0.057 else 0.033, if (big) "#ffdf62" else "#ffffff", fontWeight = 900.0)
+                    .put("fontFamily", "BK Heavy").put("strokeWidth", if (big) 0.005 else 0.003)
+                    .put("strokeColor", "#172432").put("align", "center")
+            suspend fun label(track: String, text: String, start: Double, length: Double, y: Double, big: Boolean) {
+                val style = sampleStyle(text, big)
+                val item = api.apply(path, Commands.addTextClip(start, style, length, track))
+                api.apply(path, Commands.setClipTransform(checkNotNull(item.createdId), 1.0, 0.0, y, 0.0))
+            }
+            label(lane(false), "晴日漫游", 0.0, duration, -0.26, true)
+            val subtitles = lane(false)
+            val firstCut = if (seven) 10.0 else 2.4
+            val secondCut = if (seven) 25.0 else 4.6
+            label(subtitles, "留住今天的好心情", 0.0, firstCut, 0.28, false)
+            label(subtitles, "轻点画面，替换素材", firstCut, secondCut - firstCut, 0.28, false)
+            label(subtitles, "再改一改标题，分享你的故事", secondCut, duration - secondCut, 0.28, false)
+            api.apply(path, Commands.setCaptionLook(subtitles,
+                JSONObject().put("style", sampleStyle("", false)).put("offsetY", 0.28), preservePositions = true))
+            runCatching {
+                // The initial frames are known. Avoid opening two GPU preview
+                // sessions on first launch. The editor refreshes cards on exit.
+                val cover = if (seven) "cover-two.png" else "cover-one.png"
+                app.assets.open("quickcut/$cover").use { input ->
+                    File(path, ".concat-thumb.png").outputStream().use { input.copyTo(it) }
+                }
+                File(path, ".concat-card.json").writeText(JSONObject().put("duration", duration).toString())
+            }
+            api.close(path, save = true)
+        } catch (e: Throwable) {
+            runCatching { api.close(path, save = false) }
+            throw e
+        }
+        val entry = QuickEntry(ProjectInfo(path, name, 1080, 1920, 30, 1, 0))
+        update(installed = sample) { (it + entry).distinctBy { row -> row.project.path } }
+    }
+}

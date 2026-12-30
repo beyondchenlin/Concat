@@ -17,6 +17,7 @@ import { ListView } from "std-widgets.slint";
 /// The list the picker shows, searched by Rust: Slint cannot filter a model,
 /// so the query goes out and the families that match come back.
 export global FontSearch {
+    pure callback display-name(string) -> string;
     in property <[string]> matches;
     callback query-changed(text: string);
 }
@@ -45,7 +46,7 @@ export component FontPicker inherits Rectangle {
             horizontal-stretch: 1;
             text: root.missing
                 ? I18n.t("textPanel.fontNotFound") + " · " + root.family
-                : root.family;
+                : FontSearch.display-name(root.family);
             color: root.missing ? Theme.danger : Theme.fg;
             // The name in its own face, unless there is no such face.
             font-family: root.missing ? "" : root.family;
@@ -123,7 +124,7 @@ export component FontPicker inherits Rectangle {
                             x: 8px;
                             width: parent.width - 16px;
                             height: parent.height;
-                            text: name;
+                            text: FontSearch.display-name(name);
                             font-family: name;
                             font-size: Theme.fs;
                             color: name == root.family ? Theme.accent : Theme.fg;

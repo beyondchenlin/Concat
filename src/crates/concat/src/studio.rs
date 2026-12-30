@@ -93,6 +93,16 @@ mod speech;
 mod speed_curve_tests;
 mod stage;
 mod text;
+
+pub(crate) fn font_label(name: &str) -> &str {
+    match name {
+        "BK Bold" => "粗黑体",
+        "BK Heavy" => "特粗黑体",
+        "BK Kai" => "楷体",
+        "BK Song" => "宋体",
+        _ => name,
+    }
+}
 mod text_shelf;
 mod toast;
 pub use toast::ToastState;
@@ -151,6 +161,33 @@ pub const MIN_DURATION: f32 = 1.0 / 60.0;
 const LANE_LARGE: f32 = 108.0;
 const LANE_MEDIUM: f32 = 80.0;
 const LANE_SMALL: f32 = 44.0;
+
+/// Share the space above a usable minimum proportionally. Explicit track
+/// sizes win; very tall stacks retain the timeline's ordinary scrollbar.
+fn fit_tracks(heights: &mut [f32], auto: impl Iterator<Item = bool>, available: f32) {
+    let total: f32 = heights.iter().sum();
+    if total <= available { return; }
+    let floors: Vec<_> = heights.iter().zip(auto).map(|(&height, auto)| {
+        if !auto { height } else if height == LANE_LARGE { 42.0 } else { 30.0 }
+    }).collect();
+    let min: f32 = floors.iter().sum();
+    let share = ((available - min) / (total - min).max(1.0)).clamp(0.0, 1.0);
+    for (h, floor) in heights.iter_mut().zip(floors) {
+        *h = floor + ((*h - floor) * share).floor();
+    }
+}
+
+#[test]
+fn fit_tracks_preserves_fixed_heights_and_scrolls_if_needed() {
+    let mut heights = [44., 44., 108., 80., 80.];
+    fit_tracks(&mut heights, [false, true, true, true, true].into_iter(), 230.);
+    assert!(heights.iter().sum::<f32>() <= 230.);
+    assert_eq!(heights[0], 44.);
+    assert!(heights[2] > heights[1]);
+    let mut many = [80.; 15];
+    fit_tracks(&mut many, std::iter::repeat(true), 200.);
+    assert_eq!(many, [30.; 15]);
+}
 
 /// How long a title runs when it is placed: long enough to read, short
 /// enough that trimming it is a nudge rather than a fight.
@@ -3191,6 +3228,9 @@ impl Studio {
         i18n::select(i18n::startup_locale(prefs.locale.as_deref()), &host.dirs);
         let languages = i18n::languages(&host.dirs);
         let recents = projects::recents(&host.dirs.config);
+        if let Err(e) = crate::panes::bkcut_workbench::install_quick_fonts(&host.dirs) {
+            log::warn!("Could not install quick project fonts: {e}");
+        }
         let text_presets = presets::all(&host.dirs);
         let saved_templates = templates::list(&host.dirs.config);
         // The new-project sheet at the default folder for now; the folder

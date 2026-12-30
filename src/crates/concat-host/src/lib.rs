@@ -55,6 +55,7 @@ pub mod logs;
 pub mod look_parts;
 pub mod machine;
 pub mod media;
+pub mod replacement;
 pub mod memory;
 /// Explicit Windows selected-payload copy with source preservation.
 #[cfg(windows)]

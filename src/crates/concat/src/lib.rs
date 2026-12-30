@@ -1157,8 +1157,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             std::sync::Arc::new(|| {
                 Shell::with(|shell, app| {
                     let mut studio = shell.studio.borrow_mut();
-                    studio.recents = concat_host::projects::recents(&studio.host.dirs.config);
-                    studio.refresh_art();
+                    studio.refresh_workbench_recents();
                     drop(studio);
                     shell.studio.borrow().publish(&app, &shell.models);
                 });
@@ -1988,6 +1987,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_play_toggled(on_window!(|state| {
         state.play_toggle();
     }));
+    app.global::<FontSearch>().on_display_name(|family| studio::font_label(&family).into());
     app.global::<FontSearch>()
         .on_query_changed(on_window!(|state, text: SharedString| {
             state.font_query = text.to_string();
@@ -2455,6 +2455,29 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_key_chord(editor_key_chord);
 
     // ── the project sheet ──
+    editor.on_choose_cover(on_window!(|state, use_frame: bool| {
+        state.pause();
+        let cover = use_frame.then(|| concat_doc::model::Cover::Frame {
+            into: doc_view::dur(f64::from(state.playhead)),
+        });
+        state.apply(concat_doc::commands::Command::SetCover { cover: cover.clone() });
+        if state.doc().cover == cover {
+            state.notify(if use_frame { "已将当前帧设为封面" } else { "已恢复默认封面" }, false);
+        }
+    }));
+    app.global::<ui::BkCutWorkbench>().on_replace_apply(on_window!(|state, id: SharedString, file: SharedString| {
+        if let Some((epoch, clip)) = id.split_once(':') {
+            if epoch.parse::<u64>() == Ok(crate::host::project_epoch()) {
+                if !file.is_empty() && !panes::bkcut_workbench::picker_file_available(&file) {
+                    state.notify("素材已变化或不完整，请重新选择", true);
+                } else if clip == "append" {
+                    state.append_from_library(&file);
+                } else {
+                    state.replace_from_library(clip, &file);
+                }
+            }
+        }
+    }));
     editor.on_modify_project(on_window!(|state| {
         state.handle(Msg::Project(ProjectMsg::Open));
     }));
@@ -3060,6 +3083,17 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         ),
                         "import-folder" => pick_media_folder(),
                         "export" => state.handle(Msg::Export(ExportMsg::Open)),
+                        "quick-save" => {
+                            if let Some(session) = &mut state.session {
+                                if let Err(error) = session.preserve_draft() {
+                                    state.notify(&error, true);
+                                    return;
+                                }
+                                app.global::<ui::BkCutWorkbench>().invoke_quick_action(session.path().into(), "save".into());
+                                let msg = app.global::<ui::BkCutWorkbench>().get_status_notice();
+                                state.notify(&msg, msg != "已保存为快剪");
+                            }
+                        }
                         "template" => state.save_template(),
                         "speech" => state.handle(Msg::Speech(SpeechMsg::Open)),
                         "clear-cache" => state.clear_project_cache(),

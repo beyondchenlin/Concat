@@ -818,6 +818,16 @@ impl Ed<'_> {
                 cut.time = with_in_point(&cut.time, item.offset, original).unwrap_or(cut.time);
             }
         } else {
+            if cut.media != media {
+                // A detached sound and picture may only be linked while they
+                // refer to the same media. Keep both clips, timing and mute.
+                let tied: Vec<_> = self.d.items.index().tied_to(id).collect();
+                for other in tied.into_iter().chain(std::iter::once(id)) {
+                    if self.item(other)?.link.as_ref().is_some_and(|l| l.kind == LinkKind::SoundOf) {
+                        self.update(other, |s| s.link = None)?;
+                    }
+                }
+            }
             cut.media = media;
             cut.enhanced = None;
             cut.stream = None;

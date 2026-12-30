@@ -616,6 +616,40 @@ pub fn check(text: &str) -> Result<String, String> {
 /// is higher; a user's with the id of another always does.
 pub fn all(dirs: &AppDirs) -> Vec<TextPreset> {
     let mut presets = vec![plain()];
+    for (index, (name, fill, stroke, bg)) in [
+        ("白字黑边", "#ffffff", "#000000", ""),
+        ("黄字黑边", "#ffd60a", "#000000", ""),
+        ("红字白边", "#ff375f", "#ffffff", ""),
+        ("轻阴影", "#ffffff", "", ""),
+        ("黑底白字", "#ffffff", "", "#000000cc"),
+        ("白底黑字", "#000000", "", "#ffffff"),
+        ("黄色标签", "#000000", "", "#ffd60a"),
+        ("红色标签", "#ffffff", "", "#ed3042"),
+    ].into_iter().enumerate() {
+        presets.push(TextPreset {
+            id: format!("bkcut-cn-{index}"),
+            name: name.into(),
+            language: "Chinese".into(),
+            category: "中文大字报".into(),
+            order: 1 + index as i64,
+            style: Title {
+                content: name.into(),
+                font_family: "BK Heavy".into(),
+                font_size: 0.065,
+                font_weight: 900.0,
+                color: parse_hex(fill).unwrap(),
+                stroke_color: parse_hex(stroke).unwrap_or(Color::rgb(0, 0, 0)),
+                stroke_width: if stroke.is_empty() { 0.0 } else { 0.005 },
+                shadow: index == 3,
+                plate: parse_hex(bg),
+                plate_padding_x: 0.022,
+                plate_padding_y: 0.012,
+                plate_radius: 0.009,
+                ..Title::default()
+            },
+            ..plain()
+        });
+    }
     let at = |presets: &[TextPreset], id: &str| presets.iter().position(|held| held.id == id);
     let recalled = crate::packs::recalled(dirs);
     let (library, wrong) = folder(&crate::packs::texts(dirs), &crate::packs::fonts(dirs));
@@ -680,7 +714,9 @@ pub fn installed_fonts(dirs: &AppDirs) -> Vec<(String, String)> {
         .flatten()
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.is_file() && path.extension().is_none_or(|end| end != "part"))
+        .filter(|path| path.is_file() && path.extension().is_none_or(|end| {
+            !end.eq_ignore_ascii_case("part") && !end.eq_ignore_ascii_case("txt")
+        }))
         .collect();
     paths.sort();
     let mut out = Vec::new();

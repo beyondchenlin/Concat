@@ -48,6 +48,7 @@ class ConcatApplication : Application() {
     val media: MediaCache by lazy { MediaCache(api, scope) }
     val materials: MaterialStore by lazy { MaterialStore(this) }
     val copyLibrary: CopyLibraryStore by lazy { CopyLibraryStore(this) }
+    val quickProjects by lazy { app.concat.editor.quickcut.QuickProjects(this) }
     val bgmLibrary: BgmLibraryStore by lazy { BgmLibraryStore(this) }
 
     /**

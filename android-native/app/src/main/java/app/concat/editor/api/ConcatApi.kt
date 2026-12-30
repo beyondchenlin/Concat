@@ -107,6 +107,12 @@ class ConcatApi(val engine: EngineBridge, private val locales: MobileLocaleStore
     /** `template.save`: an open project packed into a new template. */
     suspend fun saveTemplate(path: String, name: String) =
         TemplateCard.from(request(method("template.save").put("path", path).put("name", name)) as JSONObject)
+    /** Older engine builds publish the recents name only on open. Call after the rename session closes. */
+    suspend fun refreshRecentName(path: String) = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+        open(path)
+        close(path, save = false)
+    }
+
     suspend fun get(path: String) = view(method("project.get").put("path", path))
     suspend fun save(path: String) = request(method("project.save").put("path", path))
 
@@ -164,6 +170,9 @@ class ConcatApi(val engine: EngineBridge, private val locales: MobileLocaleStore
     suspend fun close(path: String, save: Boolean) = request(method("project.close").put("path", path).put("save", save))
     suspend fun undo(path: String) = view(method("edit.undo").put("path", path))
     suspend fun redo(path: String) = view(method("edit.redo").put("path", path))
+    suspend fun probeKind(file: String): String =
+        (request(method("media.probe").put("path", file)) as JSONObject).getString("kind")
+
     suspend fun import(path: String, file: String) = view(method("media.import").put("path", path).put("file", file))
 
     suspend fun apply(path: String, command: JSONObject) =

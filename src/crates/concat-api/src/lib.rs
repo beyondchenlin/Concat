@@ -985,6 +985,11 @@ impl Api {
             .map(drop)
             .ok_or_else(|| not_open(path));
         if closed.is_ok() {
+            if save {
+                // A history write failure must not turn a committed close into
+                // a failed close (the session is no longer available).
+                let _ = projects::refresh_recent(&self.dirs.config, path);
+            }
             self.open.release(path);
         }
         closed.map(|()| receipt)
@@ -1569,7 +1574,7 @@ impl Api {
                         });
                     }
                 };
-                match transcriber.transcribe(&dirs, &request, said) {
+                match concat_footage::material::cached_window(&dirs,&request,&project_path).map(Ok).unwrap_or_else(||transcriber.transcribe(&dirs, &request, said)) {
                     Ok(segments) => Event::CaptionsDone {
                         job,
                         path: project_path,
@@ -2125,27 +2130,33 @@ impl Api {
     /// [`Request::ClipsReplace`].
     fn replace(&mut self, path: &str, clip_id: &str, file: &str) -> Result<EditorView, ApiError> {
         self.owned_writable(path)?;
-        let (item, start, covered) = {
-            let clip = facts(&self.session(path)?.document(), clip_id)?;
-            (clip.id, clip.source_start, clip.duration * clip.speed)
+        let doc = self.session(path)?.document();
+        let clip = facts(&doc, clip_id)?;
+        let item = clip.id;
+        let current = doc.items.get(item).ok_or_else(|| ApiError::invalid("missing clip"))?;
+        let dm::Content::Media(cut) = &current.content else {
+            return Err(ApiError::invalid("select a picture or sound clip"));
         };
-        let summary = media::probe(file).map_err(ApiError::failed)?;
-        // A still has no in-point; a file too short to show the clip's
-        // span from its in-point shows it from its start.
-        let from = match summary.duration {
-            Some(length) if start + covered > length => 0.0,
-            _ => start,
+        let automatic = current.name.is_empty() || clip.media.as_ref().is_some_and(|m| m.name == current.name);
+        let backwards = cut.time.source_of(current.offset) > cut.time.source_of(current.offset + current.len);
+        let span = clip.duration * clip.speed;
+        let mut prepared = concat_host::replacement::prepare(
+            std::path::Path::new(path), file, matches!(clip.kind, Some(ClipKind::Audio)), span,
+        ).map_err(ApiError::failed)?;
+        let reset = prepared.file.length.is_some_and(|l| clip.source_start + span > l.dur().display_seconds());
+        let from = if reset { 0.0 } else { clip.source_start } + if backwards { span } else { 0.0 };
+        let replace = DocCommand::ReplaceClipMedia {
+            item, file: prepared.file.clone(), enhanced: false, copy_start: concat_doc::TickDur::ZERO,
+            source_start: concat_doc::Tick::from_display_seconds(from.max(0.0)),
         };
-        self.apply_doc(
-            path,
-            DocCommand::ReplaceClipMedia {
-                item,
-                file: summary.to_new_media(),
-                enhanced: false,
-                copy_start: concat_doc::TickDur::ZERO,
-                source_start: concat_doc::Tick::from_display_seconds(from.max(0.0)),
-            },
-        )
+        let cmd = if automatic && current.name != prepared.file.name {
+            DocCommand::Batch { commands: vec![replace, DocCommand::UpdateClip {
+                item, patch: concat_doc::commands::ItemPatch { name: Some(prepared.file.name.clone()), ..Default::default() },
+            }] }
+        } else { replace };
+        let view = self.apply_doc(path, cmd)?;
+        prepared.keep();
+        Ok(view)
     }
 
     /// [`Request::ClipsReverse`]: the span the clip shows of its file -

@@ -75,6 +75,10 @@ import app.concat.editor.material.MaterialItem
 import app.concat.editor.material.MaterialSite
 import app.concat.editor.material.MaterialSourceParser
 import app.concat.editor.material.MaterialStore
+import app.concat.editor.material.DownloadKind
+import app.concat.editor.material.DownloadPhase
+import app.concat.editor.material.MaterialProfileScan
+import app.concat.editor.material.MaterialDiagnostics
 import app.concat.editor.material.MaterialTransferService
 import app.concat.editor.material.MaterialWorkTable
 import app.concat.editor.settings.LocalMobileLocale
@@ -89,6 +93,9 @@ import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -224,6 +231,7 @@ fun MaterialCreatorScreen(
 /** 40-column WorkTable screen with CSV export, Share, Import, Backfill Pause/Resume, and per-row details. */
 @Composable
 fun MaterialTableScreen(
+    onBrowser: (String) -> Unit,
     onBack: () -> Unit,
     onOpenShare: () -> Unit,
     onOpenImport: (Uri) -> Unit,
@@ -241,8 +249,12 @@ fun MaterialTableScreen(
     }
 
     val missingWorks = remember(ui.allWorks) { ui.allWorks.filter { !it.downloaded } }
-    val runningBackfill = ui.backfillRunning
-    val pausingBackfill = ui.backfillPausing
+    val jobs by store.downloads.jobs.collectAsStateWithLifecycle()
+    val byWork = remember(jobs) { jobs.values.associateBy { it.key } }
+    val pendingGroups = jobs.values.filter { it.kind == DownloadKind.TABLE && it.phase == DownloadPhase.QUEUED }
+        .map { it.group }.toSet()
+    val runningBackfill = pendingGroups.isNotEmpty()
+    val pausingBackfill = !runningBackfill && jobs.values.any { it.kind == DownloadKind.TABLE && it.live }
 
     BackHandler(onBack = onBack)
 
@@ -277,7 +289,7 @@ fun MaterialTableScreen(
             GhostButton(locale.text("bkcut.material.importList"), onClick = { importPicker.launch(arrayOf("*/*")) }, height = 36.dp)
             GhostButton(locale.text("bkcut.material.shareList"), enabled = ui.allWorks.isNotEmpty(), onClick = onOpenShare, height = 36.dp)
             val backfillLabel = when {
-                pausingBackfill -> "正在暂停…"
+                pausingBackfill -> "正在完成当前条目"
                 runningBackfill -> locale.text("bkcut.material.pauseBackfill")
                 ui.pendingQueueKeys.isNotEmpty() -> locale.text("bkcut.material.resumeBackfill", ui.pendingQueueKeys.size.toString())
                 missingWorks.isNotEmpty() -> "${locale.text("bkcut.material.backfill")} ${missingWorks.size}"
@@ -289,7 +301,7 @@ fun MaterialTableScreen(
                 height = 36.dp,
                 onClick = {
                     if (runningBackfill) {
-                        MaterialTransferService.pauseBackfill(context)
+                        MaterialTransferService.pause(context, pendingGroups)
                     } else {
                         if (ui.pendingQueueKeys.isEmpty()) store.enqueueMissingKeys(missingWorks.map { it.key })
                         MaterialTransferService.startBackfill(context)
@@ -306,6 +318,8 @@ fun MaterialTableScreen(
                 modifier = Modifier.padding(horizontal = Spacing.lg, vertical = 4.dp),
             )
         }
+
+        DownloadQueueButton(store)
 
         // Horizontally scrollable 40-column table
         val hScroll = rememberScrollState()
@@ -332,7 +346,8 @@ fun MaterialTableScreen(
                     ) {
                         MaterialWorkTable.COLUMNS.indices.forEach { idx ->
                             Text(
-                                MaterialWorkTable.cell(item.row, idx),
+                                if (MaterialWorkTable.KEYS[idx] == "state") byWork[item.key]?.status
+                                    ?: MaterialWorkTable.cell(item.row, idx) else MaterialWorkTable.cell(item.row, idx),
                                 style = ConcatType.body,
                                 color = ConcatColors.fg,
                                 maxLines = 1,
@@ -346,7 +361,9 @@ fun MaterialTableScreen(
         }
     }
 
-    detailItem?.let { item ->
+    detailItem?.let { selected ->
+        val item = store.itemByKey(selected.key) ?: selected
+        val task = byWork[item.key]
         val sb = StringBuilder()
         for (i in MaterialWorkTable.KEYS.indices) {
             val v = MaterialWorkTable.cell(item.row, i)
@@ -357,13 +374,23 @@ fun MaterialTableScreen(
             containerColor = ConcatColors.launchRaised,
             title = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = ConcatType.title) },
             text = {
-                Text(sb.toString(), style = ConcatType.caption, color = ConcatColors.fgMuted, modifier = Modifier.verticalScroll(rememberScrollState()))
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    task?.let { Text(it.status, style = ConcatType.body, color = ConcatColors.accent) }
+                    if (task?.live != true && task?.ready == null && !item.downloaded && !item.isAlbum && item.row.optString("mediaType") !in
+                        setOf("单图", "图集", "图文", "轮播") && !item.row.optString("url").contains("/note/")) {
+                        GhostButton("浏览器识别", onClick = {
+                            detailItem = null
+                            onBrowser(item.site.canonicalWorkUrl(item.workId))
+                        }, height = 36.dp)
+                    }
+                    Text(sb.toString(), style = ConcatType.caption, color = ConcatColors.fgMuted)
+                }
             },
-            dismissButton = if (!item.downloaded) {
+            dismissButton = if (!item.downloaded && task?.live != true && task?.ready == null) {
                 {
                     TextButton(onClick = {
-                        store.enqueueMissingKeys(listOf(item.key))
-                        MaterialTransferService.startBackfill(context)
+                        if (task != null) MaterialTransferService.retry(context, listOf(task))
+                        else MaterialTransferService.submitLink(context, MaterialWorkTable.cleanWorkUrl(item.row))
                         detailItem = null
                     }) { Text("下载此条", color = ConcatColors.accent) }
                 }
@@ -440,7 +467,7 @@ fun MaterialShareListScreen(
         if (route.singleKey.isEmpty() && route.creatorKey.isEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ChoiceChip(locale.text("bkcut.material.all"), selected = siteScope == "", onClick = { siteScope = "" })
-                for (s in MaterialSite.entries) {
+                for (s in MaterialSite.entries.filterNot { it == MaterialSite.LOCAL }) {
                     ChoiceChip(s.labelZh, selected = siteScope == s.code, onClick = { siteScope = s.code })
                 }
             }
@@ -571,7 +598,7 @@ fun MaterialImportListScreen(
                                 committing = true
                                 scope.launch {
                                     val queued = withContext(Dispatchers.IO) { store.commitImport(p.parsed, queueMissing = true) }
-                                    if (queued.isNotEmpty()) MaterialTransferService.startBackfill(context)
+                                    if (queued.isNotEmpty()) MaterialTransferService.startBackfill(context, queued)
                                     committing = false
                                     onDone(true)
                                 }
@@ -596,7 +623,7 @@ fun MaterialProfileProbeScreen(
     val context = LocalContext.current
     val locale = LocalMobileLocale.current
     val parsed = remember(profileUrl) { runCatching { MaterialSourceParser(profileUrl) }.getOrNull() }
-    if (parsed == null) {
+    if (parsed == null || !parsed.isProfile) {
         LaunchedEffect(Unit) { onBack() }
         return
     }
@@ -605,45 +632,80 @@ fun MaterialProfileProbeScreen(
         runCatching { context.assets.open("bkcut-material-profile.js").bufferedReader().use { it.readText() } }.getOrDefault("")
     }
     var scanning by remember { mutableStateOf(false) }
+    var pageFailed by remember(profileUrl) { mutableStateOf(false) }
+    var limitUntil by remember { mutableStateOf(0L) }
+    var rateLimited by remember { mutableStateOf(false) }
     var desktopMode by remember { mutableStateOf(site.defaultDesktopWeb) }
     var showResults by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("正在读取${site.labelZh}主页") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    val discoveredLinks = remember { mutableStateListOf<Pair<String, String>>() } // link to title
-    val selectedLinks = remember { mutableStateListOf<String>() }
+    val scan = remember(profileUrl) { MaterialProfileScan(parsed) }
+    val discoveredLinks = remember(profileUrl) { mutableStateListOf<MaterialProfileScan.Card>() }
+    val selectedLinks = remember(profileUrl) { mutableStateListOf<String>() }
+    val store = context.concat.materials
+    val library by store.state.collectAsStateWithLifecycle()
+    val downloaded = remember(library.downloadedWorks) { library.downloadedWorks.mapTo(hashSetOf()) { it.key } }
+    val pending = discoveredLinks.filterNot { it.key in downloaded }
 
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+        if (scanning) {
+            scanning = false
+            statusText = "离开主页，已暂停"
+        }
+    }
     LaunchedEffect(scanning, webViewRef) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (!scanning) return@LaunchedEffect
+        val before = discoveredLinks.size
+        scan.begin()
+        var waits = 0
         while (scanning) {
-            val wv = webViewRef ?: break
-            wv.evaluateJavascript(probeScript) { raw ->
-                runCatching {
-                    val decoded = if (!raw.isNullOrEmpty() && raw.startsWith("\"")) {
-                        JSONTokener(raw).nextValue()?.toString().orEmpty()
-                    } else raw.orEmpty()
-                    val obj = JSONObject(decoded)
-                    val gate = obj.optInt("gate", 0)
-                    val arr = obj.optJSONArray("items")
-                    if (arr != null) {
-                        for (i in 0 until arr.length()) {
-                            val it = arr.optJSONObject(i) ?: continue
-                            val link = it.optString("link")
-                            val title = it.optString("title").ifBlank { link }
-                            if (link.isNotEmpty() && discoveredLinks.none { pair -> pair.first == link }) {
-                                discoveredLinks.add(link to title)
-                            }
-                        }
-                    }
-                    statusText = when {
-                        gate > 0 -> "页面要求验证或登录（已发现 ${discoveredLinks.size} 条）"
-                        obj.optBoolean("end") -> "已读完（共 ${discoveredLinks.size} 条）"
-                        else -> "已发现 ${discoveredLinks.size} 条公开作品"
-                    }
-                    if (gate > 0 || obj.optBoolean("end")) scanning = false
+            if (wv.progress < 80 || !scan.sameProfile(wv.url)) {
+                if (++waits > 25) {
+                    statusText = "请等待原主页加载完成再试"
+                    break
+                }
+                delay(800)
+                continue
+            }
+            waits = 0
+            val raw = withTimeoutOrNull(8_000) {
+                suspendCancellableCoroutine<String?> { token ->
+                    wv.evaluateJavascript(probeScript) { if (token.isActive) token.resume(it) }
                 }
             }
-            wv.evaluateJavascript("if(window.__materialPostScrollTarget){window.__materialPostScrollTarget.scrollBy(0,700);}", null)
-            delay(1800)
+            if (!scanning || webViewRef !== wv) return@LaunchedEffect
+            val data = runCatching {
+                val decoded = if (raw?.startsWith("\"") == true) JSONTokener(raw).nextValue().toString() else raw.orEmpty()
+                JSONObject(decoded)
+            }.getOrNull()
+            if (data == null || !scan.sameProfile(wv.url)) {
+                statusText = "无法读取原主页，已暂停"
+                break
+            }
+            val step = scan.read(data)
+            discoveredLinks.addAll(step.added)
+            val summary = "items="+(data.optJSONArray("items")?.length() ?: 0)+
+                " added="+step.added.size+" total="+discoveredLinks.size+
+                " scroll="+data.optInt("scroll",-1)+" height="+data.optInt("height",-1)+
+                " gate="+data.optInt("gate")+" end="+data.optBoolean("end")
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                MaterialDiagnostics.event("profile.scan",summary)
+            }
+            if (!scanning || webViewRef !== wv) return@LaunchedEffect
+            statusText = "${step.stop ?: "正在探测"} · ${discoveredLinks.size} 条"
+            if (step.stop != null) break
+            if (scan.sameProfile(wv.url) && data.optJSONArray("items")?.length() != 0) {
+                wv.evaluateJavascript(
+                    "(()=>{const t=window.__materialPostScrollTarget;if(t&&t.isConnected&&window.__materialPostPage===location.href&&!document.hidden)t.scrollBy(0,Math.max(180,t.clientHeight*0.83))})()",
+                    null,
+                )
+            }
+            delay(3000)
         }
+        store.captureEvent(app.concat.editor.material.TaskEvent.PROBE,site.code,discoveredLinks.size-before,statusText,scan.batch)
+        scanning = false
+        if (discoveredLinks.isNotEmpty()) showResults = true
     }
 
     DisposableEffect(Unit) {
@@ -667,6 +729,9 @@ fun MaterialProfileProbeScreen(
                 Text(if (showResults) "网页" else "作品(${discoveredLinks.size})", color = ConcatColors.accent)
             }
             TextButton(onClick = {
+                if (android.os.SystemClock.elapsedRealtime() < limitUntil) return@TextButton
+                scanning = false
+                pageFailed = false
                 desktopMode = !desktopMode
                 webViewRef?.let { configureWebView(it, desktopMode); it.loadUrl(profileUrl) }
             }) {
@@ -682,8 +747,39 @@ fun MaterialProfileProbeScreen(
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                                 if (!req.isForMainFrame) return false
-                                val u = runCatching { URL(req.url.toString()) }.getOrNull() ?: return true
-                                return !MaterialSite.permitted(u, site.pageDomains)
+                                return !scan.sameProfile(req.url.toString())
+                            }
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                if (!request.isForMainFrame || !scan.sameProfile(request.url.toString())) return
+                                scanning = false
+                                rateLimited = false
+                                statusText = describeWebError(error)
+                                limitUntil = android.os.SystemClock.elapsedRealtime() + 10_000L
+                                pageFailed = error.errorCode != WebViewClient.ERROR_FAILED_SSL_HANDSHAKE
+                                store.captureEvent(app.concat.editor.material.TaskEvent.PROBE,site.code,0,statusText,scan.batch)
+                            }
+                            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                                if (!request.isForMainFrame || !scan.sameProfile(request.url.toString())) return
+                                scanning = false
+                                statusText = when (errorResponse.statusCode) {
+                                    401,403 -> "请登录或验证"
+                                    429 -> "平台限流，请稍后再试"
+                                    else -> "主页加载失败"
+                                }
+                                rateLimited = errorResponse.statusCode == 429
+                                if (rateLimited) {
+                                    val retry = errorResponse.responseHeaders?.entries
+                                        ?.firstOrNull { it.key.equals("Retry-After",ignoreCase = true) }
+                                        ?.value?.toLongOrNull()?.coerceIn(60L,86400L) ?: 60L
+                                    limitUntil = android.os.SystemClock.elapsedRealtime()+retry*1000L
+                                }
+                                pageFailed = errorResponse.statusCode >= 500 || errorResponse.statusCode == 429
+                                store.captureEvent(app.concat.editor.material.TaskEvent.PROBE,site.code,0,statusText,scan.batch)
+                            }
+                            override fun onPageFinished(view: WebView, url: String) {
+                                if (!scanning && !pageFailed && scan.sameProfile(url) && statusText.startsWith("正在读取")) {
+                                    statusText = "可探测主页"
+                                }
                             }
                         }
                         loadUrl(profileUrl)
@@ -697,18 +793,21 @@ fun MaterialProfileProbeScreen(
                     Modifier.fillMaxSize().background(ConcatColors.page).padding(horizontal = Spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(discoveredLinks, key = { it.first }) { (link, title) ->
-                        val picked = link in selectedLinks
+                    items(discoveredLinks, key = { it.key }) { card ->
+                        val link = card.key
+                        val local = link in downloaded
+                        val title = if (local) "已下载 · ${card.title}" else card.title
+                        val picked = !local && link in selectedLinks
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(Radii.md))
                                 .background(ConcatColors.launchPanel)
-                                .clickable { if (picked) selectedLinks.remove(link) else selectedLinks.add(link) }
+                                .clickable(enabled = !local) { if (picked) selectedLinks.remove(link) else selectedLinks.add(link) }
                                 .padding(Spacing.md),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked = picked, onCheckedChange = { if (it) selectedLinks.add(link) else selectedLinks.remove(link) })
+                            Checkbox(checked = picked, enabled = !local, onCheckedChange = { if (it) selectedLinks.add(link) else selectedLinks.remove(link) })
                             Spacer(Modifier.width(Spacing.sm))
                             Text(title, style = ConcatType.body, color = ConcatColors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
@@ -723,18 +822,46 @@ fun MaterialProfileProbeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GhostButton("账号", onClick = { scanning = false; onOpenLogin(site) }, height = 38.dp)
-            GhostButton(if (scanning) "暂停探测" else "开始探测", onClick = { scanning = !scanning }, height = 38.dp, modifier = Modifier.weight(1f))
-            GhostButton("全选", onClick = {
-                if (selectedLinks.size == discoveredLinks.size) selectedLinks.clear()
-                else { selectedLinks.clear(); discoveredLinks.forEach { selectedLinks.add(it.first) } }
+            GhostButton(if (pageFailed) "重载主页" else if (scanning) "暂停探测" else if (discoveredLinks.isEmpty()) "探测 50 条" else "继续 50 条",
+                onClick = {
+                    if (android.os.SystemClock.elapsedRealtime() < limitUntil) {
+                        if (rateLimited) statusText = "平台限流，请稍后再试"
+                        else Toast.makeText(context,"请检查网络，10 秒后可手动重载",Toast.LENGTH_SHORT).show()
+                        return@GhostButton
+                    }
+                    if (pageFailed) {
+                        pageFailed = false
+                        statusText = "正在读取主页"
+                        webViewRef?.loadUrl(profileUrl)
+                        return@GhostButton
+                    }
+                    if (scanning) {
+                        statusText = "手动暂停 · "+discoveredLinks.size+" 条"
+                        store.captureEvent(app.concat.editor.material.TaskEvent.PROBE,site.code,discoveredLinks.size,statusText,scan.batch)
+                    }
+                    scanning = !scanning
+                    showResults = !scanning && discoveredLinks.isNotEmpty()
+                },
+                height = 38.dp, modifier = Modifier.weight(1f))
+            val allPicked = pending.isNotEmpty() && pending.all { it.key in selectedLinks }
+            GhostButton(if (allPicked) "取消" else "全选", enabled = pending.isNotEmpty(), onClick = {
+                selectedLinks.clear()
+                if (!allPicked) selectedLinks.addAll(pending.map { it.key })
                 showResults = true
             }, height = 38.dp)
+            val chosen = pending.filter { it.key in selectedLinks }
+            GhostButton("收录", enabled=chosen.isNotEmpty(),height=38.dp,onClick={
+                scanning=false
+                MaterialTransferService.submitProfile(context,chosen,download=false)
+                onBack()
+            })
             AccentButton(
-                "下载(${selectedLinks.size})",
-                enabled = selectedLinks.isNotEmpty(),
+                "下载(${chosen.size})",
+                enabled = chosen.isNotEmpty(),
                 height = 38.dp,
                 onClick = {
-                    MaterialTransferService.submitBatch(context, selectedLinks.toList())
+                    scanning = false
+                    MaterialTransferService.submitProfile(context, chosen)
                     onBack()
                 },
             )
@@ -753,6 +880,7 @@ fun MaterialLoginScreen(
     val locale = LocalMobileLocale.current
     var hostLabel by remember { mutableStateOf(site.labelZh) }
     var loginWebView by remember { mutableStateOf<WebView?>(null) }
+    var retryAt by remember(site) { mutableStateOf<Long?>(null) }
 
     DisposableEffect(Unit) {
         val window = (context as? Activity)?.window
@@ -773,7 +901,18 @@ fun MaterialLoginScreen(
     Column(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             IconAction(ConcatIcons.ChevronLeft, locale.text("mobile.back"), onClick = onDone)
-            Text(hostLabel, style = ConcatType.heading, color = ConcatColors.fg, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(hostLabel, style = ConcatType.heading, color = ConcatColors.fg, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            retryAt?.let { time ->
+                TextButton(onClick = {
+                    val wait = time - android.os.SystemClock.elapsedRealtime()
+                    if (wait > 0) {
+                        Toast.makeText(context, "请检查网络，"+((wait+999L)/1000L)+" 秒后可重载", Toast.LENGTH_SHORT).show()
+                    } else {
+                        retryAt = null
+                        loginWebView?.loadUrl(site.loginOrigin)
+                    }
+                }) { Text("重载",color = ConcatColors.accent) }
+            }
             TextButton(onClick = onDone) { Text(locale.text("bkcut.mobile.done"), color = ConcatColors.accent) }
         }
         AndroidView(
@@ -798,16 +937,29 @@ fun MaterialLoginScreen(
                                 view.stopLoading()
                                 hostLabel = "跳转受限"
                             } else {
+                                retryAt = null
                                 hostLabel = u.host
                             }
                         }
 
                         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                            if (request.isForMainFrame) hostLabel = "加载失败"
+                            if (!request.isForMainFrame) return
+                            hostLabel = describeWebError(error)
+                            retryAt = when (error.errorCode) {
+                                WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_HOST_LOOKUP,
+                                WebViewClient.ERROR_IO -> android.os.SystemClock.elapsedRealtime()+10_000L
+                                else -> null
+                            }
                         }
 
                         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-                            if (request.isForMainFrame) hostLabel = "页面不可用"
+                            if (!request.isForMainFrame) return
+                            retryAt = null
+                            hostLabel = when(errorResponse.statusCode) {
+                                401,403 -> "平台要求登录或验证"
+                                429 -> "平台限流，已停止"
+                                else -> "页面不可用"
+                            }
                         }
                     }
                     loadUrl(site.loginOrigin)
@@ -820,7 +972,7 @@ fun MaterialLoginScreen(
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun configureWebView(view: WebView, desktop: Boolean) {
+internal fun configureWebView(view: WebView, desktop: Boolean) {
     view.settings.apply {
         allowFileAccess = false
         allowContentAccess = false
@@ -838,4 +990,14 @@ private fun configureWebView(view: WebView, desktop: Boolean) {
             baseUa.replaceFirst(Regex("\\(Linux;[^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile ", " ")
         } else baseUa
     }
+}
+
+// Only return constant labels. Chromium may include the page URL in a description.
+private fun describeWebError(error: WebResourceError): String = when {
+    error.errorCode == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE -> "安全连接失败"
+    error.errorCode == WebViewClient.ERROR_HOST_LOOKUP -> "域名解析失败"
+    error.errorCode == WebViewClient.ERROR_TIMEOUT -> "连接超时"
+    "ERR_CONNECTION_RESET" in error.description.toString() -> "网络连接被重置"
+    "ERR_CONNECTION_CLOSED" in error.description.toString() -> "网络连接已关闭"
+    else -> "网络连接失败"
 }

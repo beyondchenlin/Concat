@@ -90,6 +90,14 @@ concat-ui = { path = "../concat-ui" }
 concat-agent = { path = "../concat-agent", features = ["native-editor"] }
 getrandom = "0.3"
 sha2 = "0.10"
+rusqlite = { version = "=0.42.0", features = ["bundled", "hooks"] }
+roxmltree = { version = "=0.21.1", default-features = false, features = ["std"] }
+zip = { version = "=4.6.1", default-features = false, features = ["deflate-flate2"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+url = "2"
+regex = "1"
+percent-encoding = "2"
 # The log facade. The window writes `log::warn!`; where that ends up is
 # concat-host's logs.rs, opened by whichever entry point started this run.
 log = "0.4"

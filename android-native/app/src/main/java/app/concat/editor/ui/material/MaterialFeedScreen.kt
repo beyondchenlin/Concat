@@ -84,8 +84,10 @@ import java.util.Locale
 @Composable
 fun MaterialFeedScreen(
     route: MaterialRoute.Feed,
+    onAnalyze: (String) -> Unit,
     onBack: () -> Unit,
     onOpenCreator: (String, String) -> Unit,
+    onAudioQuick: (String) -> Unit,
     onOneTapEdit: (List<String>, String?) -> Unit,
     onSendToSpeech: (List<String>, String) -> Unit,
 ) {
@@ -113,6 +115,8 @@ fun MaterialFeedScreen(
     var muted by remember { mutableStateOf(true) }
     var studyTab by remember { mutableStateOf<Int?>(null) } // null = closed, 0=copy, 1=data, 2=draft
     var currentPosMs by remember { mutableIntStateOf(0) }
+    var audio by remember { mutableStateOf<MaterialItem?>(null) }
+    audio?.let { m -> ExtractedAudio(m, { audio = null }) { onAudioQuick(it) } }
     var currentSlideIndex by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(pagerState.currentPage) {
@@ -210,7 +214,11 @@ fun MaterialFeedScreen(
                 positionMs = currentPosMs,
                 slideNumber = currentSlideIndex + 1,
                 onDismiss = { studyTab = null },
-                onExtractAudio = { MaterialTransferService.startAudioExtract(context, curItem.key) },
+                onAnalyze = { studyTab = null; onAnalyze(curItem.key) },
+                onExtractAudio = {
+                    if (curItem.audioLocalPath.isNotBlank()) audio = curItem
+                    else MaterialTransferService.startAudioExtract(context, curItem.key)
+                },
                 onSendToSpeech = { draft ->
                     studyTab = null
                     onSendToSpeech(curItem.editableMediaPaths, draft.ifBlank { curItem.originalCaption })
@@ -480,6 +488,7 @@ private fun MaterialStudySheet(
     slideNumber: Int,
     onDismiss: () -> Unit,
     onExtractAudio: () -> Unit,
+    onAnalyze: () -> Unit,
     onSendToSpeech: (String) -> Unit,
     onCreateEdit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -489,6 +498,24 @@ private fun MaterialStudySheet(
     val locale = LocalMobileLocale.current
     var tab by remember(item.key, initialTab) { mutableIntStateOf(initialTab) }
     var draft by remember(item.key) { mutableStateOf(item.studyDraft) }
+
+    var replaceDraft by remember(item.key) { mutableStateOf(false) }
+    fun generate() {
+        val next = store.generateLocalStudyDraft(item.originalCaption.ifBlank { item.title })
+        if (next.length > 20_000) {
+            Toast.makeText(context, "生成内容超过学习稿长度限制，已保留原稿", Toast.LENGTH_SHORT).show()
+            return
+        }
+        draft = next
+        store.saveStudyDraft(item.key, draft)
+    }
+    if (replaceDraft) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { replaceDraft = false },
+        title = { Text("替换学习稿") },
+        text = { Text("将用作品原文重新生成学习稿，当前修改会被覆盖。") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { replaceDraft = false; generate() }) { Text("替换") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { replaceDraft = false }) { Text("取消") } },
+    )
 
     fun copyToClipboard(label: String, value: String) {
         context.getSystemService(ClipboardManager::class.java)
@@ -552,19 +579,25 @@ private fun MaterialStudySheet(
                     if (pub.isNotBlank()) StatRow("发布", pub)
                 }
                 2 -> {
+                    if (!item.isAlbum && item.primaryMediaPath != null) {
+                        SmallPill("提取文案 · 镜头分割", accent = true) {
+                            if (draft != item.studyDraft) store.saveStudyDraft(item.key, draft)
+                            onAnalyze()
+                        }
+                    }
                     val stamp = if (item.isAlbum) "第 $slideNumber 页" else String.format(Locale.ROOT, "%02d:%02d", positionMs / 60000, positionMs / 1000 % 60)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SmallPill(locale.text("bkcut.material.generateDraft"), accent = false) {
-                            val src = item.originalCaption.ifBlank { item.title }
-                            draft = store.generateLocalStudyDraft(src)
-                            store.saveStudyDraft(item.key, draft)
+                            if (draft.isNotBlank()) replaceDraft = true else generate()
                         }
                         SmallPill("+ $stamp", accent = false) {
                             draft = (if (draft.isBlank()) "" else "$draft\n") + "[$stamp] "
                             store.saveStudyDraft(item.key, draft)
                         }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (!item.isAlbum) {
-                            SmallPill(locale.text("bkcut.material.extractAudio"), accent = false, onClick = onExtractAudio)
+                            SmallPill(locale.text(if (item.audioLocalPath.isBlank()) "bkcut.material.extractAudio" else "bkcut.material.openAudio"), accent = false, onClick = onExtractAudio)
                         }
                         SmallPill(locale.text("bkcut.material.sendToSpeech"), accent = true) {
                             onSendToSpeech(draft)

@@ -541,14 +541,35 @@ impl Studio {
         );
 
         let mut top = 0.0;
+        let picture = doc_view::picture_lane(doc);
+        editor.set_picture_row(picture.map_or(-1, |lane| self.row_of_lane(lane)));
+        editor.set_picture_end(picture.map_or(0.0, |lane| doc_view::secs(doc_view::picture_end(doc, lane)) as f32));
+        let at = match &doc.cover {
+            Some(concat_doc::model::Cover::Frame { into }) => Tick::ZERO + *into,
+            _ => Tick::ZERO,
+        };
+        let mut strip = crate::ui::StripData::default();
+        let mut frame = 0;
+        if let Some(lane) = picture
+            && let Some((_, clip)) = doc_view::on_lane(doc, lane)
+                .filter(|(_, c)| matches!(self.kind(c), Kind::Image | Kind::Video))
+                .min_by_key(|(_, c)| (!(c.start <= at && at < c.start + c.len), c.start))
+        {
+            strip = self.strip_of(clip);
+            let progress = (doc_view::dur_secs(at - clip.start) / doc_view::len_secs(clip.len)).clamp(0.0, 1.0);
+            frame = (((strip.start + strip.span * progress as f32) * strip.frames as f32) as i32)
+                .clamp(0, (strip.frames - 1).max(0));
+        }
+        editor.set_cover_strip(strip);
+        editor.set_cover_index(frame);
         sync(
             &models.tracks,
             doc_view::lanes(doc)
                 .into_iter()
                 .rev()
-                .filter_map(|id| Some((id, doc_view::lane(doc, id)?)))
-                .map(|(id, lane)| {
-                    let height = self.lane_height(id);
+                .zip(self.lane_heights())
+                .filter_map(|(id, height)| Some((id, doc_view::lane(doc, id)?, height)))
+                .map(|(id, lane, height)| {
                     let key = id.to_string();
                     // Eye drops picture from the composite. Enable it when the
                     // lane has any picture, when it is empty, or when it is
@@ -759,7 +780,8 @@ impl Studio {
                 &models.font_matches,
                 families
                     .iter()
-                    .filter(|family| query.is_empty() || family.to_lowercase().contains(&query))
+                    .filter(|family| query.is_empty() || family.to_lowercase().contains(&query)
+                        || super::font_label(family).contains(&query))
                     .map(SharedString::from)
                     .collect(),
             );

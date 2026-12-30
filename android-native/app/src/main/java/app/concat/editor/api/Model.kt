@@ -161,10 +161,6 @@ data class ProjectView(
     val fps: Double get() = rateNum.toDouble() / rateDen.coerceAtLeast(1)
     val duration: Double get() = clips.maxOfOrNull { it.end } ?: 0.0
 
-    /** Where the picture lanes end: where an import lands. */
-    val pictureEnd: Double
-        get() = clips.filter { it.kind == ClipKind.Video || it.kind == ClipKind.Image }.maxOfOrNull { it.end } ?: 0.0
-
     fun clip(id: String?) = clips.firstOrNull { it.id == id }
     fun mediaOf(clip: Clip) = media.firstOrNull { it.id == clip.mediaId }
 

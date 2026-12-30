@@ -6,7 +6,8 @@ import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { IconButton } from "../primitives/panel.slint";
 import { LevelMeter } from "../primitives/level-meter.slint";
-import { TimelineTool } from "model.slint";
+import { BkCutWorkbench } from "../bkcut-workbench.slint";
+import { TimelineTool, ClipKind } from "model.slint";
 import { Editor } from "../editor.slint";
 
 // The timeline's tool tray.
@@ -252,8 +253,10 @@ export component TimelineTray inherits Rectangle {
     /// Whether buttons 1 to k fit, with the two things that come and go
     /// beside them: the count of a multiple selection after 8 (16px), the
     /// voiceover's level meter after 18 (56px).
+    property <bool> can-replace: root.selected-count == 1 && Editor.selected-clip.present
+        && (Editor.selected-clip.kind == ClipKind.video || Editor.selected-clip.kind == ClipKind.audio || Editor.selected-clip.kind == ClipKind.image);
     pure function fits(k: int) -> bool {
-        root.width >= root.need[k]
+        root.width >= root.need[k] + (root.can-replace ? 30px : 0px)
             + (root.selected-count > 1 && k >= 8 ? 20px : 0px)
             + (root.recording && k >= 18 ? 60px : 0px)
     }
@@ -545,7 +548,8 @@ export component TimelineTray inherits Rectangle {
             value: root.record-level;
         }
 
-        Rectangle { horizontal-stretch: 1; }
+        // In compact layouts keep the last visible actions together.
+        if !root.can-replace || root.shows(19): Rectangle { horizontal-stretch: 1; }
 
         // The preview axis: the monitor shows the frame under the pointer
         // as it crosses the lanes, the playhead staying put. The chevron
@@ -600,6 +604,17 @@ export component TimelineTray inherits Rectangle {
             clicked => { root.zoom(1 / 1.4); }
         }
 
+        if root.can-replace: Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            background: replace-touch.has-hover ? Theme.accent : Theme.accent-soft;
+            Text { text: "替换"; font-size: 11px; font-weight: 700; horizontal-alignment: center; color: replace-touch.has-hover ? #141414 : Theme.accent; }
+            replace-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { BkCutWorkbench.replace-open(Editor.selected-clip.id, Editor.selected-clip.kind == ClipKind.audio); }
+            }
+        }
         if root.shows(23): Divider { }
 
         // The VU meters, shown or put away. Last on the row, so it sits
@@ -622,5 +637,6 @@ export component TimelineTray inherits Rectangle {
                 root.more-menu-requested(self.x);
             }
         }
+        if root.can-replace && !root.shows(19): Rectangle { horizontal-stretch: 1; }
     }
 }

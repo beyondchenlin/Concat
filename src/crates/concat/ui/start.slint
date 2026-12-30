@@ -962,6 +962,11 @@ component PosterCard inherits Pressable {
             width: self.preferred-width;
             spacing: 6px;
 
+            if !root.project.missing: PosterAction {
+                glyph: Glyph.slot;
+                label: "保存为快剪";
+                clicked => { BkCutWorkbench.quick-action(root.project.path, "save"); }
+            }
             if root.can-reveal && !root.project.missing: PosterAction {
                 glyph: Glyph.folder;
                 label: I18n.t("start.showInFolder");
@@ -1167,6 +1172,11 @@ component ProjectRow inherits Pressable {
             }
         }
 
+        if !root.project.missing: PosterAction {
+            glyph: Glyph.slot;
+            label: "保存为快剪";
+            clicked => { BkCutWorkbench.quick-action(root.project.path, "save"); }
+        }
         // A thumb's target, though the cross is small: the whole square
         // at the row's end takes the press.
         Rectangle {
@@ -1842,7 +1852,7 @@ component WideHome inherits Rectangle {
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
-                    TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.active-section = 0; } }
+                    TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.status-notice = ""; BkCutWorkbench.active-section = 0; } }
                 }
                 Rectangle {
                     horizontal-stretch: 1;
@@ -1858,7 +1868,7 @@ component WideHome inherits Rectangle {
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
-                    TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.active-section = 1; } }
+                    TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.status-notice = ""; BkCutWorkbench.composing = false; BkCutWorkbench.active-section = 1; } }
                 }
                 Rectangle {
                     horizontal-stretch: 1;
@@ -1874,7 +1884,7 @@ component WideHome inherits Rectangle {
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
-                    TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.active-section = 2; } }
+                    TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.status-notice = ""; BkCutWorkbench.active-section = 2; } }
                 }
             }
 
@@ -2150,7 +2160,7 @@ component NarrowHome inherits Rectangle {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
-                TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.active-section = 1; } }
+                TouchArea { mouse-cursor: pointer; clicked => { BkCutWorkbench.composing = false; BkCutWorkbench.active-section = 1; } }
             }
             Rectangle {
                 horizontal-stretch: 1;

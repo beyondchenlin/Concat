@@ -39,6 +39,24 @@ export struct WorkbenchProfileItem {
 }
 
 /// One item in the desktop 40-column Material Library.
+export struct WorkbenchAnalysisRow {
+    heading: string,
+    body: string,
+    order: int,
+}
+
+export struct TaskCenterRow {
+    key: string,
+    title: string,
+    detail: string,
+    batch: string,
+    can-pause: bool,
+    can-retry: bool,
+    can-remove: bool,
+}
+
+export struct CatalogRow { key: string, title: string, detail: string, picked: bool, }
+
 export struct WorkbenchMaterialItem {
     key: string,
     title: string,
@@ -56,7 +74,19 @@ export struct WorkbenchMaterialItem {
 }
 
 /// Global reactive state & callbacks for BK CUT Desktop Workbench (Option A).
+export struct QuickEntry { name: string, path: string, favorite: bool, pinned: bool, missing: bool }
 export global BkCutWorkbench {
+    in-out property <[QuickEntry]> quick-projects;
+    in-out property <bool> composing: false;
+    in-out property <[QuickEntry]> replace-files;
+    in-out property <[QuickEntry]> replace-music;
+    in-out property <string> replace-id;
+    in-out property <bool> appending;
+    in-out property <bool> replace-sound;
+    callback replace-open(id: string, audio: bool);
+    callback replace-apply(id: string, path: string);
+    callback audition(path: string);
+    callback quick-action(path:string, action:string);
     /// Active StartScreen section: 0 = Projects (original), 1 = Quick Cut, 2 = Materials.
     in-out property <int> active-section: 0;
     in-out property <string> status-notice: "";
@@ -96,6 +126,36 @@ export global BkCutWorkbench {
     in-out property <[WorkbenchProfileItem]> profiles;
 
     // ── Material Library state ──
+    in-out property <bool> task-open;
+    in-out property <[TaskCenterRow]> task-rows;
+    in-out property <string> task-summary;
+    in-out property <string> task-notice;
+    in-out property <string> task-platform;
+    in-out property <string> task-filter;
+    in-out property <string> task-batch;
+    callback task-action(string, string);
+    in-out property <bool> managing;
+    in-out property <bool> catalog-busy;
+    in-out property <string> intake-mode;
+    in-out property <string> intake-links;
+    in-out property <string> intake-batch;
+    in-out property <string> intake-keyword;
+    in-out property <string> intake-order;
+    in-out property <string> intake-details;
+    in-out property <bool> catalog-edit;
+    in-out property <bool> catalog-clean;
+    in-out property <string> catalog-query;
+    in-out property <string> catalog-site;
+    in-out property <string> catalog-sort;
+    in-out property <string> catalog-scope;
+    in-out property <string> catalog-summary;
+    in-out property <string> catalog-notice;
+    in-out property <string> catalog-prompt;
+    in-out property <string> catalog-category;
+    in-out property <string> catalog-label;
+    in-out property <string> catalog-note;
+    in-out property <[CatalogRow]> catalog-rows;
+    callback catalog(action: string, key: string);
     in-out property <string> mat-link-input: "";
     /// "" = All, "DY", "KS", "XHS", "IG", "AUDIO"
     in-out property <string> mat-site-filter: "";
@@ -104,7 +164,29 @@ export global BkCutWorkbench {
     in-out property <string> mat-selected-title: "";
     in-out property <string> mat-selected-meta: "";
     in-out property <string> mat-selected-draft: "";
+    in-out property <string> mat-page;
+    in-out property <image> mat-picture;
+    in-out property <bool> mat-page-picked;
+    in-out property <bool> mat-tool-busy;
+    in-out property <bool> mat-audio;
+    in-out property <string> mat-template: "原片直剪";
+    in-out property <bool> mat-confirm;
+    callback mat-tool(action: string);
     in-out property <[WorkbenchMaterialItem]> materials;
+    in-out property <int> analysis-mode: 0;
+    in-out property <bool> analysis-busy: false;
+    in-out property <bool> analysis-available: false;
+    in-out property <string> analysis-model: "自动选择";
+    in-out property <string> analysis-notice;
+    in-out property <bool> analysis-advanced: false;
+    in-out property <string> analysis-query;
+    in-out property <[WorkbenchAnalysisRow]> analysis-hits;
+    in-out property <string> analysis-search-notice;
+    in-out property <bool> analysis-searching;
+    in-out property <string> analysis-progress;
+    in-out property <int> analysis-count;
+    in-out property <[WorkbenchAnalysisRow]> analysis-rows;
+    callback analysis-action(action: string, index: int, value: string);
 
     // ── Quick Cut callbacks ──
     callback qc-set-aspect(index: int);
@@ -149,6 +231,13 @@ export global BkCutWorkbench {
 
     // ── Material Library callbacks ──
     callback mat-submit-link(raw: string);
+    in-out property <string> mat-batch-label: "补下载";
+    callback mat-download(key: string);
+    callback mat-browser(raw: string);
+    callback mat-retry();
+    in-out property <bool> mat-can-retry: false;
+    in-out property <bool> mat-has-browser: false;
+    in-out property <string> mat-progress: "";
     callback mat-import-local();
     callback mat-import-csv();
     callback mat-export-csv();
@@ -170,13 +259,14 @@ component WbChip inherits Rectangle {
 
     height: 26px;
     min-width: txt.preferred-width + 14px;
+    horizontal-stretch: 0;
     border-radius: 13px;
     border-width: 1px;
     border-color: root.active ? Theme.accent : Theme.line;
     background: root.active ? Theme.accent-soft : (touch.has-hover ? Theme.field-hover : Theme.field);
 
     txt := Text {
-        x: 7px;
+        x: (parent.width - self.preferred-width) / 2;
         y: (parent.height - self.height) / 2;
         text: root.label;
         font-size: 11px;
@@ -246,7 +336,7 @@ component MiniAction inherits Rectangle {
 }
 
 /// Windows Desktop Option A: 3-column Quick Cut Workbench inside StartScreen's main panel.
-export component BkCutQuickCutView inherits Rectangle {
+component OldComposer inherits Rectangle {
     background: Colors.transparent;
     property <string> new-profile-name: "";
     property <bool> drag-snap-x: false;
@@ -831,11 +921,317 @@ export component BkCutQuickCutView inherits Rectangle {
     }
 }
 
+component AnalysisPanel inherits Rectangle {
+    private property <bool> shots: BkCutWorkbench.analysis-mode == 2;
+    vertical-stretch: 1;
+    background: Colors.transparent;
+    VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            if !root.shots: WbChip {
+                label: BkCutWorkbench.analysis-model;
+                clicked => { BkCutWorkbench.analysis-action("model", 0, ""); }
+            }
+            if root.shots: WbChip {
+                label: BkCutWorkbench.analysis-advanced ? "TransNetV2" : "快速分镜";
+                active: BkCutWorkbench.analysis-advanced;
+                clicked => { BkCutWorkbench.analysis-action("algorithm", 0, ""); }
+            }
+            WbButton {
+                horizontal-stretch: 1;
+                label: BkCutWorkbench.analysis-busy ? "取消任务" : (root.shots ? "镜头分割" : "提取文案");
+                primary: !BkCutWorkbench.analysis-busy;
+                clicked => { BkCutWorkbench.analysis-action(BkCutWorkbench.analysis-busy ? "cancel" : (root.shots ? "shots" : "speech"), 0, ""); }
+            }
+        }
+        if root.shots && BkCutWorkbench.analysis-rows.length > 0: HorizontalLayout {
+            spacing: 6px;
+            WbChip { label: "切换快剪配置"; clicked => { BkCutWorkbench.mat-tool("template"); } }
+            Text { text: BkCutWorkbench.mat-template; color: Theme.accent; overflow: elide; font-size: 12px; }
+        }
+        if root.shots && !BkCutWorkbench.analysis-busy: Text {
+            text: BkCutWorkbench.analysis-advanced ? "首次分割下载模型（31 MB）· 按点选顺序剪辑" : "点击快速分镜可切换 TransNetV2 · 按点选顺序剪辑";
+            color: Theme.fg-dim; font-size: 11px; wrap: word-wrap;
+        }
+        if BkCutWorkbench.analysis-progress != "": Text {
+            text: BkCutWorkbench.analysis-progress;
+            color: Theme.accent; font-size: 11px;
+        }
+        if BkCutWorkbench.analysis-notice != "": Text {
+            text: BkCutWorkbench.analysis-notice;
+            color: Theme.fg-muted; font-size: 11px; wrap: word-wrap;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: Math.max(self.height, rows.preferred-height);
+            rows := VerticalLayout {
+                y: 0; width: parent.width; height: self.preferred-height; spacing: 6px;
+                if BkCutWorkbench.analysis-rows.length == 0: Text {
+                    text: root.shots ? "自动识别画面切换。选好镜头后，可以按顺序创建剪辑工程。" : "识别原片中的口播。可逐句回听、校对和导出字幕。";
+                    color: Theme.fg-dim; font-size: 12px; wrap: word-wrap;
+                }
+                for item[i] in BkCutWorkbench.analysis-rows: Rectangle {
+                    height: 96px;
+                    background: item.order > 0 ? Theme.accent-soft : Theme.launch-panel;
+                    border-radius: 9px;
+                    border-width: 1px;
+                    border-color: item.order > 0 ? Theme.accent : Theme.line;
+                    VerticalLayout {
+                        padding: 8px; spacing: 5px;
+                        HorizontalLayout {
+                            spacing: 5px;
+                            Text { text: item.heading; color: Theme.fg-muted; font-size: 11px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                            WbChip { label: "回听"; clicked => { BkCutWorkbench.analysis-action("listen", i, ""); } }
+                            if root.shots: WbChip {
+                                label: item.order > 0 ? "已选 " + item.order : "选择"; active: item.order > 0;
+                                clicked => { BkCutWorkbench.analysis-action("pick", i, ""); }
+                            }
+                            if !root.shots: WbChip {
+                                label: "保存";
+                                clicked => { BkCutWorkbench.analysis-action("fix", i, edit-line.text); }
+                            }
+                        }
+                        edit-line := TextInput {
+                            text: item.body; read-only: root.shots; font-size: 12px;
+                            color: Theme.fg; vertical-stretch: 1; wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+        if root.shots && BkCutWorkbench.analysis-rows.length > 0: HorizontalLayout {
+            spacing: 5px;
+            WbChip { label: "全选"; clicked => { BkCutWorkbench.analysis-action("all", 0, ""); } }
+            WbChip { label: "批量 MP4"; clicked => { BkCutWorkbench.analysis-action("mp4", 0, ""); } }
+            WbChip { label: "送快剪"; clicked => { BkCutWorkbench.analysis-action("quick", 0, ""); } }
+            WbChip { label: "追加工程"; clicked => { BkCutWorkbench.analysis-action("append", 0, ""); } }
+        }
+        if BkCutWorkbench.analysis-rows.length > 0: HorizontalLayout {
+            spacing: 5px;
+            if root.shots: WbChip { label: "镜头表"; clicked => { BkCutWorkbench.analysis-action("csv", 0, ""); } }
+            if root.shots: WbChip { label: "清空"; clicked => { BkCutWorkbench.analysis-action("reset", 0, ""); } }
+            if root.shots: WbButton {
+                label: "创建剪辑 · " + BkCutWorkbench.analysis-count;
+                primary: true; enabled: BkCutWorkbench.analysis-count > 0 && !BkCutWorkbench.analysis-busy;
+                horizontal-stretch: 1;
+                clicked => { BkCutWorkbench.analysis-action("create", 0, ""); }
+            }
+            if !root.shots: WbChip { label: "TXT"; clicked => { BkCutWorkbench.analysis-action("txt", 0, ""); } }
+            if !root.shots: WbChip { label: "SRT"; clicked => { BkCutWorkbench.analysis-action("srt", 0, ""); } }
+            if !root.shots: WbButton { label: "追加至学习稿"; primary: true; horizontal-stretch: 1;
+                clicked => { BkCutWorkbench.analysis-action("draft", 0, ""); }
+            }
+        }
+    }
+}
+
+component CatalogField inherits Rectangle {
+    in-out property <string> value;
+    in property <string> hint;
+    callback submit();
+    height: 32px;
+    horizontal-stretch: 1;
+    border-radius: 7px;
+    background: Theme.launch-panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    if root.value == "": Text { x: 8px; width: parent.width - 16px; height: parent.height; text: root.hint; color: Theme.fg-dim; font-size: 11px; overflow: elide; vertical-alignment: center; }
+    TextInput { x: 8px; width: parent.width - 16px; height: parent.height; text <=> root.value; color: Theme.fg; font-size: 12px; single-line: true; vertical-alignment: center; accepted => { root.submit(); } }
+}
+
+component TaskCenter inherits Rectangle {
+    background: Theme.launch-panel;
+    VerticalLayout {
+        padding: 15px; spacing: 10px;
+        HorizontalLayout {
+            height: 36px; spacing: 8px;
+            WbChip { label: "返回素材库"; clicked => { BkCutWorkbench.task-action("close",""); } }
+            Text { text: "采集任务中心"; font-size: 18px; font-weight: 700; color: Theme.fg; vertical-alignment: center; horizontal-stretch: 1; }
+            WbChip { label: "最近回执"; active: BkCutWorkbench.task-filter == "最近回执"; clicked => { BkCutWorkbench.task-action("history",""); } }
+            WbChip { label: "导出诊断日志"; clicked => { BkCutWorkbench.task-action("export",""); } }
+        }
+        Text { height: 24px; text: BkCutWorkbench.task-summary; color: Theme.fg; font-size: 13px; wrap: word-wrap; }
+        HorizontalLayout {
+            height: 36px; spacing: 7px;
+            WbChip { label: BkCutWorkbench.task-platform; active: BkCutWorkbench.task-platform != "全部平台"; clicked => { BkCutWorkbench.task-action("platform",""); } }
+            WbChip { label: BkCutWorkbench.task-filter; active: BkCutWorkbench.task-filter != "全部状态"; clicked => { BkCutWorkbench.task-action("filter",""); } }
+            WbChip { label: BkCutWorkbench.task-batch; active: BkCutWorkbench.task-batch != "全部批次"; clicked => { BkCutWorkbench.task-action("batch",""); } }
+            WbChip { label: "重置"; clicked => { BkCutWorkbench.task-action("reset",""); } }
+            Rectangle { horizontal-stretch: 1; }
+            if BkCutWorkbench.task-filter != "最近回执": WbChip { label: "暂停排队"; clicked => { BkCutWorkbench.task-action("pause",""); } }
+            if BkCutWorkbench.task-filter != "最近回执": WbChip { label: "继续未完成"; clicked => { BkCutWorkbench.task-action("resume",""); } }
+            if BkCutWorkbench.task-filter != "最近回执": WbChip { label: "重试失败"; active: true; clicked => { BkCutWorkbench.task-action("retry",""); } }
+        }
+        Text { height: 22px; text: "只操作当前筛选范围。暂停会完成当前作品，重试会重新解析并从头下载。"; color: Theme.fg-muted; font-size: 12px; wrap: word-wrap; }
+        if BkCutWorkbench.task-notice != "": Text { height: 22px; text: BkCutWorkbench.task-notice; color: Theme.accent; font-size: 12px; wrap: word-wrap; }
+        if BkCutWorkbench.task-rows.length == 0: Text { height: 40px; text: "当前范围暂无任务"; color: Theme.fg-muted; font-size: 14px; horizontal-alignment: center; }
+        Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: Math.max(self.height, task-cards.preferred-height);
+            task-cards := VerticalLayout {
+                width: parent.width; height: self.preferred-height; spacing: 6px;
+                for task in BkCutWorkbench.task-rows: Rectangle {
+                    height: 68px; background: Theme.launch-field; border-color: Theme.line; border-width: 1px; border-radius: 9px;
+                    HorizontalLayout {
+                        padding: 10px; spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Text { text: task.title; color: Theme.fg; font-size: 13px; overflow: elide; }
+                            Text { text: task.detail; color: Theme.fg-muted; font-size: 12px; overflow: elide; }
+                        }
+                        if task.batch != "": WbChip { label: task.batch; clicked => { BkCutWorkbench.task-action("focus",task.key); } }
+                        if task.can-pause: WbChip { label: "暂停"; clicked => { BkCutWorkbench.task-action("pause",task.key); } }
+                        if task.can-retry: WbChip { label: "重新开始"; active: true; clicked => { BkCutWorkbench.task-action("restart",task.key); } }
+                        if task.can-remove: WbChip { label: "移出队列"; clicked => { BkCutWorkbench.task-action("remove",task.key); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component CatalogManager inherits Rectangle {
+    background: Theme.launch-field;
+    border-radius: 14px;
+    VerticalLayout {
+        padding: 16px; spacing: 9px;
+        HorizontalLayout {
+            spacing: 8px;
+            WbChip { label: "返回素材库"; clicked => { BkCutWorkbench.catalog("close",""); } }
+            Text { text: "素材管理"; color: Theme.fg; font-size: 17px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+            WbChip { label: "导入个人包"; clicked => { BkCutWorkbench.catalog("import",""); } }
+            WbChip { label: "迁移所选"; clicked => { BkCutWorkbench.catalog("export",""); } }
+            WbChip { label: "导出清单"; clicked => { BkCutWorkbench.catalog("csv",""); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            WbChip { label: "批量采集"; active: BkCutWorkbench.intake-mode == "collect"; clicked => { BkCutWorkbench.catalog("collect",""); } }
+            WbChip { label: "来源管理"; active: BkCutWorkbench.intake-mode == "sources"; clicked => { BkCutWorkbench.catalog("sources",""); } }
+            WbChip { label: "清单与旧库"; clicked => { BkCutWorkbench.catalog("legacy",""); } }
+            WbChip { label: "存储检查与恢复"; clicked => { BkCutWorkbench.catalog("audit",""); } }
+            WbChip { label: "待核对"; clicked => { BkCutWorkbench.catalog("scope","待核对"); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if BkCutWorkbench.intake-mode != "": VerticalLayout {
+            spacing: 5px;
+            if BkCutWorkbench.intake-mode == "collect": Rectangle {
+                height: 74px; background: Theme.launch-panel; border-radius: 6px;
+                TextInput { x: 9px; y: 5px; width: parent.width - 18px; height: parent.height - 10px; text <=> BkCutWorkbench.intake-links; color: Theme.fg; font-size: 13px; wrap: word-wrap; }
+                if BkCutWorkbench.intake-links == "": Text { x: 9px; y: 6px; text: "粘贴多个作品分享链接，可换行。博主主页请在平台窗口批选。"; color: Theme.fg-muted; font-size: 12px; }
+            }
+            if BkCutWorkbench.intake-details != "": Text { text: BkCutWorkbench.intake-details; color: Theme.fg; font-size: 12px; wrap: word-wrap; }
+            if BkCutWorkbench.intake-mode != "audit": HorizontalLayout {
+                spacing: 5px;
+                CatalogField { value <=> BkCutWorkbench.intake-batch; hint: "批次"; }
+                CatalogField { value <=> BkCutWorkbench.intake-keyword; hint: "关键词"; }
+                CatalogField { value <=> BkCutWorkbench.intake-order; hint: "排序来源"; }
+                if BkCutWorkbench.intake-mode == "sources": WbChip { label: "筛选"; clicked => { BkCutWorkbench.catalog("filter-source",""); } }
+                WbChip { label: BkCutWorkbench.intake-mode == "collect" ? "预览采集" : "标记所选"; active: true; clicked => { BkCutWorkbench.catalog("apply-source",""); } }
+                WbChip { label: "关闭"; clicked => { BkCutWorkbench.catalog("cancel",""); } }
+            }
+            if BkCutWorkbench.intake-mode == "audit": HorizontalLayout {
+                spacing: 6px;
+                WbChip { label: "恢复未完成操作"; clicked => { BkCutWorkbench.catalog("recover",""); } }
+                WbChip { label: "关闭"; clicked => { BkCutWorkbench.catalog("cancel",""); } }
+            }
+        }
+        Text { text: BkCutWorkbench.catalog-summary; color: Theme.fg-muted; font-size: 12px; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 6px;
+            CatalogField { value <=> BkCutWorkbench.catalog-query; hint: "作品、博主、标签、学习稿 · 例：旅行 -广告 点赞>=100 时长<60"; submit => { BkCutWorkbench.catalog("search",""); } }
+            WbChip { label: "搜索"; active: true; clicked => { BkCutWorkbench.catalog("search",""); } }
+            WbChip { label: BkCutWorkbench.catalog-site; clicked => { BkCutWorkbench.catalog("site",""); } }
+            WbChip { label: BkCutWorkbench.catalog-sort; clicked => { BkCutWorkbench.catalog("sort",""); } }
+            WbChip { label: "升降序"; clicked => { BkCutWorkbench.catalog("reverse",""); } }
+            WbChip { label: "重置"; clicked => { BkCutWorkbench.catalog("reset",""); } }
+        }
+        HorizontalLayout {
+            spacing: 5px;
+            WbChip { label: "全部"; active: BkCutWorkbench.catalog-scope == "全部"; clicked => { BkCutWorkbench.catalog("scope","全部"); } }
+            WbChip { label: "有视频"; active: BkCutWorkbench.catalog-scope == "有视频"; clicked => { BkCutWorkbench.catalog("scope","有视频"); } }
+            WbChip { label: "图集"; active: BkCutWorkbench.catalog-scope == "图集"; clicked => { BkCutWorkbench.catalog("scope","图集"); } }
+            WbChip { label: "有封面"; active: BkCutWorkbench.catalog-scope == "有封面"; clicked => { BkCutWorkbench.catalog("scope","有封面"); } }
+            WbChip { label: "仅信息"; active: BkCutWorkbench.catalog-scope == "仅信息"; clicked => { BkCutWorkbench.catalog("scope","仅信息"); } }
+            WbChip { label: "待下载"; active: BkCutWorkbench.catalog-scope == "待下载"; clicked => { BkCutWorkbench.catalog("scope","待下载"); } }
+            WbChip { label: "已清理"; active: BkCutWorkbench.catalog-scope == "已清理"; clicked => { BkCutWorkbench.catalog("scope","已清理"); } }
+            WbChip { label: "收藏"; active: BkCutWorkbench.catalog-scope == "收藏"; clicked => { BkCutWorkbench.catalog("scope","收藏"); } }
+            WbChip { label: "学习稿"; active: BkCutWorkbench.catalog-scope == "学习稿"; clicked => { BkCutWorkbench.catalog("scope","学习稿"); } }
+            WbChip { label: "博主"; active: BkCutWorkbench.catalog-scope == "博主"; clicked => { BkCutWorkbench.catalog("scope","博主"); } }
+            WbChip { label: "回收站"; active: BkCutWorkbench.catalog-scope == "回收站"; clicked => { BkCutWorkbench.catalog("scope","回收站"); } }
+        }
+        if !BkCutWorkbench.catalog-busy && BkCutWorkbench.catalog-prompt == "": HorizontalLayout {
+            spacing: 6px;
+            WbChip { label: "全选 / 取消"; clicked => { BkCutWorkbench.catalog("all",""); } }
+            if BkCutWorkbench.catalog-scope != "回收站": WbChip { label: "收藏 / 取消"; clicked => { BkCutWorkbench.catalog("star",""); } }
+            if BkCutWorkbench.catalog-scope != "回收站": WbChip { label: "分类与标签"; clicked => { BkCutWorkbench.catalog("edit",""); } }
+            if BkCutWorkbench.catalog-scope != "回收站": WbChip { label: "下载所选"; clicked => { BkCutWorkbench.catalog("download",""); } }
+            if BkCutWorkbench.catalog-scope != "回收站": WbChip { label: "清理空间"; clicked => { BkCutWorkbench.catalog("clean",""); } }
+            if BkCutWorkbench.catalog-scope != "回收站": WbChip { label: "移入回收站"; clicked => { BkCutWorkbench.catalog("trash",""); } }
+            if BkCutWorkbench.catalog-scope == "回收站": WbChip { label: "恢复"; clicked => { BkCutWorkbench.catalog("restore",""); } }
+            if BkCutWorkbench.catalog-scope == "回收站": WbChip { label: "彻底删除"; clicked => { BkCutWorkbench.catalog("purge",""); } }
+            if BkCutWorkbench.catalog-scope == "回收站": WbChip { label: "选择满 30 天"; clicked => { BkCutWorkbench.catalog("expired",""); } }
+        }
+        if BkCutWorkbench.catalog-edit: HorizontalLayout {
+            spacing: 6px;
+            CatalogField { value <=> BkCutWorkbench.catalog-label; hint: "个人标签"; }
+            CatalogField { value <=> BkCutWorkbench.catalog-category; hint: "分类"; }
+            CatalogField { value <=> BkCutWorkbench.catalog-note; hint: "私人笔记（单选）"; }
+            WbChip { label: "保存"; active: true; clicked => { BkCutWorkbench.catalog("save",""); } }
+            WbChip { label: "取消"; clicked => { BkCutWorkbench.catalog("cancel",""); } }
+        }
+        if BkCutWorkbench.catalog-clean: HorizontalLayout {
+            spacing: 6px;
+            WbChip { label: "仅原片 / 图集"; clicked => { BkCutWorkbench.catalog("media",""); } }
+            WbChip { label: "仅封面"; clicked => { BkCutWorkbench.catalog("cover",""); } }
+            WbChip { label: "仅留资料"; clicked => { BkCutWorkbench.catalog("info",""); } }
+            WbChip { label: "可重建缩略图"; clicked => { BkCutWorkbench.catalog("thumb",""); } }
+            WbChip { label: "取消"; clicked => { BkCutWorkbench.catalog("cancel",""); } }
+        }
+        if BkCutWorkbench.catalog-prompt != "": VerticalLayout {
+            spacing: 6px;
+            Text { text: BkCutWorkbench.catalog-prompt; color: Theme.fg; font-size: 12px; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px;
+                WbChip { label: "确认执行"; active: true; clicked => { BkCutWorkbench.catalog("confirm",""); } }
+                WbChip { label: "取消"; clicked => { BkCutWorkbench.catalog("cancel",""); } }
+            }
+        }
+        Text { text: BkCutWorkbench.catalog-notice; color: Theme.accent; font-size: 12px; wrap: word-wrap; }
+        Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: Math.max(self.height, cards.preferred-height);
+            cards := VerticalLayout {
+                width: parent.width; height: self.preferred-height; spacing: 5px;
+                for row in BkCutWorkbench.catalog-rows: Rectangle {
+                    height: 63px; background: row.picked ? Theme.accent-soft : Theme.launch-panel; border-radius: 9px;
+                    HorizontalLayout {
+                        padding: 9px; spacing: 7px;
+                        WbChip { label: row.picked ? "已选" : "选择"; active: row.picked; clicked => { BkCutWorkbench.catalog("pick",row.key); } }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Text { text: row.title; color: Theme.fg; font-size: 13px; overflow: elide; }
+                            Text { text: row.detail; color: Theme.fg-muted; font-size: 11px; overflow: elide; }
+                        }
+                        if BkCutWorkbench.catalog-scope != "回收站": WbChip { label: "同博主"; clicked => { BkCutWorkbench.catalog("author",row.key); } }
+                        if BkCutWorkbench.catalog-scope != "回收站": WbChip { label: "详情与学习稿"; clicked => { BkCutWorkbench.catalog("open",row.key); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Windows Desktop Option A: Material Library & 40-Column WorkTable view inside StartScreen's main panel.
 export component BkCutMaterialsView inherits Rectangle {
     background: Colors.transparent;
 
-    HorizontalLayout {
+    if BkCutWorkbench.task-open: TaskCenter {}
+    if !BkCutWorkbench.task-open && BkCutWorkbench.managing: CatalogManager {}
+    if !BkCutWorkbench.task-open && !BkCutWorkbench.managing: HorizontalLayout {
         padding: 16px;
         spacing: 14px;
 
@@ -861,9 +1257,12 @@ export component BkCutMaterialsView inherits Rectangle {
                         horizontal-stretch: 1;
                         vertical-alignment: center;
                     }
-                    WbChip { label: "导入本地素材"; active: false; clicked => { BkCutWorkbench.mat-import-local(); } }
-                    WbChip { label: "导入 CSV 清单"; active: false; clicked => { BkCutWorkbench.mat-import-csv(); } }
-                    WbChip { label: "导出 40 列 CSV"; active: true; clicked => { BkCutWorkbench.mat-export-csv(); } }
+                    WbChip { label: "素材管理"; active: true; clicked => { BkCutWorkbench.catalog("show",""); } }
+                    WbChip { label: "搜口播"; active: BkCutWorkbench.analysis-mode == 3; clicked => { BkCutWorkbench.analysis-action("tab", 3, ""); } }
+                    WbChip { label: BkCutWorkbench.mat-batch-label; active: false; clicked => { BkCutWorkbench.mat-download(""); } }
+                    WbChip { label: "导入本地"; active: false; clicked => { BkCutWorkbench.mat-import-local(); } }
+                    WbChip { label: "清单与旧库"; active: false; clicked => { BkCutWorkbench.catalog("legacy",""); } }
+                    WbChip { label: "导出 CSV"; active: true; clicked => { BkCutWorkbench.mat-export-csv(); } }
                 }
 
                 // Link input bar
@@ -889,9 +1288,11 @@ export component BkCutMaterialsView inherits Rectangle {
                         if BkCutWorkbench.mat-link-input == "": Text {
                             x: 10px;
                             y: (parent.height - self.height) / 2;
-                            text: "粘贴抖音 / 快手 / 小红书 / Instagram 作品链接并回车收录（自动抓取页面元数据）…";
+                            text: "粘贴作品分享文案，或用平台窗口打开博主主页";
                             font-size: 12px;
                             color: Theme.fg-dim;
+                            width: parent.width - 20px;
+                            overflow: elide;
                         }
                     }
                     WbButton {
@@ -899,6 +1300,11 @@ export component BkCutMaterialsView inherits Rectangle {
                         primary: true;
                         enabled: !BkCutWorkbench.busy;
                         clicked => { BkCutWorkbench.mat-submit-link(BkCutWorkbench.mat-link-input); }
+                    }
+                    if BkCutWorkbench.mat-has-browser: WbChip {
+                        label: "平台窗口";
+                        active: false;
+                        clicked => { BkCutWorkbench.mat-browser(BkCutWorkbench.mat-link-input); }
                     }
                 }
 
@@ -911,10 +1317,14 @@ export component BkCutMaterialsView inherits Rectangle {
                     WbChip { label: "小红书"; active: BkCutWorkbench.mat-site-filter == "XHS"; clicked => { BkCutWorkbench.mat-set-filter("XHS"); } }
                     WbChip { label: "Ins"; active: BkCutWorkbench.mat-site-filter == "IG"; clicked => { BkCutWorkbench.mat-set-filter("IG"); } }
                     WbChip { label: "本地 / 音频"; active: BkCutWorkbench.mat-site-filter == "AUDIO"; clicked => { BkCutWorkbench.mat-set-filter("AUDIO"); } }
+                    WbChip { label: "任务中心"; active: true; clicked => { BkCutWorkbench.task-action("show",""); } }
+                    if BkCutWorkbench.mat-can-retry: WbChip { label: "重试失败"; active: true; clicked => { BkCutWorkbench.mat-retry(); } }
                 }
 
-                if BkCutWorkbench.status-notice != "": Text {
-                    text: BkCutWorkbench.status-notice;
+                if BkCutWorkbench.mat-progress != "" || BkCutWorkbench.status-notice != "": Text {
+                    height: 18px;
+                    text: BkCutWorkbench.mat-progress != "" ? BkCutWorkbench.mat-progress : BkCutWorkbench.status-notice;
+                    overflow: elide;
                     font-size: 11px;
                     color: Theme.accent;
                 }
@@ -923,9 +1333,11 @@ export component BkCutMaterialsView inherits Rectangle {
                 Flickable {
                     vertical-stretch: 1;
                     content-width: self.width;
-                    content-height: mat-col.preferred-height;
+                    content-height: Math.max(self.height, mat-col.preferred-height);
 
                     mat-col := VerticalLayout {
+                        y: 0;
+                        height: self.preferred-height;
                         width: parent.width;
                         spacing: 6px;
 
@@ -965,8 +1377,12 @@ export component BkCutMaterialsView inherits Rectangle {
                                     }
                                 }
                                 MiniAction { label: "★"; lit: item.favorite; clicked => { BkCutWorkbench.mat-toggle-fav(item.key); } }
-                                WbChip { label: "送快剪"; active: false; clicked => { BkCutWorkbench.mat-send-quickcut(item.key); } }
-                                WbChip { label: "一键剪辑"; active: true; clicked => { BkCutWorkbench.mat-one-tap-edit(item.key); } }
+                                if !item.has-local && item.site-code != "LOCAL": WbChip {
+                                    label: "下载原片"; active: true;
+                                    clicked => { BkCutWorkbench.mat-download(item.key); }
+                                }
+                                if item.has-local: WbChip { label: "送快剪"; active: false; clicked => { BkCutWorkbench.mat-send-quickcut(item.key); } }
+                                if item.has-local: WbChip { label: "一键剪辑"; active: true; clicked => { BkCutWorkbench.mat-one-tap-edit(item.key); } }
                                 MiniAction { label: "×"; clicked => { BkCutWorkbench.mat-delete(item.key); } }
                             }
                         }
@@ -977,7 +1393,7 @@ export component BkCutMaterialsView inherits Rectangle {
 
         // ── Right Inspector: Selected Material Study Draft & Actions ──
         Rectangle {
-            width: 280px;
+            width: BkCutWorkbench.analysis-mode == 0 ? 280px : 332px;
             border-radius: 14px;
             background: Theme.launch-field;
             border-width: 1px;
@@ -992,16 +1408,69 @@ export component BkCutMaterialsView inherits Rectangle {
                     font-size: 14px;
                     font-weight: 700;
                     color: Theme.fg;
-                    wrap: word-wrap;
+                    overflow: elide;
                 }
-                if BkCutWorkbench.mat-selected-meta != "": Text {
+                if BkCutWorkbench.analysis-available && BkCutWorkbench.analysis-mode != 3: HorizontalLayout {
+                    spacing: 6px;
+                    WbChip { label: "学习稿"; active: BkCutWorkbench.analysis-mode == 0; clicked => { BkCutWorkbench.analysis-action("tab", 0, ""); } }
+                    WbChip { label: "提取文案"; active: BkCutWorkbench.analysis-mode == 1; clicked => { BkCutWorkbench.analysis-action("tab", 1, ""); } }
+                    WbChip { label: "镜头分割"; active: BkCutWorkbench.analysis-mode == 2; clicked => { BkCutWorkbench.analysis-action("tab", 2, ""); } }
+                }
+                if BkCutWorkbench.analysis-mode == 1 || BkCutWorkbench.analysis-mode == 2: AnalysisPanel {}
+                if BkCutWorkbench.analysis-mode == 3: VerticalLayout {
+                    spacing: 8px;
+                    Text { text: "全库口播 · 已识别的原片"; color: Theme.fg; font-size: 14px; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            background: Theme.launch-panel; border-radius: 8px; height: 34px; horizontal-stretch: 1;
+                            TextInput {
+                                x: 8px; width: parent.width - 16px; y: (parent.height - self.height)/2;
+                                text <=> BkCutWorkbench.analysis-query;
+                                color: Theme.fg; font-size: 13px;
+                                accepted => { BkCutWorkbench.analysis-action("search",0,self.text); }
+                            }
+                        }
+                        WbChip { label: "查找"; clicked => { BkCutWorkbench.analysis-action("search",0,BkCutWorkbench.analysis-query); } }
+                        WbChip { label: "返回"; clicked => { BkCutWorkbench.analysis-action("tab",0,""); } }
+                    }
+                    Text { text: BkCutWorkbench.analysis-search-notice; color: Theme.fg-muted; font-size: 12px; wrap: word-wrap; }
+                    Flickable {
+                        vertical-stretch: 1; content-width: self.width; content-height: Math.max(self.height,hits.preferred-height);
+                        hits := VerticalLayout {
+                            y: 0; width: parent.width; height: self.preferred-height; spacing: 6px;
+                            for hit[i] in BkCutWorkbench.analysis-hits: Rectangle {
+                                height: 86px; background: Theme.launch-panel; border-radius: 8px;
+                                VerticalLayout {
+                                    padding: 7px; spacing: 4px;
+                                    Text { text: hit.heading; color: Theme.accent; font-size: 11px; overflow: elide; }
+                                    Text { text: hit.body; color: Theme.fg; font-size: 12px; wrap: word-wrap; overflow: elide; }
+                                }
+                                TouchArea { clicked => { BkCutWorkbench.analysis-action("hit", i, ""); } }
+                            }
+                        }
+                    }
+                }
+                if BkCutWorkbench.analysis-mode == 0 && BkCutWorkbench.mat-selected-meta != "": Text {
                     text: BkCutWorkbench.mat-selected-meta;
                     font-size: 11px;
                     color: Theme.fg-muted;
                     wrap: word-wrap;
                 }
-                Text { text: "私人学习稿（仅本机保存，分享清单自动剥离）"; font-size: 11px; color: Theme.fg-dim; }
-                Rectangle {
+                if BkCutWorkbench.analysis-mode == 0 && BkCutWorkbench.mat-page != "": VerticalLayout {
+                    spacing: 4px;
+                    Image { source: BkCutWorkbench.mat-picture; image-fit: contain; height: 105px; }
+                    Text { text: BkCutWorkbench.mat-page; color: Theme.fg; font-size: 11px; overflow: elide; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        WbChip { label: "上一页"; clicked => { BkCutWorkbench.mat-tool("prev"); } }
+                        WbChip { label: BkCutWorkbench.mat-page-picked ? "取消选择" : "选此页"; active: BkCutWorkbench.mat-page-picked; clicked => { BkCutWorkbench.mat-tool("pick"); } }
+                        WbChip { label: "下一页"; clicked => { BkCutWorkbench.mat-tool("next"); } }
+                        WbChip { label: "导出原件"; clicked => { BkCutWorkbench.mat-tool("export"); } }
+                    }
+                }
+                if BkCutWorkbench.analysis-mode == 0: Text { text: "私人学习稿（仅本机保存，分享清单自动剥离）"; font-size: 11px; color: Theme.fg-dim; }
+                if BkCutWorkbench.analysis-mode == 0: Rectangle {
                     vertical-stretch: 1;
                     border-radius: 9px;
                     border-width: 1px;
@@ -1017,20 +1486,24 @@ export component BkCutMaterialsView inherits Rectangle {
                         wrap: word-wrap;
                     }
                 }
-                if BkCutWorkbench.mat-selected-key != "": VerticalLayout {
+                if BkCutWorkbench.analysis-mode == 0 && BkCutWorkbench.mat-selected-key != "": VerticalLayout {
                     spacing: 8px;
-                    WbButton {
-                        label: "保存学习稿";
-                        primary: false;
-                        clicked => { BkCutWorkbench.mat-save-draft(BkCutWorkbench.mat-selected-key, BkCutWorkbench.mat-selected-draft); }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        WbChip { label: "保存学习稿"; clicked => { BkCutWorkbench.mat-save-draft(BkCutWorkbench.mat-selected-key, BkCutWorkbench.mat-selected-draft); } }
+                        WbChip { label: BkCutWorkbench.mat-confirm ? "确认替换" : "生成学习稿"; clicked => { BkCutWorkbench.mat-tool("draft"); } }
+                        if BkCutWorkbench.mat-confirm: WbChip { label: "取消"; clicked => { BkCutWorkbench.mat-confirm = false; } }
+                        if !BkCutWorkbench.mat-confirm: WbChip { label: BkCutWorkbench.mat-tool-busy ? "处理中…" : "配音剪辑"; clicked => { BkCutWorkbench.mat-tool("voice"); } }
                     }
                     HorizontalLayout {
                         spacing: 6px;
-                        WbButton {
+                        if BkCutWorkbench.mat-page == "": WbButton {
                             horizontal-stretch: 1;
-                            label: "存入常用 BGM";
-                            primary: false;
-                            clicked => { BkCutWorkbench.mat-save-audio-to-bgm(BkCutWorkbench.mat-selected-key); }
+                            label: BkCutWorkbench.mat-audio ? "存入常用 BGM" : "分离音频";
+                            clicked => {
+                                if BkCutWorkbench.mat-audio { BkCutWorkbench.mat-save-audio-to-bgm(BkCutWorkbench.mat-selected-key); }
+                                else { BkCutWorkbench.mat-tool("audio"); }
+                            }
                         }
                         WbButton {
                             horizontal-stretch: 1;
@@ -1053,6 +1526,121 @@ export component BkCutMaterialsView inherits Rectangle {
                             primary: true;
                             clicked => { BkCutWorkbench.mat-one-tap-edit(BkCutWorkbench.mat-selected-key); }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component BkCutQuickCutView inherits Rectangle {
+    if BkCutWorkbench.composing: OldComposer {}
+    if !BkCutWorkbench.composing: VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            height: 32px;
+            Text { text: "快剪"; color: Theme.fg; font-size: 19px; font-weight: 700; horizontal-stretch: 1; }
+            WbChip { label: "批量创建"; clicked => { BkCutWorkbench.composing = true; } }
+        }
+        if BkCutWorkbench.status-notice != "": Text {
+            text: BkCutWorkbench.status-notice; color: Theme.fg-muted; overflow: elide; height: 22px;
+        }
+        if BkCutWorkbench.quick-projects.length == 0: Text {
+            text: "在剪辑工程中选择「保存为快剪」"; color: Theme.fg-muted; height: 36px;
+        }
+        Flickable {
+            content-width: self.width;
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                width: parent.width;
+                spacing: 8px;
+                for entry in BkCutWorkbench.quick-projects: Rectangle {
+                    height: 88px;
+                    border-radius: 12px;
+                    background: Theme.launch-field;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        Rectangle {
+                            Text { text: (entry.missing ? "工程文件不可用 · " : "") + entry.name; color: Theme.fg; font-size: 15px; horizontal-alignment: left; width: parent.width; overflow: elide; }
+                            TouchArea { enabled: !entry.missing; mouse-cursor: pointer; clicked => { BkCutWorkbench.quick-action(entry.path,"open"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 5px;
+                            WbChip { label: entry.favorite ? "已收藏" : "收藏"; active: entry.favorite; clicked => { BkCutWorkbench.quick-action(entry.path,"favorite"); } }
+                            WbChip { label: entry.pinned ? "取消置顶" : "置顶"; active: entry.pinned; clicked => { BkCutWorkbench.quick-action(entry.path,"pin"); } }
+                            WbChip { label: "上移"; clicked => { BkCutWorkbench.quick-action(entry.path,"up"); } }
+                            WbChip { label: "下移"; clicked => { BkCutWorkbench.quick-action(entry.path,"down"); } }
+                            if !entry.missing: WbChip { label: "重命名"; clicked => { BkCutWorkbench.quick-action(entry.path,"rename"); } }
+                            WbChip { label: "移出快剪"; clicked => { BkCutWorkbench.quick-action(entry.path,"remove"); } }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ReplacementPicker inherits Rectangle {
+    background: #0009;
+    property <int> tab: BkCutWorkbench.replace-sound ? 1 : 0;
+    property <[QuickEntry]> visible-files: root.tab == 1 ? BkCutWorkbench.replace-music : BkCutWorkbench.replace-files;
+    changed tab => {
+        BkCutWorkbench.audition("");
+        results.content-y = 0px;
+    }
+    function dismiss() {
+        BkCutWorkbench.audition("");
+        BkCutWorkbench.replace-id = "";
+    }
+    function pick(path: string) {
+        BkCutWorkbench.replace-apply(BkCutWorkbench.replace-id, path);
+        root.dismiss();
+    }
+    TouchArea { clicked => { root.dismiss(); } }
+    Rectangle {
+        width: min(580px, parent.width - 24px);
+        height: min(460px, parent.height - 24px);
+        x: (parent.width - self.width)/2;
+        y: (parent.height - self.height)/2;
+        background: Theme.launch-panel;
+        border-radius: 14px;
+        TouchArea {}
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+            HorizontalLayout {
+                height: 32px;
+                Text { text: BkCutWorkbench.appending ? "添加画面" : BkCutWorkbench.replace-sound ? "替换音频" : "替换画面"; color: Theme.fg; font-weight: 700; horizontal-stretch: 1; }
+                WbChip { label: "取消"; clicked => { root.dismiss(); } }
+            }
+            HorizontalLayout {
+                height: 28px;
+                spacing: 8px;
+                if BkCutWorkbench.replace-sound: WbChip { label: "常用 BGM"; active: root.tab == 1; clicked => { root.tab = 1; } }
+                WbChip { label: BkCutWorkbench.replace-sound ? "已分离音频" : "素材库"; active: root.tab == 0; clicked => { root.tab = 0; } }
+                WbChip { label: BkCutWorkbench.replace-sound ? "导入音乐" : "本地文件"; clicked => { root.pick(""); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.visible-files.length == 0: Text {
+                height: 26px; text: "暂无可用素材，请导入本地文件"; color: Theme.fg-muted;
+            }
+            results := Flickable {
+                content-width: self.width;
+                content-height: Math.max(self.height, files.preferred-height);
+                files := VerticalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    width: parent.width;
+                    spacing: 6px;
+                    for entry in root.visible-files: HorizontalLayout {
+                        height: 36px;
+                        spacing: 8px;
+                        Text { text: entry.name; color: Theme.fg; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                        if BkCutWorkbench.replace-sound: WbChip { label: "试听"; clicked => { BkCutWorkbench.audition(entry.path); } }
+                        WbChip { label: BkCutWorkbench.appending ? "添加" : "替换"; active: true; clicked => { root.pick(entry.path); } }
                     }
                 }
             }

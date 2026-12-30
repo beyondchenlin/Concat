@@ -799,8 +799,8 @@ pub fn id_of(doc: &Model, item: &Item) -> Option<ItemId> {
 
 /// The main picture's lane of the sequence showing: the lowest lane that
 /// holds a video or a still, where the main cut is made and the only one
-/// whose pictures have a background drawn behind them. The bottom lane
-/// when none holds a picture yet.
+/// whose pictures have a background drawn behind them. After the last
+/// picture is removed, reuse a vacant lane above any remaining sound.
 pub fn picture_lane(doc: &Model) -> Option<LaneId> {
     let lanes = lanes(doc);
     lanes
@@ -810,7 +810,23 @@ pub fn picture_lane(doc: &Model) -> Option<LaneId> {
             on_lane(doc, *lane)
                 .any(|(_, item)| matches!(kind(doc, item), Kind::Video | Kind::Image))
         })
+        .or_else(|| {
+            lanes.iter().copied().find(|id| {
+                on_lane(doc, *id).next().is_none()
+                    && lane(doc, *id).is_some_and(|row| row.captions.is_none())
+            })
+        })
         .or_else(|| lanes.first().copied())
+}
+
+/// If every lane is occupied by sound or titles, the bottom row is only
+/// an anchor for the plus button. Start the first picture at zero.
+pub fn picture_end(doc: &Model, lane: LaneId) -> Tick {
+    if on_lane(doc, lane).any(|(_, item)| matches!(kind(doc, item), Kind::Video | Kind::Image)) {
+        lane_end(doc, lane)
+    } else {
+        Tick::ZERO
+    }
 }
 
 /// Where a lane's last item ends; zero for an empty lane.

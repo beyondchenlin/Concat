@@ -187,6 +187,28 @@ pub fn create(
     })
 }
 
+/// Publish a generated native example only after both files are complete.
+/// Its media and fonts must already live outside the temporary workspace.
+pub fn publish_example(
+    location: &Path, name: &str,
+    build: impl FnOnce(&Path, &Path) -> Result<String, String>,
+) -> Result<ProjectInfo, String> {
+    publication::publish(&location.to_string_lossy(), name, |root, destination| {
+        let scratch = tempfile::tempdir_in(root).map_err(|e| e.to_string())?;
+        let path = build(scratch.path(), destination)?;
+        let built = Path::new(&path);
+        if built.parent() != Some(scratch.path()) {
+            return Err("Unexpected example location".into());
+        }
+        for file in [MANIFEST, "project.concat"] {
+            let data = std::fs::read(built.join(file)).map_err(|e| e.to_string())?;
+            publication::write_new(&root.join(file), &data)?;
+        }
+        scratch.close().map_err(|e| e.to_string())?;
+        open(&root.to_string_lossy())
+    })
+}
+
 /// A snapshot's place in this process's write order.
 ///
 /// Minted by [`ticket`] where a document is captured - on the thread that
@@ -848,6 +870,23 @@ pub fn remember(config: &Path, project: &ProjectInfo) -> Result<(), String> {
     write_recents(config, &entries)
 }
 
+/// Refresh saved card fields without moving an entry or undoing "forget".
+pub fn refresh_recent(config: &Path, path: &str) -> Result<(), String> {
+    let _changing = recents_lock(config);
+    let mut entries = read_recents(config);
+    let Some(entry) = entries.iter_mut().find(|e| same_path(&e.path, path)) else {
+        return Ok(());
+    };
+    let saved = open(path)?;
+    if entry.name == saved.name && entry.width == saved.width && entry.height == saved.height
+        && entry.rate_num == saved.rate_num && entry.rate_den == saved.rate_den && entry.canvas == saved.canvas
+    {
+        return Ok(());
+    }
+    *entry = ProjectInfo { opened_at: entry.opened_at, ..saved };
+    write_recents(config, &entries)
+}
+
 /// The recents list, most recent first, with vanished folders dropped.
 ///
 /// Filtering on read rather than pruning on write means a project on a drive
@@ -1158,6 +1197,27 @@ mod tests {
             canvas: opaque_black(),
             opened_at: index as u64,
         }
+    }
+
+    #[test]
+    fn refreshing_a_saved_card_does_not_reorder_or_restore_removed_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = temp.path().join("config");
+        let saved = create(temp.path().to_str().unwrap(), "new", 1920, 1080, 30, 1, opaque_black()).unwrap();
+        let mut old = saved.clone();
+        old.name = "old".into();
+        old.width = 1080;
+        old.height = 1920;
+        old.opened_at = 42;
+        remember(&config, &old).unwrap();
+        remember(&config, &recent_fixture(1)).unwrap();
+        refresh_recent(&config, &saved.path).unwrap();
+        let rows = read_recents(&config);
+        assert_eq!(rows[1].name, "new");
+        assert_eq!((rows[1].width, rows[1].height, rows[1].opened_at), (1920, 1080, 42));
+        forget(&config, &saved.path).unwrap();
+        refresh_recent(&config, &saved.path).unwrap();
+        assert_eq!(read_recents(&config).len(), 1);
     }
 
     #[test]

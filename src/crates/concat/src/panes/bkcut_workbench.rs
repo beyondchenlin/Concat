@@ -8,6 +8,10 @@
 //! All real projects are created through `concat_api::Api` so Windows and Android produce
 //! bit-for-bit compatible native Concat project folders.
 
+mod download;
+#[cfg(target_os="windows")]
+mod material_browser;
+
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
@@ -17,6 +21,32 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod quick;
+mod analysis;
+mod material_tools;
+mod catalog;
+mod tasks;
+
+// Read the saved document after the ordinary editor releases it, including
+// changes to the display name and frame size made through Project Settings.
+pub(crate) fn refresh_quick_card(path: String) {
+    crate::host::on_ui(move |_, app, _| {
+        DESKTOP_WB_STATE.with(|slot| {
+            let slot = slot.borrow();
+            let Some(state) = slot.as_ref() else { return };
+            let mut state = state.borrow_mut();
+            if !state.persisted.quick_projects.iter().any(|row| quick::same_project(&row.path, &path)) { return; }
+            if state.persisted.quick_action(&path, "save").is_ok() {
+                if let Err(e) = state.save() {
+                    app.global::<BkCutWorkbench>().set_status_notice(e.to_string().into());
+                }
+                state.publish(app);
+            }
+        });
+    });
+}
+pub(crate) use quick::fonts as install_quick_fonts;
+pub(crate) use quick::picker_file_available;
 use concat_api::{Api, AppDirs, Reply, Request, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -343,6 +373,9 @@ pub struct MaterialRecord {
     /// Local media path if present on disk.
     #[serde(default)]
     pub local_path: String,
+    /// Remaining files of an ordered multi-page work, excluded from exported lists.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub album_tail: Vec<String>,
     /// Whether starred as favorite.
     #[serde(default)]
     pub favorite: bool,
@@ -360,6 +393,14 @@ pub struct MaterialRecord {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct PersistedWorkbench {
     #[serde(default)]
+    quick_projects: Vec<quick::Entry>,
+    #[serde(default)]
+    quick_initialized: bool,
+    #[serde(default)]
+    quick_seven_initialized: bool,
+    #[serde(default)]
+    quick_names_updated: bool,
+    #[serde(default)]
     bgm_tracks: Vec<BgmTrack>,
     #[serde(default)]
     copy_packs: Vec<CopyPack>,
@@ -367,6 +408,20 @@ struct PersistedWorkbench {
     profiles: Vec<QuickCutProfile>,
     #[serde(default)]
     materials: Vec<MaterialRecord>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    trash: Vec<MaterialRecord>,
+    #[serde(default,skip_serializing_if="std::collections::BTreeSet::is_empty")]
+    catalog_cleanup: std::collections::BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    download_queue: Vec<String>,
+    #[serde(default)]
+    tasks: tasks::Book,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    download_ticket: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    download_holds: BTreeMap<String,u64>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    download_failed: std::collections::BTreeSet<String>,
     #[serde(default)]
     last_aspect: i32,
     #[serde(default = "default_custom_w")]
@@ -571,19 +626,24 @@ fn format_by_punctuation(text: &str, max_chars: usize) -> String {
     for para in text.split('\n') {
         let trimmed = para.trim();
         if trimmed.is_empty() {
+            lines.push(String::new());
             continue;
         }
+        let first_line = lines.len();
         let mut cur = String::new();
-        for ch in trimmed.chars() {
+        let mut chars = trimmed.chars().peekable();
+        while let Some(ch) = chars.next() {
             cur.push(ch);
-            if is_split_punctuation(ch) && cur.chars().count() >= 4 {
+            if is_split_punctuation(ch) && cur.chars().count() >= 4
+                && !chars.peek().is_some_and(|&next| is_forbidden_line_start(next))
+            {
                 lines.push(cur.trim().to_string());
                 cur.clear();
             }
         }
         if !cur.trim().is_empty() {
             let tail = cur.trim().to_string();
-            if tail.chars().count() <= 3 && !lines.is_empty() {
+            if tail.chars().count() <= 3 && lines.len() > first_line {
                 if let Some(last) = lines.last_mut() {
                     last.push_str(&tail);
                 }
@@ -611,16 +671,9 @@ pub fn wrap_prevent_line_start(text: &str, max_units: usize) -> String {
         let mut units = 0usize;
         for ch in para.chars() {
             let w = if (ch as u32) > 127 { 2 } else { 1 };
-            if units + w > max_units && !line.is_empty() {
-                if is_forbidden_line_start(ch) {
-                    line.push(ch);
-                    out.push(std::mem::take(&mut line));
-                    units = 0;
-                    continue;
-                } else {
-                    out.push(std::mem::take(&mut line));
-                    units = 0;
-                }
+            if units + w > max_units && !line.is_empty() && !is_forbidden_line_start(ch) {
+                out.push(std::mem::take(&mut line));
+                units = 0;
             }
             line.push(ch);
             units += w;
@@ -814,23 +867,21 @@ pub fn parse_material_link(raw: &str) -> Result<(String, String, String, String)
     if trimmed.is_empty() || trimmed.len() > 8192 {
         return Err("请粘贴一条作品链接".to_string());
     }
-    let start = trimmed
-        .find("https://")
-        .or_else(|| trimmed.find("http://"))
-        .ok_or_else(|| "未在粘贴内容中找到链接".to_string())?;
-    let token: String = trimmed[start..]
-        .chars()
-        .take_while(|c| !c.is_whitespace())
-        .collect();
-    let url = token
-        .trim_end_matches(|c| matches!(c, '.' | ',' | '!' | ')' | '）' | '。' | '，'))
-        .replacen("http://", "https://", 1);
-    if !url.starts_with("https://") {
-        return Err("仅支持 HTTPS 平台链接".to_string());
+    let text = trimmed.replace("：//", "://");
+    let start = regex::Regex::new(r"(?i)https?://").unwrap()
+        .find(&text).ok_or_else(|| "未在粘贴内容中找到链接".to_string())?.end();
+    let token = text[start..].split_whitespace().next().unwrap_or("");
+    let token = token.trim_end_matches(['.', ',', '!', ')', '）', '。', '，', ']', '】']);
+    let mut url = format!("https://{token}");
+    if let Some((host, _)) = token.split_once('/')
+        && matches!(host.to_ascii_lowercase().as_str(), "xhslink.com" | "xhslink.cn" | "www.xhslink.com" | "www.xhslink.cn")
+        && let Some(end) = url.find(|c: char| !c.is_ascii())
+    {
+        url.truncate(end);
     }
     let after_scheme = &url["https://".len()..];
     let authority = after_scheme.split('/').next().unwrap_or("");
-    if authority.contains('@') {
+    if authority.contains('@') || authority.split_once(':').is_some_and(|(_, port)| port != "443") {
         return Err("链接包含不安全的认证字段".to_string());
     }
     let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
@@ -851,21 +902,24 @@ pub fn parse_material_link(raw: &str) -> Result<(String, String, String, String)
         format!("url:{digest:x}")
     };
     let (site_code, site_label, work_id) = if host_matches(&["douyin.com", "iesdouyin.com"]) {
-        let id = extract_segment_after(path, &["video", "note", "slides"])
-            .unwrap_or_else(link_id);
+        let id = download::douyin_id(&url)?.unwrap_or_else(link_id);
         ("DY", "抖音", id)
-    } else if host_matches(&["kuaishou.com", "chenzhongtech.com", "gifshow.com"]) {
+    } else if host_matches(&["kuaishou.com", "chenzhongtech.com", "gifshow.com"]) || host == "v.kuaishouapp.com" {
         let id = extract_segment_after(path, &["short-video", "photo", "f"])
             .unwrap_or_else(link_id);
         ("KS", "快手", id)
-    } else if host_matches(&["xiaohongshu.com", "xhslink.com"]) {
+    } else if matches!(host.as_str(), "rednote.com" | "www.rednote.com") {
+        let id = download::page_id("XHS", &url).unwrap_or_else(link_id);
+        ("XHS", "小红书", id)
+    } else if host_matches(&["xiaohongshu.com", "xhslink.com", "xhslink.cn"]) {
         let id = extract_segment_after(path, &["explore", "item"])
             .or_else(|| path.strip_prefix("/user/profile/")?.split('/').nth(1).filter(|id| !id.is_empty()).map(str::to_string))
             .unwrap_or_else(link_id);
         ("XHS", "小红书", id)
     } else if host_matches(&["instagram.com", "instagr.am"]) {
-        let id = extract_segment_after(path, &["reel", "reels", "p", "tv"])
-            .unwrap_or_else(link_id);
+        let id = if path.starts_with("/share/") { link_id() } else {
+            extract_segment_after(path, &["reel", "reels", "p", "tv"]).unwrap_or_else(link_id)
+        };
         ("IG", "Instagram", id)
     } else {
         return Err("仅支持抖音、快手、小红书和 Instagram 链接".to_string());
@@ -924,6 +978,9 @@ pub fn encode_worktable_csv(records: &[MaterialRecord]) -> Vec<u8> {
                     "audio" => None, // device-local, as in Android's shared table
                     _ => rec.fields.get(*k),
                 }.map(String::as_str).unwrap_or("");
+                if *k=="url" && rec.site_code!="LOCAL" {
+                    return format_csv_cell(&download::public_link(&rec.site_code,val).unwrap_or_default(),false);
+                }
                 let long_id = matches!(*k, "id" | "authorId");
                 format_csv_cell(val, long_id)
             })
@@ -949,6 +1006,8 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
             col_map.push((idx, WORKTABLE_KEYS[pos]));
         } else if let Some(pos) = WORKTABLE_KEYS.iter().position(|k| *k == header) {
             col_map.push((idx, WORKTABLE_KEYS[pos]));
+        } else if let Some(k)=catalog::intake::column(header) {
+            col_map.push((idx,k));
         }
     }
     let has = |key: &str| col_map.iter().any(|(_, k)| *k == key);
@@ -963,7 +1022,10 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
         let mut fields = BTreeMap::new();
         for &(col, key) in &col_map {
             let mut val = row.get(col).map(|s| s.trim()).unwrap_or("").trim_start_matches('\t').to_string();
-            if val.len() >= 2 && val.starts_with('\'') && matches!(val.as_bytes()[1], b'=' | b'+' | b'-' | b'@') {
+            if val.strip_prefix('\'').is_some_and(|raw| {
+                raw.starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
+                    || raw.len() >= 15 && raw.bytes().all(|b| b.is_ascii_digit())
+            }) {
                 val.remove(0);
             }
             if !val.is_empty() {
@@ -985,6 +1047,12 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
             .or_else(|| link.as_ref().filter(|(code, ..)| code == site_code).map(|(_, _, id, _)| id.clone()))
             .ok_or_else(|| format!("第 {} 条记录没有有效作品编号或链接", index + 1))?;
         fields.insert("id".into(), id.clone());
+        if !fields.contains_key("url") {
+            let album = matches!(fields.get("mediaType").map(String::as_str), Some("图集" | "单图" | "图文"));
+            if let Some(link) = download::canonical(site_code, &id, album) {
+                fields.insert("url".into(), link);
+            }
+        }
         if let Some((_, label, ..)) = &link {
             fields.entry("site".into()).or_insert_with(|| label.clone());
         }
@@ -993,6 +1061,7 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
             key,
             site_code: site_code.to_string(),
             local_path: String::new(),
+            album_tail: Vec::new(),
             favorite: false,
             study_draft: String::new(),
             fields,
@@ -1326,19 +1395,29 @@ pub fn build_desktop_quickcut_project(
         }
     }
 
+    quick_text(&mut api, &path, style, copy_line, duration_sec)?;
+    dispatch_json(&mut api, json!({ "method": "project.close", "path": path, "save": true }))?;
+    Ok(path)
+}
+
+fn quick_text(api: &mut Api, path: &str, style: &QuickCutStyleParams, copy_line: &str, duration_sec: f64) -> Result<(), String> {
     let formatted = format_quickcut_text(copy_line, style.wrap_mode);
+    insert_text(api, path, style, &formatted, None, 0.0, duration_sec)
+}
+
+fn insert_text(api: &mut Api, path: &str, style: &QuickCutStyleParams, formatted: &str, track: Option<&str>, start: f64, duration_sec: f64) -> Result<(), String> {
     if !formatted.is_empty() {
-        let style_json = preset_text_style_json(style, &formatted);
+        let style_json = preset_text_style_json(style, formatted);
         let added_txt = dispatch_view(
-            &mut api,
+            api,
             json!({
                 "method": "edit.apply",
                 "path": path,
                 "command": {
                     "op": "addTextClip",
-                    "trackId": Value::Null,
+                    "trackId": track,
                     "above": true,
-                    "start": 0.0,
+                    "start": start,
                     "duration": duration_sec,
                     "style": style_json
                 }
@@ -1346,7 +1425,7 @@ pub fn build_desktop_quickcut_project(
         )?;
         if let Some(clip_id) = added_txt.created_id {
             dispatch_view(
-                &mut api,
+                api,
                 json!({
                     "method": "edit.apply",
                     "path": path,
@@ -1363,8 +1442,7 @@ pub fn build_desktop_quickcut_project(
         }
     }
 
-    dispatch_json(&mut api, json!({ "method": "project.close", "path": path, "save": true }))?;
-    Ok(path)
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
@@ -1391,6 +1469,19 @@ mod win_media {
         let _ = send_mci("close bkcut_bgm");
     }
 
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn PlaySoundW(data: *const u8, module: *mut core::ffi::c_void, flags: u32) -> i32;
+    }
+
+    pub fn listen(wav: &[u8]) -> bool {
+        // SND_MEMORY | SND_NODEFAULT. Synchronous on the decoder worker, so
+        // the buffer stays alive until playback completes or is stopped.
+        unsafe { PlaySoundW(wav.as_ptr(), std::ptr::null_mut(), 0x0004 | 0x0002) != 0 }
+    }
+    pub fn stop_listen() {
+        unsafe { PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0); }
+    }
     pub fn play_bgm(path: &str) -> bool {
         stop_bgm();
         let escaped = path.replace('"', "");
@@ -1407,152 +1498,10 @@ mod win_media {
 #[cfg(not(target_os = "windows"))]
 mod win_media {
     pub fn stop_bgm() {}
+    pub fn listen(_: &[u8]) -> bool { false }
+    pub fn stop_listen() {}
     pub fn play_bgm(_path: &str) -> bool {
         false
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_http {
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-
-    type HInternet = *mut core::ffi::c_void;
-    const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
-    const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
-
-    #[link(name = "winhttp")]
-    unsafe extern "system" {
-        fn WinHttpOpen(
-            agent: *const u16,
-            access_type: u32,
-            proxy: *const u16,
-            proxy_bypass: *const u16,
-            flags: u32,
-        ) -> HInternet;
-        fn WinHttpSetTimeouts(
-            handle: HInternet,
-            resolve: i32,
-            connect: i32,
-            send: i32,
-            receive: i32,
-        ) -> i32;
-        fn WinHttpConnect(session: HInternet, server: *const u16, port: u16, reserved: u32) -> HInternet;
-        fn WinHttpOpenRequest(
-            connect: HInternet,
-            verb: *const u16,
-            object_name: *const u16,
-            version: *const u16,
-            referrer: *const u16,
-            accept_types: *const *const u16,
-            flags: u32,
-        ) -> HInternet;
-        fn WinHttpSendRequest(
-            request: HInternet,
-            headers: *const u16,
-            headers_len: u32,
-            optional: *mut core::ffi::c_void,
-            optional_len: u32,
-            total_len: u32,
-            context: usize,
-        ) -> i32;
-        fn WinHttpReceiveResponse(request: HInternet, reserved: *mut core::ffi::c_void) -> i32;
-        fn WinHttpReadData(
-            request: HInternet,
-            buffer: *mut u8,
-            to_read: u32,
-            read: *mut u32,
-        ) -> i32;
-        fn WinHttpCloseHandle(handle: HInternet) -> i32;
-    }
-
-    fn to_wide(s: &str) -> Vec<u16> {
-        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
-    }
-
-    /// Best-effort HTTPS GET of up to 128 KiB HTML for allowlisted 4-platform metadata extraction.
-    pub fn fetch_https_head(url: &str) -> Option<String> {
-        let rest = url.strip_prefix("https://")?;
-        let (authority, path_query) = match rest.find('/') {
-            Some(idx) => (&rest[..idx], &rest[idx..]),
-            None => (rest, "/"),
-        };
-        let host = authority.split(':').next()?;
-        let agent = to_wide("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
-        let w_host = to_wide(host);
-        let w_get = to_wide("GET");
-        let w_path = to_wide(path_query);
-        let session = unsafe {
-            WinHttpOpen(
-                agent.as_ptr(),
-                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                std::ptr::null(),
-                std::ptr::null(),
-                0,
-            )
-        };
-        if session.is_null() {
-            return None;
-        }
-        unsafe {
-            WinHttpSetTimeouts(session, 4000, 4000, 4000, 5000);
-        }
-        let conn = unsafe { WinHttpConnect(session, w_host.as_ptr(), 443, 0) };
-        if conn.is_null() {
-            unsafe { WinHttpCloseHandle(session) };
-            return None;
-        }
-        let req = unsafe {
-            WinHttpOpenRequest(
-                conn,
-                w_get.as_ptr(),
-                w_path.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                WINHTTP_FLAG_SECURE,
-            )
-        };
-        if req.is_null() {
-            unsafe {
-                WinHttpCloseHandle(conn);
-                WinHttpCloseHandle(session);
-            }
-            return None;
-        }
-        let ok = unsafe {
-            WinHttpSendRequest(req, std::ptr::null(), 0, std::ptr::null_mut(), 0, 0, 0) != 0
-                && WinHttpReceiveResponse(req, std::ptr::null_mut()) != 0
-        };
-        let mut bytes = Vec::new();
-        if ok {
-            let mut chunk = [0u8; 8192];
-            while bytes.len() < 131_072 {
-                let mut read = 0u32;
-                let r = unsafe { WinHttpReadData(req, chunk.as_mut_ptr(), chunk.len() as u32, &mut read) };
-                if r == 0 || read == 0 {
-                    break;
-                }
-                bytes.extend_from_slice(&chunk[..read as usize]);
-            }
-        }
-        unsafe {
-            WinHttpCloseHandle(req);
-            WinHttpCloseHandle(conn);
-            WinHttpCloseHandle(session);
-        }
-        if bytes.is_empty() {
-            None
-        } else {
-            Some(String::from_utf8_lossy(&bytes).into_owned())
-        }
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-mod win_http {
-    pub fn fetch_https_head(_url: &str) -> Option<String> {
-        None
     }
 }
 
@@ -1595,7 +1544,544 @@ fn extract_html_meta(html: &str) -> (Option<String>, Option<String>) {
     (og_title, og_desc)
 }
 
+
+// Download on explicit selection. A batch owns a snapshot of keys, never the current filter.
+#[derive(Default)]
+struct DownloadQueue {
+    filter: tasks::Filter,
+    pending: std::collections::VecDeque<String>,
+    streak: BTreeMap<String, usize>,
+    prepared: BTreeMap<String, download::Source>,
+    links: BTreeMap<String, String>,
+    current: Option<String>,
+    paused: bool,
+    complete: usize,
+    failed: usize,
+}
+
+impl MaterialRecord {
+    fn matches_filter(&self, filter: &str) -> bool {
+        match filter {
+            "" => true,
+            "AUDIO" => self.site_code == "LOCAL" || self.fields.get("mediaType").is_some_and(|v| v.contains("音频")),
+            site => self.site_code == site,
+        }
+    }
+
+    fn paths(&self) -> Vec<String> {
+        let mut files = vec![self.local_path.clone()];
+        files.extend(self.album_tail.iter().cloned());
+        files
+    }
+
+    fn available(&self) -> bool {
+        if self.local_path.is_empty() {
+            return false;
+        }
+        let mut total = 0u64;
+        let sizes = self.fields.get("albumSizes").map(|v| v.split(',').collect::<Vec<_>>());
+        if sizes.as_ref().is_some_and(|v| v.len() != self.album_tail.len() + 1) {
+            return false;
+        }
+        for (i, path) in self.paths().iter().enumerate() {
+            let Ok(meta) = fs::metadata(path) else { return false };
+            if sizes.as_ref().is_some_and(|v| v[i].parse::<u64>().ok() != Some(meta.len())) {
+                return false;
+            }
+            if !meta.is_file() || meta.len() == 0 {
+                return false;
+            }
+            total = total.saturating_add(meta.len());
+        }
+        self.site_code == "LOCAL"
+            || self
+                .fields
+                .get("bytes")
+                .and_then(|s| s.parse::<u64>().ok())
+                .is_none_or(|expected| expected == 0 || expected == total)
+    }
+
+    fn set_download(&mut self, result: &download::Batch) {
+        self.fields.remove("noMedia");
+        self.fields.remove("offline");
+        self.fields.remove("review");
+        self.local_path = result.paths[0].clone();
+        self.album_tail = result.paths[1..].to_vec();
+        if self.album_tail.is_empty() {
+            self.fields.remove("albumSizes");
+        } else {
+            let sizes = result.paths.iter()
+                .map(|p| fs::metadata(p).map_or(0, |m| m.len()).to_string())
+                .collect::<Vec<_>>().join(",");
+            self.fields.insert("albumSizes".into(), sizes);
+        }
+        self.key = format!("{}-{}", self.site_code, result.id);
+        self.updated_at = now_ms();
+        let video = result.paths.len() == 1 && result.ms > 0;
+        let kind = if video {
+            "视频"
+        } else if result.paths.len() > 1 {
+            "图集"
+        } else {
+            "单图"
+        };
+        // Retain working localized RedNote and Instagram Reel permalinks on recovery.
+        let permalink = self.fields.get("url")
+            .filter(|_| matches!(self.site_code.as_str(), "XHS" | "IG"))
+            .and_then(|link| download::public_link(&self.site_code, link))
+            .filter(|link| download::page_id(&self.site_code, link).as_ref() == Some(&result.id)
+                || self.site_code == "XHS" && download::xhs_short(link));
+        if let Some(url) = permalink.or_else(|| download::canonical(&self.site_code, &result.id, !video)) {
+            self.fields.insert("url".into(), url);
+        }
+        for (name, value) in [
+            ("id", result.id.clone()),
+            ("state", "已下载".to_owned()),
+            ("mediaType", kind.to_owned()),
+            ("bytes", result.bytes.to_string()),
+            ("width", result.width.to_string()),
+            ("height", result.height.to_string()),
+            ("duration", result.ms.to_string()),
+            (
+                "pageCount",
+                if video {
+                    "0".to_owned()
+                } else {
+                    result.paths.len().to_string()
+                },
+            ),
+        ] {
+            self.fields.insert(name.into(), value);
+        }
+    }
+}
+
+fn share_links(raw: &str) -> Vec<(String, String, String, String)> {
+    if raw.len() > 65536 {
+        return vec![];
+    }
+    let text = raw
+        .replace(['\u{200b}', '\u{feff}'], "")
+        .replace("：//", "://")
+        .replace("\\/", "/")
+        .replace("&amp;", "&");
+    let mut seen = std::collections::HashSet::new();
+    regex::Regex::new(r#"(?i)https?://[^\s<>"'，。！；【】（）]+"#)
+        .unwrap()
+        .find_iter(&text)
+        .filter_map(|m| parse_material_link(m.as_str()).ok())
+        .filter(|(site, _, id, link)| {
+            download::page_allowed(site, link) && seen.insert((site.clone(), id.clone()))
+        })
+        .take(50)
+        .collect()
+}
+fn add_link(
+    st: &mut DesktopWorkbenchState,
+    (code, label, id, url): (String, String, String, String),
+    title: String,
+) -> String {
+    let key = format!("{code}-{id}");
+    if st.persisted.trash.iter().any(|m|m.key==key){return key;}
+    let public = download::public_link(&code, &url).unwrap_or_default();
+    if public != url {
+        st.downloads.links.insert(key.clone(), url);
+    } else if matches!(code.as_str(), "XHS" | "IG") && st.downloads.links.get(&key)
+        .is_some_and(|old| download::public_link(&code, old).as_ref() != Some(&public))
+    {
+        st.downloads.links.remove(&key);
+    }
+    if let Some(item) = st.persisted.materials.iter_mut().find(|m| m.key == key) {
+        // Allow a freshly shared link to repair a previously failed entry.
+        if matches!(code.as_str(), "XHS" | "IG") && download::page_id(&code, &public).as_ref() == Some(&id) {
+            item.fields.insert("url".into(), public);
+        }
+    } else {
+        let kind = if public.contains("/note/") || public.contains("/slides/") {
+            "图集"
+        } else {
+            "视频"
+        };
+        let fields = BTreeMap::from([
+            (
+                "title".into(),
+                if title.is_empty() {
+                    format!("{label}作品 {id}")
+                } else {
+                    title
+                },
+            ),
+            ("author".into(), "未识别博主".into()),
+            ("site".into(), label),
+            ("id".into(), id),
+            ("url".into(), public),
+            ("state".into(), "已收录链接".into()),
+            ("mediaType".into(), kind.into()),
+            ("observed".into(), now_ms().to_string()),
+        ]);
+        st.persisted.materials.insert(
+            0,
+            MaterialRecord {
+                key: key.clone(),
+                site_code: code,
+                local_path: String::new(),
+                album_tail: Vec::new(),
+                favorite: false,
+                study_draft: String::new(),
+                fields,
+                updated_at: now_ms(),
+            },
+        );
+    }
+    st.selected_mat_key = key.clone();
+    key
+}
+
+// Use the same merge for background identification, completed downloads and crash recovery.
+fn identify_record(rows: &mut Vec<MaterialRecord>, index: usize, id: &str) -> usize {
+    let canonical = format!("{}-{id}", rows[index].site_code);
+    if rows[index].key == canonical {
+        return index;
+    }
+    if let Some(other) = rows.iter().position(|row| row.key == canonical) {
+        let alias = rows.remove(index);
+        let other = if index < other { other - 1 } else { other };
+        let row = &mut rows[other];
+        catalog::intake::combine(row,&alias);
+        row.favorite |= alias.favorite;
+        if !alias.study_draft.is_empty() && alias.study_draft != row.study_draft {
+            if !row.study_draft.is_empty() {
+                row.study_draft.push_str("\n\n");
+            }
+            row.study_draft.push_str(&alias.study_draft);
+        }
+        if !row.available() && let Some(link) = alias.fields.get("url")
+            && let Some(public) = download::public_link(&row.site_code, link)
+        {
+            row.fields.insert("url".into(), public);
+        }
+        return other;
+    }
+    rows[index].key = canonical;
+    rows[index].fields.insert("id".into(), id.into());
+    index
+}
+
+fn migrate_selection(app: &App, st: &mut DesktopWorkbenchState, old: &str, new: &str) {
+    if st.selected_mat_key == old {
+        let wb = app.global::<BkCutWorkbench>();
+        if wb.get_mat_selected_key().as_str() == old && !wb.get_mat_selected_draft().is_empty() {
+            wb.set_mat_selected_key(new.into());
+        }
+        st.selected_mat_key = new.into();
+    }
+}
+
+fn enqueue(app: &App, st: &mut DesktopWorkbenchState, key: &str, retry: bool) {
+    if st.load_error.is_some() {
+        return;
+    }
+    if !retry && key.is_empty() && !st.downloads.pending.is_empty() {
+        st.downloads.paused = !st.downloads.paused;
+        for k in &st.downloads.pending {
+            st.persisted.tasks.change(k,if st.downloads.paused {"已暂停"}else{"排队中"},"");
+        }
+        if st.save().is_err(){
+            st.downloads.paused=!st.downloads.paused;
+            for k in &st.downloads.pending {
+                st.persisted.tasks.change(k,if st.downloads.paused {"已暂停"}else{"排队中"},"");
+            }
+            app.global::<BkCutWorkbench>().set_status_notice("无法保存队列".into());return;
+        }
+        st.publish(app);
+        pump_downloads(app, st);
+        return;
+    }
+    if st.downloads.current.is_none() && st.downloads.pending.is_empty() {
+        st.downloads.streak.clear();
+        st.downloads.complete = 0;
+        st.downloads.failed = 0;
+    }
+    let keys: Vec<_> = st
+        .persisted
+        .materials
+        .iter()
+        .filter(|m| {
+            let scope = if key.is_empty() {
+                st.site_filter.is_empty() || st.site_filter == m.site_code
+            } else {
+                m.key == key
+            };
+            scope
+                && (!key.is_empty() || (!m.fields.contains_key("noMedia") && !m.fields.contains_key("offline")))
+                && (!retry || st.persisted.download_failed.contains(&m.key))
+                && (!key.is_empty() || !st.persisted.tasks.held(&m.key))
+                && !st
+                    .persisted
+                    .download_holds
+                    .get(&m.site_code)
+                    .is_some_and(|n| *n > now_ms())
+                && m.site_code != "LOCAL"
+                && m.fields.get("state").map(String::as_str) != Some(download::Failure::Profile.message())
+                && !m.available()
+                && m.fields.contains_key("url")
+                && st.downloads.current.as_ref() != Some(&m.key)
+                && !st.downloads.pending.contains(&m.key)
+        })
+        .map(|m| m.key.clone())
+        .collect();
+    if keys.is_empty() {
+        let notice = st
+            .persisted
+            .download_holds
+            .iter()
+            .find(|(site, until)| {
+                **until > now_ms()
+                    && (key.starts_with(&format!("{site}-"))
+                        || key.is_empty() && (st.site_filter.is_empty() || &st.site_filter == *site))
+            })
+            .map(|(site, until)| {
+                format!(
+                    "{site} 平台限流，{} 秒后可重试",
+                    until.saturating_sub(now_ms()).div_ceil(1000)
+                )
+            })
+            .unwrap_or_else(|| "当前范围没有待下载的作品链接".into());
+        app.global::<BkCutWorkbench>().set_status_notice(notice.into());
+        return;
+    }
+    if (retry || !key.is_empty()) && st.downloads.paused && !st.downloads.pending.is_empty() {
+        app.global::<BkCutWorkbench>()
+            .set_status_notice("请先继续已暂停的批次".into());
+        return;
+    }
+    st.downloads.paused = false;
+    let previous = st.downloads.pending.len();
+    let prior=st.persisted.tasks.clone();
+    st.persisted.tasks.queue(&keys);
+    st.downloads.pending.extend(keys);
+    if st.save().is_err() {
+        st.persisted.tasks=prior;
+        st.downloads.pending.truncate(previous);
+        app.global::<BkCutWorkbench>()
+            .set_status_notice("无法保存下载队列".into());
+        return;
+    }
+    st.publish(app);
+    pump_downloads(app, st);
+}
+
+fn record_failure(st: &mut DesktopWorkbenchState, site: &str, idx: usize, error: download::Failure) {
+    use download::Failure::*;
+    let item = &mut st.persisted.materials[idx];
+    item.fields.insert("state".into(), error.message().into());
+    st.persisted.tasks.change(&item.key,"失败",error.message());
+    st.persisted.download_failed.insert(item.key.clone());
+    st.downloads.failed += 1;
+    let streak = st.downloads.streak.entry(site.to_owned()).or_default();
+    if !matches!(error, Duplicate | Identity | Profile) {
+        *streak += 1;
+    }
+    if let Wait(until) = error {
+        let deadline = st.persisted.download_holds.entry(site.to_owned()).or_default();
+        *deadline = (*deadline).max(until);
+    }
+    if error == Storage {
+        for k in &st.downloads.pending{st.persisted.tasks.change(k,"已暂停","存储空间不足");}
+        st.downloads.paused = true;
+        return;
+    }
+    if !matches!(error, Gate | Wait(_)) && *streak < 3 {
+        return;
+    }
+    let mut keep = std::collections::VecDeque::new();
+    while let Some(key) = st.downloads.pending.pop_front() {
+        if key.split_once('-').is_some_and(|(s, _)| s == site) {
+            if let Some(row) = st.persisted.materials.iter_mut().find(|m| m.key == key) {
+                let label = if matches!(error, Gate | Wait(_)) {
+                    "平台暂停，等待重试"
+                } else {
+                    "连续失败，暂停本平台"
+                };
+                row.fields.insert("state".into(), label.into());
+                st.persisted.tasks.change(&key,"批次暂停",label);
+                st.persisted.download_failed.insert(key.clone());
+                st.downloads.prepared.remove(&key);
+            }
+        } else {
+            keep.push_back(key);
+        }
+    }
+    st.downloads.pending = keep;
+}
+
+fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
+    if st.downloads.current.is_some() {
+        return;
+    }
+    while !st.downloads.paused {
+        let Some(key) = st.downloads.pending.pop_front() else {
+            break;
+        };
+        let Some(mut item) = st
+            .persisted
+            .materials
+            .iter()
+            .find(|m| m.key == key && !m.available())
+            .cloned()
+        else {
+            st.persisted.tasks.forget(&key);
+            continue;
+        };
+        if st.persisted.download_holds.get(&item.site_code).is_some_and(|until| *until > now_ms()) {
+            st.persisted.tasks.change(&key,"失败","平台限流");
+            st.persisted.download_failed.insert(key.clone());
+            st.downloads.prepared.remove(&key);
+            continue;
+        }
+        if let Some(raw) = st.downloads.links.get(&key) {
+            item.fields.insert("url".into(), raw.clone());
+        }
+        let existing = st.persisted.materials.iter()
+            .filter(|m| m.site_code == item.site_code && m.available())
+            .map(|m| m.key.clone()).collect();
+        let ticket = short_id("original");
+        st.persisted.download_ticket = Some(ticket.clone());
+        st.persisted.tasks.change(&key,"下载中","");
+        st.downloads.current = Some(key.clone());
+        let weak = app.as_weak();
+        let root = st.bgm_dir.with_file_name("materials");
+        if st.save().is_err() {
+            st.persisted.download_ticket = None;
+            st.downloads.paused = true;
+            st.persisted.tasks.change(&key,"已暂停","无法保存队列");
+            st.downloads.pending.push_front(key);
+            st.downloads.current = None;
+            st.publish(app);
+            app.global::<BkCutWorkbench>()
+                .set_status_notice("无法写入下载队列，已暂停".into());
+            return;
+        }
+        let prepared = st.downloads.prepared.remove(&key);
+        st.publish(app);
+        app.global::<BkCutWorkbench>().set_status_notice(
+            format!("正在下载 · {} · 后续 {} 条", item.site_code, st.downloads.pending.len()).into(),
+        );
+        std::thread::spawn(move || {
+            let fetched = download::transfer(&item, &root, &ticket, prepared, &existing, |text| {
+                let target = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(app) = target.upgrade() {
+                        app.global::<BkCutWorkbench>().set_mat_progress(text.into());
+                    }
+                });
+            });
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else { return };
+                DESKTOP_WB_STATE.with(|slot| {
+                    let Some(rc) = slot.borrow().clone() else { return };
+                    let mut st = rc.borrow_mut();
+                    if st.downloads.current.as_ref() != Some(&key)
+                        || st.persisted.download_ticket.as_ref() != Some(&ticket) {
+                        return;
+                    }
+                    app.global::<BkCutWorkbench>().set_mat_progress(SharedString::default());
+                    st.downloads.current = None;
+                    st.persisted.download_ticket = None;
+                    if let Some(idx) =
+                        st.persisted.materials.iter().position(|m| {
+                            m.key == key && !m.available()
+                        })
+                    {
+                        let previous = st.persisted.materials[idx].clone();
+                        let prior_tasks=st.persisted.tasks.clone();
+                        let prior_failures=st.persisted.download_failed.clone();
+                        let prior_pending=st.downloads.pending.clone();
+                        let mut before_merge = None;
+                        let mut keep = None;
+                        match fetched {
+                            Ok(batch) => {
+                                let canonical = format!("{}-{}", item.site_code, batch.id);
+                                if canonical != key && st.persisted.materials.iter().any(|m| m.key == canonical && m.available()) {
+                                    record_failure(&mut st, &item.site_code, idx, download::Failure::Duplicate);
+                                } else {
+                                    if canonical != key && st.persisted.materials.iter().any(|m| m.key == canonical) {
+                                        before_merge = Some(st.persisted.materials.clone());
+                                    }
+                                    let target = identify_record(&mut st.persisted.materials, idx, &batch.id);
+                                    st.persisted.materials[target].set_download(&batch);
+                                    st.persisted.tasks.change(&key,"已完成","");
+                                    st.persisted.tasks.forget(&canonical);
+                                    st.persisted.download_failed.remove(&key);
+                                    st.persisted.download_failed.remove(&canonical);
+                                    st.downloads.pending.retain(|k| k != &canonical);
+                                    st.downloads.prepared.remove(&canonical);
+                                    st.downloads.links.remove(&canonical);
+                                    st.downloads.streak.remove(&item.site_code);
+                                    st.downloads.links.remove(&key);
+                                    migrate_selection(&app, &mut st, &key, &canonical);
+                                    keep = Some(batch);
+                                    st.downloads.complete += 1;
+                                }
+                            }
+                            Err(error) => record_failure(&mut st, &item.site_code, idx, error),
+                        }
+                        if st.save().is_err() {
+                            if let Some(rows) = before_merge {
+                                st.persisted.materials = rows;
+                            } else {
+                                st.persisted.materials[idx] = previous;
+                            }
+                            st.selected_mat_key = key.clone();
+                            st.persisted.tasks=prior_tasks;
+                            st.persisted.download_failed=prior_failures;
+                            st.downloads.pending=prior_pending;
+                            st.persisted.tasks.change(&key,"已暂停","无法保存索引");
+                            st.downloads.pending.push_front(key);
+                            st.downloads.paused = true;
+                            if let Some(batch) = &mut keep {
+                                st.persisted.download_ticket = Some(ticket);
+                                batch.retain_for_recovery();
+                                st.load_error = Some("素材索引写入失败，重启后将核对已下载文件".into());
+                            }
+                            st.publish(&app);
+                            app.global::<BkCutWorkbench>()
+                                .set_status_notice("无法写入素材索引，已停止下载".into());
+                            return;
+                        }
+                        if let Some(mut batch) = keep {
+                            batch.keep();
+                        }
+                    }
+                    pump_downloads(&app, &mut st);
+                });
+            });
+        });
+        return;
+    }
+    if st.save().is_err() {
+        app.global::<BkCutWorkbench>()
+            .set_status_notice("无法保存下载队列".into());
+        return;
+    }
+    let queue = &st.downloads;
+    let label = if queue.paused && !queue.pending.is_empty() {
+        "已暂停"
+    } else {
+        "已结束"
+    };
+    let message = format!(
+        "下载{label} · 已保存 {} 条 · 失败 {} 条 · 待重试 {} 条",
+        queue.complete,
+        queue.failed,
+        st.persisted.download_failed.len()
+    );
+    st.publish(app);
+    app.global::<BkCutWorkbench>().set_status_notice(message.into());
+}
+
 struct DesktopWorkbenchState {
+    downloads: DownloadQueue,
     store_file: PathBuf,
     load_error: Option<String>,
     bgm_dir: PathBuf,
@@ -1614,6 +2100,21 @@ struct DesktopWorkbenchState {
 }
 
 impl DesktopWorkbenchState {
+    fn capture_draft(&mut self, app: &App) -> bool {
+        let wb = app.global::<BkCutWorkbench>();
+        let key = wb.get_mat_selected_key();
+        let draft = wb.get_mat_selected_draft();
+        if !key.is_empty()
+            && let Some(row) = self.persisted.materials.iter_mut().find(|m| m.key == key.as_str())
+            && row.study_draft != draft.as_str()
+        {
+            row.study_draft = draft.to_string();
+            row.updated_at = now_ms();
+            return true;
+        }
+        false
+    }
+
     fn load(data_dir: &Path) -> Self {
         let root = data_dir.join("bkcut-workbench");
         let bgm_dir = root.join("bgm");
@@ -1626,7 +2127,10 @@ impl DesktopWorkbenchState {
         };
         let (mut persisted, load_error) = match loaded {
             Ok(data) => (data, None),
-            Err(e) => (PersistedWorkbench::default(), Some(format!("工作台数据读取失败，已保留原文件：{e}"))),
+            Err(e) => (
+                PersistedWorkbench::default(),
+                Some(format!("工作台数据读取失败，已保留原文件：{e}")),
+            ),
         };
         if persisted.last_custom_w < 360 {
             persisted.last_custom_w = 1080;
@@ -1642,7 +2146,33 @@ impl DesktopWorkbenchState {
             .filter(|id| persisted.bgm_tracks.iter().any(|t| t.id == *id));
         let mut style = QuickCutStyleParams::for_preset(persisted.last_preset);
         style.wrap_mode = persisted.last_wrap.clamp(0, 3);
-        Self {
+        let mut queued = std::mem::take(&mut persisted.download_queue);
+        let mut recovered = None;
+        if let Some(ticket) = persisted.download_ticket.take()
+            && let Some(key) = queued.first().cloned()
+            && let Some(idx) = persisted.materials.iter().position(|m| m.key == key && !m.available())
+            && let Some(batch) = download::recover(&root.join("materials"), &ticket, &key)
+        {
+            let canonical = format!("{}-{}", persisted.materials[idx].site_code, batch.id);
+            if canonical == key || !persisted.materials.iter().any(|m| m.key == canonical && m.available()) {
+                let target = identify_record(&mut persisted.materials, idx, &batch.id);
+                persisted.materials[target].set_download(&batch);
+                persisted.download_failed.remove(&key);
+                persisted.download_failed.remove(&canonical);
+                queued.retain(|entry| entry != &key && entry != &canonical);
+                persisted.tasks.change(&key,"已恢复","已核对原片");
+                persisted.tasks.forget(&canonical);
+                recovered = Some(batch);
+            }
+        }
+        persisted.tasks.restore(&queued,&persisted.download_failed);
+        let paused = !queued.is_empty();
+        let state = Self {
+            downloads: DownloadQueue {
+                pending: queued.into(),
+                paused,
+                ..Default::default()
+            },
             store_file,
             load_error,
             bgm_dir,
@@ -1658,14 +2188,36 @@ impl DesktopWorkbenchState {
             style,
             copy_text: "小店门头改造，这三个坑别踩！".to_string(),
             batch_mode: false,
+        };
+        if let Some(mut batch) = recovered
+            && state.save().is_ok()
+        {
+            batch.keep();
         }
+        state
     }
 
     fn save(&self) -> std::io::Result<()> {
         if let Some(error) = &self.load_error {
             return Err(std::io::Error::other(error.clone()));
         }
-        let bytes = serde_json::to_vec_pretty(&self.persisted)?;
+        let mut snapshot = self.persisted.clone();
+        for m in snapshot.materials.iter_mut().chain(&mut snapshot.trash) {
+            if m.site_code != "LOCAL"
+                && let Some(link) = m.fields.get_mut("url")
+                && link.contains(['?', '#'])
+            {
+                *link = download::public_link(&m.site_code, link).unwrap_or_default();
+            }
+        }
+        snapshot.download_queue = self
+            .downloads
+            .current
+            .iter()
+            .chain(self.downloads.pending.iter())
+            .cloned()
+            .collect();
+        let bytes = serde_json::to_vec_pretty(&snapshot)?;
         let temp = self.store_file.with_extension(short_id("tmp"));
         let mut file = fs::File::create_new(&temp)?;
         let result = file.write_all(&bytes).and_then(|_| file.sync_all());
@@ -1678,7 +2230,13 @@ impl DesktopWorkbenchState {
     }
 
     fn publish(&self, app: &App) {
+        tasks::render(app,self);
         let wb = app.global::<BkCutWorkbench>();
+        wb.set_quick_projects(ModelRc::new(VecModel::from(self.persisted.quick_projects.iter().map(|e| {
+            let label = if e.width == 0 { e.name.clone() } else { format!("{}   ·   {} × {}", e.name, e.width, e.height) };
+            crate::ui::QuickEntry { path: e.path.as_str().into(), name: label.into(),
+                pinned: e.pinned, favorite: e.favorite, missing: !concat_host::projects::is_project(Path::new(&e.path)) }
+        }).collect::<Vec<_>>())));
         wb.set_qc_aspect(self.persisted.last_aspect);
         wb.set_qc_custom_w(self.persisted.last_custom_w as i32);
         wb.set_qc_custom_h(self.persisted.last_custom_h as i32);
@@ -1789,21 +2347,29 @@ impl DesktopWorkbenchState {
         wb.set_profiles(ModelRc::new(VecModel::from(prof_items)));
 
         // Materials
+        wb.set_mat_has_browser(cfg!(target_os = "windows"));
+        wb.set_mat_can_retry(self.persisted.materials.iter().any(|m| {
+            self.persisted.download_failed.contains(&m.key)
+                && (self.site_filter.is_empty() || self.site_filter == m.site_code)
+                && !m.available()
+        }));
+        wb.set_mat_batch_label(
+            if self.downloads.pending.is_empty() {
+                "补下载"
+            } else if self.downloads.paused {
+                "继续下载"
+            } else {
+                "暂停本批"
+            }
+            .into(),
+        );
         wb.set_mat_site_filter(SharedString::from(&self.site_filter));
         wb.set_mat_total_count(self.persisted.materials.len() as i32);
         let filtered_mats: Vec<WorkbenchMaterialItem> = self
             .persisted
             .materials
             .iter()
-            .filter(|m| {
-                if self.site_filter.is_empty() {
-                    true
-                } else if self.site_filter == "AUDIO" {
-                    m.site_code == "LOCAL" || m.fields.get("mediaType").is_some_and(|v| v.contains("音频"))
-                } else {
-                    m.site_code == self.site_filter
-                }
-            })
+            .filter(|m| m.matches_filter(&self.site_filter))
             .map(|m| WorkbenchMaterialItem {
                 key: SharedString::from(&m.key),
                 title: SharedString::from(m.fields.get("title").cloned().unwrap_or_else(|| m.key.clone())),
@@ -1813,20 +2379,33 @@ impl DesktopWorkbenchState {
                 url: SharedString::from(m.fields.get("url").cloned().unwrap_or_default()),
                 local_path: SharedString::from(&m.local_path),
                 media_type: SharedString::from(m.fields.get("mediaType").cloned().unwrap_or_else(|| "视频".to_string())),
-                state_label: SharedString::from(if !m.local_path.is_empty() && Path::new(&m.local_path).is_file() {
+                state_label: SharedString::from(if self.downloads.current.as_ref() == Some(&m.key) {
+                    "正在下载".to_string()
+                } else if self.downloads.pending.contains(&m.key) {
+                    if self.downloads.paused { "已暂停" } else { "排队中" }.to_string()
+                } else if m.available() {
                     "已落盘".to_string()
+                } else if let Some(deadline)=self.persisted.download_holds.get(&m.site_code).filter(|n|**n>now_ms()) {
+                    format!("平台限流 · {} 秒后可重试",(*deadline-now_ms().min(*deadline)).div_ceil(1000))
+                } else if !m.local_path.is_empty() {
+                    "本地文件缺失或不完整".to_string()
                 } else {
                     m.fields.get("state").cloned().unwrap_or_else(|| "仅清单".to_string())
                 }),
                 likes_label: SharedString::from(m.fields.get("likes").cloned().unwrap_or_default()),
                 favorite: m.favorite,
                 study_draft: SharedString::from(&m.study_draft),
-                has_local: !m.local_path.is_empty() && Path::new(&m.local_path).is_file(),
+                has_local: m.available(),
             })
             .collect();
         wb.set_materials(ModelRc::new(VecModel::from(filtered_mats)));
 
-        if let Some(sel) = self.persisted.materials.iter().find(|m| m.key == self.selected_mat_key) {
+        if let Some(sel) = self.persisted.materials.iter().find(|m| m.key == self.selected_mat_key && m.matches_filter(&self.site_filter)) {
+            if wb.get_mat_selected_key().as_str() != sel.key {
+                wb.set_mat_selected_draft(SharedString::from(&sel.study_draft));
+            }
+            material_tools::select(app, Some(sel));
+            analysis::select(app, &sel.key, if sel.album_tail.is_empty() && sel.available() { &sel.local_path } else { "" });
             wb.set_mat_selected_key(SharedString::from(&sel.key));
             wb.set_mat_selected_title(SharedString::from(
                 sel.fields.get("title").cloned().unwrap_or_else(|| sel.key.clone()),
@@ -1837,8 +2416,9 @@ impl DesktopWorkbenchState {
                 sel.fields.get("author").cloned().unwrap_or_else(|| "未知博主".to_string()),
                 sel.fields.get("url").cloned().unwrap_or_else(|| sel.local_path.clone()),
             )));
-            wb.set_mat_selected_draft(SharedString::from(&sel.study_draft));
         } else {
+            material_tools::select(app, None);
+            analysis::select(app, "", "");
             wb.set_mat_selected_key(SharedString::default());
             wb.set_mat_selected_title(SharedString::default());
             wb.set_mat_selected_meta(SharedString::default());
@@ -1860,6 +2440,11 @@ pub fn wire(
 ) {
     let state = Rc::new(RefCell::new(DesktopWorkbenchState::load(&dirs.data)));
     DESKTOP_WB_STATE.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&state)));
+    tasks::wire(app,state.clone());
+    catalog::wire(app,dirs.clone(),state.clone());
+    material_tools::wire(app, dirs.clone(), state.clone(), open_project.clone(), refresh_recents.clone());
+    analysis::wire(app, dirs.clone(), open_project.clone(), refresh_recents.clone());
+    quick::wire(app, &dirs, &state, Arc::clone(&open_project), Arc::clone(&refresh_recents));
     state.borrow().publish(app);
 
     let wb = app.global::<BkCutWorkbench>();
@@ -2049,10 +2634,9 @@ pub fn wire(
             st.playing_bgm_id = None;
         }
         if let Some(pos) = st.persisted.bgm_tracks.iter().position(|t| t.id == id.as_str()) {
-            let removed = st.persisted.bgm_tracks.remove(pos);
-            if Path::new(&removed.path).starts_with(&st.bgm_dir) {
-                let _ = fs::remove_file(&removed.path);
-            }
+            // Existing projects and undo history can point at the managed
+            // file directly. Removing a library entry must preserve its bytes.
+            st.persisted.bgm_tracks.remove(pos);
         }
         if st.active_bgm_id.as_deref() == Some(id.as_str()) {
             st.active_bgm_id = None;
@@ -2385,12 +2969,29 @@ pub fn wire(
     }
 
     // ── Material Library callbacks ──
-    bind_simple!(on_mat_set_filter, |st, code: SharedString| {
-        st.site_filter = code.to_string();
-    });
-    bind_simple!(on_mat_select, |st, key: SharedString| {
-        st.selected_mat_key = key.to_string();
-    });
+    {
+        let state = Rc::clone(&state);
+        let weak = app.as_weak();
+        let select = Rc::new(move |key: Option<SharedString>, filter: Option<SharedString>| {
+            let Some(a) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.capture_draft(&a);
+            if let Some(filter) = filter {
+                st.site_filter = filter.to_string();
+                if !st.persisted.materials.iter().any(|m| m.key == st.selected_mat_key && m.matches_filter(&st.site_filter)) {
+                    st.selected_mat_key.clear();
+                }
+            }
+            if let Some(key) = key {
+                st.selected_mat_key = key.to_string();
+            }
+            save_or_report!(st, weak);
+            st.publish(&a);
+        });
+        let set_filter = Rc::clone(&select);
+        wb.on_mat_set_filter(move |code| set_filter(None, Some(code)));
+        wb.on_mat_select(move |key| select(Some(key), None));
+    }
     bind_simple!(on_mat_toggle_fav, |st, key: SharedString| {
         for m in &mut st.persisted.materials {
             if m.key == key.as_str() {
@@ -2406,12 +3007,171 @@ pub fn wire(
             }
         }
     });
-    bind_simple!(on_mat_delete, |st, key: SharedString| {
-        st.persisted.materials.retain(|m| m.key != key.as_str());
-        if st.selected_mat_key == key.as_str() {
-            st.selected_mat_key.clear();
-        }
-    });
+    {
+        let state = Rc::clone(&state);
+        let weak = app.as_weak();
+        wb.on_mat_download(move |key: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            enqueue(&app, &mut st, key.as_str(), false);
+        });
+    }
+    {
+        let state = Rc::clone(&state);
+        let weak = app.as_weak();
+        wb.on_mat_retry(move || {
+            if let Some(app) = weak.upgrade() {
+                enqueue(&app, &mut state.borrow_mut(), "", true);
+            }
+        });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let state = Rc::clone(&state);
+        let weak = app.as_weak();
+        wb.on_mat_browser(move |raw: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let st = state.borrow();
+            let link = if raw.trim().is_empty() {
+                st.downloads
+                    .links
+                    .get(&st.selected_mat_key)
+                    .or_else(|| {
+                        st.persisted
+                            .materials
+                            .iter()
+                            .find(|m| m.key == st.selected_mat_key)?
+                            .fields
+                            .get("url")
+                    })
+                    .cloned()
+                    .unwrap_or_default()
+            } else {
+                raw.to_string()
+            };
+            let Some((site, _, id, mut link)) = share_links(&link).into_iter().next() else {
+                app.global::<BkCutWorkbench>()
+                    .set_status_notice("请粘贴一个平台链接，或先选中作品".into());
+                return;
+            };
+            if st.persisted.download_holds.get(&site).is_some_and(|n| *n > now_ms()) {
+                app.global::<BkCutWorkbench>()
+                    .set_status_notice("平台限流，请在等待时间结束后再试".into());
+                return;
+            }
+            if site == "DY"
+                && let Some(public) =
+                    download::canonical(&site, &id, link.contains("/note/") || link.contains("/slides/"))
+            {
+                link = public;
+            }
+            let initial = format!("{site}-{id}");
+            let folder = st.bgm_dir.with_file_name("platform-window").join(&site);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = material_browser::open(site, link, folder, |selection| {
+                    let weak = weak.clone();
+                    let initial = initial.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(app) = weak.upgrade() else { return };
+                        DESKTOP_WB_STATE.with(|slot| {
+                            let Some(rc) = slot.borrow().clone() else { return };
+                            let mut st = rc.borrow_mut();
+                            let before = st.persisted.materials.len();
+                            let mut target = None;
+                            let source_batch=selection.batch.clone();
+                            let site=initial.split('-').next().unwrap_or("");
+                            if let Some((count,reason))=selection.scan {
+                                st.persisted.tasks.profile(site,count,&source_batch,Some(reason));
+                                if st.save().is_err(){app.global::<BkCutWorkbench>().set_status_notice("探测记录保存失败".into());}
+                                st.publish(&app);
+                                return;
+                            }
+                            let mut chosen=vec![];
+                            let previous=st.persisted.clone();
+                            let capture_count=if selection.source.is_none(){selection.links.len()}else{0};
+                            for (rank,(url,title)) in selection.links.into_iter().enumerate().rev() {
+                                if let Ok(input) = parse_material_link(&url) {
+                                    if selection.source.is_some()
+                                        && initial.contains("-url:")
+                                        && st.persisted.materials.iter().any(|m| m.key == initial)
+                                        && !st
+                                            .persisted
+                                            .materials
+                                            .iter()
+                                            .any(|m| m.key == format!("{}-{}", input.0, input.2))
+                                    {
+                                        target = Some(initial.clone());
+                                    } else {
+                                        let key=add_link(&mut st,input,title);
+                                        if let Some(row)=st.persisted.materials.iter_mut().find(|m|m.key==key){
+                                            if selection.source.is_none(){
+                                                let order=selection.ranks.get(rank).copied().unwrap_or(rank+1);
+                                                catalog::intake::mark(row,&source_batch,order);
+                                                if selection.download && !row.available(){chosen.push((key.clone(),order));}
+                                            }
+                                        }
+                                        target=Some(key);
+                                    }
+                                }
+                            }
+                            if capture_count>0 {st.persisted.tasks.profile(site,capture_count,&source_batch,None);}
+                            let queue_len=st.downloads.pending.len();
+                            chosen.reverse();
+                            let (keys,ranks):(Vec<_>,Vec<_>)=chosen.into_iter().filter(|(k,_)|{
+                                st.downloads.current.as_ref()!=Some(k) && !st.downloads.pending.contains(k) && !st.persisted.tasks.held(k)
+                            }).unzip();
+                            let count=keys.len();
+                            st.persisted.tasks.queue_ranked(&keys,&source_batch,&ranks);
+                            st.downloads.pending.extend(keys);
+                            if st.save().is_err() {
+                                st.persisted=previous;
+                                st.downloads.pending.truncate(queue_len);
+                                app.global::<BkCutWorkbench>()
+                                    .set_status_notice("无法写入素材清单".into());
+                                return;
+                            }
+                            st.publish(&app);
+                            if selection.download {
+                                if queue_len==0 && st.downloads.current.is_none(){st.downloads.streak.clear();}
+                                pump_downloads(&app,&mut st);
+                                app.global::<BkCutWorkbench>().set_status_notice(format!("已收录所选作品 · 新增 {count} 个下载任务").into());
+                            }else if let (Some(key), Some(source)) = (target, selection.source) {
+                                st.downloads.prepared.insert(key.clone(), source);
+                                enqueue(&app, &mut st, &key, false);
+                                if !st.downloads.pending.contains(&key) {
+                                    st.downloads.prepared.remove(&key);
+                                }
+                            } else {
+                                app.global::<BkCutWorkbench>().set_status_notice(
+                                    format!(
+                                        "新增 {} 条主页作品，可按平台补下载",
+                                        st.persisted.materials.len() - before
+                                    )
+                                    .into(),
+                                );
+                            }
+                        });
+                    });
+                });
+                if result.is_err() {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = weak.upgrade() {
+                            app.global::<BkCutWorkbench>().set_status_notice(
+                                "平台窗口未能完成操作，请检查 WebView2 运行时或重新打开链接".into(),
+                            );
+                        }
+                    });
+                }
+            });
+        });
+    }
+    {
+        let weak=app.as_weak();
+        wb.on_mat_delete(move|key|{
+            if let Some(app)=weak.upgrade(){app.global::<BkCutWorkbench>().invoke_catalog("delete".into(),key);}
+        });
+    }
 
     {
         let state = Rc::clone(&state);
@@ -2419,65 +3179,132 @@ pub fn wire(
         wb.on_mat_submit_link(move |raw: SharedString| {
             let mut st = state.borrow_mut();
             let mut bg_fetch: Option<(String, String)> = None;
-            let notice = match parse_material_link(raw.as_str()) {
-                Ok((code, label, id, url)) => {
-                    let key = format!("{code}-{id}");
-                    if !st.persisted.materials.iter().any(|m| m.key == key) {
-                        let mut fields = BTreeMap::new();
-                        fields.insert("title".to_string(), format!("{label}作品 {id}"));
-                        fields.insert("author".to_string(), "解析中…".to_string());
-                        fields.insert("site".to_string(), label.clone());
-                        fields.insert("id".to_string(), id);
-                        fields.insert("url".to_string(), url.clone());
-                        fields.insert("state".to_string(), "已收录链接".to_string());
-                        fields.insert("mediaType".to_string(), "视频".to_string());
-                        fields.insert("observed".to_string(), now_ms().to_string());
-                        st.persisted.materials.insert(
-                            0,
-                            MaterialRecord {
-                                key: key.clone(),
-                                site_code: code,
-                                local_path: String::new(),
-                                favorite: false,
-                                study_draft: String::new(),
-                                fields,
-                                updated_at: now_ms(),
-                            },
-                        );
-                    }
-                    st.selected_mat_key = key.clone();
-                    save_or_report!(st, weak);
-                    bg_fetch = Some((key, url));
-                    format!("已收录 {label} 链接至 40 列作品表，正在抓取页面标题与简介…")
+            let inputs = share_links(raw.as_str());
+            let count = inputs.len();
+            if count == 0 {
+                if let Some(app) = weak.upgrade() {
+                    app.global::<BkCutWorkbench>()
+                        .set_status_notice("未识别支持的作品链接".into());
                 }
-                Err(msg) => msg,
-            };
+                return;
+            }
+            let before = st.persisted.materials.len();
+            let source_batch=format!("粘贴-{}",now_ms());
+            let captured_site=inputs.first().map(|input|input.0.clone()).unwrap_or_default();
+            for (rank,input) in inputs.into_iter().enumerate().rev() {
+                if url::Url::parse(&input.3)
+                    .ok()
+                    .is_some_and(|u| download::profile(&input.0, &u).is_some())
+                {
+                    if count == 1 {
+                        if let Some(app) = weak.upgrade() {
+                            app.global::<BkCutWorkbench>()
+                                .set_status_notice("博主主页请使用「平台窗口」收录作品".into());
+                        }
+                        return;
+                    }
+                    continue;
+                }
+                let raw = input.3.clone();
+                let held = st.persisted.download_holds.get(&input.0).is_some_and(|n| *n > now_ms());
+                let key = add_link(&mut st, input, String::new());
+                if let Some(row)=st.persisted.materials.iter_mut().find(|m|m.key==key){
+                    catalog::intake::mark(row,&source_batch,rank+1);
+                }
+                if count == 1 && !held && before < st.persisted.materials.len() {
+                    bg_fetch = Some((key, raw));
+                }
+            }
+            let added=st.persisted.materials.len()-before;
+            st.persisted.tasks.capture(&captured_site,added,"分享链接");
+            save_or_report!(st, weak);
+            let notice = format!(
+                "识别 {count} 条链接，新增 {} 条作品",
+                st.persisted.materials.len() - before
+            );
             if let Some(a) = weak.upgrade() {
                 a.global::<BkCutWorkbench>().set_mat_link_input(SharedString::default());
                 st.publish(&a);
-                a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(notice));
+                a.global::<BkCutWorkbench>()
+                    .set_status_notice(SharedString::from(notice));
             }
             drop(st);
 
             if let Some((fetch_key, fetch_url)) = bg_fetch {
                 let weak_meta = weak.clone();
                 std::thread::spawn(move || {
-                    let fetched = win_http::fetch_https_head(&fetch_url).map(|html| extract_html_meta(&html));
+                    let head = download::page_head(&fetch_key, &fetch_url)
+                        .map(|(id, html)| (id, (!html.is_empty()).then(|| extract_html_meta(&html))));
                     let _ = slint::invoke_from_event_loop(move || {
                         DESKTOP_WB_STATE.with(|slot| {
                             if let Some(rc) = slot.borrow().as_ref() {
                                 let mut st = rc.borrow_mut();
-                                if let Some(rec) = st.persisted.materials.iter_mut().find(|m| m.key == fetch_key) {
-                                    if let Some((og_title, og_desc)) = fetched {
+                                let mut fetch_key = fetch_key;
+                                let fetched = match head {
+                                    Ok(data) => Some(data),
+                                    Err(error @ (download::Failure::Wait(_) | download::Failure::Gate | download::Failure::Profile)) => {
+                                        if let Some(idx) = st.persisted.materials.iter().position(|m| m.key == fetch_key && !m.available()) {
+                                            let site = st.persisted.materials[idx].site_code.clone();
+                                            if error == download::Failure::Profile {
+                                                st.downloads.pending.retain(|k| k != &fetch_key);
+                                                st.persisted.materials[idx].fields.insert("state".into(), error.message().into());
+                                            } else {
+                                                record_failure(&mut st, &site, idx, error);
+                                            }
+                                            save_or_report!(st, weak_meta);
+                                            if let Some(a) = weak_meta.upgrade() {
+                                                st.publish(&a);
+                                            }
+                                        }
+                                        return;
+                                    }
+                                    Err(_) => None,
+                                };
+                                if let Some((id, _)) = &fetched
+                                    && fetch_key.contains("-url:")
+                                    && st.downloads.current.as_ref() != Some(&fetch_key)
+                                    && !st.downloads.pending.contains(&fetch_key)
+                                    && !st.persisted.download_failed.contains(&fetch_key)
+                                    && let Some((site, _)) = fetch_key.split_once('-')
+                                    && let Some(index) = st.persisted.materials.iter().position(|m| m.key == fetch_key)
+                                {
+                                    let canonical = format!("{site}-{id}");
+                                    let target = identify_record(&mut st.persisted.materials, index, id);
+                                    if let Some(app) = weak_meta.upgrade() {
+                                        migrate_selection(&app, &mut st, &fetch_key, &canonical);
+                                    }
+                                    if let Some(raw) = st.downloads.links.remove(&fetch_key) {
+                                        st.downloads.links.insert(canonical.clone(), raw);
+                                    } else if !st.persisted.materials[target].available() {
+                                        st.downloads.links.remove(&canonical);
+                                    }
+                                    fetch_key = canonical;
+                                    save_or_report!(st, weak_meta);
+                                    if let Some(a) = weak_meta.upgrade() {
+                                        st.publish(&a);
+                                    }
+                                }
+                                if let Some(rec) = st
+                                    .persisted
+                                    .materials
+                                    .iter_mut()
+                                    .find(|m| m.key == fetch_key && !m.available())
+                                {
+                                    if let Some((_, Some((og_title, og_desc)))) = fetched {
                                         if let Some(t) = og_title {
                                             rec.fields.insert("title".to_string(), t.chars().take(120).collect());
                                         }
                                         if let Some(d) = og_desc {
-                                            rec.fields.insert("description".to_string(), d.chars().take(400).collect());
+                                            rec.fields
+                                                .insert("description".to_string(), d.chars().take(400).collect());
                                         }
-                                        rec.fields.insert("author".to_string(), "已抓页面元数据".to_string());
-                                        rec.fields.insert("state".to_string(), "已抓元数据".to_string());
-                                    } else if rec.fields.get("author").map(String::as_str) == Some("解析中…") {
+
+                                        if rec.fields.get("state").is_some_and(|state| state == "已收录链接")
+                                        {
+                                            rec.fields.insert("state".to_string(), "已抓元数据".to_string());
+                                        }
+                                    } else if rec.fields.get("author").map(String::as_str) == Some("解析中…")
+                                    {
                                         rec.fields.insert("author".to_string(), "仅清单".to_string());
                                     }
                                     rec.updated_at = now_ms();
@@ -2507,7 +3334,7 @@ pub fn wire(
             let mut added = 0usize;
             for f in files {
                 let path = f.to_string_lossy().into_owned();
-                if st.persisted.materials.iter().any(|m| m.local_path == path) {
+                if st.persisted.materials.iter().chain(&st.persisted.trash).any(|m| m.local_path == path) {
                     continue;
                 }
                 let title = f.file_stem().and_then(|s| s.to_str()).unwrap_or("本地素材").to_string();
@@ -2535,6 +3362,7 @@ pub fn wire(
                         key: key.clone(),
                         site_code: "LOCAL".to_string(),
                         local_path: path,
+                        album_tail: Vec::new(),
                         favorite: false,
                         study_draft: String::new(),
                         fields,
@@ -2566,8 +3394,11 @@ pub fn wire(
                 Ok(records) => {
                     let mut st = state.borrow_mut();
                     let mut added = 0usize;
-                    for rec in records {
-                        if !st.persisted.materials.iter().any(|m| m.key == rec.key) {
+                    for mut rec in records {
+                        if let Some(link)=rec.fields.get_mut("url") && let Some(public)=download::public_link(&rec.site_code,link) && public!=*link{
+                            st.downloads.links.insert(rec.key.clone(),std::mem::replace(link,public));
+                        }
+                        if !st.persisted.materials.iter().chain(&st.persisted.trash).any(|m| m.key == rec.key) {
                             st.persisted.materials.push(rec);
                             added += 1;
                         }
@@ -2597,11 +3428,16 @@ pub fn wire(
             else {
                 return;
             };
-            let bytes = encode_worktable_csv(&state.borrow().persisted.materials);
+            let (bytes, count) = {
+                let st = state.borrow();
+                let rows: Vec<_> = st.persisted.materials.iter()
+                    .filter(|m| m.matches_filter(&st.site_filter)).cloned().collect();
+                (encode_worktable_csv(&rows), rows.len())
+            };
             let notice = match fs::write(&dest, bytes) {
                 Ok(()) => {
                     let _ = opener::reveal(&dest);
-                    format!("已导出 40 列作品表至 {}", dest.to_string_lossy())
+                    format!("已导出 {count} 条作品到 {}", dest.to_string_lossy())
                 }
                 Err(e) => format!("导出失败：{e}"),
             };
@@ -2615,11 +3451,18 @@ pub fn wire(
         let weak = app.as_weak();
         wb.on_mat_send_quickcut(move |key: SharedString| {
             let mut st = state.borrow_mut();
+            if let Some(a) = weak.upgrade() && st.capture_draft(&a) {
+                save_or_report!(st, weak);
+            }
             if let Some(item) = st.persisted.materials.iter().find(|m| m.key == key.as_str()).cloned() {
-                if !item.local_path.is_empty() && Path::new(&item.local_path).is_file() {
-                    if !st.selected_media.contains(&item.local_path) {
-                        st.selected_media.push(item.local_path);
+                if !item.available() {
+                    if let Some(a) = weak.upgrade() {
+                        a.global::<BkCutWorkbench>().set_status_notice("请先下载完整素材再送快剪".into());
                     }
+                    return;
+                }
+                for path in material_tools::selected(&item) {
+                    if !st.selected_media.contains(&path) { st.selected_media.push(path); }
                 }
                 if !item.study_draft.trim().is_empty() {
                     st.copy_text = item.study_draft;
@@ -2628,6 +3471,7 @@ pub fn wire(
                 }
                 if let Some(a) = weak.upgrade() {
                     st.publish(&a);
+                    a.global::<BkCutWorkbench>().set_composing(true);
                     a.global::<BkCutWorkbench>().set_active_section(1);
                 }
             }
@@ -2639,7 +3483,7 @@ pub fn wire(
         wb.on_mat_save_audio_to_bgm(move |key: SharedString| {
             let mut st = state.borrow_mut();
             let notice = if let Some(item) = st.persisted.materials.iter().find(|m| m.key == key.as_str()).cloned() {
-                if !item.local_path.is_empty() && Path::new(&item.local_path).is_file() {
+                if quick::usable_audio(Path::new(&item.local_path)) {
                     let title = item.fields.get("title").cloned().unwrap_or_else(|| item.key.clone());
                     let id = short_id("bgm");
                     let track = BgmTrack {
@@ -2692,6 +3536,10 @@ pub fn wire(
         let refresh_mat = Arc::clone(&refresh_recents);
         let weak = app.as_weak();
         wb.on_mat_one_tap_edit(move |key: SharedString| {
+            if let Some(a) = weak.upgrade() {
+                let mut st = state.borrow_mut();
+                if st.capture_draft(&a) { save_or_report!(st, weak); }
+            }
             let item = state
                 .borrow()
                 .persisted
@@ -2702,11 +3550,13 @@ pub fn wire(
             let Some(item) = item else { return };
             let dirs = dirs_mat.clone();
             let projects_dir = resolve_projects_dir(&dirs);
-            let media = if !item.local_path.is_empty() && Path::new(&item.local_path).is_file() {
-                vec![item.local_path]
-            } else {
-                Vec::new()
-            };
+            if !item.available() {
+                if let Some(a) = weak.upgrade() {
+                    a.global::<BkCutWorkbench>().set_status_notice("请先下载完整素材再创建剪辑工程".into());
+                }
+                return;
+            }
+            let media = material_tools::selected(&item);
             let title = format!("素材剪辑-{}", now_ms() % 100_000);
             let copy = item.study_draft;
             let weak_done = weak.clone();
@@ -2766,6 +3616,13 @@ mod tests {
         assert_eq!(parse_copy_bytes(&png), CopyParseResult::ImageMedia("png"));
         assert!(matches!(parse_copy_bytes(b"PK\x03\x04\x00\x00"), CopyParseResult::BinaryRejected(_)));
         assert!(matches!(parse_copy_bytes(b"ab\x00cd"), CopyParseResult::BinaryRejected(_)));
+    }
+
+    #[test]
+    fn wrapping_preserves_punctuation_clusters_and_manual_breaks() {
+        assert_eq!(wrap_prevent_line_start("晴日漫游！？下一站", 8), "晴日漫游！？\n下一站");
+        assert_eq!(format_by_punctuation("晴日漫游。\n出发", 12), "晴日漫游。\n出发");
+        assert_eq!(format_by_punctuation("晴日漫游！？今天继续出发", 12), "晴日漫游！？\n今天继续出发");
     }
 
     #[test]
@@ -2843,6 +3700,7 @@ mod tests {
             key: "DY-7312345678901234567".into(),
             site_code: "DY".into(),
             local_path: String::new(),
+            album_tail: Vec::new(),
             favorite: false,
             study_draft: "private".into(),
             fields,
@@ -2885,6 +3743,196 @@ mod tests {
         let png = b"\x89PNG\r\n\x1a\nextra data";
         assert_eq!(read_import(&png[..], true).unwrap().len(), 12);
         assert_eq!(read_import(&b"short"[..], true).unwrap(), b"short");
+    }
+
+    #[test]
+    fn interrupted_downloads_wait_for_user_and_check_all_pages() {
+        let root = std::env::temp_dir().join(short_id("download-queue"));
+        let mut state = DesktopWorkbenchState::load(&root);
+        state.downloads.current = Some("DY-123".into());
+        state.downloads.pending.push_back("KS-abcd".into());
+        state.save().unwrap();
+        let loaded = DesktopWorkbenchState::load(&root);
+        assert!(loaded.downloads.current.is_none() && loaded.downloads.paused);
+        assert_eq!(loaded.downloads.pending.len(), 2);
+        let mut record = parse_worktable_csv("平台,作品编号\nIns,abc123").unwrap().remove(0);
+        record.local_path = loaded.store_file.to_string_lossy().into_owned();
+        assert!(record.available());
+        record.album_tail.push("missing-page".into());
+        assert!(!record.available());
+        let first = root.join("first");
+        let second = root.join("second");
+        fs::write(&first, b"abcd").unwrap();
+        fs::write(&second, b"ab").unwrap();
+        record.local_path = first.to_string_lossy().into_owned();
+        record.album_tail = vec![second.to_string_lossy().into_owned()];
+        record.fields.insert("bytes".into(), "6".into());
+        record.fields.insert("albumSizes".into(), "4,2".into());
+        assert!(record.available());
+        fs::write(&first, b"abc").unwrap();
+        fs::write(&second, b"abc").unwrap();
+        assert!(!record.available());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn android_csv_protected_id_and_platform_scope() {
+        let records = parse_worktable_csv("平台,作品编号\n抖音,'7312345678901234567\n快手,abcde").unwrap();
+        assert_eq!(records[0].key, "DY-7312345678901234567");
+        assert_eq!(records[0].fields["url"], "https://www.douyin.com/video/7312345678901234567");
+        let visible: Vec<_> = records.into_iter().filter(|m| m.matches_filter("KS")).collect();
+        let csv = String::from_utf8(encode_worktable_csv(&visible)).unwrap();
+        assert!(csv.contains("abcde") && !csv.contains("7312345678901234567"));
+    }
+
+    #[test]
+    fn platform_share_hosts_and_work_ids() {
+        let links = share_links(
+            "https://v.kuaishouapp.com/abcde https://xhslink.cn/o/abcde https://www.instagram.com/demo/reel/abcde/ https://xhslink.cn.example/o/abcde https://a.kuaishouapp.com/abcde",
+        );
+        assert_eq!(links.len(), 3);
+        assert_eq!(links[0].0, "KS");
+        assert_eq!(links[1].0, "XHS");
+        assert!(links[0].2.starts_with("url:") && links[1].2.starts_with("url:"));
+        assert_eq!(links[2].2, "abcde");
+    }
+
+    #[test]
+    fn mainland_short_link_repairs_existing_note_without_losing_user_edits() {
+        let root = std::env::temp_dir().join(short_id("repair"));
+        let mut state = DesktopWorkbenchState::load(&root);
+        let id = "1234567890abcdef12345678";
+        let note = format!("https://www.xiaohongshu.com/explore/{id}");
+        add_link(&mut state, parse_material_link(&note).unwrap(), String::new());
+        state.persisted.materials[0].favorite = true;
+        state.persisted.materials[0].study_draft = "已保存的学习稿".into();
+        let link = share_links("HTTPS：//xhslink.cn/o/AbC123复制后打开【小红书】").pop().unwrap();
+        assert_eq!(link.3, "https://xhslink.cn/o/AbC123");
+        add_link(&mut state, link, String::new());
+        let target = identify_record(&mut state.persisted.materials, 0, id);
+        let row = &state.persisted.materials[target];
+        assert_eq!(state.persisted.materials.len(), 1);
+        assert!(row.favorite);
+        assert_eq!(row.study_draft, "已保存的学习稿");
+        assert_eq!(row.fields["url"], "https://xhslink.cn/o/AbC123");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mixed_share_text_deduplicates_and_keeps_signatures_out_of_disk() {
+        let root = std::env::temp_dir().join(short_id("links"));
+        let mut state = DesktopWorkbenchState::load(&root);
+        let links = share_links(
+            "作品 https：//v.douyin.com/sample/，https://v.douyin.com/sample/ https://www.xiaohongshu.com/explore/1234567890abcdef?xsec_token=secret",
+        );
+        assert_eq!(links.len(), 2);
+        for link in links {
+            add_link(&mut state, link, String::new());
+        }
+        assert!(state.downloads.links.values().any(|v| v.contains("secret")));
+        state.save().unwrap();
+        assert!(!fs::read_to_string(&state.store_file).unwrap().contains("secret"));
+        assert!(
+            !String::from_utf8(encode_worktable_csv(&state.persisted.materials))
+                .unwrap()
+                .contains("secret")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn download_hold_is_scoped_durable_and_retryable() {
+        let root = std::env::temp_dir().join(short_id("holds"));
+        let mut state = DesktopWorkbenchState::load(&root);
+        state.persisted.materials =
+            parse_worktable_csv("平台,作品编号\n快手,abcde\n快手,defgh\nIns,abcde").unwrap();
+        state.downloads.pending.extend(["KS-defgh".into(), "IG-abcde".into()]);
+        let deadline = now_ms() + 90000;
+        record_failure(&mut state, "KS", 0, download::Failure::Wait(deadline));
+        state.save().unwrap();
+        let loaded = DesktopWorkbenchState::load(&root);
+        assert_eq!(loaded.downloads.pending.len(), 1);
+        assert_eq!(loaded.downloads.pending[0], "IG-abcde");
+        assert_eq!(loaded.persisted.download_failed.len(), 2);
+        assert_eq!(loaded.persisted.download_holds["KS"], deadline);
+        assert!(loaded.downloads.paused);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn three_consecutive_failures_pause_only_that_site() {
+        let root = std::env::temp_dir().join(short_id("streak"));
+        let mut state = DesktopWorkbenchState::load(&root);
+        state.persisted.materials =
+            parse_worktable_csv("平台,作品编号\nIns,abcde\nIns,abcdf\nIns,abcdg\nIns,abcdh").unwrap();
+        state.downloads.pending.push_back("IG-abcdh".into());
+        for idx in 0..3 {
+            assert_eq!(state.downloads.pending.len(), 1);
+            record_failure(&mut state, "IG", idx, download::Failure::Unavailable);
+        }
+        assert!(state.downloads.pending.is_empty());
+        assert_eq!(state.persisted.download_failed.len(), 4);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "explicit public sample only"]
+    fn public_work_survives_index_interruption() {
+        let root = std::env::temp_dir().join(short_id("bkcut-public"));
+        let mut state = DesktopWorkbenchState::load(&root);
+        let input = std::env::var("BK_CUT_PUBLIC_TEST_LINK").unwrap();
+        let expected = std::env::var("BK_CUT_PUBLIC_TEST_ID").unwrap();
+        let link = share_links(&input).into_iter().next().unwrap();
+        let key = add_link(&mut state, link, String::new());
+        if std::env::var_os("BK_CUT_PUBLIC_TEST_IDENTIFY").is_some() {
+            let (id, html) = download::page_head(&key, &state.persisted.materials[0].fields["url"]).unwrap();
+            assert_eq!(id, expected);
+            assert!(html.is_empty());
+            identify_record(&mut state.persisted.materials, 0, &id);
+        }
+        let key = state.persisted.materials[0].key.clone();
+        let ticket = short_id("original");
+        state.downloads.current = Some(key);
+        state.persisted.download_ticket = Some(ticket.clone());
+        state.save().unwrap();
+        let mut record = state.persisted.materials[0].clone();
+        if let Some(raw) = state.downloads.links.get(&record.key) {
+            record.fields.insert("url".into(),raw.clone());
+        }
+        let permalink = record.fields["url"].clone();
+        let mut reports = 0;
+        let mut batch = download::transfer(
+            &record,
+            &state.bgm_dir.with_file_name("materials"),
+            &ticket,
+            None,
+            &Default::default(),
+            |_| reports += 1,
+        )
+        .unwrap();
+        assert!(reports > 0);
+        assert_eq!(batch.id, expected);
+        eprintln!(
+            "verified {}x{} {} ms {} bytes {} files",
+            batch.width, batch.height, batch.ms, batch.bytes, batch.paths.len()
+        );
+        if let Ok(expected) = std::env::var("BK_CUT_PUBLIC_TEST_PAGES") {
+            assert_eq!(batch.paths.len(), expected.parse::<usize>().unwrap());
+        }
+        if let Ok(kind) = std::env::var("BK_CUT_PUBLIC_TEST_KIND") {
+            assert_eq!(if batch.ms > 0 && batch.paths.len() == 1 { "video" } else { "album" }, kind);
+        }
+        batch.retain_for_recovery();
+        drop(state);
+        let recovered = DesktopWorkbenchState::load(&root);
+        assert!(recovered.downloads.pending.is_empty());
+        assert_eq!(recovered.persisted.materials[0].paths(), batch.paths);
+        if matches!(record.site_code.as_str(), "XHS" | "IG") && (download::page_id(&record.site_code, &permalink).is_some() || download::xhs_short(&permalink)) {
+            assert_eq!(recovered.persisted.materials[0].fields["url"], download::public_link(&record.site_code, &permalink).unwrap());
+        }
+        assert!(recovered.persisted.materials[0].available());
+        assert!(DesktopWorkbenchState::load(&root).persisted.materials[0].available());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

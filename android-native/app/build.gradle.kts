@@ -12,6 +12,7 @@ plugins {
 // engine. No simulated-engine build is admitted; see ../README.md.
 val hasEngineBindings = fileTree("src/main/java/uniffi") { include("**/*.kt") }.files.isNotEmpty()
 val runtimeHostProbe = findProperty("runtimeHostProbe") == "true"
+val downloadProbe = findProperty("downloadProbe") == "true"
 
 // Include the original runtime's license companions alongside the product and font licenses.
 val legalAssets = layout.buildDirectory.dir("generated/bkcut-legal-assets")
@@ -21,6 +22,10 @@ val runtimeDist = rootProject.file("../src/agent-runtime/dist")
 val runtimeLicense = runtimeDist.resolve("PI-LICENSE.txt")
 val runtimeSource = runtimeDist.resolve("android-assets/licenses/PI-SOURCE.txt")
 val runtimeSdkNotice = runtimeDist.resolve("PI-MCP-THIRD-PARTY-NOTICES/modelcontextprotocol-typescript-sdk.txt")
+val stageQuickAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("../assets/quickcut")) { into("quickcut") }
+    into(layout.buildDirectory.dir("generated/quick-assets"))
+}
 val stageLegalAssets by tasks.registering(Sync::class) {
     from(productLicense) { rename { "BK-CUT-LICENSE.txt" } }
     from(productNotices)
@@ -103,6 +108,9 @@ if (productIdentity !in setOf("isolated", "production", "android-beta")) {
     throw GradleException("bkcutIdentity must be isolated, production or android-beta")
 }
 val isolatedIdentity = productIdentity == "isolated"
+check(!downloadProbe || (isolatedIdentity && !runtimeHostProbe)) {
+    "The material download test requires its own isolated test application"
+}
 val betaIdentity = productIdentity == "android-beta"
 if (!isolatedIdentity && (runtimeHostProbe || findProperty("smoke") == "true")) {
     throw GradleException("Production identity cannot run probes or automatic smoke edits")
@@ -134,6 +142,7 @@ android {
         // Isolated unless the production identity is explicitly selected.
         applicationId = productApplicationId
         if (runtimeHostProbe) testInstrumentationRunner = "app.concat.editor.BKRuntimeHostInstrumentation"
+        if (downloadProbe) testInstrumentationRunner = "app.concat.editor.material.DownloadInstrumentation"
         minSdk = 26
         targetSdk = 35
         versionCode = if (betaIdentity) (concatVersionCode - (1 shl 24)) * 1000 + betaBuild else concatVersionCode
@@ -194,12 +203,16 @@ android {
     }
 
     sourceSets {
+        if (downloadProbe) {
+            getByName("androidTest").java.srcDir("src/downloadTest/java")
+        }
         if (runtimeHostProbe) {
             getByName("debug").java.srcDir("src/runtimeProbe/java")
             getByName("androidTest").java.srcDir("src/runtimeProbeTest/java")
         }
         getByName("main") {
             if (hasEngineBindings) java.srcDir("src/native/java")
+            assets.srcDir(layout.buildDirectory.dir("generated/quick-assets"))
             assets.srcDir(legalAssets)
             assets.srcDir(mobileLocaleAssets)
         }
@@ -227,6 +240,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // UniFFI's Kotlin calls the engine through JNA.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
+    testImplementation("junit:junit:4.13.2")
+    if (downloadProbe) androidTestImplementation("androidx.collection:collection:1.4.4")
+    testImplementation("org.json:json:20240303")
 }
 
 // The app's words: the same locale files the desktop reads
@@ -345,7 +361,7 @@ androidComponents {
 // All sync test variants require real generated bindings and a native library
 // for every selected ABI. A fake engine is never a valid acceptance build.
 tasks.matching { it.name == "preBuild" }.configureEach {
-    dependsOn(stageLegalAssets, stageMobileLocaleAssets)
+    dependsOn(stageLegalAssets, stageMobileLocaleAssets, stageQuickAssets)
     doFirst {
         if (!hasEngineBindings) {
             throw GradleException("BK CUT requires generated native engine bindings")

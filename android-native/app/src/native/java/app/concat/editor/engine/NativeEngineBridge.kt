@@ -64,6 +64,16 @@ class NativeEngineBridge(context: Context) : EngineBridge, ModelSettingsAccess, 
         // host's identifier), so an update over it keeps every project in
         // recents, the downloaded models and the settings.
         val selected = context.applicationContext.concat.profileTransfers.selectedForEngine()
+        val fonts = java.io.File(selected.config, "fonts")
+        fonts.mkdirs()
+        for (name in listOf("bold.otf", "black.otf", "song.otf", "kai.ttf")) {
+            val dest = java.io.File(fonts, "quick-v1-$name")
+            if (!dest.isFile) {
+                val temp = java.io.File(fonts, "$name.tmp")
+                context.assets.open("quickcut/$name").use { input -> temp.outputStream().use { input.copyTo(it) } }
+                check(temp.renameTo(dest))
+            }
+        }
         StartupTrace.mark(StartupTrace.Event.NATIVE_API_BEGIN)
         api = EditorApi(
             selected.config.absolutePath,

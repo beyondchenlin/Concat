@@ -73,17 +73,20 @@ import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.editor.EditorScreen
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.material.MaterialCreatorScreen
+import app.concat.editor.ui.material.MaterialBrowserScreen
 import app.concat.editor.ui.material.MaterialFeedScreen
 import app.concat.editor.ui.material.MaterialImportListScreen
 import app.concat.editor.ui.material.MaterialLibraryScreen
 import app.concat.editor.ui.material.MaterialLoginScreen
 import app.concat.editor.ui.material.MaterialProfileProbeScreen
+import app.concat.editor.ui.material.MaterialAnalysisScreen
 import app.concat.editor.ui.material.MaterialRoute
 import app.concat.editor.ui.material.MaterialShareListScreen
 import app.concat.editor.ui.material.MaterialTableScreen
 import app.concat.editor.ui.me.MeHubScreen
 import app.concat.editor.ui.projects.ProjectsScreen
 import app.concat.editor.ui.quickcut.QuickCutScreen
+import app.concat.editor.ui.projects.QuickProjectsScreen
 import app.concat.editor.ui.settings.AppLanguage
 import app.concat.editor.ui.settings.SettingsScreen
 import app.concat.editor.ui.theme.Appearance
@@ -291,6 +294,7 @@ private fun WorkbenchShell(
     val scope = rememberCoroutineScope()
 
     var open by rememberSaveable { mutableStateOf(initialOpen) }
+    var speechSeed by rememberSaveable { mutableStateOf<String?>(null) }
     var tool by rememberSaveable { mutableStateOf(initialTool) }
     var openAssistant by rememberSaveable { mutableStateOf(false) }
     var session by rememberSaveable { mutableIntStateOf(0) }
@@ -301,6 +305,7 @@ private fun WorkbenchShell(
     var externalTemplatesToken by rememberSaveable { mutableStateOf<String?>(null) }
 
     val materialBackStack = remember { mutableStateListOf<MaterialRoute>() }
+    var composingQuick by remember { mutableStateOf(false) }
     var quickCutSeedMedia by remember { mutableStateOf<List<String>>(emptyList()) }
     var quickCutSeedCopy by remember { mutableStateOf<String?>(null) }
     var quickCutSeedPreset by remember { mutableStateOf<String?>(null) }
@@ -341,6 +346,7 @@ private fun WorkbenchShell(
     }
 
     fun openEditor(projectPath: String, startTool: String? = null, launchAssistant: Boolean = false) {
+        composingQuick = false
         session += 1
         tool = startTool
         openAssistant = launchAssistant
@@ -360,9 +366,10 @@ private fun WorkbenchShell(
                     mediaPaths = paths,
                     bgmPath = null,
                     beatSync = false,
-                    copyLine = copyLine.orEmpty(),
+                    copyLine = if (startTool == "speech") "" else copyLine.orEmpty(),
                     style = QuickCutStyleConfig(),
                 )
+                speechSeed = copyLine.takeIf { startTool == "speech" }
                 materialBackStack.clear()
                 openEditor(path, startTool = startTool, launchAssistant = false)
             } catch (e: Exception) {
@@ -378,10 +385,12 @@ private fun WorkbenchShell(
             session = session,
             onClosed = {
                 open = null
+                speechSeed = null
                 tool = null
                 openAssistant = false
             },
             startTool = tool,
+            speechSeed = speechSeed,
             openAssistantOnStart = openAssistant,
         )
         return
@@ -394,10 +403,27 @@ private fun WorkbenchShell(
     val activeMaterialRoute = materialBackStack.lastOrNull()
     if (activeMaterialRoute != null) {
         when (activeMaterialRoute) {
+            is MaterialRoute.Analysis -> MaterialAnalysisScreen(
+                initialModel = activeMaterialRoute.model,
+                initialTime = activeMaterialRoute.at,
+                key = activeMaterialRoute.key,
+                onBack = ::popMaterialRoute,
+                onProject = { path -> materialBackStack.clear(); openEditor(path) },
+            )
             is MaterialRoute.Feed -> MaterialFeedScreen(
+                onAnalyze = { pushMaterialRoute(MaterialRoute.Analysis(it)) },
                 route = activeMaterialRoute,
                 onBack = ::popMaterialRoute,
                 onOpenCreator = { creatorKey, anchor -> pushMaterialRoute(MaterialRoute.Creator(creatorKey, anchor)) },
+                onAudioQuick = { bgm ->
+                    materialBackStack.clear()
+                    quickCutSeedMedia = emptyList()
+                    quickCutSeedCopy = null
+                    quickCutSeedPreset = null
+                    quickCutSeedBgm = bgm
+                    composingQuick = true
+                    activeTab = WorkbenchTab.QuickCut
+                },
                 onOneTapEdit = { paths, _ -> createAndOpenFromMaterial(paths, startTool = null, copyLine = null) },
                 onSendToSpeech = { paths, draft -> createAndOpenFromMaterial(paths, startTool = "speech", copyLine = draft) },
             )
@@ -418,7 +444,13 @@ private fun WorkbenchShell(
                 site = activeMaterialRoute.site,
                 onDone = ::popMaterialRoute,
             )
+            is MaterialRoute.Browser -> MaterialBrowserScreen(
+                link = activeMaterialRoute.link,
+                onBack = ::popMaterialRoute,
+                onLogin = { pushMaterialRoute(MaterialRoute.Login(it)) },
+            )
             MaterialRoute.WorkTable -> MaterialTableScreen(
+                onBrowser = { pushMaterialRoute(MaterialRoute.Browser(it)) },
                 onBack = ::popMaterialRoute,
                 onOpenShare = { pushMaterialRoute(MaterialRoute.ShareList()) },
                 onOpenImport = { uri -> pushMaterialRoute(MaterialRoute.ImportList(uri)) },
@@ -442,12 +474,14 @@ private fun WorkbenchShell(
 
     val wideLayout = LocalConfiguration.current.screenWidthDp >= 600
     val showPrimaryNav = !projectsSecondaryOpen
-    val materialBadge = materialUi.busy || materialUi.pendingQueueKeys.isNotEmpty()
+    val downloadJobs by app.materials.downloads.jobs.collectAsStateWithLifecycle()
+    val materialBadge = materialUi.busy || materialUi.pendingQueueKeys.isNotEmpty() || downloadJobs.isNotEmpty()
 
     BackHandler(enabled = activeTab != WorkbenchTab.Edit && showPrimaryNav) {
         activeTab = WorkbenchTab.Edit
     }
 
+    BackHandler(enabled = activeTab == WorkbenchTab.QuickCut && composingQuick) { composingQuick = false }
     val tabContent: @Composable (Modifier) -> Unit = { contentModifier ->
         Box(contentModifier) {
             when (activeTab) {
@@ -458,7 +492,9 @@ private fun WorkbenchShell(
                     externalOpenTemplatesToken = externalTemplatesToken,
                     onExternalTemplatesConsumed = { externalTemplatesToken = null },
                 )
-                WorkbenchTab.QuickCut -> QuickCutScreen(
+                WorkbenchTab.QuickCut -> if (!composingQuick) {
+                    QuickProjectsScreen(onOpen = { openEditor(it) }, onCompose = { composingQuick = true })
+                } else QuickCutScreen(
                     seedMediaPaths = quickCutSeedMedia,
                     seedCopyText = quickCutSeedCopy,
                     seedPresetId = quickCutSeedPreset,
@@ -483,6 +519,7 @@ private fun WorkbenchShell(
                         quickCutSeedCopy = copy
                         quickCutSeedPreset = null
                         quickCutSeedBgm = bgm
+                        composingQuick = true
                         activeTab = WorkbenchTab.QuickCut
                     },
                     onSendToEdit = { paths, copy ->
@@ -504,10 +541,12 @@ private fun WorkbenchShell(
                         quickCutSeedPreset = presetId
                         quickCutSeedBgm = bgm
                         quickCutOpenBgmSheet = false
+                        composingQuick = true
                         activeTab = WorkbenchTab.QuickCut
                     },
                     onOpenBgmLibrary = {
                         quickCutOpenBgmSheet = true
+                        composingQuick = true
                         activeTab = WorkbenchTab.QuickCut
                     },
                     onOpenMaterialRoute = ::pushMaterialRoute,
@@ -520,7 +559,7 @@ private fun WorkbenchShell(
     if (wideLayout) {
         Row(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
             if (showPrimaryNav) {
-                WorkbenchRail(activeTab, materialBadge) { activeTab = it }
+                WorkbenchRail(activeTab, materialBadge) { composingQuick = false; activeTab = it }
             }
             tabContent(Modifier.weight(1f).fillMaxHeight())
         }
@@ -528,7 +567,7 @@ private fun WorkbenchShell(
         Column(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
             tabContent(Modifier.weight(1f).fillMaxWidth())
             if (showPrimaryNav) {
-                WorkbenchBottomBar(activeTab, materialBadge) { activeTab = it }
+                WorkbenchBottomBar(activeTab, materialBadge) { composingQuick = false; activeTab = it }
             }
         }
     }

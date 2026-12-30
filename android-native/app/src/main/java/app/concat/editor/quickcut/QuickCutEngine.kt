@@ -210,18 +210,23 @@ object TextLayoutFormatter {
         val lines = ArrayList<String>()
         for (para in text.split('\n')) {
             val trimmed = para.trim()
-            if (trimmed.isEmpty()) continue
+            if (trimmed.isEmpty()) {
+                lines.add("")
+                continue
+            }
+            val firstLine = lines.size
             val current = StringBuilder()
-            for (ch in trimmed) {
+            for ((index, ch) in trimmed.withIndex()) {
                 current.append(ch)
-                if (ch in SPLIT_PUNCTUATION && current.length >= 4) {
+                if (ch in SPLIT_PUNCTUATION && current.length >= 4 &&
+                    trimmed.getOrNull(index + 1) !in FORBIDDEN_LINE_START) {
                     lines.add(current.toString().trim())
                     current.setLength(0)
                 }
             }
             if (current.isNotEmpty()) {
                 val tail = current.toString().trim()
-                if (tail.length <= 3 && lines.isNotEmpty()) {
+                if (tail.length <= 3 && lines.size > firstLine) {
                     lines[lines.lastIndex] = lines.last() + tail
                 } else {
                     lines.add(tail)
@@ -241,25 +246,24 @@ object TextLayoutFormatter {
             }
             val line = StringBuilder()
             var units = 0
-            for (i in para.indices) {
-                val ch = para[i]
-                val w = if (ch.code > 127) 2 else 1
-                if (units + w > maxUnits && line.isNotEmpty()) {
-                    if (ch in FORBIDDEN_LINE_START) {
-                        // Keep forbidden punctuation attached to the current line rather than starting next line
-                        line.append(ch)
-                        out.add(line.toString())
-                        line.setLength(0)
-                        units = 0
-                        continue
-                    } else {
-                        out.add(line.toString())
-                        line.setLength(0)
-                        units = 0
-                    }
+            // A character can span multiple UTF-16 code units (e.g. 🌈 or an accented letter).
+            val boundaries = java.text.BreakIterator.getCharacterInstance(Locale.CHINESE)
+            boundaries.setText(para)
+            var start = boundaries.first()
+            while (true) {
+                val end = boundaries.next()
+                if (end == java.text.BreakIterator.DONE) break
+                val ch = para[start]
+                val width = if (ch.code > 127) 2 else 1
+                // Let an entire punctuation run stay on this line. Break before the next word.
+                if (units + width > maxUnits && line.isNotEmpty() && ch !in FORBIDDEN_LINE_START) {
+                    out.add(line.toString())
+                    line.setLength(0)
+                    units = 0
                 }
-                line.append(ch)
-                units += w
+                line.append(para, start, end)
+                units += width
+                start = end
             }
             if (line.isNotEmpty()) out.add(line.toString())
         }

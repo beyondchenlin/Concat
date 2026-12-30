@@ -374,7 +374,69 @@ impl EditorApi {
         Ok(())
     }
 
+    // Local-only operations of the native library. They do not enter the shared
+    // project/agent request surface or hold the editor mutex during decoding.
+    fn material_job(&self, value: serde_json::Value) -> Result<serde_json::Value,String> {
+        use concat_footage::material::{self,Request as Analysis,Job};
+        static RUNNING: Mutex<Option<(String,Arc<Job>)>>=Mutex::new(None);
+        let id=value["task"].as_str().filter(|id|!id.is_empty() && id.len()<=80).ok_or("缺少任务编号")?.to_owned();
+        match value["action"].as_str() {
+            Some("search")=>{
+                let sources:Vec<material::Source>=serde_json::from_value(value["sources"].clone()).map_err(|_|"素材清单无效")?;
+                let hits=material::search(&self.agent_dirs()?,&sources,value["text"].as_str().unwrap_or_default());
+                return Ok(serde_json::json!({"hits":hits}));
+            }
+            Some("references")=>{
+                let files:Vec<String>=serde_json::from_value(value["files"].clone()).map_err(|_|"原片清单无效")?;
+                let projects:Vec<String>=serde_json::from_value(value["projects"].clone()).map_err(|_|"工程清单无效")?;
+                let root=std::path::Path::new(value["root"].as_str().ok_or("缺少工程目录")?);
+                return Ok(serde_json::json!({"projects":material::references(root,&projects,&files)?}));
+            }
+            Some("bind")=>{
+                material::bind(&self.agent_dirs()?,std::path::Path::new(value["path"].as_str().ok_or("缺少原片")?),
+                    value["work"].as_str().ok_or("缺少作品")?,value["project"].as_str().ok_or("缺少工程")?)?;
+                return Ok(serde_json::json!({}));
+            }
+            _=>{}
+        }
+        let mut req:Analysis=serde_json::from_value(value).map_err(|_|"素材请求无效")?;
+        let job=Arc::new(Job::default());
+        {
+            let mut slot=RUNNING.lock().map_err(|_|"分析不可用")?;
+            if req.action=="cancel" {
+                if let Some((token,running))=slot.as_ref() && token==&id { running.cancel(); }
+                return Ok(serde_json::json!({}));
+            }
+            if slot.is_some(){return Err("另一个素材正在分析，请稍后重试".into());}
+            *slot=Some((id,job.clone()));
+        }
+        let answer=self.agent_dirs().and_then(|dirs|{
+            let export=req.action=="mp4";
+            if export {req.action="read".into();}
+            let result=job.run(&dirs,&req,|_|{})?;
+            if export {
+                let temp=dirs.data.join("material-exports").join(format!("{}-{}",std::process::id(),
+                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()));
+                let path=job.export_clip(&req,&result,req.index,&temp,1,|_|{});
+                if path.is_err(){let _=std::fs::remove_dir(&temp);}
+                return Ok(serde_json::json!({"file":path?}));
+            }
+            serde_json::to_value(result).map_err(|_|"无法读取分析结果".to_owned())
+        });
+        *RUNNING.lock().map_err(|_|"分析不可用")?=None;
+        answer
+    }
+
     fn call_with_native_save(&self, request: &str) -> String {
+        if request.contains("material.analyze")
+            && let Ok(value) = serde_json::from_str::<serde_json::Value>(request)
+            && value["method"]=="material.analyze"
+        {
+            return match self.material_job(value) {
+                Ok(result)=>serde_json::json!({"result":result}).to_string(),
+                Err(msg)=>encode_response(Response::Error(ApiError::failed(msg))),
+            };
+        }
         let decoded = match serde_json::from_str::<Request>(request) {
             Ok(value) => value,
             Err(error) => {

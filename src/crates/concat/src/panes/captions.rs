@@ -1035,6 +1035,7 @@ impl CaptionsPane {
         }
         let Some(session) = studio.session.as_ref() else { return Err(t("captions.clipNoLongerTimeline")); };
         let (session_id, revision) = (session.session_id(), session.revision());
+        let project_path=session.path().to_owned();
         let path = Path::new(session.path()).join(&media.path).to_string_lossy().into_owned();
         let Some((model, megabytes)) = installed(&studio.settings.transcribers)
             .get(self.model)
@@ -1103,6 +1104,9 @@ impl CaptionsPane {
                         studio.handle(Msg::Captions(CaptionsMsg::Progress { request: request_id, stage }));
                     });
                 };
+                if let Some(segments)=concat_footage::material::cached_window(&dirs,&request,&project_path){
+                    return Ok(segments);
+                }
                 // In a process of its own where the machine can start one:
                 // whisper failing there costs the captions one run and never
                 // the editor (#673, #736, #715). CONCAT_TRANSCRIBE_IN_PROCESS

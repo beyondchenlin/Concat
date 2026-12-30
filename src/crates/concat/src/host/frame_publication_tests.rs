@@ -43,6 +43,7 @@ fn with_window(test: impl FnOnce(&App, &mut Studio, &Models) + Send + 'static) {
             )));
             let dirs = AppDirs::under(&scratch.0.join("app"));
             std::fs::create_dir_all(&dirs.config).unwrap();
+            let _language = crate::i18n::studio_language_scope();
             let mut studio = Studio::new(Host {
                 titles: Arc::new(concat_host::Titles::new(&dirs)),
                 cutouts: Arc::new(concat_host::Cutouts::new(&dirs.data)),

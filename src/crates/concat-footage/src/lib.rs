@@ -23,6 +23,7 @@
 pub mod beat_edit;
 pub mod edits;
 pub mod fillers;
+pub mod material;
 pub mod moments;
 pub mod pauses;
 pub mod people;

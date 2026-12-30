@@ -3,7 +3,13 @@
   const result = {url: location.href, items: [], author: '', gate:0, end: false,
     rendered: !!text.trim(),login:/登录|Log in|Sign in/i.test(text),anchors:document.links.length,
     cards:document.querySelectorAll('[data-e2e="user-post-list"] li,.photo-card,.video-card,.note-item,main article a[href]').length};
-  if (/请完成.{0,6}验证|请拖动滑块|访问过于频繁|请先登录|登录后继续|登录后(?:即可)?查看|验证后继续|验证码登录|所在地区暂不支持|页面不存在|该用户设置了隐私|This account is private|Log in to continue/i.test(text)) {
+  const challenge = Array.from(document.querySelectorAll('input[type=password],iframe[src*="captcha"]')).some(el => {
+    const r=el.getBoundingClientRect();
+    return r.width>1 && r.height>1 && r.bottom>0 && r.right>0 && r.top<innerHeight && r.left<innerWidth &&
+      getComputedStyle(el).visibility==='visible' && (!el.checkVisibility || el.checkVisibility({opacityProperty:true}));
+  });
+  window.__materialPostScrollTarget=null;
+  if (challenge || /人机验证|请完成.{0,6}验证|请拖动滑块|访问过于频繁|请先登录|登录后继续|登录后(?:即可)?查看(?!更多)|验证后继续|验证码登录|所在地区暂不支持|页面不存在|该用户设置了隐私|This account is private|Log in to continue|登录后才能|too many requests|captcha|login_required/i.test(document.title+' '+text)) {
     result.gate=1;
     return result;
   }
@@ -81,6 +87,8 @@
   }
   if (/想看更多视频，快去登录|打开抖音看更多内容|登录后查看更多/.test(text))result.gate=2;
   const parents=[];
+  const first=list.querySelector('a[href*="/video/"],a[href*="modal_id="],a[href*="/note/"]');
+  for(let el=first?.parentElement;el && el!==list;el=el.parentElement) if(el.clientHeight>100)parents.push(el);
   for(let el=list;el;el=el.parentElement) parents.push(el);
   const target = [...parents,...list.querySelectorAll('[class*="scroll"]')].find(el=>el.scrollHeight>el.clientHeight+30&&/auto|scroll/.test(getComputedStyle(el).overflowY)) || document.scrollingElement;
   result.end = !!target && target.scrollTop+target.clientHeight>=target.scrollHeight-10 &&
@@ -88,6 +96,9 @@
   result.scroll=Math.round(target?.scrollTop || 0);
   result.height=target?.scrollHeight || 0;
   // Android decides whether this batch has room before advancing the page.
-  if(target && !result.end && !result.gate)window.__materialPostScrollTarget=target;
+  if(target && !result.end && !result.gate && result.items.length){
+    window.__materialPostScrollTarget=target;
+    window.__materialPostPage=location.href;
+  }
   return result;
 })()

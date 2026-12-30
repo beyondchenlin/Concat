@@ -1418,6 +1418,40 @@ fn hold_to(frame: &mut Audio, samples: i64) {
     }
 }
 
+/// Remux the first AAC stream without decoding, retaining priming information.
+/// The caller supplies a fresh temporary .m4a file and publishes it on success.
+pub fn extract_aac(source: &Path, output: &Path) -> Result<()> {
+    ffi::init();
+    let input = ffi::open_file(source).map_err(|e| ffi::fail("open", source, e))?;
+    let audio = input.streams().find(|s| {
+        s.parameters().medium() == ffmpeg::media::Type::Audio
+            && s.parameters().id() == ffmpeg::codec::Id::AAC
+    }).ok_or_else(|| Error::NoAudioStream { path: source.to_owned() })?;
+    let (index, from) = (audio.index(), audio.time_base());
+    let mut out = ffmpeg::format::output(output).map_err(|e| ffi::fail("create", output, e))?;
+    {
+        let mut stream = out.add_stream(encoder::find(ffmpeg::codec::Id::None))
+            .map_err(|e| ffi::fail("add stream", output, e))?;
+        stream.set_parameters(audio.parameters());
+        stream.set_time_base(from);
+        // SAFETY: the live output owns the newly allocated stream and codecpar.
+        unsafe { (*(*stream.as_mut_ptr()).codecpar).codec_tag = 0; }
+    }
+    out.write_header().map_err(|e| ffi::fail("write header", output, e))?;
+    let to = out.stream(0).map(|s| s.time_base()).unwrap_or(from);
+    let mut feed = Feed::new(input, index, from, to, 0, source);
+    feed.fill()?;
+    if feed.next.is_none() {
+        return Err(Error::NoAudioStream { path: source.to_owned() });
+    }
+    while feed.next.is_some() {
+        feed.write(&mut out, output)?;
+        feed.fill()?;
+    }
+    out.write_trailer().map_err(|e| ffi::fail("write trailer", output, e))
+}
+
+
 /// Joins an already-encoded video file and audio file into `output`.
 ///
 /// Streams are copied, not re-encoded: the picture is already exactly as

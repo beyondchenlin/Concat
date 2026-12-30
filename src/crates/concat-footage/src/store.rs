@@ -35,6 +35,9 @@ pub trait Fact: Serialize + DeserializeOwned {
 pub struct Key(String);
 
 impl Key {
+    /// Identity for checking a previously analysed recording.
+    pub fn fingerprint(&self) -> &str { &self.0 }
+
     /// The key of the file at `path`: its length, with a hash of its
     /// start, middle and end. Reads 192 KB however long the file is.
     pub fn of(path: &Path) -> Result<Key, String> {
@@ -122,6 +125,11 @@ impl Store {
         if let Err(error) = self.write(&self.file::<F>(key, which), fact) {
             log::warn!("footage: {} could not be kept: {error}", F::KIND);
         }
+    }
+
+    /// Report a failed write to callers saving user edits.
+    pub fn save<F: Fact>(&self, key: &Key, which: &str, fact:&F)->Result<(),String>{
+        self.write(&self.file::<F>(key,which),fact)
     }
 
     fn write<F: Fact>(&self, file: &Path, fact: &F) -> Result<(), String> {

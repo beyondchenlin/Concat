@@ -936,6 +936,37 @@ fn fit_to_screen(window: &WinitWindow) {
         return;
     };
     let (screen, size) = (monitor.size(), window.outer_size());
+    #[cfg(windows)]
+    {
+        use slint::winit_030::winit::{dpi::PhysicalPosition, platform::windows::MonitorHandleExtWindows};
+        use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
+
+        // Windows cascades new windows. Even when the size fits, the bottom
+        // audio lanes can open below the taskbar. Keep a usable position on
+        // restore as well as on first show, including secondary displays.
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the monitor comes from winit and info is writable for the call.
+        if unsafe { GetMonitorInfoW(HMONITOR(monitor.hmonitor() as _), &mut info) }.as_bool() {
+            let area = info.rcWork;
+            let w = size.width as i32;
+            let h = size.height as i32;
+            if w > area.right - area.left || h > area.bottom - area.top {
+                window.set_maximized(true);
+            } else if !window.is_maximized() && let Ok(pos) = window.outer_position() {
+                let visible = PhysicalPosition::new(
+                    pos.x.clamp(area.left, area.right - w),
+                    pos.y.clamp(area.top, area.bottom - h),
+                );
+                if pos != visible {
+                    window.set_outer_position(visible);
+                }
+            }
+            return;
+        }
+    }
     // A taskbar or a dock takes up to about a tenth of the height; winit
     // knows the monitor and not its work area.
     let room = f64::from(screen.height) * 0.9;

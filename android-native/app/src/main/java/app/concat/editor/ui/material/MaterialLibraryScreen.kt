@@ -76,6 +76,7 @@ import app.concat.editor.material.MaterialSourceParser
 import app.concat.editor.material.MaterialTransferService
 import app.concat.editor.settings.LocalMobileLocale
 import app.concat.editor.ui.components.AccentButton
+import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.IconAction
@@ -90,10 +91,12 @@ import java.util.Locale
 
 /** Sub-routes owned by the Material Library workspace (hides bottom nav when non-null). */
 sealed interface MaterialRoute {
+    data class Analysis(val key: String, val model: String = "", val at: Long = -1) : MaterialRoute
     data class Feed(val startKey: String, val siteFilter: String = "", val creatorKey: String = "", val byLikes: Boolean = false) : MaterialRoute
     data class Creator(val creatorKey: String, val anchorKey: String) : MaterialRoute
     data class ProfileProbe(val url: String) : MaterialRoute
     data class Login(val site: MaterialSite) : MaterialRoute
+    data class Browser(val link: String) : MaterialRoute
     data object WorkTable : MaterialRoute
     data class ShareList(val singleKey: String = "", val creatorKey: String = "", val siteFilter: String = "") : MaterialRoute
     data class ImportList(val uri: Uri) : MaterialRoute
@@ -125,9 +128,26 @@ fun MaterialLibraryScreen(
     val ui by store.state.collectAsStateWithLifecycle()
     val locale = LocalMobileLocale.current
 
+    var catalog by remember { mutableStateOf<String?>(null) }
+    if (catalog != null) {
+        CatalogScreen(catalog.orEmpty(), { catalog = null }, { onOpenRoute(MaterialRoute.Feed(startKey = it)) })
+        return
+    }
     var linkText by rememberSaveable { mutableStateOf("") }
     var siteFilter by rememberSaveable { mutableStateOf("") } // "", "DY", "KS", "XHS", "IG", "AUDIO"
+    var speechSearch by remember { mutableStateOf(false) }
+    if (speechSearch) MaterialSpeechSearch(
+        onBack = { speechSearch = false },
+        onHit = { speechSearch = false; onOpenRoute(it) },
+    )
     var topMenuOpen by remember { mutableStateOf(false) }
+    var album by remember { mutableStateOf<MaterialItem?>(null) }
+    var audio by remember { mutableStateOf<MaterialItem?>(null) }
+    album?.let { m ->
+        AlbumPages(m, { album = null }, { onSendToEdit(it, null) },
+            { onSendToQuickCut(it, m.studyDraft.ifBlank { m.originalCaption }, null) })
+    }
+    audio?.let { m -> ExtractedAudio(m, { audio = null }) { onSendToQuickCut(emptyList(), null, it) } }
     var accountDialog by remember { mutableStateOf(false) }
     var coverPreview by remember { mutableStateOf<Pair<String, File>?>(null) }
     var detailItem by remember { mutableStateOf<MaterialItem?>(null) }
@@ -232,6 +252,16 @@ fun MaterialLibraryScreen(
                     onDismissRequest = { topMenuOpen = false },
                     containerColor = ConcatColors.launchRaised,
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("素材管理 · 回收站") },
+                        leadingIcon = { ConcatIcon(ConcatIcons.Dopesheet, size = 18.dp) },
+                        onClick = { topMenuOpen = false; catalog = "" },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("全库口播搜索") },
+                        leadingIcon = { ConcatIcon(ConcatIcons.Book, size = 18.dp) },
+                        onClick = { topMenuOpen = false; speechSearch = true },
+                    )
                     DropdownMenuItem(
                         text = { Text(locale.text("bkcut.material.importList")) },
                         leadingIcon = { ConcatIcon(ConcatIcons.Import, size = 18.dp) },
@@ -340,6 +370,22 @@ fun MaterialLibraryScreen(
             }
         }
 
+        if (!ui.busy && ui.lastResult.isNotBlank()) {
+            Text(
+                ui.lastResult,
+                style = ConcatType.caption,
+                color = ConcatColors.fgMuted,
+                modifier = Modifier.padding(top = Spacing.sm),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            ui.browserRetry?.let { link ->
+                GhostButton("浏览器识别", onClick = { onOpenRoute(MaterialRoute.Browser(link)) }, height = 36.dp)
+            }
+        }
+
+        DownloadQueueButton(store)
+
         // Platform filter chips
         Row(
             Modifier
@@ -376,6 +422,7 @@ fun MaterialLibraryScreen(
                     MaterialItemRow(
                         item = item,
                         audioMode = siteFilter == "AUDIO",
+                        onAnalyze = { onOpenRoute(MaterialRoute.Analysis(item.key)) },
                         onOpenFeed = {
                             onOpenRoute(MaterialRoute.Feed(item.key, siteFilter = if (siteFilter == "AUDIO") "" else siteFilter))
                         },
@@ -396,11 +443,15 @@ fun MaterialLibraryScreen(
                             onSendToEdit(paths, null)
                         },
                         onToggleFavorite = { store.toggleFavorite(item.key) },
-                        onExtractAudio = { MaterialTransferService.startAudioExtract(context, item.key) },
+                        onPickPages = { album = item },
+                        onExtractAudio = {
+                            if (item.audioLocalPath.isNotEmpty()) audio = item
+                            else MaterialTransferService.startAudioExtract(context, item.key)
+                        },
                         onShareItem = { onOpenRoute(MaterialRoute.ShareList(singleKey = item.key)) },
                         onViewCover = { item.coverFile?.let { f -> coverPreview = item.title to f } },
                         onShowDetails = { detailItem = item },
-                        onDelete = { store.deleteWork(item.key) },
+                        onDelete = { catalog = item.key },
                     )
                 }
             }
@@ -414,7 +465,7 @@ fun MaterialLibraryScreen(
             title = { Text(locale.text("bkcut.material.accounts"), style = ConcatType.title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (site in MaterialSite.entries) {
+                    for (site in MaterialSite.entries.filterNot { it == MaterialSite.LOCAL }) {
                         val loggedIn = app.concat.editor.material.PlatformSession.hasSession(site)
                         Row(
                             Modifier
@@ -479,11 +530,13 @@ fun MaterialLibraryScreen(
 private fun MaterialItemRow(
     item: MaterialItem,
     audioMode: Boolean,
+    onAnalyze: () -> Unit,
     onOpenFeed: () -> Unit,
     onOpenCreator: () -> Unit,
     onQuickCut: () -> Unit,
     onSendToEdit: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onPickPages: () -> Unit,
     onExtractAudio: () -> Unit,
     onShareItem: () -> Unit,
     onViewCover: () -> Unit,
@@ -558,6 +611,9 @@ private fun MaterialItemRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable(enabled = item.hasKnownCreator, onClick = onOpenCreator),
             )
+            if (!audioMode && item.localFile != null && item.width > 0 && item.height > 0) {
+                Text("${item.width} × ${item.height}", style = ConcatType.caption, color = ConcatColors.fgMuted)
+            }
         }
 
         Spacer(Modifier.width(Spacing.sm))
@@ -584,6 +640,20 @@ private fun MaterialItemRow(
                 Box {
                     IconAction(ConcatIcons.More, locale.text("phone.more"), onClick = { menu = true }, tint = ConcatColors.fgDim, size = 16.dp, box = 30.dp)
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ConcatColors.launchRaised) {
+                        if (item.isAlbum && item.downloaded) {
+                            DropdownMenuItem(
+                                text = { Text("图集选页 · 导出原件") },
+                                leadingIcon = { ConcatIcon(ConcatIcons.Image, size = 18.dp) },
+                                onClick = { menu = false; onPickPages() },
+                            )
+                        }
+                        if (!item.isAlbum && item.primaryMediaPath != null) {
+                            DropdownMenuItem(
+                                text = { Text("提取文案 · 镜头分割") },
+                                leadingIcon = { ConcatIcon(ConcatIcons.Book, size = 18.dp) },
+                                onClick = { menu = false; onAnalyze() },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(locale.text("bkcut.material.toEdit")) },
                             leadingIcon = { ConcatIcon(ConcatIcons.Razor, size = 18.dp) },
@@ -639,6 +709,7 @@ private fun MaterialItemRow(
  */
 @Composable
 fun MaterialPickerPanel(
+    replacing: Boolean = false,
     audioOnlyDefault: Boolean = false,
     onPickGallery: () -> Unit,
     onPickFiles: () -> Unit,
@@ -653,6 +724,30 @@ fun MaterialPickerPanel(
     var siteFilter by remember { mutableStateOf(if (audioOnlyDefault) "AUDIO" else "") }
     var inlineLink by remember { mutableStateOf("") }
     val selectedKeys = remember { mutableStateListOf<String>() }
+    var gallery by remember { mutableStateOf<List<String>>(emptyList()) }
+    if (gallery.isNotEmpty()) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { gallery = emptyList() },
+            title = { Text("选择一张素材") },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn {
+                    items(gallery.size) { i ->
+                        val path = gallery[i]
+                        Row(Modifier.fillMaxWidth().clickable {
+                            gallery = emptyList()
+                            onClose()
+                            onConfirmFiles(listOf(path))
+                        }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            remember(path) { decodeBoundedImageBitmap(path, 160) }?.let {
+                                Image(it, null, Modifier.size(60.dp), contentScale = ContentScale.Crop)
+                            }
+                            Text("  ${i + 1} · ${java.io.File(path).name}", maxLines = 1)
+                        }
+                    }
+                }
+            }, confirmButton = {},
+        )
+    }
 
     val items = remember(ui.downloadedWorks, ui.extractedAudios, siteFilter) {
         when (siteFilter) {
@@ -786,6 +881,7 @@ fun MaterialPickerPanel(
                 "AUDIO" to locale.text("bkcut.material.audioOnly"),
             )
             for ((code, label) in chips) {
+                if (replacing && code == "AUDIO") continue
                 ChoiceChip(label, selected = siteFilter == code, onClick = { siteFilter = code })
             }
         }
@@ -821,7 +917,10 @@ fun MaterialPickerPanel(
                                 shape = RoundedCornerShape(Radii.md),
                             )
                             .clickable(enabled = hasTarget) {
-                                if (selIndex >= 0) selectedKeys.removeAt(selIndex) else selectedKeys.add(token)
+                                if (selIndex >= 0) selectedKeys.removeAt(selIndex) else {
+                                    if (replacing) selectedKeys.clear()
+                                    selectedKeys.add(token)
+                                }
                             },
                     ) {
                         if (siteFilter == "AUDIO") {
@@ -883,7 +982,7 @@ fun MaterialPickerPanel(
                 modifier = Modifier.weight(1f),
             )
             AccentButton(
-                locale.text("bkcut.material.addToTrack", selectedKeys.size.toString()),
+                if (replacing) "确认替换" else locale.text("bkcut.material.addToTrack", selectedKeys.size.toString()),
                 enabled = selectedKeys.isNotEmpty(),
                 height = 38.dp,
                 onClick = {
@@ -895,8 +994,11 @@ fun MaterialPickerPanel(
                         if (isAudio) listOfNotNull(item.audioLocalPath.takeIf { it.isNotEmpty() })
                         else item.editableMediaPaths
                     }
-                    onClose()
-                    if (chosen.isNotEmpty()) onConfirmFiles(chosen)
+                    if (replacing && chosen.size > 1) gallery = chosen
+                    else if (chosen.isNotEmpty()) {
+                        onClose()
+                        onConfirmFiles(chosen)
+                    } else Toast.makeText(context, "素材文件不可用", Toast.LENGTH_SHORT).show()
                 },
             )
         }

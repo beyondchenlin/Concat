@@ -2452,6 +2452,7 @@ mod tests {
                 let bridge = Arc::new(
                     AgentBridge::acquire(&dirs, open_projects.clone(), exporter.clone()).unwrap(),
                 );
+                let _language = crate::i18n::studio_language_scope();
                 let studio = crate::studio::Studio::new(crate::host::Host {
                     titles: Arc::new(concat_host::Titles::new(&dirs)),
                     cutouts: Arc::new(concat_host::Cutouts::new(&dirs.data)),

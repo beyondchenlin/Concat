@@ -120,6 +120,7 @@ fn tracks(session: &Session) -> usize {
 
 #[test]
 fn real_project_switch_and_close_revoke_the_original_agents() {
+    let _language = crate::i18n::studio_language_scope();
     let scratch = Scratch::new();
     let first = scratch.project("First");
     let second = scratch.project("Second");
@@ -187,6 +188,7 @@ fn real_project_switch_and_close_revoke_the_original_agents() {
 
 #[test]
 fn failed_real_close_and_switch_keep_the_ready_agent_and_unsaved_edit() {
+    let _language = crate::i18n::studio_language_scope();
     let scratch = Scratch::new();
     let first = scratch.project("Blocked");
     let second = scratch.project("Still closed");
@@ -237,6 +239,7 @@ fn failed_real_close_and_switch_keep_the_ready_agent_and_unsaved_edit() {
 
 #[test]
 fn complete_termination_refuses_a_replaced_project_and_preserves_both_unsaved_edits() {
+    let _language = crate::i18n::studio_language_scope();
     let scratch = Scratch::new();
     let first = scratch.project("Original");
     let second = scratch.project("Replacement");
@@ -338,6 +341,7 @@ fn complete_termination_refuses_a_replaced_project_and_preserves_both_unsaved_ed
 
 #[test]
 fn explicit_discard_revokes_the_agent_without_saving_the_edit() {
+    let _language = crate::i18n::studio_language_scope();
     let scratch = Scratch::new();
     let first = scratch.project("Discarded");
     let mut studio = studio_in(&scratch);
@@ -362,6 +366,7 @@ fn explicit_discard_revokes_the_agent_without_saving_the_edit() {
 
 #[test]
 fn empty_close_and_same_project_open_preserve_the_current_agent() {
+    let _language = crate::i18n::studio_language_scope();
     let scratch = Scratch::new();
     let first = scratch.project("Unchanged");
     let mut studio = studio_in(&scratch);
@@ -386,7 +391,7 @@ fn empty_close_and_same_project_open_preserve_the_current_agent() {
 
 #[test]
 fn saved_task_review_notice_uses_active_language_and_preserves_newer_dirty_state() {
-    let _language = crate::i18n::language_lock();
+    let _language = crate::i18n::studio_language_scope();
     let scratch = Scratch::new();
     let first = scratch.project("Saved task review");
     let mut studio = studio_in(&scratch);

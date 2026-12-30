@@ -536,7 +536,11 @@ impl Studio {
         if let Some(session) = self.session.take() {
             let path = session.path().to_owned();
             drop(session);
+            if let Err(error) = projects::refresh_recent(&self.host.dirs.config, &path) {
+                log::warn!("could not refresh the project card: {error}");
+            }
             self.host.open_projects.release(&path);
+            crate::panes::bkcut_workbench::refresh_quick_card(path);
         }
         self.script = Default::default();
         self.refresh_document();
@@ -578,6 +582,14 @@ impl Studio {
             .set_clips(std::path::PathBuf::new(), Vec::new());
         self.on_start = true;
         self.recents = projects::recents(&self.host.dirs.config);
+    }
+
+    /// The workbench can publish a sample after startup without changing
+    /// the open timeline revision. Invalidate the art shortcut in that case.
+    pub(crate) fn refresh_workbench_recents(&mut self) {
+        self.recents = projects::recents(&self.host.dirs.config);
+        self.art_stamp = None;
+        self.refresh_art();
     }
 
     /// Posters, the running time and the size on disk, for the recents not

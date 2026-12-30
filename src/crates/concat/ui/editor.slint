@@ -19,7 +19,7 @@ import { MenuItemData } from "primitives/context-menu.slint";
 import {
     ClipData, ClipField, ClipTextField, DropData, SelectedClipData, SelectedTransitionData,
     StageGuideData, StageItemData, TimelineTabData, TimelineTool, TrackData,
-    TrackSize,
+    TrackSize, StripData,
 } from "timeline/model.slint";
 
 // Everything the four editor views read and everything they report, in one
@@ -372,6 +372,11 @@ export global Editor {
     in-out property <[TimelineTabData]> timeline-tabs;
     in-out property <int> timeline-current-tab;
     in-out property <[TrackData]> tracks;
+    in-out property <int> picture-row: -1;
+    in-out property <float> picture-end;
+    in-out property <StripData> cover-strip;
+    in-out property <int> cover-index;
+    callback choose-cover(bool);
     in-out property <[ClipData]> clips;
     in-out property <TimelineTool> tool;
     in-out property <bool> snap;
