@@ -108,6 +108,21 @@ internal object PersonalPackage {
         return name
     }
 
+    // Publish the replacement only after writing and validating it. The
+    // download transaction merges this field into both the work and item.
+    internal fun replaceImage(dir: File, key: String, data: JSONObject, kind: String, write: (File) -> Unit) {
+        require(kind in listOf("thumb", "cover", "avatar") && key.matches(keyPattern))
+        val temp = File.createTempFile("cache-", ".part", dir)
+        try {
+            write(temp)
+            val target = File(dir, "$key.$kind")
+            check(temp.length() > 0 && temp.renameTo(target))
+            data.put("importImage.$kind", target.name)
+        } finally {
+            temp.delete()
+        }
+    }
+
     internal fun image(dir: File, key: String, row: JSONObject, kind: String): File? {
         val name = row.optString("importImage.$kind", "$key.$kind")
         if (name != "$key.$kind" && !name.matches(Regex("import-$kind-[0-9a-f-]{36}[.]jpg"))) return null

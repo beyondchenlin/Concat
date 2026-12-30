@@ -187,9 +187,17 @@ class MaterialStore(internal val context: Context) {
 
     fun itemByKey(key: String): MaterialItem? = _state.value.allWorks.firstOrNull { it.key == key }
 
+    private fun privateEditsAllowed(): Boolean {
+        if (imports.ready) return true
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(context, "本次修改未保存。导入未完成，请检查剩余空间并重启应用", android.widget.Toast.LENGTH_LONG).show()
+        }
+        return false
+    }
+
     @Synchronized
     fun toggleFavorite(key: String) {
-        if (prefs.contains(ImportJournal.STAR + key)) prefs.edit().remove(ImportJournal.STAR + key).apply()
+        if (!privateEditsAllowed()) return
         val next = !favPrefs.getBoolean(key, false)
         if (next) favPrefs.edit().putBoolean(key, true).apply()
         else favPrefs.edit().remove(key).apply()
@@ -198,7 +206,7 @@ class MaterialStore(internal val context: Context) {
 
     @Synchronized
     fun saveStudyDraft(key: String, text: String) {
-        if (prefs.contains(ImportJournal.DRAFT + key)) prefs.edit().remove(ImportJournal.DRAFT + key).apply()
+        if (!privateEditsAllowed()) return
         val clean = text.take(20_000)
         if (clean.isBlank()) studyPrefs.edit().remove(key).apply()
         else studyPrefs.edit().putString(key, clean).apply()
@@ -535,7 +543,8 @@ class MaterialStore(internal val context: Context) {
 // Serialized by the store. After commit(false) SharedPreferences may still
 // expose unflushed changes. Only a fresh process can trust disk state again.
 internal class ImportGuard {
-    private var ready = true
+    var ready = true
+        private set
 
     fun requireReady() = check(ready) { "上次导入未完成，请检查剩余空间并重启应用后再试" }
 
@@ -554,7 +563,7 @@ internal class ImportGuard {
 
 // The index and pending private edits share one SharedPreferences transaction.
 // A process death after either secondary commit leaves a replayable receipt.
-// A later explicit edit supersedes the corresponding field, never the other.
+// Private edits are suspended after failures until startup finishes replay.
 internal object ImportJournal {
     // Older v1 builds reject this temporary group stamp. Clear it only in
     // the same durable edit that acknowledges the last private fields.

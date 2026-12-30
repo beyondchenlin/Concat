@@ -19,6 +19,15 @@ class IntakeTest {
                 assertEquals(old, PersonalPackage.image(dir, "DY-1", JSONObject(), kind))
                 assertEquals("partial", partial.readText())
                 assertTrue(runCatching { PersonalPackage.newImage(row, kind) }.isFailure)
+                val unchanged = row.toString()
+                assertTrue(runCatching {
+                    PersonalPackage.replaceImage(dir, "DY-1", row, kind) { it.writeText("bad"); error("partial") }
+                }.isFailure)
+                assertEquals(unchanged, row.toString())
+                assertEquals("old", old.readText())
+                assertTrue(retry.delete())
+                PersonalPackage.replaceImage(dir, "DY-1", row, kind) { it.writeText("downloaded") }
+                assertEquals("downloaded", PersonalPackage.image(dir, "DY-1", row, kind)?.readText())
             }
         } finally { dir.deleteRecursively() }
     }
@@ -33,6 +42,7 @@ class IntakeTest {
             }
             assertEquals(step == 2, attempt().isSuccess)
             assertEquals(step == 2, attempt().isSuccess)
+            assertEquals(step == 2, guard.ready)
             assertEquals(if (step == 2) 2 else 1, writes)
             assertEquals(writes, refreshes)
         }

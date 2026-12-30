@@ -192,6 +192,7 @@ internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withCont
     }
 }
 internal fun MaterialStore.organize(items:List<MaterialItem>,values:Map<String,String> = emptyMap(),star:Boolean? = null) = synchronized(this) {
+    imports.requireReady()
     val editor=prefs.edit()
     val stars=favPrefs.edit()
     for (m in items) {
@@ -199,7 +200,7 @@ internal fun MaterialStore.organize(items:List<MaterialItem>,values:Map<String,S
         val flags=JSONObject(m.personal.toString())
         for((k,v) in values) if(items.size==1 || k!="note" && v.isNotBlank()) flags.put(k,v.trim().take(2000))
         editor.putString("personal:"+m.key,flags.toString())
-        star?.let { editor.remove(ImportJournal.STAR + m.key); stars.putBoolean(m.key,it) }
+        star?.let { stars.putBoolean(m.key,it) }
     }
     check(editor.commit() && stars.commit()) { "无法保存分类与标签" }
     reload()
