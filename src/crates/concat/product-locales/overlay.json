@@ -1520,6 +1520,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "التسجيلات"
+        },
+        "settings.updateCheckHint": {
+          "from": "عند التفعيل، يسأل Concat موقع GitHub عن الإصدارات الأحدث عند فتحه.",
+          "to": "عند التفعيل، يسأل BK CUT موقع GitHub عن الإصدارات الأحدث عند فتحه."
+        },
+        "update.closes": {
+          "from": "يُحفظ مشروعك أولاً، ثم يُغلق Concat لإكمال التحديث.",
+          "to": "يُحفظ مشروعك أولاً، ثم يُغلق BK CUT لإكمال التحديث."
+        },
+        "update.youHave": {
+          "from": "لديك Concat {0}.",
+          "to": "لديك BK CUT {0}."
         }
       },
       "removed": {
@@ -3135,6 +3147,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Səs yazıları"
+        },
+        "settings.updateCheckHint": {
+          "from": "Aktiv olanda Concat açılarkən GitHub-dan yeni versiyaları soruşur.",
+          "to": "Aktiv olanda BK CUT açılarkən GitHub-dan yeni versiyaları soruşur."
+        },
+        "update.closes": {
+          "from": "Əvvəlcə layihəniz saxlanılır, sonra tamamlamaq üçün Concat bağlanır.",
+          "to": "Əvvəlcə layihəniz saxlanılır, sonra tamamlamaq üçün BK CUT bağlanır."
+        },
+        "update.youHave": {
+          "from": "Sizdə Concat {0} var.",
+          "to": "Sizdə BK CUT {0} var."
         }
       },
       "removed": {
@@ -4730,6 +4754,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "রেকর্ডিং"
+        },
+        "settings.updateCheckHint": {
+          "from": "চালু থাকলে Concat খোলার সময় GitHub-এ নতুন সংস্করণ আছে কি না দেখে।",
+          "to": "চালু থাকলে BK CUT খোলার সময় GitHub-এ নতুন সংস্করণ আছে কি না দেখে।"
+        },
+        "update.closes": {
+          "from": "আগে আপনার প্রজেক্ট সংরক্ষণ হয়, তারপর শেষ করতে Concat বন্ধ হয়।",
+          "to": "আগে আপনার প্রজেক্ট সংরক্ষণ হয়, তারপর শেষ করতে BK CUT বন্ধ হয়।"
+        },
+        "update.youHave": {
+          "from": "আপনার কাছে Concat {0} আছে।",
+          "to": "আপনার কাছে BK CUT {0} আছে।"
         }
       },
       "removed": {
@@ -6405,6 +6441,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Aufnahmen"
+        },
+        "settings.updateCheckHint": {
+          "from": "Wenn aktiviert, fragt Concat beim Öffnen GitHub nach neueren Versionen.",
+          "to": "Wenn aktiviert, fragt BK CUT beim Öffnen GitHub nach neueren Versionen."
+        },
+        "update.closes": {
+          "from": "Dein Projekt wird zuerst gespeichert, dann schließt sich Concat, um fertig zu werden.",
+          "to": "Dein Projekt wird zuerst gespeichert, dann schließt sich BK CUT, um fertig zu werden."
+        },
+        "update.youHave": {
+          "from": "Du hast Concat {0}.",
+          "to": "Du hast BK CUT {0}."
         }
       },
       "removed": {
@@ -7968,6 +8016,18 @@
         "voiceover.silent": {
           "from": "Only silence is reaching Concat. If the system is keeping the microphone from it, allow Concat under Privacy & Security › Microphone in the system settings.",
           "to": "Only silence is reaching BK CUT. If the system is keeping the microphone from it, allow BK CUT under Privacy & Security › Microphone in the system settings."
+        },
+        "settings.updateCheckHint": {
+          "from": "On, Concat asks GitHub for newer versions when it opens.",
+          "to": "On, BK CUT asks GitHub for newer versions when it opens."
+        },
+        "update.closes": {
+          "from": "Your project is saved first, and Concat closes to finish.",
+          "to": "Your project is saved first, and BK CUT closes to finish."
+        },
+        "update.youHave": {
+          "from": "You have Concat {0}.",
+          "to": "You have BK CUT {0}."
         }
       },
       "removed": {
@@ -9531,6 +9591,18 @@
         "voiceover.silent": {
           "from": "Solo le llega silencio a Concat. Si el sistema le impide usar el micrófono, permite Concat en los ajustes del sistema, en Privacidad y seguridad › Micrófono.",
           "to": "Solo le llega silencio a BK CUT. Si el sistema le impide usar el micrófono, permite BK CUT en los ajustes del sistema, en Privacidad y seguridad › Micrófono."
+        },
+        "settings.updateCheckHint": {
+          "from": "Si está activado, Concat pregunta a GitHub por versiones más nuevas al abrirse.",
+          "to": "Si está activado, BK CUT pregunta a GitHub por versiones más nuevas al abrirse."
+        },
+        "update.closes": {
+          "from": "Primero se guarda tu proyecto y Concat se cierra para terminar.",
+          "to": "Primero se guarda tu proyecto y BK CUT se cierra para terminar."
+        },
+        "update.youHave": {
+          "from": "Tienes Concat {0}.",
+          "to": "Tienes BK CUT {0}."
         }
       },
       "removed": {
@@ -11134,6 +11206,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "ضبط‌ها"
+        },
+        "settings.updateCheckHint": {
+          "from": "اگر روشن باشد، Concat هنگام باز شدن نسخه‌های جدیدتر را از GitHub می‌پرسد.",
+          "to": "اگر روشن باشد، BK CUT هنگام باز شدن نسخه‌های جدیدتر را از GitHub می‌پرسد."
+        },
+        "update.closes": {
+          "from": "ابتدا پروژهٔ شما ذخیره می‌شود و سپس Concat برای تکمیل کار بسته می‌شود.",
+          "to": "ابتدا پروژهٔ شما ذخیره می‌شود و سپس BK CUT برای تکمیل کار بسته می‌شود."
+        },
+        "update.youHave": {
+          "from": "شما Concat {0} را دارید.",
+          "to": "شما BK CUT {0} را دارید."
         }
       },
       "removed": {
@@ -12829,6 +12913,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Enregistrements"
+        },
+        "settings.updateCheckHint": {
+          "from": "Activé, Concat demande à GitHub s’il existe des versions plus récentes à l’ouverture.",
+          "to": "Activé, BK CUT demande à GitHub s’il existe des versions plus récentes à l’ouverture."
+        },
+        "update.closes": {
+          "from": "Votre projet est d’abord enregistré, puis Concat se ferme pour terminer.",
+          "to": "Votre projet est d’abord enregistré, puis BK CUT se ferme pour terminer."
+        },
+        "update.youHave": {
+          "from": "Vous avez Concat {0}.",
+          "to": "Vous avez BK CUT {0}."
         }
       },
       "removed": {
@@ -14424,6 +14520,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "הקלטות"
+        },
+        "settings.updateCheckHint": {
+          "from": "כשפעיל, Concat בודק ב-GitHub אם יש גרסאות חדשות כשהוא נפתח.",
+          "to": "כשפעיל, BK CUT בודק ב-GitHub אם יש גרסאות חדשות כשהוא נפתח."
+        },
+        "update.closes": {
+          "from": "הפרויקט נשמר תחילה, ואז Concat נסגר כדי לסיים.",
+          "to": "הפרויקט נשמר תחילה, ואז BK CUT נסגר כדי לסיים."
+        },
+        "update.youHave": {
+          "from": "יש לך Concat {0}.",
+          "to": "יש לך BK CUT {0}."
         }
       },
       "removed": {
@@ -16019,6 +16127,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "रिकॉर्डिंग"
+        },
+        "settings.updateCheckHint": {
+          "from": "चालू होने पर Concat खुलते समय GitHub से नए संस्करण पूछता है।",
+          "to": "चालू होने पर BK CUT खुलते समय GitHub से नए संस्करण पूछता है।"
+        },
+        "update.closes": {
+          "from": "पहले आपका प्रोजेक्ट सहेजा जाता है, फिर काम पूरा करने के लिए Concat बंद होता है।",
+          "to": "पहले आपका प्रोजेक्ट सहेजा जाता है, फिर काम पूरा करने के लिए BK CUT बंद होता है।"
+        },
+        "update.youHave": {
+          "from": "आपके पास Concat {0} है।",
+          "to": "आपके पास BK CUT {0} है।"
         }
       },
       "removed": {
@@ -17654,6 +17774,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Snimke"
+        },
+        "settings.updateCheckHint": {
+          "from": "Kad je uključeno, Concat pri otvaranju pita GitHub za novije verzije.",
+          "to": "Kad je uključeno, BK CUT pri otvaranju pita GitHub za novije verzije."
+        },
+        "update.closes": {
+          "from": "Projekt se prvo sprema, a zatim se Concat zatvara kako bi dovršio.",
+          "to": "Projekt se prvo sprema, a zatim se BK CUT zatvara kako bi dovršio."
+        },
+        "update.youHave": {
+          "from": "Imate Concat {0}.",
+          "to": "Imate BK CUT {0}."
         }
       },
       "removed": {
@@ -19217,6 +19349,18 @@
         "voiceover.silent": {
           "from": "Csak csend érkezik a Concathoz. Ha a rendszer nem engedi hozzá a mikrofont, engedélyezd a Concatot a rendszerbeállítások Adatvédelem és biztonság › Mikrofon részében.",
           "to": "Csak csend érkezik a BK CUT-hoz. Ha a rendszer nem engedi hozzá a mikrofont, engedélyezd a BK CUT-ot a rendszerbeállítások Adatvédelem és biztonság › Mikrofon részében."
+        },
+        "settings.updateCheckHint": {
+          "from": "Bekapcsolva a Concat megnyitáskor újabb verziókat keres a GitHubon.",
+          "to": "Bekapcsolva a BK CUT megnyitáskor újabb verziókat keres a GitHubon."
+        },
+        "update.closes": {
+          "from": "Előbb a projekt mentése történik meg, majd a Concat bezárul a befejezéshez.",
+          "to": "Előbb a projekt mentése történik meg, majd a BK CUT bezárul a befejezéshez."
+        },
+        "update.youHave": {
+          "from": "Jelenleg a Concat {0} van telepítve.",
+          "to": "Jelenleg a BK CUT {0} van telepítve."
         }
       },
       "removed": {
@@ -20832,6 +20976,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Rekaman"
+        },
+        "settings.updateCheckHint": {
+          "from": "Jika aktif, Concat menanyakan versi yang lebih baru ke GitHub saat dibuka.",
+          "to": "Jika aktif, BK CUT menanyakan versi yang lebih baru ke GitHub saat dibuka."
+        },
+        "update.closes": {
+          "from": "Proyek Anda disimpan dulu, lalu Concat ditutup untuk menyelesaikannya.",
+          "to": "Proyek Anda disimpan dulu, lalu BK CUT ditutup untuk menyelesaikannya."
+        },
+        "update.youHave": {
+          "from": "Anda memakai Concat {0}.",
+          "to": "Anda memakai BK CUT {0}."
         }
       },
       "removed": {
@@ -22527,6 +22683,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Registrazioni"
+        },
+        "settings.updateCheckHint": {
+          "from": "Se attivo, Concat chiede a GitHub se ci sono versioni più recenti quando si apre.",
+          "to": "Se attivo, BK CUT chiede a GitHub se ci sono versioni più recenti quando si apre."
+        },
+        "update.closes": {
+          "from": "Prima il progetto viene salvato, poi Concat si chiude per completare.",
+          "to": "Prima il progetto viene salvato, poi BK CUT si chiude per completare."
+        },
+        "update.youHave": {
+          "from": "Hai Concat {0}.",
+          "to": "Hai BK CUT {0}."
         }
       },
       "removed": {
@@ -24118,6 +24286,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "録音"
+        },
+        "settings.updateCheckHint": {
+          "from": "オンにすると、Concat を開いたときに GitHub で新しいバージョンを確認します。",
+          "to": "オンにすると、BK CUT を開いたときに GitHub で新しいバージョンを確認します。"
+        },
+        "update.closes": {
+          "from": "先にプロジェクトを保存し、Concat を閉じて完了します。",
+          "to": "先にプロジェクトを保存し、BK CUT を閉じて完了します。"
+        },
+        "update.youHave": {
+          "from": "現在のバージョンは Concat {0} です。",
+          "to": "現在のバージョンは BK CUT {0} です。"
         }
       },
       "removed": {
@@ -25797,6 +25977,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "녹음"
+        },
+        "settings.updateCheckHint": {
+          "from": "켜면 Concat을 열 때 GitHub에서 새 버전을 확인합니다.",
+          "to": "켜면 BK CUT을 열 때 GitHub에서 새 버전을 확인합니다."
+        },
+        "update.closes": {
+          "from": "먼저 프로젝트를 저장한 다음, 완료하기 위해 Concat을 닫습니다.",
+          "to": "먼저 프로젝트를 저장한 다음, 완료하기 위해 BK CUT을 닫습니다."
+        },
+        "update.youHave": {
+          "from": "현재 버전은 Concat {0}입니다.",
+          "to": "현재 버전은 BK CUT {0}입니다."
         }
       },
       "removed": {
@@ -27408,6 +27600,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Opnamen"
+        },
+        "settings.updateCheckHint": {
+          "from": "Als dit aan staat, vraagt Concat bij het openen aan GitHub of er nieuwere versies zijn.",
+          "to": "Als dit aan staat, vraagt BK CUT bij het openen aan GitHub of er nieuwere versies zijn."
+        },
+        "update.closes": {
+          "from": "Je project wordt eerst opgeslagen, daarna sluit Concat om het af te ronden.",
+          "to": "Je project wordt eerst opgeslagen, daarna sluit BK CUT om het af te ronden."
+        },
+        "update.youHave": {
+          "from": "Je hebt Concat {0}.",
+          "to": "Je hebt BK CUT {0}."
         }
       },
       "removed": {
@@ -29007,6 +29211,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Nagrania"
+        },
+        "settings.updateCheckHint": {
+          "from": "Gdy włączone, Concat przy otwieraniu pyta GitHub o nowsze wersje.",
+          "to": "Gdy włączone, BK CUT przy otwieraniu pyta GitHub o nowsze wersje."
+        },
+        "update.closes": {
+          "from": "Najpierw projekt zostanie zapisany, a potem Concat zamknie się, aby dokończyć.",
+          "to": "Najpierw projekt zostanie zapisany, a potem BK CUT zamknie się, aby dokończyć."
+        },
+        "update.youHave": {
+          "from": "Masz Concat {0}.",
+          "to": "Masz BK CUT {0}."
         }
       },
       "removed": {
@@ -30614,6 +30830,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Gravações"
+        },
+        "settings.updateCheckHint": {
+          "from": "Quando ativado, o Concat pergunta ao GitHub por versões mais novas ao abrir.",
+          "to": "Quando ativado, o BK CUT pergunta ao GitHub por versões mais novas ao abrir."
+        },
+        "update.closes": {
+          "from": "Seu projeto é salvo primeiro, e o Concat fecha para concluir.",
+          "to": "Seu projeto é salvo primeiro, e o BK CUT fecha para concluir."
+        },
+        "update.youHave": {
+          "from": "Você tem o Concat {0}.",
+          "to": "Você tem o BK CUT {0}."
         }
       },
       "removed": {
@@ -32209,6 +32437,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Записи"
+        },
+        "settings.updateCheckHint": {
+          "from": "Если включено, Concat при открытии спрашивает у GitHub о новых версиях.",
+          "to": "Если включено, BK CUT при открытии спрашивает у GitHub о новых версиях."
+        },
+        "update.closes": {
+          "from": "Сначала сохранится проект, затем Concat закроется, чтобы завершить обновление.",
+          "to": "Сначала сохранится проект, затем BK CUT закроется, чтобы завершить обновление."
+        },
+        "update.youHave": {
+          "from": "У вас Concat {0}.",
+          "to": "У вас BK CUT {0}."
         }
       },
       "removed": {
@@ -33804,6 +34044,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "รายการบันทึกเสียง"
+        },
+        "settings.updateCheckHint": {
+          "from": "เมื่อเปิดไว้ Concat จะถาม GitHub ว่ามีเวอร์ชันใหม่หรือไม่ทุกครั้งที่เปิด",
+          "to": "เมื่อเปิดไว้ BK CUT จะถาม GitHub ว่ามีเวอร์ชันใหม่หรือไม่ทุกครั้งที่เปิด"
+        },
+        "update.closes": {
+          "from": "ระบบจะบันทึกโปรเจกต์ก่อน แล้ว Concat จะปิดเพื่อทำให้เสร็จ",
+          "to": "ระบบจะบันทึกโปรเจกต์ก่อน แล้ว BK CUT จะปิดเพื่อทำให้เสร็จ"
+        },
+        "update.youHave": {
+          "from": "คุณใช้ Concat {0} อยู่",
+          "to": "คุณใช้ BK CUT {0} อยู่"
         }
       },
       "removed": {
@@ -35491,6 +35743,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Kayıtlar"
+        },
+        "settings.updateCheckHint": {
+          "from": "Açıkken Concat, açılışta GitHub’a yeni sürümleri sorar.",
+          "to": "Açıkken BK CUT, açılışta GitHub’a yeni sürümleri sorar."
+        },
+        "update.closes": {
+          "from": "Önce projeniz kaydedilir, ardından tamamlamak için Concat kapanır.",
+          "to": "Önce projeniz kaydedilir, ardından tamamlamak için BK CUT kapanır."
+        },
+        "update.youHave": {
+          "from": "Sizde Concat {0} var.",
+          "to": "Sizde BK CUT {0} var."
         }
       },
       "removed": {
@@ -37086,6 +37350,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Записи"
+        },
+        "settings.updateCheckHint": {
+          "from": "Якщо ввімкнено, Concat під час відкриття запитує в GitHub про новіші версії.",
+          "to": "Якщо ввімкнено, BK CUT під час відкриття запитує в GitHub про новіші версії."
+        },
+        "update.closes": {
+          "from": "Спочатку збережеться проєкт, потім Concat закриється, щоб завершити оновлення.",
+          "to": "Спочатку збережеться проєкт, потім BK CUT закриється, щоб завершити оновлення."
+        },
+        "update.youHave": {
+          "from": "У вас Concat {0}.",
+          "to": "У вас BK CUT {0}."
         }
       },
       "removed": {
@@ -38649,6 +38925,18 @@
         "voiceover.silent": {
           "from": "Concat تک صرف خاموشی پہنچ رہی ہے۔ اگر سسٹم اسے مائیکروفون سے روک رہا ہے تو سسٹم کی ترتیبات میں رازداری اور سیکیورٹی › مائیکروفون کے تحت Concat کو اجازت دیں۔",
           "to": "BK CUT تک صرف خاموشی پہنچ رہی ہے۔ اگر سسٹم اسے مائیکروفون سے روک رہا ہے تو سسٹم کی ترتیبات میں رازداری اور سیکیورٹی › مائیکروفون کے تحت BK CUT کو اجازت دیں۔"
+        },
+        "settings.updateCheckHint": {
+          "from": "آن ہو تو Concat کھلتے وقت GitHub سے نئے ورژن پوچھتا ہے۔",
+          "to": "آن ہو تو BK CUT کھلتے وقت GitHub سے نئے ورژن پوچھتا ہے۔"
+        },
+        "update.closes": {
+          "from": "پہلے آپ کا پروجیکٹ محفوظ ہوتا ہے، پھر مکمل کرنے کے لیے Concat بند ہو جاتا ہے۔",
+          "to": "پہلے آپ کا پروجیکٹ محفوظ ہوتا ہے، پھر مکمل کرنے کے لیے BK CUT بند ہو جاتا ہے۔"
+        },
+        "update.youHave": {
+          "from": "آپ کے پاس Concat {0} ہے۔",
+          "to": "آپ کے پاس BK CUT {0} ہے۔"
         }
       },
       "removed": {
@@ -40288,6 +40576,18 @@
         "voices.newVoice": {
           "from": "Giọng nói mới",
           "to": "Giọng mới"
+        },
+        "settings.updateCheckHint": {
+          "from": "Khi bật, Concat hỏi GitHub về phiên bản mới hơn mỗi khi mở.",
+          "to": "Khi bật, BK CUT hỏi GitHub về phiên bản mới hơn mỗi khi mở."
+        },
+        "update.closes": {
+          "from": "Dự án của bạn được lưu trước, rồi Concat đóng để hoàn tất.",
+          "to": "Dự án của bạn được lưu trước, rồi BK CUT đóng để hoàn tất."
+        },
+        "update.youHave": {
+          "from": "Bạn đang dùng Concat {0}.",
+          "to": "Bạn đang dùng BK CUT {0}."
         }
       },
       "removed": {
@@ -41851,6 +42151,18 @@
         "voiceover.silent": {
           "from": "传到 Concat 的只有静音。如果系统阻止了它使用麦克风，请在系统设置的“隐私与安全性 › 麦克风”中允许 Concat。",
           "to": "传到 BK CUT 的只有静音。如果系统阻止了它使用麦克风，请在系统设置的“隐私与安全性 › 麦克风”中允许 BK CUT。"
+        },
+        "settings.updateCheckHint": {
+          "from": "开启后，Concat 会在打开时向 GitHub 查询新版本。",
+          "to": "开启后，BK CUT 会在打开时向 GitHub 查询新版本。"
+        },
+        "update.closes": {
+          "from": "会先保存你的项目，然后 Concat 关闭以完成更新。",
+          "to": "会先保存你的项目，然后 BK CUT 关闭以完成更新。"
+        },
+        "update.youHave": {
+          "from": "你当前使用的是 Concat {0}。",
+          "to": "你当前使用的是 BK CUT {0}。"
         }
       },
       "removed": {
@@ -43446,6 +43758,18 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "錄音"
+        },
+        "settings.updateCheckHint": {
+          "from": "開啟後，Concat 會在開啟時向 GitHub 查詢新版本。",
+          "to": "開啟後，BK CUT 會在開啟時向 GitHub 查詢新版本。"
+        },
+        "update.closes": {
+          "from": "會先儲存你的專案，然後 Concat 關閉以完成更新。",
+          "to": "會先儲存你的專案，然後 BK CUT 關閉以完成更新。"
+        },
+        "update.youHave": {
+          "from": "你目前使用的是 Concat {0}。",
+          "to": "你目前使用的是 BK CUT {0}。"
         }
       },
       "removed": {
@@ -43544,6 +43868,7 @@
     "settings.servesConcatApiWhile",
     "settings.upToDate",
     "settings.updateAvailable",
+    "settings.updateCheckHint",
     "settings.versionInstalled",
     "sounds.offline",
     "start.noGraphicsDriver",
@@ -43560,6 +43885,8 @@
     "studio.smartBrushSkipped",
     "studio.stabilizeSkipped",
     "studio.unreadKept",
+    "update.closes",
+    "update.youHave",
     "voiceover.silent"
   ],
   "schema": 1
