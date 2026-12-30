@@ -245,6 +245,7 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
             if let Some(original) = &item.caption_source_text {
                 put("captionSourceText", json!(original));
             }
+            put("caption", json!(document.is_caption(item)));
         }
         Content::Shape(_)
         | Content::Layer

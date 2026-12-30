@@ -797,7 +797,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val snapshot = _ui.value
         val view = snapshot.view ?: return
         val clip = view.clip(clipId) ?: return
-        val caption = clip.kind == ClipKind.Text && view.tracks.any { it.id == clip.trackId && it.captions != null }
+        val caption = clip.caption && view.tracks.any { it.id == clip.trackId && it.captions != null }
         if (!caption) {
             change(api.locale.text("clipInspector.transform")) { apply(Commands.setClipTransform(clipId, scale, offsetX, offsetY, rotation)) }
             return
@@ -813,7 +813,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             // Revalidate the actual native lane inside the serialized edit.
             val current = api.get(path)
             require(current.timelineId == view.timelineId &&
-                current.clip(clipId)?.let { it.kind == ClipKind.Text && it.trackId == clip.trackId } == true &&
+                current.clip(clipId)?.let { it.caption && it.trackId == clip.trackId } == true &&
                 current.tracks.any { it.id == clip.trackId && it.captions != null }) {
                 api.locale.text("bkcut.mobile.operationFailed")
             }
@@ -900,7 +900,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val font = app.quickProjects.fontCommand(styled(content, existing?.text).optString("fontFamily"))
         suspend fun commit(command: JSONObject) = apply(if (font == null) command else Commands.batch(listOf(font, command)))
         change(api.locale.text("common.text")) {
-            if (existing != null && lane != null && captions != null) {
+            if (existing != null && existing.caption && lane != null && captions != null) {
                 // A caption: its words are its own, its look is the lane's,
                 // and the lane's look restyles every caption on it - one edit.
                 val words = Commands.updateClip(existing.id, JSONObject().put("text", styled(content, existing.text)))

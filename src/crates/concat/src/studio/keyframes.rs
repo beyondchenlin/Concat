@@ -1990,6 +1990,12 @@ impl Studio {
             same_relink,
             |data| app.set_relink(data),
         );
+        set_changed(
+            app.get_update(),
+            self.update.data(self),
+            same_update,
+            |data| app.set_update(data),
+        );
         app.set_confirm(self.confirm_data());
 
         // The speech sheets, and the lists they choose from.
@@ -2021,8 +2027,7 @@ impl Studio {
                     doc.items
                         .get(crate::doc_view::parse::<concat_doc::model::ItemId>(&id)?)
                 })
-                .and_then(|item| doc.lanes.get(item.lane))
-                .is_some_and(|lane| lane.captions.is_some());
+                .is_some_and(|item| doc.is_caption(item));
             if list.get_on_caption() != on_caption {
                 list.set_on_caption(on_caption);
             }

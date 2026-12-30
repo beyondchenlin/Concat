@@ -426,7 +426,9 @@ impl Ed<'_> {
             .collect();
         for id in on {
             self.update(id, |item| {
-                if let Content::Title(title) = &item.content {
+                if let Content::Title(title) = &item.content
+                    && !item.own_title
+                {
                     let restyled = look.title_for(
                         title.content.clone(),
                         title.runs.clone(),
@@ -458,7 +460,7 @@ impl Ed<'_> {
                 track.sequence == sequence && track.captions.is_some()
             })
             || !self.d.items.get(selected).is_some_and(|item| {
-                item.lane == lane && matches!(item.content, Content::Title(_))
+                item.lane == lane && self.d.is_caption(item)
             })
         {
             return refuse("The caption target has changed.");
@@ -472,7 +474,7 @@ impl Ed<'_> {
             self.d.items.index().on_lane(lane)
                 .filter_map(|(id, _, _)| {
                     self.d.items.get(id)
-                        .filter(|item| matches!(item.content, Content::Title(_)))
+                        .filter(|item| self.d.is_caption(item))
                         .map(|_| id)
                 })
                 .collect()
