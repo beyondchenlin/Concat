@@ -549,8 +549,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }
     // The package trials and card generator use the shared DX12 device.
     // Let the first window surface configure before starting them on Windows.
+    // Only --smoke exits before the event loop. Export uses the same
+    // first-redraw callback as normal launches, including shader warm-up.
+    let defer_preview = defer_windows_preview(cfg!(windows), &smoke);
     #[cfg(target_os = "windows")]
-    if smoke != Smoke::No {
+    if !defer_preview {
         studio.reload_packages(false);
         studio.watch_packages();
         studio.host.monitor.warm_shaders();
@@ -3389,8 +3392,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
 
     // A Windows window loads user packages only after its surface is ready.
     // Opening sooner would skip custom-effect migrations and request a preview
-    // against the built-ins alone. Smoke runs load packages synchronously above.
-    let project = if defer_launch_project(cfg!(windows), smoke != Smoke::No) {
+    // against the built-ins alone.
+    let project = if defer_preview {
         WINDOWS_LAUNCH_PROJECT.with(|pending| *pending.borrow_mut() = project);
         None
     } else {
@@ -3548,8 +3551,14 @@ thread_local! {
     static WINDOWS_LAUNCH_PROJECT: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
 }
 
-fn defer_launch_project(windows: bool, smoke: bool) -> bool {
-    windows && !smoke
+fn defer_windows_preview(windows: bool, smoke: &Smoke) -> bool {
+    windows && !matches!(smoke, Smoke::Start)
+}
+
+#[cfg(windows)]
+thread_local! {
+    // The export timer may tick before a busy window receives its first redraw.
+    static WINDOWS_PREVIEW_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn open_launch_project(studio: &mut Studio, path: std::path::PathBuf) {
@@ -3585,6 +3594,8 @@ fn start_windows_preview() {
             studio.refresh_art();
         }
         shell.studio.borrow().publish(&app, &shell.models);
+        WINDOWS_PREVIEW_READY.set(true);
+        log::debug!("start: Windows preview ready after first redraw");
     });
 }
 
@@ -4113,11 +4124,15 @@ mod tests {
     use concat_host::{Session, projects};
 
     #[test]
-    fn launch_project_defers_only_for_a_windows_window() {
-        assert!(super::defer_launch_project(true, false));
-        assert!(!super::defer_launch_project(true, true));
-        assert!(!super::defer_launch_project(false, false));
-        assert!(!super::defer_launch_project(false, true));
+    fn windows_preview_defers_for_every_launch_that_runs_the_event_loop() {
+        use super::{Smoke, defer_windows_preview};
+        let export = Smoke::Export(PathBuf::from("fixture.mov"));
+        assert!(defer_windows_preview(true, &Smoke::No));
+        assert!(defer_windows_preview(true, &export));
+        assert!(!defer_windows_preview(true, &Smoke::Start));
+        for launch in [Smoke::No, Smoke::Start, export] {
+            assert!(!defer_windows_preview(false, &launch));
+        }
     }
 
     #[test]

@@ -76,6 +76,8 @@ pub(crate) fn drive(clip: PathBuf) -> slint::Timer {
                 };
                 let now = step.get();
                 let next = match now {
+                    #[cfg(windows)]
+                    Step::Begin if !crate::WINDOWS_PREVIEW_READY.get() => None,
                     Step::Begin => {
                         if !studio.on_start || studio.session.is_some() || studio.start.busy {
                             fail("smoke export requires an idle launch screen");
