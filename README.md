@@ -1,3 +1,20 @@
+## BK CUT 0.2.15-beta.1 安装包下载
+
+| 平台 | 安装包 | 大小 |
+| --- | --- | ---: |
+| Windows x64 | [下载安装程序（EXE）](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.1-2288a2a6/BK-CUT-0.2.15-beta.1-2288a2a6-Windows-x64-setup.exe) | 129.5 MiB |
+| Android ARM64 手机和平板 | [下载 ARM64 版（APK）](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.1-2288a2a6/BK-CUT-0.2.15-beta.1-2288a2a6-Android-arm64.apk) | 97.1 MiB |
+| Android ARM64 和 x86_64 | [下载通用版（APK）](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.1-2288a2a6/BK-CUT-0.2.15-beta.1-2288a2a6-Android-universal.apk) | 166.8 MiB |
+
+- **Android** 需要 8.0 或更高版本。ARM64 设备优先选体积较小的 ARM64 版，x86_64 设备请选择通用版。两个 APK 均沿用 BK CUT Beta 签名，只需安装一个。
+- **Windows** 安装包未作数字签名，安装后请从开始菜单打开 **BK CUT Beta 0.2.15-1**。
+
+[查看版本说明](https://github.com/beyondchenlin/Concat/releases/tag/bkcut-0.2.15-beta.1-2288a2a6) · [下载 SHA-256 校验清单](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.1-2288a2a6/SHA256SUMS.txt)
+
+---
+
+以下为上游项目 Concat 的介绍和下载入口。
+
 <p align="center">
   <img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/concat-mark-dark.png" alt="Concat" width="100" />
 </p>
