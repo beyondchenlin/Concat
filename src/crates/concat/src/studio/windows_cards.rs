@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Windows publishes twice at startup, before and after the surface is ready.
 //! Only the second catalogue has the user's packages and generated card paths.
-//! Decode its requested stills on the background lane, never on the window.
+//! Decode its requested stills on the artwork lane, never on the window.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -109,11 +109,11 @@ impl CardArt {
         changed
     }
 
-    pub(super) fn dispatch(&mut self) {
-        if self.busy {
-            return;
-        }
+    fn take_batch(&mut self) -> Vec<Read> {
         let mut batch = Vec::new();
+        if self.busy {
+            return batch;
+        }
         while batch.len() < BATCH {
             let Some(read) = self.queue.pop_front() else {
                 break;
@@ -122,32 +122,51 @@ impl CardArt {
                 batch.push(read);
             }
         }
+        self.busy = !batch.is_empty();
+        batch
+    }
+
+    fn finish(&mut self, batch: Vec<(Read, Option<Pixels>)>) -> u64 {
+        self.busy = false;
+        let mut accepted = 0;
+        for (read, pixels) in batch {
+            if self.accept(read, pixels) {
+                accepted += 1;
+            }
+        }
+        accepted
+    }
+
+    pub(super) fn dispatch(&mut self) {
+        let batch = self.take_batch();
         if batch.is_empty() {
             return;
         }
-        self.busy = true;
-        crate::host::spawn_long(
-            move || {
-                batch
-                    .into_iter()
-                    .map(|read| {
-                        let pixels = read.pixels();
-                        (read, pixels)
-                    })
-                    .collect::<Vec<_>>()
-            },
-            |studio, _, _, batch| {
+        decode(batch, |batch| {
+            crate::host::on_ui(move |studio, _, _| {
                 let art = studio.look_art.get_mut();
-                art.busy = false;
-                for (read, pixels) in batch {
-                    if art.accept(read, pixels) {
-                        studio.cards_drawn += 1;
-                    }
-                }
+                studio.cards_drawn += art.finish(batch);
                 art.dispatch();
-            },
-        );
+            });
+        });
     }
+}
+
+// The process-wide media queue takes every artwork job until shutdown,
+// independent of network work and the bounded long-job queue. Do not use
+// spawn_art: switching projects would discard the callback for these
+// catalogue-wide reads. There is at most one batch awaiting the window.
+fn decode(batch: Vec<Read>, complete: impl FnOnce(Vec<(Read, Option<Pixels>)>) + Send + 'static) {
+    concat_host::scheduler().submit(concat_media::Priority::Artwork, move || {
+        let decoded = batch
+            .into_iter()
+            .map(|read| {
+                let pixels = read.pixels();
+                (read, pixels)
+            })
+            .collect();
+        complete(decoded);
+    });
 }
 
 #[cfg(test)]
@@ -192,6 +211,33 @@ mod tests {
         assert_eq!(card.size().width, concat_host::cards::WIDTH);
         assert_eq!(card.size().height, concat_host::cards::HEIGHT);
         assert!(art.queue.is_empty());
+    }
+
+    #[test]
+    fn artwork_dispatch_is_bounded_and_resumes_after_reload() {
+        let mut art = CardArt::default();
+        art.clear();
+        for (id, _) in super::super::bundled_cards::CARDS.iter().take(BATCH + 1) {
+            art.request(id, None, None);
+        }
+        let batch = art.take_batch();
+        assert_eq!(batch.len(), BATCH);
+        assert!(art.take_batch().is_empty());
+        let (tx, rx) = std::sync::mpsc::channel();
+        decode(batch, move |pictures| tx.send(pictures).unwrap());
+        art.clear();
+        let id = super::super::bundled_cards::CARDS[0].0;
+        art.request(id, None, None);
+        assert!(art.take_batch().is_empty());
+        let stale = rx.recv_timeout(std::time::Duration::from_secs(15)).unwrap();
+        assert!(stale.iter().all(|(_, pixels)| pixels.is_some()));
+        assert_eq!(art.finish(stale), 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        decode(art.take_batch(), move |pictures| tx.send(pictures).unwrap());
+        let fresh = rx.recv_timeout(std::time::Duration::from_secs(15)).unwrap();
+        assert_eq!(art.finish(fresh), 1);
+        assert!(art.request(id, None, None).is_some());
+        assert!(art.take_batch().is_empty());
     }
 
     #[test]

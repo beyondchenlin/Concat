@@ -3707,7 +3707,7 @@ mod tests {
             super::SHELF_KINDS[2],
             &view,
             &[],
-            &std::cell::RefCell::new(std::collections::HashMap::new()),
+            &std::cell::RefCell::default(),
             &std::collections::HashMap::new(),
             &super::listed::Listed::default(),
             |package| !super::TREATMENTS.contains(&package.manifest.effect.id.as_str()),
