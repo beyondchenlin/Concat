@@ -92,22 +92,30 @@ internal object WorkbenchStorage {
             return
         }
         check(control.isEmpty() || control == copying)
+        // Check the entire source and any interrupted copies before the first write.
+        // A malformed last group must not freeze snapshots of the earlier groups.
+        val source = groups.associateWith { group ->
+            val legacy = read(group).toMap()
+            check(STAMP !in legacy)
+            validate(group, legacy)
+            for (name in listOf(backup(group), live(group))) {
+                val existing = read(name)
+                check(existing.isEmpty() || (control == copying && existing == legacy + (STAMP to VERSION)))
+            }
+            legacy
+        }
         if (control.isEmpty()) {
-            check(groups.all { read(live(it)).isEmpty() && read(backup(it)).isEmpty() })
             write(CONTROL, copying)
             check(read(CONTROL) == copying)
         }
-        for (group in groups) {
-            val legacy = read(group)
-            check(STAMP !in legacy)
-            validate(group, legacy)
+        for ((group, legacy) in source) {
             val expected = legacy + (STAMP to VERSION)
             for (name in listOf(backup(group), live(group))) {
-                // On retry only missing groups may be created. A mismatch needs recovery.
                 if (read(name).isEmpty()) write(name, expected)
                 check(read(name) == expected)
             }
         }
+        check(source.all { (group, legacy) -> read(group) == legacy })
         write(CONTROL, ready)
         check(read(CONTROL) == ready)
     }

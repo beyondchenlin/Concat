@@ -73,10 +73,34 @@ class WorkbenchStorageTest {
             db.clear()
             db.putAll(sample)
             db[name] = values
+            val before = db.toMap()
             assertThrows(Exception::class.java) { migrate() }
-            assertNotEquals("ready", db[control]?.get("state"))
-            assertEquals(values, db[name])
+            assertEquals(before, db)
         }
+    }
+
+    @Test fun malformedFinalGroupCanBeRepairedBeforeAnySnapshotIsTaken() {
+        db["bkcut-bgm-library"] = mapOf("tracks" to "[{}]")
+        val before = db.toMap()
+        assertThrows(Exception::class.java) { migrate() }
+        assertEquals(before, db)
+        db["bkcut-bgm-library"] = sample.getValue("bkcut-bgm-library")
+        db[index] = mapOf("queue:DY-2" to "held")
+        migrate()
+        assertEquals("held", db["bkcut-snapshot-v0-$index"]!!["queue:DY-2"])
+    }
+
+    @Test fun legacyMutationBeforeActivationDoesNotPublishMixedData() {
+        assertThrows(IllegalStateException::class.java) {
+            WorkbenchStorage.prepare({ db[it].orEmpty() }) { name, data ->
+                db[name] = data
+                if (name == "bkcut-v1-bkcut-bgm-library") db[index] = mapOf("new" to true)
+            }
+        }
+        assertEquals("copying", db[control]?.get("state"))
+        val before = db.toMap()
+        assertThrows(IllegalStateException::class.java) { migrate() }
+        assertEquals(before, db)
     }
 
     @Test fun changedLegacyDuringRetryRequiresRecovery() {
