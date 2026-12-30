@@ -4,6 +4,8 @@
 
 接续[发行前验证](upstream-sync-20261230-88fbda88-prerelease.md)的 Windows 首次重绘停顿。使用同一台 Windows 10 22H2、Xeon Silver 4210R、RTX A4000，Rust 1.95.0 的 `cargo build --profile app --locked --offline -p concat --bin concat`，两版均为隔离身份。对照组复用上次验收的优化程序，14 个 DLL 的 SHA-256 逐个一致。
 
+后续[打开已有工程复验](upstream-sync-20261230-88fbda88-windows-project-open.md)记录了分帧加载、工程缓存读取优化和两次独立复核。以下数据保留本轮原始测量。
+
 ## 原因和修复
 
 对 `753680de` 临时加分段计时。调试构建带 134 份缓存的样本中，首次重绘后的回调约 2,414 毫秒。重复构建特效目录约 545 毫秒，规划卡片路径约 7 毫秒，发布 158 个条目时同步读取和解码图片约 1,859 毫秒。窗口启动前还做过一次约 495 毫秒的卡片发布。这些计时仅用于定位。
