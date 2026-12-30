@@ -345,7 +345,7 @@ object MaterialDiagnostics {
     @Volatile private var logFile: File? = null
 
     fun init(context: Context) {
-        val dir = File(context.filesDir, "app.concat.editor/logs").apply { mkdirs() }
+        val dir = File(context.filesDir, "${app.concat.editor.BuildConfig.PRODUCT_DATA_DIRECTORY}/logs").apply { mkdirs() }
         logFile = File(dir, "bkcut-material-events.log")
     }
 

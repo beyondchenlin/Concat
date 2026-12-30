@@ -1132,13 +1132,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.handle(Msg::Start(StartMsg::Link(name.to_string())));
     }));
     {
-        let dirs = concat_api::AppDirs::locate().unwrap_or_else(|_| {
-            let fallback = dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from(".")).join("app.concat.editor");
-            concat_api::AppDirs {
-                config: fallback.clone(),
-                data: fallback,
-            }
-        });
+        // Pin workbench recovery to this session, even if a profile switch is pending.
+        let dirs = shell.studio.borrow().host.dirs.clone();
         panes::bkcut_workbench::wire(
             &app,
             dirs,
@@ -3965,7 +3960,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, SafeStart) {
     let hung = concat_host::gpu_hang::take_last(&dirs);
     if let Some(card) = hung.clone() {
         log::warn!(
-            "start: {card} did not finish a frame last time; Concat keeps off the GPU and draws in software until Hardware acceleration is turned back on"
+            "start: {card} did not finish a frame last time; BK CUT keeps off the GPU and draws in software until Hardware acceleration is turned back on"
         );
         preferences.gpu_hung = Some(card);
         changed = true;

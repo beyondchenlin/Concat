@@ -3207,7 +3207,7 @@ impl Device<'_> {
         if self.compositor.left_out() {
             if *self.losses == 0 {
                 return Err(format!(
-                    "Concat draws in software, with no GPU, and the frame at {:.3}s has effects \
+                    "BK CUT draws in software, with no GPU, and the frame at {:.3}s has effects \
                      or HDR that only the GPU draws; the export stops rather than write it \
                      without them. Hardware acceleration in Settings > General exports it",
                     time.as_f64()
