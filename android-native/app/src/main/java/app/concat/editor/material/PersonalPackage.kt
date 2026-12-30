@@ -116,7 +116,9 @@ internal object PersonalPackage {
         try {
             write(temp)
             val target = File(dir, "$key.$kind")
-            check(temp.length() > 0 && temp.renameTo(target))
+            check(temp.length() > 0)
+            java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             data.put("importImage.$kind", target.name)
         } finally {
             temp.delete()
