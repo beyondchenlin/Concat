@@ -1,0 +1,176 @@
+{
+  "kokoro-zh": [
+    {
+      "path": "model.int8.onnx",
+      "bytes": 114203756,
+      "sha256": "4b86207ef680e394d8343bee22dfc4c512e5c707c6d9578e3f35ab09bffd6b36",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/model.int8.onnx"
+    },
+    {
+      "path": "tokens.txt",
+      "bytes": 687,
+      "sha256": "6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/tokens.txt"
+    },
+    {
+      "path": "voices.bin",
+      "bytes": 28200960,
+      "sha256": "1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/voices.bin"
+    },
+    {
+      "path": "date-zh.fst",
+      "bytes": 59154,
+      "sha256": "eb8aa079ae3cb81d8f4404992f39d61a0cb990947512b5b8d1e54d1f6980e718",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/date-zh.fst"
+    },
+    {
+      "path": "number-zh.fst",
+      "bytes": 64482,
+      "sha256": "743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/number-zh.fst"
+    },
+    {
+      "path": "phone-zh.fst",
+      "bytes": 88630,
+      "sha256": "1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/phone-zh.fst"
+    },
+    {
+      "path": "lexicon-zh.txt",
+      "bytes": 2365182,
+      "sha256": "902bc2d20ac7c449c5ecbbbb23c89d12119c03ed5b8ed27f114f0260c9e35229",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/lexicon-zh.txt"
+    },
+    {
+      "path": "lexicon-us-en.txt",
+      "bytes": 5956885,
+      "sha256": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/lexicon-us-en.txt"
+    },
+    {
+      "path": "espeak-ng-data/en_dict",
+      "bytes": 166944,
+      "sha256": "71bd330ba8a2e3e8076e631508208ef49449d6147c17b7bd2b4b1e1468292e35",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/espeak-ng-data/en_dict"
+    },
+    {
+      "path": "espeak-ng-data/phondata",
+      "bytes": 550424,
+      "sha256": "4e0288957874029a8c3c9f41a8f517ad4bf18127046decbdd4b9d1d6807ce3a3",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/espeak-ng-data/phondata"
+    },
+    {
+      "path": "espeak-ng-data/phonindex",
+      "bytes": 39074,
+      "sha256": "3ca7b8fa3b42624e4b0f152707e7a39245fce569aa99ea47c055d9e622fcf0c4",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/espeak-ng-data/phonindex"
+    },
+    {
+      "path": "espeak-ng-data/phontab",
+      "bytes": 55796,
+      "sha256": "886f3fa402cb0ba73d483aa8ad000af47a6b7cc06293c75a97913fba68a530f6",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/espeak-ng-data/phontab"
+    },
+    {
+      "path": "espeak-ng-data/intonations",
+      "bytes": 2040,
+      "sha256": "3f8af65fd3eda9759a10f021d61361c120871f463515229c925995c7f90918cc",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/espeak-ng-data/intonations"
+    },
+    {
+      "path": "espeak-ng-data/lang/gmw/en",
+      "bytes": 140,
+      "sha256": "4605d5330801de3641c6e366d15f129ea1f5ffbce8722642aba01ace07ab9c83",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/espeak-ng-data/lang/gmw/en"
+    },
+    {
+      "path": "espeak-ng-data/lang/gmw/en-US",
+      "bytes": 257,
+      "sha256": "41534c2a22df5dd4f1052ff9e1a33a3ea7bff5a26b5c02bdad5ba8ddb7524704",
+      "modelscope": "https://modelscope.cn/models/luozx123/kokoro-int8-multi-lang-v1_0/resolve/master/espeak-ng-data/lang/gmw/en-US"
+    }
+  ],
+  "qwen-06": [
+    {
+      "path": "config.json",
+      "bytes": 4908,
+      "sha256": "81aca2b6fac304944d8acf345272d8a9a727d5fc2e2e66b222ab4729340c7455",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/config.json"
+    },
+    {
+      "path": "configuration.json",
+      "bytes": 47,
+      "sha256": "c502b6328c67638b401df8dd05de89e9e8d1cff9cd0ada10dfbdbe13556c20de",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/configuration.json"
+    },
+    {
+      "path": "generation_config.json",
+      "bytes": 245,
+      "sha256": "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/generation_config.json"
+    },
+    {
+      "path": "merges.txt",
+      "bytes": 1671839,
+      "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/merges.txt"
+    },
+    {
+      "path": "model.safetensors",
+      "bytes": 1811626576,
+      "sha256": "bc3c7e785eb961179c25450d1acff03f839e0002f2f3a5aeb67b5735c0fa2adb",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/model.safetensors"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "bytes": 127,
+      "sha256": "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/preprocessor_config.json"
+    },
+    {
+      "path": "speech_tokenizer/config.json",
+      "bytes": 2336,
+      "sha256": "ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/speech_tokenizer/config.json"
+    },
+    {
+      "path": "speech_tokenizer/configuration.json",
+      "bytes": 76,
+      "sha256": "6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/speech_tokenizer/configuration.json"
+    },
+    {
+      "path": "speech_tokenizer/model.safetensors",
+      "bytes": 682293092,
+      "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/speech_tokenizer/model.safetensors"
+    },
+    {
+      "path": "speech_tokenizer/preprocessor_config.json",
+      "bytes": 234,
+      "sha256": "fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/speech_tokenizer/preprocessor_config.json"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "bytes": 7344,
+      "sha256": "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/tokenizer_config.json"
+    },
+    {
+      "path": "vocab.json",
+      "bytes": 2776833,
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "modelscope": "https://modelscope.cn/models/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/master/vocab.json"
+    }
+  ],
+  "qwen-17": [
+    {
+      "path": "q17.gguf",
+      "bytes": 2817055200,
+      "sha256": "c8ac3f94b6e73f137c0e7ecc9270bc8faec7a476ff799b87e48844d1d0987ac3",
+      "modelscope": "https://modelscope.cn/models/HereIsMark/audio.cpp-gguf/resolve/master/Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf"
+    }
+  ]
+}

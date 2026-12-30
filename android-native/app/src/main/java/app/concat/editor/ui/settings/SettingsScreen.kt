@@ -198,7 +198,8 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                     val list = if (page == Page.Captions) models.info.transcribers else models.info.speech
                     if (!models.loaded) item { Text(locale.text("mobile.loading"), color = Palette.muted) }
                     items(list, key = { it.id }) { info ->
-                        ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
+                        ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) },
+                            onDelete = { deleting = info }, onPause = { model.models.pause(info.id) })
                     }
                 }
                 Page.Providers -> Unit
@@ -299,7 +300,7 @@ private fun About(label: String, value: String) {
 }
 
 @Composable
-private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, onDelete: () -> Unit) {
+private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, onDelete: () -> Unit, onPause: () -> Unit) {
     val locale = LocalMobileLocale.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -308,10 +309,19 @@ private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, 
                 ModelFacts(info)
             }
             when {
+                progress != null && app.concat.editor.models.SpeechModel.find(info.id) != null ->
+                    TextButton(onClick = onPause) {
+                        Text((if (locale.code.startsWith("zh")) "暂停 " else "Pause ") + (progress * 100).toInt() + "%")
+                    }
                 progress != null -> Text("${(progress * 100).toInt()}%", color = Palette.accent, fontSize = 12.sp)
                 info.downloaded && info.sizeBytes > 0 -> TextButton(onClick = onDelete) { Text(locale.text("common.delete")) }
                 info.downloaded -> Text(locale.text("settings.modelReady"), color = Palette.muted, fontSize = 12.sp)
                 else -> androidx.compose.material3.FilledTonalButton(onClick = onDownload) { Text(locale.text("settings.download")) }
+            }
+        }
+        if (progress == null && info.partialBytes > 0) {
+            TextButton(onClick = onDelete) {
+                Text(locale.text("common.delete") + " · " + sizeLabel(info.partialBytes, locale))
             }
         }
         if (progress != null) {

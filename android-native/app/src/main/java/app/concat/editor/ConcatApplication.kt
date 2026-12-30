@@ -42,7 +42,8 @@ class ConcatApplication : Application() {
     val mobileLocales by lazy { MobileLocaleStore(this) }
     val api: ConcatApi by lazy { ConcatApi(engine.getOrThrow(), mobileLocales) }
     val exports: ExportManager by lazy { ExportManager(this, api, scope) }
-    val models: ModelStore by lazy { ModelStore(api, scope) }
+    val localSpeech by lazy { app.concat.editor.models.LocalSpeech(this) }
+    val models: ModelStore by lazy { ModelStore(api, scope, localSpeech) }
     internal val legacyImports by lazy { LegacyProjectImportController(this) }
     /** The timeline's filmstrips and waveforms, cached in memory. */
     val media: MediaCache by lazy { MediaCache(api, scope) }

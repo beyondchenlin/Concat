@@ -4,6 +4,18 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import android.media.MediaPlayer
+import android.os.SystemClock
+import app.concat.editor.models.SpeechDevice
+import app.concat.editor.models.SpeechExecution
+import java.io.File
+import app.concat.editor.models.SpeechModel
+import app.concat.editor.models.speechPreviewText
+import app.concat.editor.models.hasSpeechContent
+import app.concat.editor.api.ModelsInfo
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import app.concat.editor.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -11,23 +23,48 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.horizontalScroll
+import app.concat.editor.models.VoiceCatalog
+import app.concat.editor.models.VoiceCategory
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import app.concat.editor.ui.components.ConcatIcon
+import app.concat.editor.ui.icons.ConcatIcons
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +78,6 @@ import app.concat.editor.api.JobTracker
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
-import app.concat.editor.engine.PhoneVoiceLifecycle
 import app.concat.editor.settings.speechStageText
 import app.concat.editor.ui.Palette
 import app.concat.editor.ui.components.ToolPanel
@@ -56,11 +92,22 @@ import org.json.JSONObject
 data class SpeechUi(
     val text: String = "",
     val model: String? = null,
+    val automatic: Boolean = true,
+    val gpuAvailable: Boolean? = null,
+    val gpuEnabled: Boolean = false,
+    val gpuFallback: Boolean = false,
+    val preloaded: Boolean = false,
+    val pitch: Float = 0f,
+    val previewing: Boolean = false,
+    val samplePlaying: Boolean = false,
+    val saved: Set<Int> = emptySet(),
     val voice: Int? = null,
     val speed: Float = 1f,
     val running: Boolean = false,
+    val placing: Boolean = false,
     val stage: String = "",
     val fraction: Float = 0f,
+    val timing: SpeechTiming? = null,
     val error: String? = null,
 )
 
@@ -70,70 +117,309 @@ data class SpeechUi(
  */
 class SpeechViewModel(application: Application, private val path: String) : AndroidViewModel(application) {
     private val api = application.concat.api
-    private val _ui = MutableStateFlow(SpeechUi())
+    private val local = application.concat.localSpeech
+    private val prefs = application.getSharedPreferences("speech", 0)
+    private val _ui = MutableStateFlow(SpeechUi(model = prefs.getString("model", null), automatic = !prefs.contains("model"),
+        saved = prefs.getStringSet("favorites", null).orEmpty().mapNotNull { it.toIntOrNull() }.toSet()))
+    private var synthesis: Job? = null
+    private var player: MediaPlayer? = null
+    private var previewFile: File? = null
     val ui: StateFlow<SpeechUi> = _ui
-    private val tracker = JobTracker("speech", ::handle)
+    private var tracker: JobTracker? = null
     private var editor: EditorViewModel? = null
     private var at = 0.0
     private var finished: (() -> Unit)? = null
 
     init {
-        viewModelScope.launch { api.rawEvents.collect { tracker.offer(it) } }
+        viewModelScope.launch { api.rawEvents.collect { tracker?.offer(it) } }
     }
 
     private fun handle(event: JSONObject) {
+        if (tracker?.job != event.optString("job")) return
         when (event.optString("event")) {
             "speech.progress" -> _ui.update { it.copy(stage = event.optString("stage"), fraction = event.optDouble("fraction", 0.0).toFloat()) }
             "speech.done" -> {
-                tracker.stop()
-                _ui.update { it.copy(running = false, text = "") }
-                editor?.placeSound(event.optString("file"), at, getApplication<Application>().getString(R.string.phoneSpeech_readAloud))
-                finished?.invoke()
-                finished = null
+                tracker = null
+                place(event.optString("file"))
             }
             "speech.failed" -> {
-                tracker.stop()
-                _ui.update { it.copy(running = false, error = if (event.wasCancelled()) null else event.errorMessage(getApplication<Application>().getString(R.string.phoneJobs_didNotWork))) }
+                tracker = null
+                finished = null
+                _ui.update { it.copy(running = false, timing = null, error = if (event.wasCancelled()) null else event.errorMessage(getApplication<Application>().getString(R.string.phoneJobs_didNotWork))) }
             }
         }
     }
 
-    fun setText(text: String) = _ui.update { it.copy(text = text) }
-    fun chooseModel(id: String) = _ui.update { it.copy(model = id) }
-    fun chooseVoice(id: Int) = _ui.update { it.copy(voice = id) }
+    fun setText(text: String) = _ui.update { it.copy(text = text, error = null) }
+
+    private fun readable(text: String): Boolean {
+        if (hasSpeechContent(text)) return true
+        val zh = api.locale.code.startsWith("zh")
+        _ui.update { it.copy(error = if (zh) "请输入可朗读的文字" else "Enter text that can be read aloud.") }
+        return false
+    }
+
+    suspend fun prepareQwen(model: SpeechModel, downloaded: Boolean, preferGpu: Boolean) {
+        val available = local.gpuAvailable()
+        _ui.update { it.copy(gpuAvailable = available) }
+        if (!downloaded || ui.value.running) return
+        // Skip transient choices while the user scrolls through the model list.
+        kotlinx.coroutines.delay(350)
+        if (ui.value.running || ui.value.model != model.id) return
+        try {
+            local.preload(model, preferGpu && available) {
+                _ui.update { it.copy(preloaded = !it.running && it.model == model.id) }
+            }
+        } finally {
+            _ui.update { it.copy(preloaded = false) }
+        }
+    }
+
+    fun toggleGpu() {
+        val state = ui.value
+        if (state.running || state.gpuAvailable != true) return
+        val model = SpeechModel.find(state.model) ?: return
+        if (model.family != "qwen") return
+        stopPreview()
+        prefs.edit().putBoolean("gpu." + model.id, !state.gpuEnabled).apply()
+        _ui.update { it.copy(gpuEnabled = !state.gpuEnabled, gpuFallback = false) }
+    }
+
+    fun toggleSaved(id: Int) {
+        val current = ui.value.saved
+        val saved = if (id in current) current - id else current + id
+        _ui.update { it.copy(saved = saved) }
+        prefs.edit().putStringSet("favorites", saved.map { it.toString() }.toSet()).apply()
+    }
+    fun restore(info: ModelsInfo, recompute: Boolean = false) {
+        if (info.speech.isEmpty() || ui.value.running) return
+        val saved = prefs.getString("model", null)
+        val stored = info.speech.firstOrNull { it.id == saved }
+        val previous = ui.value
+        // Free memory varies while loading models. Keep the current recommendation
+        // stable for this editor session unless the user asks to recompute it.
+        val current = info.speech.firstOrNull { !recompute && previous.automatic && it.id == previous.model }
+        val selected = stored ?: current ?: info.speech.firstOrNull { it.recommended } ?: info.speech.first()
+        val voices = VoiceCatalog.forFamily(info.voices, selected.family)
+        val role = previous.voice?.takeIf {
+            previous.model != selected.id && SpeechModel.find(previous.model) != null &&
+                VoiceCatalog.supports(it, selected.family)
+        }
+        val key = "voice." + selected.family
+        if (role != null) prefs.edit().putInt(key, role).apply()
+        val voice = role ?: previous.voice?.takeIf { previous.model == selected.id } ?: prefs.getInt(key, -1)
+        val resolved = voices.firstOrNull { it.id == voice }?.id ?: voices.firstOrNull()?.id
+        if (previous.previewing && (previous.model != selected.id || previous.voice != resolved)) stopPreview()
+        val fallback = previous.gpuFallback && selected.id == previous.model
+        val gpu = selected.family == "qwen" && !fallback && prefs.getBoolean("gpu." + selected.id, true)
+        _ui.update { it.copy(model = selected.id, automatic = stored == null, voice = resolved,
+            gpuEnabled = gpu, gpuFallback = fallback) }
+    }
+
+    fun chooseModel(id: String?, info: ModelsInfo) {
+        if (ui.value.running) return
+        stopPreview()
+        prefs.edit().putString("model", id).apply()
+        _ui.update { it.copy(error = null) }
+        restore(info, recompute = true)
+    }
+
+    fun chooseVoice(id: Int) {
+        if (ui.value.running) return
+        stopPreview()
+        SpeechModel.find(ui.value.model)?.let { prefs.edit().putInt("voice." + it.family, id).apply() }
+        _ui.update { it.copy(voice = id) }
+    }
+
+    fun setPitch(pitch: Float) = _ui.update { it.copy(pitch = pitch) }
     fun setSpeed(speed: Float) = _ui.update { it.copy(speed = speed) }
+
+    private fun stopPreview() {
+        player?.release()
+        player = null
+        previewFile?.delete()
+        previewFile = null
+        _ui.update { it.copy(previewing = false, samplePlaying = false,
+            timing = if (it.previewing) null else it.timing) }
+    }
+
+    /** Packaged, model-specific excerpts let the user compare voices before downloading weights. */
+    fun audition(id: Int) {
+        val state = ui.value
+        if (state.running) return
+        val model = SpeechModel.find(state.model) ?: return
+        if (state.previewing && state.voice == id) { stopPreview(); return }
+        chooseVoice(id)
+        val app = getApplication<Application>()
+        val audio = MediaPlayer()
+        player = audio
+        fun failed() {
+            if (player != audio) return
+            stopPreview()
+            _ui.update { it.copy(error = app.getString(R.string.phoneSpeech_didNotStart)) }
+        }
+        try {
+            app.assets.openFd("speech-samples/" + model.id + "-" + id + ".ogg").use { fd ->
+                audio.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
+            }
+            audio.setOnCompletionListener { if (player === it) stopPreview() }
+            audio.setOnErrorListener { _, _, _ -> failed(); true }
+            audio.setOnPreparedListener {
+                if (player === it) {
+                    try {
+                        if (state.speed != 1f || state.pitch != 0f) {
+                            it.playbackParams = android.media.PlaybackParams().setSpeed(state.speed)
+                                .setPitch(Math.pow(2.0, state.pitch / 12.0).toFloat())
+                        }
+                        it.start()
+                    } catch (_: RuntimeException) { failed() }
+                }
+            }
+            _ui.update { it.copy(previewing = true, samplePlaying = true, error = null) }
+            audio.prepareAsync()
+        } catch (_: Exception) { failed() }
+    }
+
+    private fun play(file: File) {
+        previewFile = file
+        val audio = MediaPlayer()
+        player = audio
+        audio.setOnCompletionListener { if (player === it) stopPreview() }
+        audio.setOnErrorListener { p, _, _ -> if (player === p) stopPreview(); true }
+        audio.setDataSource(file.absolutePath)
+        audio.prepare()
+        audio.start()
+    }
+
+    fun preview() {
+        if (ui.value.running) return
+        if (ui.value.previewing && !ui.value.samplePlaying) { cancel(); return }
+        if (ui.value.text.isBlank()) {
+            ui.value.voice?.let(::audition)
+            return
+        }
+        if (ui.value.samplePlaying) stopPreview()
+        if (ui.value.previewing) { cancel(); return }
+        val model = SpeechModel.find(ui.value.model) ?: return
+        generate(model, true)
+    }
+
+    private fun place(path: String): Boolean {
+        val app = getApplication<Application>()
+        val readyAt = SystemClock.elapsedRealtime()
+        _ui.update { it.copy(placing = true, timing = it.timing?.copy(ended = readyAt)) }
+        fun complete(placed: Boolean) {
+            val done = finished
+            finished = null
+            _ui.update { state ->
+                if (placed) state.copy(placing = false, running = false, text = "")
+                else state.copy(placing = false, running = false, timing = null, error = app.getString(R.string.phoneJobs_didNotWork))
+            }
+            if (placed) done?.invoke()
+        }
+        val accepted = editor?.placeSound(path, at, app.getString(R.string.phoneSpeech_readAloud), ::complete) == true
+        if (!accepted) complete(false)
+        return accepted
+    }
+
+    private fun generate(model: SpeechModel, preview: Boolean) {
+        val now = ui.value
+        val voice = now.voice ?: return
+        val app = getApplication<Application>().concat
+        val zh = api.locale.code.startsWith("zh")
+        val text = if (preview) speechPreviewText(model, now.text.trim()) else now.text.trim()
+        if (preview && !readable(text)) return
+        val timing = SpeechTiming(SystemClock.elapsedRealtime())
+        _ui.update { it.copy(running = true, preloaded = false, previewing = preview, stage = "starting",
+            timing = timing, fraction = 0f, error = null) }
+        synthesis = viewModelScope.launch {
+            var output: File? = null
+            try {
+                val file = File.createTempFile("speech-", ".wav", if (preview) app.cacheDir else app.mediaDir)
+                output = file
+                local.render(model, voice, text, now.speed, now.pitch, file, zh,
+                    useGpu = if (now.gpuEnabled) null else false, onFallback = {
+                        _ui.update { it.copy(gpuEnabled = false, gpuFallback = true, fraction = 0f,
+                            stage = "starting", timing = it.timing?.copy(execution = null, fallback = true)) }
+                    }, onExecution = { actual ->
+                        _ui.update { it.copy(stage = "reading", timing = it.timing?.copy(execution = actual)) }
+                    }) { fraction ->
+                    _ui.update { it.copy(fraction = fraction) }
+                }
+                ensureActive()
+                if (preview) {
+                    val readyAt = SystemClock.elapsedRealtime()
+                    _ui.update { it.copy(timing = it.timing?.copy(ended = readyAt)) }
+                    play(file)
+                    output = null
+                } else if (place(file.absolutePath)) {
+                    // The editor now owns the media, even if a later timeline edit fails.
+                    output = null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                stopPreview()
+                _ui.update { it.copy(timing = null, error = e.message ?: app.getString(R.string.phoneSpeech_didNotStart)) }
+            } finally {
+                output?.delete()
+                if (!ui.value.placing) {
+                    finished = null
+                    _ui.update { it.copy(running = false, previewing = player != null,
+                        timing = it.timing?.takeIf { run -> run.ended != null }) }
+                }
+            }
+        }
+    }
 
     fun speak(editor: EditorViewModel, done: () -> Unit) {
         val now = _ui.value
         val model = now.model ?: return
         val voice = now.voice ?: 0
-        if (now.text.isBlank()) return
+        if (now.running || !readable(now.text)) return
+        stopPreview()
         this.editor = editor
         at = editor.ui.value.position
         finished = done
-        _ui.update { it.copy(running = true, stage = "starting", fraction = 0f, error = null) }
-        tracker.expect()
+        SpeechModel.find(model)?.let { generate(it, false); return }
+        val timing = SpeechTiming(SystemClock.elapsedRealtime(), SpeechExecution(SpeechDevice.SYSTEM))
+        _ui.update { it.copy(running = true, stage = "starting", timing = timing, fraction = 0f, error = null) }
+        val request = JobTracker("speech", ::handle).apply { expect() }
+        tracker = request
         viewModelScope.launch {
             try {
-                tracker.start(api.speechSpeak(path, now.text.trim(), model, voice, now.speed.toDouble()))
+                val job = api.speechSpeak(path, now.text.trim(), model, voice, now.speed.toDouble())
+                // Cancel can arrive while waiting for the job ID. Never replay buffered
+                // completion events from a cancelled request into a newer editor job.
+                if (tracker === request) request.start(job) else api.speechCancel(job)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                tracker.stop()
-                _ui.update { it.copy(running = false, error = error.message ?: getApplication<Application>().getString(R.string.phoneSpeech_didNotStart)) }
+                if (tracker !== request) return@launch
+                tracker = null
+                finished = null
+                _ui.update { it.copy(running = false, timing = null, error = error.message ?: getApplication<Application>().getString(R.string.phoneSpeech_didNotStart)) }
             }
         }
     }
 
     fun cancel() {
-        val job = tracker.job ?: return
+        if (ui.value.previewing) stopPreview()
+        synthesis?.takeIf { it.isActive }?.let { it.cancel(); return }
+        val request = tracker ?: return
+        val job = request.job
+        tracker = null
+        request.stop()
         finished = null
+        _ui.update { it.copy(running = false, timing = null) }
+        if (job == null) return
         viewModelScope.launch {
             try {
                 api.speechCancel(job)
-            } catch (error: Exception) {
-                tracker.stop()
-                _ui.update { it.copy(running = false) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The job may already be complete. Its events are detached.
             }
         }
     }
@@ -141,10 +427,22 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
     /** The sheet closed: what finishes still lands, the sheet just is not there to close. */
     fun detach() {
         finished = null
+        if (ui.value.previewing) cancel()
     }
+
+    fun stopAudition() { if (ui.value.previewing) cancel() }
+
+    override fun onCleared() { stopPreview() }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class Delivery(val zh: String, val english: String, val speed: Float, val pitch: Float) {
+    NATURAL("自然", "Natural", 1f, 0f),
+    NARRATE("沉稳旁白", "Narration", 0.9f, -2f),
+    EXPLAIN("清晰解说", "Commentary", 1.1f, 0f),
+    BRIGHT("活力口播", "Upbeat", 1.15f, 2f),
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () -> Unit) {
     val locale = app.concat.editor.settings.LocalMobileLocale.current
@@ -152,62 +450,276 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
     val store = editor.models
     val models by store.state.collectAsStateWithLifecycle()
     val model = models.info.speech.firstOrNull { it.id == ui.model }
-    val voices = models.info.voices.filter { model == null || it.family == model.family }
+    val voices = VoiceCatalog.forFamily(models.info.voices, model?.family)
+    val zh = locale.code.startsWith("zh")
+    val offline = SpeechModel.find(ui.model) != null
 
     LaunchedEffect(Unit) { store.refresh() }
-    LaunchedEffect(models.info.speech) {
-        if (ui.model == null || models.info.speech.none { it.id == ui.model && it.downloaded }) {
-            models.info.speech.firstOrNull { it.downloaded }?.let { speech.chooseModel(it.id) }
-        }
-    }
-    LaunchedEffect(ui.model, voices) {
-        if (voices.none { it.id == ui.voice }) voices.firstOrNull()?.let { speech.chooseVoice(it.id) }
-    }
+    LaunchedEffect(models.info, ui.running) { speech.restore(models.info) }
+    androidx.compose.runtime.DisposableEffect(speech) { onDispose { speech.detach() } }
     val close = {
         speech.detach()
         onDismiss()
     }
 
-    ToolPanel(stringResource(R.string.speech_textToSpeech), onClose = close, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding().heightIn(max = 620.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ui.error?.let { Text(it, color = ConcatColors.warn, fontSize = 12.sp) }
-            OutlinedTextField(
-                value = ui.text,
-                onValueChange = speech::setText,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.phoneSpeech_hint)) },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                minLines = 3,
-                maxLines = 8,
-                enabled = !ui.running,
-            )
-            SectionLabel(stringResource(R.string.common_model))
-            ModelPicker(models.info.speech, ui.model, models.downloads, { speech.chooseModel(it.id) }, store::download)
-            if (voices.isNotEmpty()) {
-                SectionLabel(stringResource(R.string.speech_voice))
-                ChoiceChips(voices.map { it.id }, ui.voice ?: -1, { id -> voiceName(voices.first { it.id == id }.name) }, speech::chooseVoice)
+    var page by remember { mutableStateOf(VoicePage.Voices) }
+    var lastTab by remember { mutableStateOf(VoiceCategory.ALL) }
+    fun visible(tab: VoiceCategory) = tab == VoiceCategory.SAVED || voices.any {
+        VoiceCatalog.byId[it.id]?.matches(tab, ui.saved, model?.family) == true
+    }
+    val category = lastTab.takeIf { visible(it) } ?: VoiceCategory.ALL
+    val editing = WindowInsets.isImeVisible
+    val focus = LocalFocusManager.current
+    fun show(next: VoicePage) {
+        focus.clearFocus()
+        if (next != page) speech.stopAudition()
+        page = next
+    }
+    val engine = SpeechModel.find(ui.model)
+    val ready = model?.downloaded == true
+    val shortName = when (engine) {
+        SpeechModel.KOKORO -> "Kokoro v1.0"
+        SpeechModel.Q06 -> "Qwen 0.6B"
+        SpeechModel.Q17 -> "Qwen 1.7B"
+        null -> if (zh) "切换模型" else "Model"
+    }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle, speech, engine, ready, ui.gpuEnabled) {
+        if (engine != null && engine.family == "qwen") {
+            lifecycle.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                speech.prepareQwen(engine, ready, ui.gpuEnabled)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(stringResource(R.string.common_speed))
-                Spacer(Modifier.weight(1f))
-                Text("%.2fx".format(ui.speed), color = Palette.accent, fontSize = 12.sp)
-            }
-            Slider(value = ui.speed, onValueChange = speech::setSpeed, valueRange = 0.5f..2f, steps = 5)
-            if (ui.running) {
-                JobProgress(ui.stage, ui.fraction)
-                OutlinedButton(onClick = speech::cancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
-            } else {
-                Button(
-                    onClick = { speech.speak(editor, onDismiss) },
-                    enabled = ui.text.isNotBlank() && model?.downloaded == true,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.phoneSpeech_speak)) }
-            }
-            Spacer(Modifier.navigationBarsPadding().padding(bottom = 8.dp))
         }
+    }
+    DisposableEffect(lifecycle, speech) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) speech.stopAudition()
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
+    }
+    androidx.activity.compose.BackHandler(enabled = page != VoicePage.Voices && !editing) {
+        show(VoicePage.Voices)
+    }
+
+    ToolPanel(stringResource(R.string.speech_textToSpeech), onClose = close, scroll = false,
+        actions = {
+            Row(Modifier.padding(end = 8.dp).clip(RoundedCornerShape(20.dp)).background(Palette.raised)
+                .clickable(enabled = !ui.running) { show(if (page == VoicePage.Models) VoicePage.Voices else VoicePage.Models) }
+                .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (offline) shortName + " · " + voices.size else shortName, color = Palette.text, fontSize = 13.sp, maxLines = 1)
+                Spacer(Modifier.width(6.dp))
+                ConcatIcon(if (page == VoicePage.Models) ConcatIcons.ChevronUp else ConcatIcons.ChevronDown,
+                    tint = Palette.muted, size = 15.dp)
+            }
+        }, padding = PaddingValues(0.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            if (page == VoicePage.Models) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel(stringResource(R.string.common_model))
+                    Spacer(Modifier.weight(1f))
+                    TextButton(enabled = !ui.running, onClick = {
+                        speech.chooseModel(null, models.info)
+                        show(VoicePage.Voices)
+                    }) {
+                        Text(if (ui.automatic) (if (zh) "✓ 自动推荐" else "✓ Automatic")
+                            else (if (zh) "恢复自动推荐" else "Use recommendation"))
+                    }
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    ModelPicker(models.info.speech, ui.model, models.downloads,
+                        { speech.chooseModel(it.id, models.info); show(VoicePage.Voices) },
+                        { if (it.id != ui.model) speech.chooseModel(it.id, models.info); store.download(it) },
+                        enabled = !ui.running, onPause = store::pause, allowSampleSelection = true)
+                    Text(if (zh) "同名角色保留配音风格，切换模型后声音会有差异。可先试听，下载魔搭模型后离线生成。" else
+                        "Shared roles keep their style but sound different across models. Preview first, then download from ModelScope.",
+                        color = Palette.muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
+                    models.error?.let { Text(it, color = ConcatColors.warn, fontSize = 12.sp) }
+                }
+                TextButton(onClick = { show(VoicePage.Voices) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (zh) "返回音色" else "Back to voices")
+                }
+                return@Column
+            }
+
+            val gridScroll = rememberScrollState()
+            LaunchedEffect(category, ui.model, page) { gridScroll.scrollTo(0) }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // On short screens the text field and tabs scroll with the cards.
+                val compact = maxHeight < 300.dp
+                Column(if (compact) Modifier.fillMaxSize().verticalScroll(gridScroll) else Modifier.fillMaxSize()) {
+                    OutlinedTextField(
+                        value = ui.text, onValueChange = speech::setText,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        placeholder = { Text(stringResource(R.string.phoneSpeech_hint)) },
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        shape = RoundedCornerShape(12.dp), maxLines = if (editing) 4 else 2, enabled = !ui.running,
+                    )
+                    if (editing) {
+                        TextButton(onClick = { focus.clearFocus() }, modifier = Modifier.align(Alignment.End)) {
+                            Text(if (zh) "完成" else "Done")
+                        }
+                    }
+                    if (offline) {
+                        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val tabScroll = rememberScrollState()
+                            LaunchedEffect(ui.model) { if (category == VoiceCategory.ALL) tabScroll.scrollTo(0) }
+                            Row(Modifier.weight(1f).horizontalScroll(tabScroll)) {
+                                for (tab in VoiceCategory.entries) {
+                                    if (!visible(tab)) continue
+                                    val active = page == VoicePage.Voices && category == tab
+                                    Box(Modifier.fillMaxHeight().clickable {
+                                        if (tab != category) speech.stopAudition()
+                                        lastTab = tab
+                                        show(VoicePage.Voices)
+                                    }.padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {
+                                        Text(if (zh) tab.zh else tab.en, color = if (active) Palette.text else Palette.muted,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, fontSize = 15.sp)
+                                        if (active) Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
+                                            .size(22.dp, 3.dp).background(Palette.accent, CircleShape))
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.padding(horizontal = 8.dp).size(1.dp, 16.dp).background(Palette.raised))
+                            val tuning = page == VoicePage.Tune
+                            Row(Modifier.fillMaxHeight().clickable(enabled = !ui.running) {
+                                show(if (tuning) VoicePage.Voices else VoicePage.Tune)
+                            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                val color = if (tuning) Palette.accent else Palette.text
+                                ConcatIcon(ConcatIcons.Waveform, size = 17.dp, tint = color)
+                                Text(if (zh) "调节" else "Adjust", fontSize = 14.sp, color = color)
+                            }
+                        }
+                    }
+                    Column(if (compact) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth().verticalScroll(gridScroll)) {
+                        if (!models.loaded) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        } else if (page == VoicePage.Tune || !offline) {
+                            if (voices.isNotEmpty() && !offline) {
+                                ChoiceChips(voices.map { it.id }, ui.voice ?: -1,
+                                    { id -> voiceName(voices.first { it.id == id }.name) }, speech::chooseVoice)
+                            }
+                            SpeechTuning(offline, zh, ui, speech)
+                        } else if (voices.isNotEmpty()) {
+                            val filtered = VoiceCatalog.browse(voices, category, ui.saved, model?.family)
+                            if (filtered.isEmpty()) {
+                                Text(if (zh) "点头像右上角的星标，收藏喜欢的音色" else "Tap the star on a portrait to save a voice.",
+                                    color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 22.dp))
+                            }
+                            VoiceGrid(filtered, ui, zh, speech::toggleSaved) { id ->
+                                focus.clearFocus()
+                                editor.pause()
+                                speech.audition(id)
+                            }
+                        }
+                    }
+
+                    if (offline && !editing && !ui.running) {
+                        VoiceCatalog.byId[ui.voice]?.let { voice ->
+                            val source = voice.sourceFor(model?.family)
+                            Text(if (zh) "已选  " + voice.zh + "  ·  " + source.zh + "  ·  " + voice.category.zh
+                                else voice.en + "  ·  " + source.en + "  ·  " + voice.category.en,
+                                color = Palette.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                        }
+                    }
+                }
+            }
+            if (ui.gpuFallback) {
+                Text(if (zh) "GPU 不可用，已自动切回 CPU" else "GPU unavailable. Switched to CPU.",
+                    color = ConcatColors.warn, fontSize = 12.sp)
+            }
+            (ui.error ?: models.error)?.let { Text(it, color = ConcatColors.warn, fontSize = 12.sp, maxLines = 2) }
+            if (ui.running || (ui.previewing && !ui.samplePlaying)) {
+                ui.timing?.let { SpeechMeter(it, zh, Modifier.fillMaxWidth().padding(vertical = 6.dp)) }
+            }
+            if (ui.running) {
+                val stage = when {
+                    ui.placing -> if (zh) "正在添加到时间线" else "Adding to timeline"
+                    ui.timing?.execution?.device == SpeechDevice.CACHE -> if (zh) "正在处理音频" else "Processing audio"
+                    else -> locale.speechStageText(ui.stage)
+                }
+                JobProgress(stage, ui.fraction)
+                OutlinedButton(enabled = !ui.placing, onClick = speech::cancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
+            } else if (model != null && !ready) {
+                val download = models.downloads[model.id]
+                Button(modifier = Modifier.fillMaxWidth(), onClick = {
+                    if (download == null) store.download(model) else store.pause(model.id)
+                }) {
+                    Text(if (download == null) (if (zh) "下载模型后生成配音" else "Download for synthesis") +
+                        " · " + app.concat.editor.models.sizeLabel(model.sizeBytes, locale)
+                        else (if (zh) "暂停下载 " else "Pause ") + (download.fraction * 100).toInt() + "%")
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (offline) {
+                        val stop = ui.previewing && (!ui.samplePlaying || ui.text.isBlank())
+                        OutlinedButton(onClick = { focus.clearFocus(); editor.pause(); speech.preview() },
+                            enabled = ready && ui.voice != null, modifier = Modifier.height(48.dp).weight(1f),
+                            contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            ConcatIcon(if (stop) ConcatIcons.Pause else ConcatIcons.Play, tint = Palette.text, size = 15.dp)
+                            Spacer(Modifier.width(5.dp))
+                            Text(when {
+                                stop -> if (zh) "停止试听" else "Stop"
+                                ui.text.isBlank() -> if (zh) "试听音色" else "Sample"
+                                else -> if (zh) "试听文案" else "Preview"
+                            }, color = Palette.text)
+                        }
+                    }
+                    Button(onClick = { focus.clearFocus(); editor.pause(); speech.speak(editor, onDismiss) },
+                        enabled = ui.text.isNotBlank() && ready && (!offline || ui.voice != null),
+                        modifier = Modifier.height(48.dp).weight(1.5f)) {
+                        Text(if (zh) "生成配音" else "Add voiceover", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class VoicePage { Voices, Models, Tune }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpeechTuning(offline: Boolean, zh: Boolean, ui: SpeechUi, speech: SpeechViewModel) {
+    if (SpeechModel.find(ui.model)?.family == "qwen") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilterChip(enabled = !ui.running && ui.gpuAvailable == true,
+                selected = ui.gpuEnabled && ui.gpuAvailable == true, onClick = speech::toggleGpu,
+                label = { Text(if (zh) "GPU 加速 · 试验" else "GPU · Beta") })
+            Text(when (ui.gpuAvailable) {
+                null -> if (zh) "正在检测 Vulkan…" else "Checking Vulkan…"
+                false -> if (zh) "未检测到可用的 Vulkan GPU" else "No compatible Vulkan GPU"
+                true -> if (ui.gpuEnabled) {
+                    if (ui.preloaded) {
+                        if (zh) "已启用 Vulkan，模型已就绪" else "Vulkan enabled. Model ready."
+                    } else if (zh) "已启用 Vulkan，失败时切回 CPU" else "Vulkan enabled with CPU fallback"
+                } else if (zh) "当前使用 CPU，部分手机开启后更快" else "CPU active. GPU speed varies by device."
+            }, color = Palette.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        }
+    }
+    if (offline) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (style in Delivery.entries) {
+                FilterChip(enabled = !ui.running,
+                    selected = kotlin.math.abs(ui.speed - style.speed) < 0.01f && ui.pitch == style.pitch,
+                    onClick = { speech.setSpeed(style.speed); speech.setPitch(style.pitch) },
+                    label = { Text(if (zh) style.zh else style.english) })
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionLabel(stringResource(R.string.common_speed))
+        Spacer(Modifier.weight(1f))
+        Text("%.2fx".format(ui.speed), color = Palette.accent, fontSize = 13.sp)
+    }
+    Slider(value = ui.speed, onValueChange = speech::setSpeed, valueRange = 0.5f..2f, steps = 29, enabled = !ui.running)
+    if (offline) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel(if (zh) "音调" else "Pitch")
+            Spacer(Modifier.weight(1f))
+            Text("%+.0f".format(ui.pitch) + (if (zh) " 半音" else " st"), color = Palette.accent, fontSize = 13.sp)
+        }
+        Slider(value = ui.pitch, onValueChange = speech::setPitch, valueRange = -6f..6f, steps = 11, enabled = !ui.running)
     }
 }
 

@@ -17,6 +17,9 @@ import app.concat.editor.settings.MobileLocale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -43,7 +46,8 @@ data class ModelsState(
  * `models.failed`. Lives in the application, so a download started on the
  * captions sheet carries on when it closes and shows in Settings.
  */
-class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope) {
+class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope, private val local: LocalSpeech) {
+    private val localJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private val phoneVoice = api.engine as? PhoneVoiceAccess
     private val refreshGeneration = AtomicLong()
     private val _state = MutableStateFlow(ModelsState())
@@ -86,9 +90,9 @@ class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope) 
         val generation = refreshGeneration.incrementAndGet()
         scope.launch {
             try {
-                val info = api.models()
+                val info = local.append(api.models(), api.locale.code.startsWith("zh"))
                 _state.update {
-                    if (refreshGeneration.get() == generation) it.copy(info = info, loaded = true, error = null) else it
+                    if (refreshGeneration.get() == generation) it.copy(info = info, loaded = true) else it
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -106,6 +110,31 @@ class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope) 
 
     fun download(model: ModelInfo) {
         if (model.id in _state.value.downloads) return
+        SpeechModel.find(model.id)?.let { speech ->
+            if (model.downloaded) return
+            val job = scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    local.download(speech, api.locale.code.startsWith("zh")) { progress ->
+                        _state.update { it.copy(downloads = it.downloads + (model.id to progress)) }
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    ensureActive()
+                    _state.update { it.copy(error = error.message ?: model.label) }
+                } finally {
+                    refreshModels()
+                }
+            }
+            if (localJobs.putIfAbsent(model.id, job) != null) { job.cancel(); return }
+            _state.update { it.copy(error = null, downloads = it.downloads + (model.id to ModelDownload(0, model.sizeBytes, false))) }
+            job.invokeOnCompletion {
+                _state.update { it.copy(downloads = it.downloads - model.id) }
+                localJobs.remove(model.id, job)
+            }
+            job.start()
+            return
+        }
         _state.update { it.copy(downloads = it.downloads + (model.id to ModelDownload(0, model.sizeBytes, false))) }
         scope.launch {
             try {
@@ -118,10 +147,14 @@ class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope) 
         }
     }
 
+    fun pause(id: String) { localJobs[id]?.cancel() }
+
     fun delete(model: ModelInfo) {
+        if (model.id in localJobs.keys) return
         scope.launch {
             try {
-                api.modelsDelete(kindOf(model), model.id)
+                val speech = SpeechModel.find(model.id)
+                if (speech != null) local.delete(speech) else api.modelsDelete(kindOf(model), model.id)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

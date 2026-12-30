@@ -75,6 +75,9 @@ fun ModelPicker(
     downloads: Map<String, ModelDownload>,
     onSelect: (ModelInfo) -> Unit,
     onDownload: (ModelInfo) -> Unit,
+    enabled: Boolean = true,
+    onPause: ((String) -> Unit)? = null,
+    allowSampleSelection: Boolean = false,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (models.isEmpty()) SectionLabel(stringResource(R.string.phoneSheetParts_noModels))
@@ -85,7 +88,8 @@ fun ModelPicker(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(if (picked) Palette.raised else Palette.surface)
                     .border(if (picked) 1.5.dp else 0.dp, if (picked) Palette.accent else Palette.surface, RoundedCornerShape(10.dp))
-                    .clickable(enabled = model.downloaded) { onSelect(model) }
+                    .clickable(enabled = enabled && (model.downloaded ||
+                        (allowSampleSelection && app.concat.editor.models.SpeechModel.find(model.id) != null))) { onSelect(model) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -95,12 +99,17 @@ fun ModelPicker(
                     }
                     Spacer(Modifier.width(8.dp))
                     when {
+                        downloading != null && onPause != null && app.concat.editor.models.SpeechModel.find(model.id) != null ->
+                            OutlinedButton(onClick = { onPause(model.id) }) {
+                                val zh = app.concat.editor.settings.LocalMobileLocale.current.code.startsWith("zh")
+                                Text((if (zh) "暂停 " else "Pause ") + (downloading.fraction * 100).toInt() + "%")
+                            }
                         downloading != null -> Text(
                             if (downloading.unpacking) stringResource(R.string.phoneSheetParts_unpacking) else "${(downloading.fraction * 100).toInt()}%",
                             color = Palette.accent,
                             fontSize = 12.sp,
                         )
-                        !model.downloaded -> OutlinedButton(onClick = { onDownload(model) }) { Text(stringResource(R.string.settings_download)) }
+                        !model.downloaded -> OutlinedButton(enabled = enabled, onClick = { onDownload(model) }) { Text(stringResource(R.string.settings_download)) }
                         picked -> app.concat.editor.ui.components.ConcatIcon(app.concat.editor.ui.icons.ConcatIcons.Check, tint = Palette.accent, size = 20.dp)
                     }
                 }

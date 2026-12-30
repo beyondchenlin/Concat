@@ -1,0 +1,16 @@
+diff --git a/external/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/external/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+--- a/external/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/external/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -5728,7 +5728,11 @@
+             throw std::runtime_error("Unsupported device");
+         }
+ 
+-        device_extensions.push_back("VK_KHR_16bit_storage");
++        // Storage is core in Vulkan 1.1. Some drivers expose the required
++        // storageBuffer16BitAccess feature above but omit the extension name.
++        if (fp16_storage) {
++            device_extensions.push_back("VK_KHR_16bit_storage");
++        }
+ 
+ #ifdef GGML_VULKAN_VALIDATE
+         device_extensions.push_back("VK_KHR_shader_non_semantic_info");

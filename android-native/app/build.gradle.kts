@@ -13,6 +13,7 @@ plugins {
 val hasEngineBindings = fileTree("src/main/java/uniffi") { include("**/*.kt") }.files.isNotEmpty()
 val runtimeHostProbe = findProperty("runtimeHostProbe") == "true"
 val downloadProbe = findProperty("downloadProbe") == "true"
+val ttsProbe = findProperty("ttsProbe") == "true"
 
 // Include the original runtime's license companions alongside the product and font licenses.
 val legalAssets = layout.buildDirectory.dir("generated/bkcut-legal-assets")
@@ -108,6 +109,7 @@ if (productIdentity !in setOf("isolated", "production", "android-beta")) {
     throw GradleException("bkcutIdentity must be isolated, production or android-beta")
 }
 val isolatedIdentity = productIdentity == "isolated"
+check(!ttsProbe || (isolatedIdentity && !runtimeHostProbe && !downloadProbe))
 check(!downloadProbe || (isolatedIdentity && !runtimeHostProbe)) {
     "The material download test requires its own isolated test application"
 }
@@ -129,6 +131,7 @@ val betaBuild = if (betaIdentity) {
 // The ABIs to package: the phones' arm64 unless told otherwise
 // (-Pabis=arm64-v8a,x86_64 for an emulator on an x86_64 runner).
 val abis: List<String> = (findProperty("abis") as String? ?: "arm64-v8a").split(',').map { it.trim() }
+val requireQwenGpu = providers.gradleProperty("requireQwenGpu").orNull == "true"
 
 android {
     namespace = "app.concat.editor"
@@ -143,6 +146,7 @@ android {
         applicationId = productApplicationId
         if (runtimeHostProbe) testInstrumentationRunner = "app.concat.editor.BKRuntimeHostInstrumentation"
         if (downloadProbe) testInstrumentationRunner = "app.concat.editor.material.DownloadInstrumentation"
+        if (ttsProbe) testInstrumentationRunner = "app.concat.editor.models.SpeechInstrumentation"
         minSdk = 26
         targetSdk = 35
         versionCode = if (betaIdentity) (concatVersionCode - (1 shl 24)) * 1000 + betaBuild else concatVersionCode
@@ -203,6 +207,7 @@ android {
     }
 
     sourceSets {
+        if (ttsProbe) getByName("androidTest").java.srcDir("src/ttsTest/java")
         if (downloadProbe) {
             getByName("androidTest").java.srcDir("src/downloadTest/java")
         }
@@ -224,7 +229,7 @@ android {
         // uncompressed for mmap, which is a bigger download.)
         jniLibs.useLegacyPackaging = true
         // Keep exact verified engine/runtime bytes in this isolated test package.
-        jniLibs.keepDebugSymbols += setOf("**/libconcat_mobile.so", "**/libc++_shared.so", "**/libonnxruntime.so", "**/libsherpa-onnx-jni.so")
+        jniLibs.keepDebugSymbols += setOf("**/libconcat_mobile.so", "**/libc++_shared.so", "**/libonnxruntime.so", "**/libsherpa-onnx-jni.so", "**/libbkqwen.so", "**/libbkqwenvk.so")
     }
 }
 
@@ -241,7 +246,7 @@ dependencies {
     // UniFFI's Kotlin calls the engine through JNA.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     testImplementation("junit:junit:4.13.2")
-    if (downloadProbe) androidTestImplementation("androidx.collection:collection:1.4.4")
+    if (downloadProbe || ttsProbe) androidTestImplementation("androidx.collection:collection:1.4.4")
     testImplementation("org.json:json:20240303")
 }
 
@@ -367,6 +372,26 @@ tasks.matching { it.name == "preBuild" }.configureEach {
             throw GradleException("BK CUT requires generated native engine bindings")
         }
         for (abi in abis) {
+            // The legacy worker accepts single speakers but rejects every shared role.
+            // Require the mix parser's diagnostic as a capability marker and check ELF64 e_machine.
+            val machine = when (abi) {
+                "arm64-v8a" -> 183
+                "x86_64" -> 62
+                else -> error("Unsupported speech ABI $abi")
+            }
+            for (name in listOf("libbkqwen.so", "libbkqwenvk.so")) {
+                val qwen = file("src/main/jniLibs/$abi/$name")
+                val gpu = name == "libbkqwenvk.so"
+                if (gpu && !requireQwenGpu && !qwen.exists()) continue
+                val restage = "Restage $name for $abi with android-native/stage-qwen-runtime.py"
+                check(qwen.isFile && qwen.length() >= 64) { restage }
+                val worker = qwen.readBytes()
+                val markers = String(worker, Charsets.ISO_8859_1)
+                check(worker.copyOfRange(0, 6).contentEquals(byteArrayOf(127, 69, 76, 70, 2, 1)) &&
+                    worker[18] == machine.toByte() && worker[19] == 0.toByte() &&
+                    markers.contains("Invalid Qwen speaker mix ratio") &&
+                    markers.contains("ggml_vulkan") == gpu) { restage }
+            }
             val engine = file("src/main/jniLibs/$abi/libconcat_mobile.so")
             if (!engine.isFile || engine.length() == 0L) {
                 throw GradleException("Missing real native engine for $abi")
@@ -485,7 +510,7 @@ val verifyUnsignedCandidate by tasks.registering {
         val libraries = abis.flatMap { abi ->
             val directory = file("src/main/jniLibs/$abi")
             val found = directory.listFiles()?.filter { it.isFile && it.extension == "so" }.orEmpty()
-            check(found.map { it.name }.containsAll(listOf("libconcat_mobile.so", "libc++_shared.so", "libonnxruntime.so", "libsherpa-onnx-jni.so"))) {
+            check(found.map { it.name }.containsAll(listOf("libconcat_mobile.so", "libc++_shared.so", "libonnxruntime.so", "libsherpa-onnx-jni.so", "libbkqwen.so"))) {
                 "Production candidate is missing a required native library for $abi"
             }
             found

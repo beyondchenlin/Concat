@@ -296,6 +296,8 @@ data class ModelInfo(
     val englishOnly: Boolean,
     val sizeBytes: Long,
     val downloaded: Boolean,
+    val recommended: Boolean = false,
+    val partialBytes: Long = 0L,
 ) {
     companion object {
         fun from(json: JSONObject) = ModelInfo(

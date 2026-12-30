@@ -203,9 +203,35 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var materialPickerMode by remember { mutableStateOf<String?>(null) } // "media", "overlay", "audio"
     var assistantOpen by rememberSaveable(path, session) { mutableStateOf(openAssistantOnStart) }
     var assistantExitBlocked by remember(path, session) { mutableStateOf(false) }
+    var confirmSpeechExit by remember(path, session) { mutableStateOf(false) }
     fun closeProject() {
         if (assistantExitBlocked) { model.pause(); assistantOpen = true }
-        else model.close(onClosed)
+        else if (speech.ui.value.running && !speech.ui.value.previewing && !speech.ui.value.placing) {
+            confirmSpeechExit = true
+        } else {
+            speech.stopAudition()
+            model.close(onClosed)
+        }
+    }
+    if (confirmSpeechExit) {
+        val state by speech.ui.collectAsStateWithLifecycle()
+        LaunchedEffect(state.running, state.placing) {
+            if (!state.running || state.placing) confirmSpeechExit = false
+        }
+        val zh = app.concat.editor.settings.LocalMobileLocale.current.code.startsWith("zh")
+        AlertDialog(
+            onDismissRequest = { confirmSpeechExit = false },
+            title = { Text(if (zh) "配音还在生成" else "Voiceover in progress") },
+            text = { Text(if (zh) "现在退出会取消未完成的配音。" else "Leaving now cancels the unfinished voiceover.") },
+            confirmButton = { TextButton(onClick = {
+                confirmSpeechExit = false
+                speech.cancel()
+                model.close(onClosed)
+            }) { Text(if (zh) "取消配音并退出" else "Cancel voiceover and leave") } },
+            dismissButton = { TextButton(onClick = { confirmSpeechExit = false }) {
+                Text(if (zh) "继续生成" else "Keep generating")
+            } },
+        )
     }
     var assistantX by rememberSaveable(path, session) { mutableStateOf(-1f) }
     var assistantY by rememberSaveable(path, session) { mutableStateOf(-1f) }
@@ -319,6 +345,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             fullscreen = fullscreen,
             typing = imeVisible,
             panelOpen = panel != null,
+            speechOpen = panel == Panel.Speech,
             top = {
                 TopBar(
                 name = view?.name ?: "",
@@ -378,6 +405,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     }
                 }
                 // What the editor has to say, for a moment, over the bottom of the preview.
+                if (!assistantOpen && panel != Panel.Speech && ui.message == null) {
+                    SpeechOverlay(speech, locale.code.startsWith("zh"),
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.sm))
+                }
                 ui.message?.takeUnless { assistantOpen }?.let { message ->
                     LaunchedEffect(message) {
                         delay(3500)
@@ -407,7 +438,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
                 },
                 fullscreen = fullscreen,
-                onPlay = model::togglePlay,
+                onPlay = { speech.stopAudition(); model.togglePlay() },
                 onUndo = model::undo,
                 onRedo = model::redo,
                 onKeyframe = model::toggleKeyframe,
@@ -569,7 +600,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         }
         // The original editor remains mounted: no replacement page, no preview
         // surface teardown, and no loss of timeline selection when changing size.
-        if (!assistantOpen && assistant != null && view != null && !imeVisible &&
+        if (!assistantOpen && assistant != null && view != null && !imeVisible && panel != Panel.Speech &&
             !exporting && !renaming && catalogueShelf == null && inlineEdit == null) {
             AssistantLauncher(
                 viewportWidth = maxWidth,
@@ -690,6 +721,7 @@ private fun EditorFrame(
     fullscreen: Boolean,
     typing: Boolean,
     panelOpen: Boolean,
+    speechOpen: Boolean,
     top: @Composable () -> Unit,
     preview: @Composable () -> Unit,
     transport: @Composable () -> Unit,
@@ -710,6 +742,23 @@ private fun EditorFrame(
             fullscreen -> {
                 val under = (height - controls).coerceAtLeast(bar)
                 listOf(IntRect(0, 0, width, bar), IntRect(0, bar, width, under), IntRect(0, under, width, height), none, none, none)
+            }
+            speechOpen && shape != EditorShape.Desk && shape != EditorShape.Beside -> {
+                // Give the voice grid the toolbar and most of the preview's space.
+                val previewHeight = (height - bar - controls - 564.dp.roundToPx())
+                    .coerceIn(0, (height * 0.24f).toInt())
+                val topHeight = if (typing || height < 510.dp.roundToPx()) 0 else bar
+                val under = topHeight + if (typing) 0 else previewHeight
+                val panelTop = if (typing) 0 else (under + controls).coerceAtMost(height)
+                listOf(IntRect(0, 0, width, topHeight), IntRect(0, topHeight, width, under),
+                    IntRect(0, under, width, panelTop), none, IntRect(0, panelTop, width, height), none)
+            }
+            speechOpen && shape == EditorShape.Beside -> {
+                // Give the speech panel the full right side on short landscape phones.
+                val split = (width * Dimens.BESIDE_SHARE).toInt()
+                val under = (height - controls).coerceAtLeast(0)
+                listOf(none, IntRect(0, 0, split, under), IntRect(0, under, split, height),
+                    none, IntRect(split, 0, width, height), none)
             }
             shape == EditorShape.Beside -> {
                 val split = (width * Dimens.BESIDE_SHARE).toInt()

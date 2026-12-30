@@ -1,0 +1,38 @@
+--- a/src/models/qwen3_tts/talker.cpp
++++ b/src/models/qwen3_tts/talker.cpp
+@@ -550,13 +550,34 @@
+ 
+     static const auto names = text::LanguageMap::exact(
+         {"zh", "en", "ja", "ko", "de", "fr", "ru", "pt", "es", "it"}, text::LanguageFormat::LowerName);
++    // BK CUT: a preset may average two native CustomVoice rows. The first
++    // speaker determines the language/dialect prefix. No weights are modified.
++    const auto split = prefill.speaker.find('+');
++    const auto primary = prefill.speaker.substr(0, split);
+     const auto condition = engine::models::qwen3_tts::codec_condition(
+         config, prefill.language, prefill.prompt_mode == Qwen3TalkerPromptMode::CustomVoice
+-            ? &prefill.speaker : nullptr, "Qwen3", &names);
++            ? &primary : nullptr, "Qwen3", &names);
+     const auto & codec_prefix = condition.prefix;
+     std::vector<float> custom_voice_speaker_embed;
+     if (condition.speaker) {
+         custom_voice_speaker_embed = lookup_rows(weights.codec_embedding, config.hidden_size, {*condition.speaker});
++        if (split != std::string::npos) {
++            const auto end = prefill.speaker.find('+', split + 1);
++            const auto other = prefill.speaker.substr(split + 1, end - (split + 1));
++            float scale = 0.5f;
++            if (end != std::string::npos) {
++                const auto ratio = prefill.speaker.substr(end + 1);
++                if (ratio == "35") scale = 0.35f;
++                else if (ratio == "65") scale = 0.65f;
++                else throw std::runtime_error("Invalid Qwen speaker mix ratio");
++            }
++            const auto secondary = engine::models::qwen3_tts::codec_condition(
++                config, prefill.language, &other, "Qwen3", &names);
++            const auto row = lookup_rows(weights.codec_embedding, config.hidden_size, {secondary.speaker.value()});
++            for (size_t i = 0; i < custom_voice_speaker_embed.size(); ++i) {
++                custom_voice_speaker_embed[i] = custom_voice_speaker_embed[i] * (1.f - scale) + row[i] * scale;
++            }
++        }
+     }
+ 
+     if (prefill.prompt_mode == Qwen3TalkerPromptMode::VoiceDesign ||

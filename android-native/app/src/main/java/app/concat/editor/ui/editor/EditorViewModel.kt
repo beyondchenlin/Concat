@@ -436,15 +436,23 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /** A sound file (read aloud, recorded) into the bin and onto the timeline at [at]. */
-    fun placeSound(file: String, at: Double, label: String) {
+    fun placeSound(file: String, at: Double, label: String, onPlaced: (Boolean) -> Unit = {}): Boolean {
+        if (closed || closing) return false
         change(label) {
-            val after = api.import(path, file)
-            val id = after.createdId ?: after.media.firstOrNull { it.path == file || File(it.path).name == File(file).name }?.id
-                ?: return@change after
-            val view = apply(Commands.addClipsInSequence(listOf(id), at))
-            view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
-            view
+            var placed = false
+            try {
+                val after = api.import(path, file)
+                val id = after.createdId ?: after.media.firstOrNull { it.path == file || File(it.path).name == File(file).name }?.id
+                    ?: return@change after
+                val view = apply(Commands.addClipsInSequence(listOf(id), at))
+                view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+                placed = true
+                view
+            } finally {
+                onPlaced(placed)
+            }
         }
+        return true
     }
 
     // -- effects, filters, transitions --

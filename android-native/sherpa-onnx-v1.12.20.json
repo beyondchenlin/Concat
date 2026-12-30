@@ -30,6 +30,10 @@
     "QnnConfig.kt": {
       "upstream_sha256": "86c963f27677f690eb0d6639735052eba5e60d9f81ccd4c1df0aa831fd680d6f",
       "vendored_sha256": "938d8614a4e0bfbd399341c7ca0acdc738f04b0f0f86fa407daa5cc06966f4ff"
+    },
+    "Tts.kt": {
+      "upstream_sha256": "5285106845ca4d8b7ba4aac6a2114dc61b03954bc066278c35035f3a76be2681",
+      "vendored_sha256": "223a15272cdcc11d97d36f01fe79dd57d5a5782bf5733aa27bf71ac744a81640"
     }
   }
 }

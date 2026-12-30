@@ -507,3 +507,14 @@ timestamped Paraformer 2023-09-14 and CT-Transformer 2024-04-12 conversions
 are recorded in concat-speech/src/chinese_transcribe.rs.
 Review of complete transitive redistribution notices and model-specific
 terms remains required before public distribution.
+
+## Android offline speech synthesis
+
+The Android worker uses [audio.cpp](https://github.com/0xShug0/audio.cpp/tree/1a5ef27a9ebd4931c2317804be7e891934657364)
+from ShugoAI LLC under Apache License 2.0. BK CUT modifies the Qwen3-TTS
+talker to blend built-in speaker embeddings for voice presets. Its license and dependency
+notices are packaged in `assets/licenses/tts/`. [Sonic](https://github.com/waywardgeek/sonic)
+by Bill Cox provides time stretching and pitch adjustment under Apache
+License 2.0. The Kotlin TTS bindings use the Sherpa-ONNX version above.
+The separately downloaded Kokoro, eSpeak data, lexicons and Qwen3-TTS
+files are identified by ModelScope URL and SHA-256 in `assets/tts-models.json`.
