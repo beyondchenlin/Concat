@@ -1642,6 +1642,56 @@ fn supervise_stream(
     }
 }
 
+// Use real callbacks without changing the user's system default or playing audio.
+#[cfg(all(test, windows))]
+#[test]
+#[ignore = "requires two active Windows output endpoints"]
+fn silent_device_rebuild_resumes_shared_clock() {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    use std::time::{Duration, Instant};
+
+    struct Probe;
+    impl PlaybackEvents for Probe {
+        fn position(&self, _: f64) {}
+        fn error(&self, message: String) {
+            eprintln!("{message}");
+        }
+    }
+
+    let host = cpal::default_host();
+    let first = host.default_output_device().unwrap();
+    let first_id = first.id().unwrap();
+    let second = host
+        .output_devices()
+        .unwrap()
+        .find(|device| device.id().is_ok_and(|id| id != first_id))
+        .expect("second output endpoint");
+    let shared = Arc::new(Shared::new());
+    shared.muted.store(true, Ordering::Relaxed);
+    shared.playing.store(true, Ordering::Relaxed);
+    let events: Arc<dyn PlaybackEvents> = Arc::new(Probe);
+    let (_tx, rx) = mpsc::channel();
+    let rx = Arc::new(Mutex::new(rx));
+    let clips = Arc::new(Mutex::new(Vec::new()));
+
+    for endpoint in [first.clone(), second, first] {
+        let id = endpoint.id().unwrap();
+        let device = crate::record::todays_device(&host, endpoint);
+        assert_eq!(device.id().unwrap(), id);
+        let before = shared.position_micros.load(Ordering::Relaxed);
+        let stream = build_stream(&device, &rx, &shared, &events, &clips).unwrap();
+        shared.driven.store(true, Ordering::Relaxed);
+        let start = Instant::now();
+        while shared.position_micros.load(Ordering::Relaxed) < before + 100_000 {
+            assert!(!stream.failed.load(Ordering::Relaxed));
+            assert!(start.elapsed() < Duration::from_secs(5), "stalled output");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        shared.driven.store(false, Ordering::Relaxed);
+        drop(stream);
+    }
+}
+
 /// A built, playing stream plus its error flag.
 struct BuiltStream {
     stream: cpal::Stream,

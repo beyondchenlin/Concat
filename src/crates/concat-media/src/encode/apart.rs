@@ -208,6 +208,9 @@ mod tests {
         if play == "silent" {
             std::process::exit(0);
         }
+        // With RUST_TEST_THREADS=1 libtest writes its test name without a
+        // newline. Keep the simulated protocol on its own lines in both modes.
+        say("");
         say(GREETING);
         for name in ["a", "b", "c"] {
             if skip.split(',').any(|skipped| skipped == name) {
