@@ -3394,6 +3394,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // Opening sooner would skip custom-effect migrations and request a preview
     // against the built-ins alone.
     let project = if defer_preview {
+        app.set_launch_pending(project.is_some());
         WINDOWS_LAUNCH_PROJECT.with(|pending| *pending.borrow_mut() = project);
         None
     } else {
@@ -3588,11 +3589,16 @@ fn start_windows_preview() {
             let mut studio = shell.studio.borrow_mut();
             studio.reload_packages(false);
             studio.watch_packages();
-            if let Some(path) = WINDOWS_LAUNCH_PROJECT.with(|pending| pending.borrow_mut().take()) {
+            // Arm before open_project_at requests the entire bin's artwork.
+            shell.models.opening.arm();
+            let launch = WINDOWS_LAUNCH_PROJECT.with(|pending| pending.borrow_mut().take());
+            if let Some(path) = launch {
                 open_launch_project(&mut studio, path);
             }
             let direct = !studio.on_start && studio.session.is_some();
-            shell.models.opening.arm(direct);
+            // Also restore the home screen if opening failed.
+            app.set_launch_pending(false);
+            shell.models.opening.defer_warmup(direct);
             if !direct {
                 studio.host.monitor.warm_shaders();
             }

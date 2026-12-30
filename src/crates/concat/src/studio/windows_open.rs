@@ -42,6 +42,14 @@ impl Phase {
         }
     }
 
+    fn staging(self, epoch: u64) -> bool {
+        match self {
+            Self::Armed => true,
+            Self::Painting { epoch: current, .. } => current == epoch,
+            Self::Off => false,
+        }
+    }
+
     fn next(self, epoch: u64, force: bool) -> Self {
         match self {
             // An initial draw can complete before Workspace has its size.
@@ -76,8 +84,11 @@ pub(crate) struct Opening {
 impl Opening {
     /// Only the real event loop arms this. For a direct launch, keep effect
     /// compiler workers out of Skia's way until the last pane has drawn.
-    pub(crate) fn arm(&self, direct: bool) {
+    pub(crate) fn arm(&self) {
         self.phase.set(Phase::Armed);
+    }
+
+    pub(crate) fn defer_warmup(&self, direct: bool) {
         self.warm.set(direct);
     }
 
@@ -149,6 +160,16 @@ impl Opening {
     }
 }
 
+// The monitor needs only its own frame. Let it and the first pane draws
+// finish before filling media workers with every poster, waveform and strip.
+// Re-read the current document when the last draw completes, so edits made
+// during startup never leave stale paths or pending keys behind.
+pub(super) fn staging_art() -> bool {
+    let mut staging = false;
+    Shell::with(|shell, _| staging = shell.models.opening.phase.get().staging(project_epoch()));
+    staging
+}
+
 // Winit delivers RedrawRequested before Slint paints. Commit the next
 // model change on the event loop only after the main window's draw returns.
 pub(crate) fn redraw(window: &slint::Window) {
@@ -189,6 +210,9 @@ fn advance(force: bool) {
                 log::debug!("project: editor pane {limit} of {total}");
             } else {
                 log::debug!("project: editor panes ready ({total} panes, fallback={force})");
+                if phase.staging(project_epoch()) {
+                    shell.studio.borrow_mut().request_media_art();
+                }
             }
         }
         if opening.phase.get() == Phase::Off && opening.warm.replace(false) {
@@ -247,6 +271,18 @@ mod tests {
         assert_eq!(first.layout(true, 8, 4), Phase::Off);
         assert_eq!(first.next(8, false), Phase::Off);
         assert_eq!(first.next(7, true), Phase::Off);
+    }
+
+    #[test]
+    fn artwork_waits_only_for_the_first_layout_of_the_same_project() {
+        assert!(!Phase::Off.staging(3));
+        assert!(Phase::Armed.staging(3));
+        let painting = Phase::Armed.layout(true, 3, 1).next(3, false);
+        assert!(painting.staging(3));
+        assert!(!painting.staging(4));
+        assert!(!painting.next(3, false).staging(3));
+        assert!(!painting.next(3, true).staging(3));
+        assert!(!painting.layout(false, 3, 0).staging(3));
     }
 
     #[test]

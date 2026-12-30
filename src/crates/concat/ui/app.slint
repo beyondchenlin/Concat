@@ -353,6 +353,8 @@ export component App inherits Window {
     // the workspace, when it does arrive, arrives with every callback already
     // bound rather than during the window's own construction.
     in property <bool> on-start: true;
+    // A direct Windows launch needs the surface before it can open the project.
+    in property <bool> launch-pending: false;
     in property <StartData> start;
     in property <[ChipOption]> start-aspects;
     in property <[ChipOption]> start-sizes;
@@ -914,7 +916,14 @@ export component App inherits Window {
                 export-clicked => { root.export-clicked(); }
             }
 
-            if root.on-start: StartScreen {
+            if root.on-start && root.launch-pending: Text {
+                vertical-stretch: 1;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: Theme.fg-muted;
+                text: I18n.t("phoneCommon.loading");
+            }
+            if root.on-start && !root.launch-pending: StartScreen {
                 vertical-stretch: 1;
 
                 recents: root.recents;

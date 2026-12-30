@@ -29,6 +29,10 @@ impl Studio {
     /// that plays another of its media's streams, that stream's waveform
     /// too, so a lane shows the sound it will make.
     pub(crate) fn request_media_art(&mut self) {
+        #[cfg(windows)]
+        if super::windows_open::staging_art() {
+            return;
+        }
         // A song's beats are heard alongside its waveform; see beats.rs.
         self.request_beats();
         let Some(session) = self.session.as_ref() else {
@@ -329,6 +333,10 @@ impl Studio {
     /// strip - see `host::strip_window` - and lets go of the cells nothing
     /// shows once there are more than `WINDOWS_KEPT` of them.
     pub(super) fn request_window_art(&mut self) {
+        #[cfg(windows)]
+        if super::windows_open::staging_art() {
+            return;
+        }
         let Some(session) = self.session.as_ref() else {
             return;
         };

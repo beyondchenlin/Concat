@@ -2159,6 +2159,12 @@ impl Studio {
         }
         self.art_stamp = Some(stamp);
         if self.on_start {
+            #[cfg(windows)]
+            if crate::WINDOWS_LAUNCH_PROJECT.with(|path| path.borrow().is_some()) {
+                // A failed launch must still populate Recents on the next publish.
+                self.art_stamp = None;
+                return;
+            }
             self.request_posters();
         } else {
             self.assign_media_rows();
