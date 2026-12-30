@@ -506,8 +506,7 @@ private fun MaterialStudySheet(
             Toast.makeText(context, "生成内容超过学习稿长度限制，已保留原稿", Toast.LENGTH_SHORT).show()
             return
         }
-        draft = next
-        store.saveStudyDraft(item.key, draft)
+        if (store.saveStudyDraft(item.key, next)) draft = next
     }
     if (replaceDraft) androidx.compose.material3.AlertDialog(
         onDismissRequest = { replaceDraft = false },
@@ -581,8 +580,7 @@ private fun MaterialStudySheet(
                 2 -> {
                     if (!item.isAlbum && item.primaryMediaPath != null) {
                         SmallPill("提取文案 · 镜头分割", accent = true) {
-                            if (draft != item.studyDraft) store.saveStudyDraft(item.key, draft)
-                            onAnalyze()
+                            if (draft == item.studyDraft || store.saveStudyDraft(item.key, draft)) onAnalyze()
                         }
                     }
                     val stamp = if (item.isAlbum) "第 $slideNumber 页" else String.format(Locale.ROOT, "%02d:%02d", positionMs / 60000, positionMs / 1000 % 60)
@@ -591,8 +589,8 @@ private fun MaterialStudySheet(
                             if (draft.isNotBlank()) replaceDraft = true else generate()
                         }
                         SmallPill("+ $stamp", accent = false) {
-                            draft = (if (draft.isBlank()) "" else "$draft\n") + "[$stamp] "
-                            store.saveStudyDraft(item.key, draft)
+                            val next = ((if (draft.isBlank()) "" else "$draft\n") + "[$stamp] ").take(20_000)
+                            if (store.saveStudyDraft(item.key, next)) draft = next
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -606,8 +604,8 @@ private fun MaterialStudySheet(
                     BasicTextField(
                         value = draft,
                         onValueChange = {
-                            draft = it.take(20_000)
-                            store.saveStudyDraft(item.key, draft)
+                            val next = it.take(20_000)
+                            if (store.saveStudyDraft(item.key, next)) draft = next
                         },
                         textStyle = ConcatType.body.copy(color = ConcatColors.fg),
                         cursorBrush = SolidColor(ConcatColors.accent),

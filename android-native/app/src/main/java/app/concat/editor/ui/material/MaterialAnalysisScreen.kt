@@ -529,10 +529,8 @@ internal fun MaterialAnalysisScreen(key: String, initialModel: String, initialTi
                     val old = app.materials.state.value.allWorks.find { it.key == key }?.studyDraft.orEmpty()
                     val next = "${old.trimEnd()}\n\n${document(rows, "txt")}".trim()
                     if (next.length > 20000) notice = "超过学习稿长度限制，请导出 TXT"
-                    else {
-                        app.materials.saveStudyDraft(key, next)
-                        notice = "已追加到学习稿"
-                    }
+                    else notice = if (app.materials.saveStudyDraft(key, next)) "已追加到学习稿"
+                        else "未追加，导入未完成，请检查剩余空间并重启应用"
                 }, enabled = !busy)
             }
         }

@@ -205,12 +205,13 @@ class MaterialStore(internal val context: Context) {
     }
 
     @Synchronized
-    fun saveStudyDraft(key: String, text: String) {
-        if (!privateEditsAllowed()) return
+    fun saveStudyDraft(key: String, text: String): Boolean {
+        if (!privateEditsAllowed()) return false
         val clean = text.take(20_000)
         if (clean.isBlank()) studyPrefs.edit().remove(key).apply()
         else studyPrefs.edit().putString(key, clean).apply()
         reload()
+        return true
     }
 
     fun allStudyDrafts(): List<Pair<MaterialItem, String>> =

@@ -251,7 +251,9 @@ internal fun CatalogScreen(initial: String, back: () -> Unit, feed: (String) -> 
                     "分类与标签" -> {
                         withContext(Dispatchers.IO) {
                             store.organize(chosen,mapOf("label" to label,"category" to category,"note" to note))
-                            chosen.singleOrNull()?.let { store.saveStudyDraft(it.key,draft) }
+                            chosen.singleOrNull()?.let {
+                                check(store.saveStudyDraft(it.key, draft)) { "学习稿未保存，请检查剩余空间并重启应用" }
+                            }
                         }
                         notice="已保存"
                     }
