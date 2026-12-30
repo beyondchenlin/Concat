@@ -3,6 +3,7 @@ use super::*;
 use concat_host::projects;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Entry {
     pub path: String,
     pub name: String,

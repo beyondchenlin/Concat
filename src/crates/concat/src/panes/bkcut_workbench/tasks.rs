@@ -12,12 +12,14 @@ const PLATFORMS: [(&str, &str); 5] = [
 ];
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Book {
     jobs: BTreeMap<String, Entry>,
     history: Vec<Entry>,
     events: Vec<Entry>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Entry {
     batch: String,
     token: String,

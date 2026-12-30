@@ -9,6 +9,7 @@
 //! bit-for-bit compatible native Concat project folders.
 
 mod download;
+mod storage;
 #[cfg(target_os="windows")]
 mod material_browser;
 
@@ -147,6 +148,7 @@ pub const WORKTABLE_KEYS: [&str; 40] = [
 
 /// One reusable BGM entry persisted across sessions.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BgmTrack {
     /// Stable short id.
     pub id: String,
@@ -189,6 +191,7 @@ fn default_bgm_fade() -> f64 {
 
 /// One reusable copy pack (e.g. imported `人设.txt`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CopyPack {
     /// Stable short id.
     pub id: String,
@@ -212,6 +215,7 @@ pub struct CopyPack {
 
 /// One saved Quick Cut setup (strictly distinct from native Concat Templates).
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct QuickCutProfile {
     /// Stable short id.
     pub id: String,
@@ -365,6 +369,7 @@ impl QuickCutStyleParams {
 
 /// One material entry in the desktop 40-column WorkTable.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MaterialRecord {
     /// Deduplication key (`DY-...`, `KS-...`, `XHS-...`, `IG-...`, or `LOCAL-...`).
     pub key: String,
@@ -391,7 +396,12 @@ pub struct MaterialRecord {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PersistedWorkbench {
+    #[serde(default)]
+    schema_version: u32,
+    #[serde(default)]
+    minimum_writer: u32,
     #[serde(default)]
     quick_projects: Vec<quick::Entry>,
     #[serde(default)]
@@ -400,13 +410,9 @@ struct PersistedWorkbench {
     quick_seven_initialized: bool,
     #[serde(default)]
     quick_names_updated: bool,
-    #[serde(default)]
     bgm_tracks: Vec<BgmTrack>,
-    #[serde(default)]
     copy_packs: Vec<CopyPack>,
-    #[serde(default)]
     profiles: Vec<QuickCutProfile>,
-    #[serde(default)]
     materials: Vec<MaterialRecord>,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     trash: Vec<MaterialRecord>,
@@ -2083,6 +2089,7 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
 struct DesktopWorkbenchState {
     downloads: DownloadQueue,
     store_file: PathBuf,
+    revision: std::cell::Cell<[u8; 32]>,
     load_error: Option<String>,
     bgm_dir: PathBuf,
     persisted: PersistedWorkbench,
@@ -2119,16 +2126,12 @@ impl DesktopWorkbenchState {
         let root = data_dir.join("bkcut-workbench");
         let bgm_dir = root.join("bgm");
         let _ = fs::create_dir_all(&bgm_dir);
-        let store_file = root.join("workbench.json");
-        let loaded = match fs::read(&store_file) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(PersistedWorkbench::default()),
-            Err(e) => Err(e.to_string()),
-        };
-        let (mut persisted, load_error) = match loaded {
-            Ok(data) => (data, None),
+        let store_file = root.join("index/workbench.json");
+        let (mut persisted, revision, load_error) = match storage::open(&root) {
+            Ok((data, revision)) => (data, revision, None),
             Err(e) => (
                 PersistedWorkbench::default(),
+                [0; 32],
                 Some(format!("工作台数据读取失败，已保留原文件：{e}")),
             ),
         };
@@ -2174,6 +2177,7 @@ impl DesktopWorkbenchState {
                 ..Default::default()
             },
             store_file,
+            revision: std::cell::Cell::new(revision),
             load_error,
             bgm_dir,
             persisted,
@@ -2217,16 +2221,9 @@ impl DesktopWorkbenchState {
             .chain(self.downloads.pending.iter())
             .cloned()
             .collect();
-        let bytes = serde_json::to_vec_pretty(&snapshot)?;
-        let temp = self.store_file.with_extension(short_id("tmp"));
-        let mut file = fs::File::create_new(&temp)?;
-        let result = file.write_all(&bytes).and_then(|_| file.sync_all());
-        drop(file);
-        let published = result.and_then(|_| fs::rename(&temp, &self.store_file));
-        if published.is_err() {
-            let _ = fs::remove_file(&temp);
-        }
-        published
+        let revision = storage::save(&self.store_file, self.revision.get(), &snapshot)?;
+        self.revision.set(revision);
+        Ok(())
     }
 
     fn publish(&self, app: &App) {
@@ -2439,6 +2436,12 @@ pub fn wire(
     refresh_recents: Arc<dyn Fn() + Send + Sync>,
 ) {
     let state = Rc::new(RefCell::new(DesktopWorkbenchState::load(&dirs.data)));
+    if let Some(error) = &state.borrow().load_error {
+        // Even registering the quick-project and catalog handlers can run recovery.
+        app.global::<BkCutWorkbench>().set_status_notice(error.as_str().into());
+        DESKTOP_WB_STATE.with(|slot| *slot.borrow_mut() = None);
+        return;
+    }
     DESKTOP_WB_STATE.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&state)));
     tasks::wire(app,state.clone());
     catalog::wire(app,dirs.clone(),state.clone());
@@ -2448,10 +2451,6 @@ pub fn wire(
     state.borrow().publish(app);
 
     let wb = app.global::<BkCutWorkbench>();
-
-    if let Some(err) = &state.borrow().load_error {
-        wb.set_status_notice(SharedString::from(err.as_str()));
-    }
 
     macro_rules! save_or_report {
         ($st:ident, $weak:ident) => {
