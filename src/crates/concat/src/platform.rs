@@ -419,7 +419,13 @@ impl CustomApplicationHandler for DropHandler {
         // draws the frame as it handles this redraw, and a person presses
         // only what they can see. Before the match, whose arms may return.
         match event {
-            WindowEvent::RedrawRequested => crate::window_drew(),
+            WindowEvent::RedrawRequested => {
+                crate::window_drew();
+                #[cfg(windows)]
+                if !self.first_redraw && let Some(window) = slint_window {
+                    crate::studio::windows_open::redraw(window);
+                }
+            }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 ..

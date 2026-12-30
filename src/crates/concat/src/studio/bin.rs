@@ -99,6 +99,8 @@ impl Studio {
         // time. A card shows its picture the moment its one frame is
         // decoded, never after a filmstrip - its own, or those of every
         // file imported before it.
+        #[cfg(windows)]
+        let index = std::sync::Arc::new(crate::host::windows_art::Index::default());
         for want in wanted {
             let Want {
                 id,
@@ -109,12 +111,20 @@ impl Studio {
                 stream,
             } = want;
             let project = project_path.clone();
+            #[cfg(windows)]
+            let version = self.art_versions.get(&id).copied();
 
             if let Some(stream) = stream {
                 self.art_pending.insert(art_key(&id, Some(stream)));
                 spawn_wave(
                     move || media_peaks(id, path, project, Some(stream)),
-                    Self::peaks_landed,
+                    move |studio, app, models, art: MediaArt| {
+                        #[cfg(windows)]
+                        if studio.art_versions.get(&art.id).copied() != version {
+                            return;
+                        }
+                        studio.peaks_landed(app, models, art);
+                    },
                 );
                 continue;
             }
@@ -123,7 +133,11 @@ impl Studio {
             // starting a decoder. Peaks already have their own disk cache in
             // concat-media; thumbnails and filmstrips are what used to be
             // recreated on every project open.
+            #[cfg(windows)]
+            let missing = self.missing_art(&id, &kind, has_audio);
+            #[cfg(not(windows))]
             let mut missing = self.missing_art(&id, &kind, has_audio);
+            #[cfg(not(windows))]
             if missing.poster || missing.strip {
                 let cached = cached_media_art(&project_path, &id, &path, kind.clone());
                 if let Some(image) = cached.thumbnail {
@@ -139,9 +153,23 @@ impl Studio {
                 self.art_pending.insert(poster_key(&id));
                 let (id, path, project, kind) =
                     (id.clone(), path.clone(), project.clone(), kind.clone());
+                #[cfg(windows)]
+                let index = index.clone();
                 spawn_poster(
-                    move || media_poster(id, path, kind, duration, project),
-                    |studio, _, _, poster: MediaPoster| {
+                    move || {
+                        #[cfg(windows)]
+                        if let Some(hit) =
+                            index.poster(&project, &id, &path, kind == model::MediaKind::Image)
+                        {
+                            return hit;
+                        }
+                        media_poster(id, path, kind, duration, project)
+                    },
+                    move |studio, _, _, poster: MediaPoster| {
+                        #[cfg(windows)]
+                        if studio.art_versions.get(&poster.id).copied() != version {
+                            return;
+                        }
                         let key = poster_key(&poster.id);
                         studio.art_pending.remove(&key);
                         match poster.thumbnail {
@@ -166,14 +194,37 @@ impl Studio {
                 let (id, path, project) = (id.clone(), path.clone(), project.clone());
                 spawn_wave(
                     move || media_peaks(id, path, project, None),
-                    Self::peaks_landed,
+                    move |studio, app, models, art: MediaArt| {
+                        #[cfg(windows)]
+                        if studio.art_versions.get(&art.id).copied() != version {
+                            return;
+                        }
+                        studio.peaks_landed(app, models, art);
+                    },
                 );
             }
             if missing.strip {
                 self.art_pending.insert(strip_key(&id));
+                #[cfg(windows)]
+                let index = index.clone();
                 spawn_art(
-                    move || media_strip(id, path, project),
-                    |studio, _, _, art: MediaArt| {
+                    move || {
+                        #[cfg(windows)]
+                        if let Some(strip) = index.strip(&project, &id, &path, None) {
+                            return MediaArt {
+                                id,
+                                stream: None,
+                                peaks: None,
+                                strip: Some(strip),
+                            };
+                        }
+                        media_strip(id, path, project)
+                    },
+                    move |studio, _, _, art: MediaArt| {
+                        #[cfg(windows)]
+                        if studio.art_versions.get(&art.id).copied() != version {
+                            return;
+                        }
                         let key = strip_key(&art.id);
                         studio.art_pending.remove(&key);
                         match art.strip {
@@ -200,16 +251,33 @@ impl Studio {
         if ids.is_empty() {
             return;
         }
-        // Every key of a file's art is its id, alone or with `#` and what
-        // the art is; see `art_key`, `poster_key` and `strip_key`.
-        self.art_failed.retain(|key| {
-            let media = key.split('#').next().unwrap_or(key);
-            !ids.iter().any(|id| id == media)
-        });
+        // The id ends before the stream, artwork kind or cell. Do not
+        // invalidate m10 when m1 is relinked.
+        let files: HashSet<_> = ids.iter().map(String::as_str).collect();
+        let changed = |key: &str| {
+            let key = key.strip_prefix("end|").unwrap_or(key);
+            files.contains(key.split(['#', '|']).next().unwrap_or(key))
+        };
+        self.art_failed.retain(|key| !changed(key));
+        self.window_failed.retain(|key| !changed(key));
         for id in ids {
             self.beats_failed.remove(id);
-            self.window_failed
-                .retain(|key| !key.starts_with(id.as_str()));
+        }
+        #[cfg(windows)]
+        {
+            // The project epoch does not change when a file is relinked.
+            // Release just its keys now so the replacement can be requested
+            // immediately. Old callbacks must not clear the new pending keys.
+            for id in ids {
+                *self.art_versions.entry(id.clone()).or_default() += 1;
+                self.media.thumbs.remove(id);
+                self.strips.remove(id);
+            }
+            self.art_pending.retain(|key| !changed(key));
+            self.peaks.retain(|key, _| !changed(key));
+            self.waves.borrow_mut().retain(|key, _| !changed(key));
+            self.window_pending.retain(|key| !changed(key));
+            self.windows.retain(|key, _| !changed(key));
         }
     }
 
@@ -315,6 +383,11 @@ impl Studio {
         if self.windows.len() > WINDOWS_KEPT {
             self.windows.retain(|key, _| shown.contains(key));
         }
+        if wanted.is_empty() {
+            return;
+        }
+        #[cfg(windows)]
+        let index = std::sync::Arc::new(crate::host::windows_art::Index::default());
         for want in wanted {
             let Want {
                 key,
@@ -324,15 +397,35 @@ impl Studio {
                 cell,
                 duration,
             } = want;
+            #[cfg(not(windows))]
             if let Some(strip) = cached_window_art(&project_path, &id, &path, level, cell) {
                 self.windows.insert(key, strip.into());
                 continue;
             }
             self.window_pending.insert(key);
             let project = project_path.clone();
+            #[cfg(windows)]
+            let version = self.art_versions.get(&id).copied();
+            #[cfg(windows)]
+            let index = index.clone();
             spawn_strip(
-                move || window_art(id, path, project, level, cell, duration),
-                |studio, _, _, art: WindowArt| {
+                move || {
+                    #[cfg(windows)]
+                    if let Some(strip) = index.strip(&project, &id, &path, Some((level, cell))) {
+                        return WindowArt {
+                            id,
+                            level,
+                            cell,
+                            strip: Some(strip),
+                        };
+                    }
+                    window_art(id, path, project, level, cell, duration)
+                },
+                move |studio, _, _, art: WindowArt| {
+                    #[cfg(windows)]
+                    if studio.art_versions.get(&art.id).copied() != version {
+                        return;
+                    }
                     let key = window_key(&art.id, art.level, art.cell);
                     studio.window_pending.remove(&key);
                     match art.strip {
@@ -386,9 +479,8 @@ impl Studio {
         let Some(media) = doc_view::media_id(clip).map(|id| id.to_string()) else {
             return StripData::default();
         };
-        let Some(mut strip) = self.strips.get(&media) else {
-            return StripData::default();
-        };
+        // A visible cell can arrive before the lower-priority full strip.
+        let mut strip = self.strips.get(&media);
         let (mut start, mut span) = (0.0, 1.0);
         if let Some((cut_start, cut_span, duration)) = self.cut_of(clip) {
             start = cut_start;
@@ -402,9 +494,12 @@ impl Studio {
                 let (cell_start, cell_span) = (window_start(level, cell), window_span(level));
                 start = ((start - cell_start) / cell_span).clamp(0.0, 1.0);
                 span = (span / cell_span).clamp(0.0, 1.0);
-                strip = window;
+                strip = Some(window);
             }
         }
+        let Some(strip) = strip else {
+            return StripData::default();
+        };
         StripData {
             image: strip.image.clone(),
             frames: strip.frames,

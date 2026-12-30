@@ -82,6 +82,10 @@ mod listed;
 #[cfg(windows)]
 mod windows_cards;
 #[cfg(windows)]
+pub(crate) mod windows_open;
+#[cfg(all(test, windows))]
+mod windows_art_tests;
+#[cfg(windows)]
 use windows_cards::CardArt;
 #[cfg(not(windows))]
 type CardArt = HashMap<String, slint::Image>;
@@ -123,8 +127,10 @@ use crate::format::{
     WAVE_BAR, WAVE_PITCH, frames_timecode, running_time, wave_columns, wave_path, when_phrase,
 };
 use crate::grading;
+#[cfg(not(windows))]
+use crate::host::{CachedStrip, cached_media_art, cached_window_art};
 use crate::host::{
-    CachedStrip, Host, MediaArt, MediaPoster, WindowArt, cached_media_art, cached_window_art,
+    Host, MediaArt, MediaPoster, WindowArt,
     image_at, image_of, media_peaks, media_poster, media_strip, on_ui_in_project, spawn, spawn_art,
     spawn_in_project, spawn_long, spawn_long_in_project, spawn_poster, spawn_strip, spawn_wave,
     strip_window, window_art, window_span, window_start,
@@ -273,6 +279,7 @@ impl EnhancePreview {
     }
 }
 
+#[cfg(not(windows))]
 impl From<CachedStrip> for Strip {
     fn from(strip: CachedStrip) -> Self {
         Self {
@@ -926,6 +933,8 @@ pub struct Models {
     /// is this one.
     pub versions: Rc<VecModel<SharedString>>,
     pub version_details: Rc<VecModel<SharedString>>,
+    #[cfg(windows)]
+    pub(crate) opening: windows_open::Opening,
     pub seats: Rc<VecModel<SeatBox>>,
     pub dividers: Rc<VecModel<DockDivider>>,
     pub recents: Rc<VecModel<RecentProjectData>>,
@@ -1024,6 +1033,8 @@ impl Models {
             voices: Rc::new(VecModel::default()),
             versions: Rc::new(VecModel::default()),
             version_details: Rc::new(VecModel::default()),
+            #[cfg(windows)]
+            opening: windows_open::Opening::default(),
             seats: Rc::new(VecModel::default()),
             dividers: Rc::new(VecModel::default()),
             recents: Rc::new(VecModel::default()),
@@ -1188,6 +1199,9 @@ pub struct Studio {
     /// more than one frame repeated. See `host::strip_window`.
     pub windows: HashMap<String, Strip>,
     art_pending: HashSet<String>,
+    // A relink can replace the file while a worker still has its old path.
+    #[cfg(windows)]
+    art_versions: HashMap<String, u64>,
     /// Art keys a decode came back empty for: not asked again this
     /// project, or a file that cannot be read would be decoded on every
     /// event.
@@ -3275,6 +3289,8 @@ impl Studio {
             strips: HashMap::new(),
             windows: HashMap::new(),
             art_pending: HashSet::new(),
+            #[cfg(windows)]
+            art_versions: HashMap::new(),
             art_failed: HashSet::new(),
             art_stamp: None,
             window_pending: HashSet::new(),

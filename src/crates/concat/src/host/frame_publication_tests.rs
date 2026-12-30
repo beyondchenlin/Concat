@@ -24,7 +24,7 @@ impl PlaybackEvents for QuietPlayback {
     fn error(&self, _: String) {}
 }
 
-fn with_window(test: impl FnOnce(&App, &mut Studio, &Models) + Send + 'static) {
+pub(crate) fn with_window(test: impl FnOnce(&App, &mut Studio, &Models) + Send + 'static) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(move || {

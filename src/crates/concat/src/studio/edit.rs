@@ -125,6 +125,8 @@ impl Studio {
         self.strips.clear();
         self.windows.clear();
         self.art_pending.clear();
+        #[cfg(windows)]
+        self.art_versions.clear();
         self.window_pending.clear();
         self.waves.borrow_mut().clear();
         self.media.thumbs.clear();

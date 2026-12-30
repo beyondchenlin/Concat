@@ -251,6 +251,20 @@ impl Studio {
 
     pub fn publish_dock(&self, _app: &App, models: &Models) {
         let out = self.dock_layout();
+        #[cfg(windows)]
+        let out = {
+            let mut out = out;
+            let visible = models.opening.visible(
+                _app,
+                !self.on_start && self.session.is_some(),
+                out.seats.len(),
+            );
+            if visible < out.seats.len() {
+                out.seats.truncate(visible);
+                out.dividers.clear();
+            }
+            out
+        };
         sync(&models.seats, out.seats);
         sync(&models.dividers, out.dividers);
         // A timeline put back while something plays brings its meters

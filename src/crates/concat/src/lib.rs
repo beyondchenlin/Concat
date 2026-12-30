@@ -3591,7 +3591,11 @@ fn start_windows_preview() {
             if let Some(path) = WINDOWS_LAUNCH_PROJECT.with(|pending| pending.borrow_mut().take()) {
                 open_launch_project(&mut studio, path);
             }
-            studio.host.monitor.warm_shaders();
+            let direct = !studio.on_start && studio.session.is_some();
+            shell.models.opening.arm(direct);
+            if !direct {
+                studio.host.monitor.warm_shaders();
+            }
             studio.refresh_art();
         }
         shell.studio.borrow().publish(&app, &shell.models);
