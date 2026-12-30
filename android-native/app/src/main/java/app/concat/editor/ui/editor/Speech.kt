@@ -304,7 +304,7 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         generate(model, true)
     }
 
-    private fun place(path: String): Boolean {
+    private fun place(path: String, pendingTake: File? = null): Boolean {
         val app = getApplication<Application>()
         val readyAt = SystemClock.elapsedRealtime()
         _ui.update { it.copy(placing = true, timing = it.timing?.copy(ended = readyAt)) }
@@ -317,7 +317,7 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
             }
             if (placed) done?.invoke()
         }
-        val accepted = editor?.placeSound(path, at, app.getString(R.string.phoneSpeech_readAloud), ::complete) == true
+        val accepted = editor?.placeSound(path, at, app.getString(R.string.phoneSpeech_readAloud), ::complete, pendingTake) == true
         if (!accepted) complete(false)
         return accepted
     }
@@ -335,7 +335,7 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         synthesis = viewModelScope.launch {
             var output: File? = null
             try {
-                val file = File.createTempFile("speech-", ".wav", if (preview) app.cacheDir else app.mediaDir)
+                val file = local.newTake()
                 output = file
                 local.render(model, voice, text, now.speed, now.pitch, file, zh,
                     useGpu = if (now.gpuEnabled) null else false, onFallback = {
@@ -352,8 +352,8 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
                     _ui.update { it.copy(timing = it.timing?.copy(ended = readyAt)) }
                     play(file)
                     output = null
-                } else if (place(file.absolutePath)) {
-                    // The editor now owns the media, even if a later timeline edit fails.
+                } else if (place(File(app.mediaDir, file.name).absolutePath, file)) {
+                    // The queued edit promotes the completed take just before import.
                     output = null
                 }
             } catch (e: CancellationException) {

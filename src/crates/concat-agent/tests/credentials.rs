@@ -208,8 +208,12 @@ mod actual_windows {
             "refuse to overwrite any pre-existing test item"
         );
         let cleanup = Cleanup(scope.clone());
-        let mut target: Vec<u16> = format!("BKCAT:model-credential:v1:{}", scope.key_id())
-            .encode_utf16()
+        let name = if option_env!("BK_CUT_BUILD_IDENTITY") == Some("production") {
+            format!("BKCAT:model-credential:v1:{}", scope.key_id())
+        } else {
+            format!("com.beyondchenlin.bkcut.synctest:model-credential:v1:{}", scope.key_id())
+        };
+        let mut target: Vec<u16> = name.encode_utf16()
             .chain(Some(0))
             .collect();
         let mut invalid = [0xffu8, 0xfeu8];

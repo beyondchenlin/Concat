@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.concat.editor.startup
 
-import androidx.activity.compose.ReportDrawnWhen
+import androidx.activity.compose.ReportDrawnAfter
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * Keep first display and usable home separate. Register on the ordinary home
@@ -12,8 +14,11 @@ import androidx.compose.runtime.LaunchedEffect
  */
 @Composable
 internal fun ReportHomeReady(ready: Boolean) {
-    ReportDrawnWhen { ready }
-    LaunchedEffect(ready) {
-        if (ready) StartupTrace.mark(StartupTrace.Event.HOME_LOADED)
+    // Hold one reporter across recompositions. A separate LaunchedEffect can
+    // run after the framework has already announced that the home is drawn.
+    val latestReady = rememberUpdatedState(ready)
+    ReportDrawnAfter {
+        snapshotFlow { latestReady.value }.first { it }
+        StartupTrace.mark(StartupTrace.Event.HOME_LOADED)
     }
 }

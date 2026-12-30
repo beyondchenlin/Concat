@@ -79,6 +79,16 @@ mod inspector;
 mod keyboard;
 mod keyframes;
 mod listed;
+#[cfg(windows)]
+mod windows_cards;
+#[cfg(windows)]
+pub(crate) mod windows_open;
+#[cfg(all(test, windows))]
+mod windows_art_tests;
+#[cfg(windows)]
+use windows_cards::CardArt;
+#[cfg(not(windows))]
+type CardArt = HashMap<String, slint::Image>;
 mod look_panel;
 mod menus;
 #[cfg(test)]
@@ -117,8 +127,10 @@ use crate::format::{
     WAVE_BAR, WAVE_PITCH, frames_timecode, running_time, wave_columns, wave_path, when_phrase,
 };
 use crate::grading;
+#[cfg(not(windows))]
+use crate::host::{CachedStrip, cached_media_art, cached_window_art};
 use crate::host::{
-    CachedStrip, Host, MediaArt, MediaPoster, WindowArt, cached_media_art, cached_window_art,
+    Host, MediaArt, MediaPoster, WindowArt,
     image_at, image_of, media_peaks, media_poster, media_strip, on_ui_in_project, spawn, spawn_art,
     spawn_in_project, spawn_long, spawn_long_in_project, spawn_poster, spawn_strip, spawn_wave,
     strip_window, window_art, window_span, window_start,
@@ -267,6 +279,7 @@ impl EnhancePreview {
     }
 }
 
+#[cfg(not(windows))]
 impl From<CachedStrip> for Strip {
     fn from(strip: CachedStrip) -> Self {
         Self {
@@ -920,6 +933,8 @@ pub struct Models {
     /// is this one.
     pub versions: Rc<VecModel<SharedString>>,
     pub version_details: Rc<VecModel<SharedString>>,
+    #[cfg(windows)]
+    pub(crate) opening: windows_open::Opening,
     pub seats: Rc<VecModel<SeatBox>>,
     pub dividers: Rc<VecModel<DockDivider>>,
     pub recents: Rc<VecModel<RecentProjectData>>,
@@ -1018,6 +1033,8 @@ impl Models {
             voices: Rc::new(VecModel::default()),
             versions: Rc::new(VecModel::default()),
             version_details: Rc::new(VecModel::default()),
+            #[cfg(windows)]
+            opening: windows_open::Opening::default(),
             seats: Rc::new(VecModel::default()),
             dividers: Rc::new(VecModel::default()),
             recents: Rc::new(VecModel::default()),
@@ -1113,6 +1130,7 @@ same_with_models! {
     same_export: crate::ui::ExportData => resolutions, rates, rate_details;
     same_settings: crate::ui::SettingsData => shortcuts;
     same_relink: crate::ui::RelinkData => items;
+    same_update: crate::ui::UpdateSheetData => news;
     same_start: crate::ui::StartData => rate_options;
     same_captions: crate::ui::CaptionsSheetData => sources;
 }
@@ -1181,6 +1199,9 @@ pub struct Studio {
     /// more than one frame repeated. See `host::strip_window`.
     pub windows: HashMap<String, Strip>,
     art_pending: HashSet<String>,
+    // A relink can replace the file while a worker still has its old path.
+    #[cfg(windows)]
+    art_versions: HashMap<String, u64>,
     /// Art keys a decode came back empty for: not asked again this
     /// project, or a file that cannot be read would be decoded on every
     /// event.
@@ -1381,7 +1402,7 @@ pub struct Studio {
     /// and kept: the shelves are rebuilt on every publish and a picture
     /// read from disk each time would be the slowest thing in the window.
     /// A card not drawn yet is kept as no picture until it arrives.
-    look_art: std::cell::RefCell<HashMap<String, slint::Image>>,
+    look_art: RefCell<CardArt>,
     /// Where each picture package's card is kept, by package id; see
     /// `concat_host::cards`. Planned whenever the catalogue loads.
     card_paths: HashMap<String, std::path::PathBuf>,
@@ -1439,6 +1460,8 @@ pub struct Studio {
     pub voiceover: crate::panes::voiceover::VoiceoverPane,
     /// Who is signed in to the Hub, and the sheet that signs someone in.
     pub account: crate::panes::account::AccountPane,
+    /// The newer release on offer, if one is.
+    pub update: crate::panes::update::UpdatePane,
     /// Every speaker the voice engine offers, in its own order.
     /// The looks the Text page offers; see `presets`.
     pub text_presets: Vec<TextPreset>,
@@ -1687,6 +1710,7 @@ mod bundled_cards {
 /// draws no cards, and minutes on a Windows GPU whose shaders compile
 /// through FXC, which spends them on a blur's loops while every card after
 /// it waits - a shelf of sparkles (#416).
+#[cfg(any(not(windows), test))]
 fn bundled_card(id: &str) -> Option<slint::Image> {
     let (_, bytes) = bundled_cards::CARDS.iter().find(|(card, _)| *card == id)?;
     let picture = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
@@ -1706,11 +1730,20 @@ fn bundled_card(id: &str) -> Option<slint::Image> {
 /// one it shipped with, else the library's; read once and kept.
 fn package_art(
     package: &concat_effects::catalogue::Package,
-    look_art: &std::cell::RefCell<HashMap<String, slint::Image>>,
+    look_art: &RefCell<CardArt>,
     card_paths: &HashMap<String, std::path::PathBuf>,
     listed: &listed::Listed,
 ) -> slint::Image {
     let id = package.id();
+    #[cfg(windows)]
+    {
+        look_art
+            .borrow_mut()
+            .request(id, package.folder.as_deref(), card_paths.get(id))
+            .or_else(|| listed.picture(id))
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
     look_art
         .borrow_mut()
         .entry(id.to_owned())
@@ -1755,7 +1788,7 @@ fn shelves(
     kind: PackageKind,
     view: &LibraryView,
     favourites: &[String],
-    look_art: &std::cell::RefCell<HashMap<String, slint::Image>>,
+    look_art: &RefCell<CardArt>,
     card_paths: &HashMap<String, std::path::PathBuf>,
     listed: &listed::Listed,
     keep: impl Fn(&concat_effects::catalogue::Package) -> bool,
@@ -3256,6 +3289,8 @@ impl Studio {
             strips: HashMap::new(),
             windows: HashMap::new(),
             art_pending: HashSet::new(),
+            #[cfg(windows)]
+            art_versions: HashMap::new(),
             art_failed: HashSet::new(),
             art_stamp: None,
             window_pending: HashSet::new(),
@@ -3328,7 +3363,7 @@ impl Studio {
             commit_timer: slint::Timer::default(),
             layout_timer: slint::Timer::default(),
             shelf_stamp: std::cell::RefCell::new(None),
-            look_art: std::cell::RefCell::new(HashMap::new()),
+            look_art: RefCell::default(),
             card_paths: HashMap::new(),
             cards_drawn: 0,
             cards_busy: false,
@@ -3350,6 +3385,7 @@ impl Studio {
             meters: crate::meters::MeterFeed::default(),
             voiceover: crate::panes::voiceover::VoiceoverPane::default(),
             account: crate::panes::account::AccountPane::default(),
+            update: crate::panes::update::UpdatePane::default(),
             text_presets,
             text_shelf: text_shelf::TextShelf::default(),
             listed: listed::Listed::default(),
@@ -3687,7 +3723,7 @@ mod tests {
             super::SHELF_KINDS[2],
             &view,
             &[],
-            &std::cell::RefCell::new(std::collections::HashMap::new()),
+            &std::cell::RefCell::default(),
             &std::collections::HashMap::new(),
             &super::listed::Listed::default(),
             |package| !super::TREATMENTS.contains(&package.manifest.effect.id.as_str()),

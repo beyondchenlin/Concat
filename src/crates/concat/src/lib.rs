@@ -109,6 +109,7 @@ use panes::sounds::SoundsMsg;
 use panes::speech::SpeechMsg;
 use panes::start::StartMsg;
 use panes::timeline::TimelineMsg;
+use panes::update::UpdateMsg;
 use panes::voiceover::VoiceoverMsg;
 use studio::{ASPECTS, Models, OUTPUTS, RATES, SIZES, Studio};
 use ui::*;
@@ -548,8 +549,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }
     // The package trials and card generator use the shared DX12 device.
     // Let the first window surface configure before starting them on Windows.
+    // Only --smoke exits before the event loop. Export uses the same
+    // first-redraw callback as normal launches, including shader warm-up.
+    let defer_preview = defer_windows_preview(cfg!(windows), &smoke);
     #[cfg(target_os = "windows")]
-    if smoke != Smoke::No {
+    if !defer_preview {
         studio.reload_packages(false);
         studio.watch_packages();
         studio.host.monitor.warm_shaders();
@@ -701,6 +705,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             .studio
             .borrow_mut()
             .handle(Msg::Account(AccountMsg::Recall));
+        shell
+            .studio
+            .borrow_mut()
+            .handle(Msg::Update(UpdateMsg::Launched));
     }
 
     // Handed over once, here, and never replaced: a fresh model is a reset,
@@ -1127,13 +1135,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.handle(Msg::Start(StartMsg::Link(name.to_string())));
     }));
     {
-        let dirs = concat_api::AppDirs::locate().unwrap_or_else(|_| {
-            let fallback = dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from(".")).join("app.concat.editor");
-            concat_api::AppDirs {
-                config: fallback.clone(),
-                data: fallback,
-            }
-        });
+        // Pin workbench recovery to this session, even if a profile switch is pending.
+        let dirs = shell.studio.borrow().host.dirs.clone();
         panes::bkcut_workbench::wire(
             &app,
             dirs,
@@ -1995,6 +1998,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     {
         use crate::panes::captions::CaptionsMsg as M;
         let list = app.global::<crate::ui::CaptionList>();
+        list.on_style_all(on_window!(|state| {
+            state.style_all_captions();
+        }));
         list.on_row_clicked(on_window!(
             |state, index: i32, range: bool, toggle: bool| {
                 if let Ok(index) = usize::try_from(index) {
@@ -2524,6 +2530,17 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.confirm = None;
     }));
 
+    // ── a newer release ──
+    app.on_update_later(on_window!(|state| {
+        state.handle(Msg::Update(UpdateMsg::Later));
+    }));
+    app.on_update_notes(on_window!(|state| {
+        state.handle(Msg::Update(UpdateMsg::Notes));
+    }));
+    app.on_update_install(on_window!(|state| {
+        state.handle(Msg::Update(UpdateMsg::Install));
+    }));
+
     // ── the account ──
     app.on_account_sign_in(on_window!(|state| {
         state.handle(Msg::Account(AccountMsg::SignIn));
@@ -2771,6 +2788,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_settings_library_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::LibraryChanged(on)));
+    }));
+    app.on_settings_update_check_changed(on_window!(|state, on: bool| {
+        state.handle(Msg::Settings(SettingsMsg::UpdateCheckChanged(on)));
     }));
     app.on_settings_remember_layout_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::RememberLayoutChanged(on)));
@@ -3372,8 +3392,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
 
     // A Windows window loads user packages only after its surface is ready.
     // Opening sooner would skip custom-effect migrations and request a preview
-    // against the built-ins alone. Smoke runs load packages synchronously above.
-    let project = if defer_launch_project(cfg!(windows), smoke != Smoke::No) {
+    // against the built-ins alone.
+    let project = if defer_preview {
+        app.set_launch_pending(project.is_some());
         WINDOWS_LAUNCH_PROJECT.with(|pending| *pending.borrow_mut() = project);
         None
     } else {
@@ -3531,8 +3552,14 @@ thread_local! {
     static WINDOWS_LAUNCH_PROJECT: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
 }
 
-fn defer_launch_project(windows: bool, smoke: bool) -> bool {
-    windows && !smoke
+fn defer_windows_preview(windows: bool, smoke: &Smoke) -> bool {
+    windows && !matches!(smoke, Smoke::Start)
+}
+
+#[cfg(windows)]
+thread_local! {
+    // The export timer may tick before a busy window receives its first redraw.
+    static WINDOWS_PREVIEW_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn open_launch_project(studio: &mut Studio, path: std::path::PathBuf) {
@@ -3557,17 +3584,32 @@ fn open_launch_project(studio: &mut Studio, path: std::path::PathBuf) {
 #[cfg(windows)]
 fn start_windows_preview() {
     Shell::with(|shell, app| {
+        let started = std::time::Instant::now();
         {
             let mut studio = shell.studio.borrow_mut();
             studio.reload_packages(false);
             studio.watch_packages();
-            if let Some(path) = WINDOWS_LAUNCH_PROJECT.with(|pending| pending.borrow_mut().take()) {
+            // Arm before open_project_at requests the entire bin's artwork.
+            shell.models.opening.arm();
+            let launch = WINDOWS_LAUNCH_PROJECT.with(|pending| pending.borrow_mut().take());
+            if let Some(path) = launch {
                 open_launch_project(&mut studio, path);
             }
-            studio.host.monitor.warm_shaders();
+            let direct = !studio.on_start && studio.session.is_some();
+            // Also restore the home screen if opening failed.
+            app.set_launch_pending(false);
+            shell.models.opening.defer_warmup(direct);
+            if !direct {
+                studio.host.monitor.warm_shaders();
+            }
             studio.refresh_art();
         }
         shell.studio.borrow().publish(&app, &shell.models);
+        WINDOWS_PREVIEW_READY.set(true);
+        log::debug!(
+            "start: Windows preview ready after first redraw · preparation took {} ms",
+            started.elapsed().as_millis()
+        );
     });
 }
 
@@ -3943,7 +3985,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, SafeStart) {
     let hung = concat_host::gpu_hang::take_last(&dirs);
     if let Some(card) = hung.clone() {
         log::warn!(
-            "start: {card} did not finish a frame last time; Concat keeps off the GPU and draws in software until Hardware acceleration is turned back on"
+            "start: {card} did not finish a frame last time; BK CUT keeps off the GPU and draws in software until Hardware acceleration is turned back on"
         );
         preferences.gpu_hung = Some(card);
         changed = true;
@@ -4096,11 +4138,15 @@ mod tests {
     use concat_host::{Session, projects};
 
     #[test]
-    fn launch_project_defers_only_for_a_windows_window() {
-        assert!(super::defer_launch_project(true, false));
-        assert!(!super::defer_launch_project(true, true));
-        assert!(!super::defer_launch_project(false, false));
-        assert!(!super::defer_launch_project(false, true));
+    fn windows_preview_defers_for_every_launch_that_runs_the_event_loop() {
+        use super::{Smoke, defer_windows_preview};
+        let export = Smoke::Export(PathBuf::from("fixture.mov"));
+        assert!(defer_windows_preview(true, &Smoke::No));
+        assert!(defer_windows_preview(true, &export));
+        assert!(!defer_windows_preview(true, &Smoke::Start));
+        for launch in [Smoke::No, Smoke::Start, export] {
+            assert!(!defer_windows_preview(false, &launch));
+        }
     }
 
     #[test]

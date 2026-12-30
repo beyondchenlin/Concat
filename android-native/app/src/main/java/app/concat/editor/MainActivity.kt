@@ -180,6 +180,7 @@ class MainActivity : ComponentActivity() {
                     }
                     StartupTrace.mark(StartupTrace.Event.ENGINE_BEGIN)
                     concat.engineFailure?.let { throw it }
+                    concat.requireWorkbench()
                     StartupTrace.mark(StartupTrace.Event.ENGINE_END)
                 },
                 installContent = {

@@ -559,6 +559,9 @@ fn commit(st: &mut DesktopWorkbenchState, p: &Plan, dirs: &AppDirs) -> Result<St
         return Err(e.to_string());
     }
     let mut freed = 0;
+    if !p.files.is_empty() {
+        storage::verify_revision(&st.store_file, st.revision.get()).map_err(|e| e.to_string())?;
+    }
     for f in &p.files {
         if owned(f, dirs) {
             let n = fs::metadata(f).map_or(0, |v| v.len());

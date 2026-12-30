@@ -1,0 +1,353 @@
+diff --git a/scripts/bkcut-brand-source-review.json b/scripts/bkcut-brand-source-review.json
+--- a/scripts/bkcut-brand-source-review.json
++++ b/scripts/bkcut-brand-source-review.json
+@@ -8138,14 +8138,6 @@
+       "reason": "Exact Kotlin internal package declaration; applicationId and label are independently configured.",
+       "phase": "G3 exact Android internal namespace review"
+     },
+-    {
+-      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
+-      "contextSha256": "2b3565aae401f0e5eb41594c61bc7871f5936e9cd532c77f27e87744d92905e1",
+-      "count": 1,
+-      "status": "approved_compat",
+-      "reason": "源码包声明或类型导入；旧名称只出现在编译期命名空间或生成绑定路径，不是可见产品文案。",
+-      "phase": "2026-11-29 当前提交精确源码复核（7c9d936e）"
+-    },
+     {
+       "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
+       "contextSha256": "3bc49be9ff04443485c67750ecbc9dafc39c7dc398cedeea031ebff19383dced",
+@@ -23873,6 +23865,334 @@
+       "status": "approved_compat",
+       "reason": "Qualified JVM reference to the private import journal. The Android package namespace is independent of the installation identity.",
+       "phase": "2026-12-30 import recovery review"
++    },
++    {
++      "path": "android-native/app/build.gradle.kts",
++      "contextSha256": "b52f72d70185392f536eae92713bc01ae2b41a06c5e63b809eb48507e683d558",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ConcatApplication.kt",
++      "contextSha256": "6a1736b6f1818d638abaaab2bf477047d294a891bb1ccd7c866b4006b38cf418",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/models/LocalSpeech.kt",
++      "contextSha256": "05d3cb0f78b430df6c388385c291f4897f8e6c2609e4edadabfa71d9061d1b99",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/models/LocalSpeech.kt",
++      "contextSha256": "50c4b9e89b8ef97acdb9c75c6a7d02e52ebbc3ca3ad77eadc60c7386a4514faa",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/models/LocalSpeech.kt",
++      "contextSha256": "01a64642c704509c9643452f8e108f19bdaca4003dcf5d743d8956282e72dc35",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/models/SpeechModels.kt",
++      "contextSha256": "05d3cb0f78b430df6c388385c291f4897f8e6c2609e4edadabfa71d9061d1b99",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/models/SpeechModels.kt",
++      "contextSha256": "ddddd17b682970fc6752bf228e7d865618673e48f0d3195a652414a9d71bca7b",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/models/SpeechRuntime.kt",
++      "contextSha256": "05d3cb0f78b430df6c388385c291f4897f8e6c2609e4edadabfa71d9061d1b99",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/SheetParts.kt",
++      "contextSha256": "1fcafacf0aa6f8d10c4942e46d801beac54ae5c8361f790019e9573003d2418a",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/SheetParts.kt",
++      "contextSha256": "75c08785f9debd4a5af8eb199e69e042a4a30b1e8f0382d4246769f774a47b34",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
++      "contextSha256": "497b1252c82e03246e3da18562c9515a7c845daedfbf5ebaf22867a9362e3cc3",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
++      "contextSha256": "01a64642c704509c9643452f8e108f19bdaca4003dcf5d743d8956282e72dc35",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
++      "contextSha256": "7f934a0e5c593c92a3e407010551ef5644c75c7168d062cd372470e455400ef1",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
++      "contextSha256": "1bb8837efe54eb36cf9b83653caa4d50fc120cfe24c3803f41c261288a1a4cc0",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/settings/SettingsScreen.kt",
++      "contextSha256": "c08de70d4b2de1aa982bc3b3bed144c35d46ae581b2eb689a88641429fcb7df6",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/test/java/app/concat/editor/models/SpeechModelsTest.kt",
++      "contextSha256": "05d3cb0f78b430df6c388385c291f4897f8e6c2609e4edadabfa71d9061d1b99",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/ttsTest/java/app/concat/editor/models/SpeechInstrumentation.kt",
++      "contextSha256": "05d3cb0f78b430df6c388385c291f4897f8e6c2609e4edadabfa71d9061d1b99",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/ttsTest/java/app/concat/editor/models/SpeechInstrumentation.kt",
++      "contextSha256": "01a64642c704509c9643452f8e108f19bdaca4003dcf5d743d8956282e72dc35",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/ttsTest/java/app/concat/editor/models/SpeechInstrumentation.kt",
++      "contextSha256": "70caf8329db85135f5a01736fe2c8e0eb8c920ef436f61f566ac7df03619dbb4",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/ttsTest/java/app/concat/editor/models/SpeechInstrumentation.kt",
++      "contextSha256": "2641b73f7b4e1d5928c6d91fba17c501edb568789e22ac73a19c2c444b68628f",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/ttsTest/java/app/concat/editor/models/SpeechInstrumentation.kt",
++      "contextSha256": "8a57315739dc04abfea74eee8a32aef88f803f5aaf1967c07199ec1c52513ef0",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/ttsTest/java/app/concat/editor/models/SpeechInstrumentation.kt",
++      "contextSha256": "a7e66508bd058f6051fca5f74a7cfa2d4c25c3365f1db06f95a9026146b78140",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/ttsTest/java/app/concat/editor/models/SpeechInstrumentation.kt",
++      "contextSha256": "8cb8078ad24318b1d5764cc6bb816095d091890056db6cb02cc907c3802195e1",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/ttsTest/java/app/concat/editor/models/SpeechInstrumentation.kt",
++      "contextSha256": "385e93de6493ca0ece66ac3212fee9ea89600213c751922a97746638843b44a6",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM namespace or application context accessor used for offline speech. This code does not set the installation ID or a product label.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/SheetParts.kt",
++      "contextSha256": "62e2303d8f1a8c56741fe47ebd156712f948ea6f9d5d6ac751605b32e2bec92e",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM resource, component or model used in the voice picker. No product name is displayed by this identifier.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
++      "contextSha256": "0eb738213fdbe573ef426a6fac0983243085fa9d7244e542525555b5217ee4f0",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM resource, component or model used in the voice picker. No product name is displayed by this identifier.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
++      "contextSha256": "12981653a7213558eb3216d18e91d77845baa3b8f842b4f3046fcadb57c5a569",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM resource, component or model used in the voice picker. No product name is displayed by this identifier.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
++      "contextSha256": "790e75320f26dfeefd5195e36983503f2711db4fb4bf82f97c7f8f2a0e725a5d",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM resource, component or model used in the voice picker. No product name is displayed by this identifier.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/VoiceGrid.kt",
++      "contextSha256": "0de361541ca1dc82a2d05eba3aedb8d0fd117413e3f3ce2d9ca041a2ba46410e",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM resource, component or model used in the voice picker. No product name is displayed by this identifier.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/VoiceGrid.kt",
++      "contextSha256": "c2dc4af350f2b34dfcf9466d97e94d86762be31bbc2001bba643007d7a4e3b70",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM resource, component or model used in the voice picker. No product name is displayed by this identifier.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/VoiceGrid.kt",
++      "contextSha256": "ddddd17b682970fc6752bf228e7d865618673e48f0d3195a652414a9d71bca7b",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM resource, component or model used in the voice picker. No product name is displayed by this identifier.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/VoiceGrid.kt",
++      "contextSha256": "e4544f3be977ca5650bf321bad14242d9955b0a99bae5612e42107df82fffb82",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM resource, component or model used in the voice picker. No product name is displayed by this identifier.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/VoiceGrid.kt",
++      "contextSha256": "0eb738213fdbe573ef426a6fac0983243085fa9d7244e542525555b5217ee4f0",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM resource, component or model used in the voice picker. No product name is displayed by this identifier.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/VoiceGrid.kt",
++      "contextSha256": "12981653a7213558eb3216d18e91d77845baa3b8f842b4f3046fcadb57c5a569",
++      "count": 1,
++      "status": "approved_compat",
++      "reason": "Android JVM resource, component or model used in the voice picker. No product name is displayed by this identifier.",
++      "phase": "2026-12-30 offline speech integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/models/KokoroBlend.kt",
++      "contextSha256": "05d3cb0f78b430df6c388385c291f4897f8e6c2609e4edadabfa71d9061d1b99",
++      "count": 1,
++      "reason": "Internal Android model package or voice catalog import. The name does not appear in the interface.",
++      "status": "approved_compat",
++      "phase": "2026-12-30 voice catalog integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/models/VoiceCatalog.kt",
++      "contextSha256": "05d3cb0f78b430df6c388385c291f4897f8e6c2609e4edadabfa71d9061d1b99",
++      "count": 1,
++      "reason": "Internal Android model package or voice catalog import. The name does not appear in the interface.",
++      "status": "approved_compat",
++      "phase": "2026-12-30 voice catalog integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/models/VoiceCatalog.kt",
++      "contextSha256": "ddddd17b682970fc6752bf228e7d865618673e48f0d3195a652414a9d71bca7b",
++      "count": 1,
++      "reason": "Internal Android model package or voice catalog import. The name does not appear in the interface.",
++      "status": "approved_compat",
++      "phase": "2026-12-30 voice catalog integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/models/VoiceCatalog.kt",
++      "contextSha256": "c8e210f39e7f6fca300d0aad2533739fac746fa6f9519d8e3178dd6505c69961",
++      "count": 1,
++      "reason": "Internal Android model package or voice catalog import. The name does not appear in the interface.",
++      "status": "approved_compat",
++      "phase": "2026-12-30 voice catalog integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
++      "contextSha256": "459225ea32b0c5099b2e2054b8e0d3a7a5d42c47ff5ee975fdfbd812631c0a99",
++      "count": 1,
++      "reason": "Internal Android model package or voice catalog import. The name does not appear in the interface.",
++      "status": "approved_compat",
++      "phase": "2026-12-30 voice catalog integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
++      "contextSha256": "d781a68533fc09232dfee0a320d39589361cbd70e32a9ac90cd091baef87c31b",
++      "count": 1,
++      "reason": "Internal Android model package or voice catalog import. The name does not appear in the interface.",
++      "status": "approved_compat",
++      "phase": "2026-12-30 voice catalog integration review"
++    },
++    {
++      "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/VoiceGrid.kt",
++      "contextSha256": "459225ea32b0c5099b2e2054b8e0d3a7a5d42c47ff5ee975fdfbd812631c0a99",
++      "count": 1,
++      "reason": "Internal Android model package or voice catalog import. The name does not appear in the interface.",
++      "status": "approved_compat",
++      "phase": "2026-12-30 voice catalog integration review"
+     },
+     {
+       "path": "android-native/app/src/test/java/app/concat/editor/WorkbenchStorageTest.kt",

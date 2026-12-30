@@ -318,7 +318,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
     val coverImage = remember(ui.cover) { ui.cover?.asImageBitmap() }
     val selected = view?.clip(ui.selected)
-    val captionLane = selected?.takeIf { it.kind == ClipKind.Text }
+    val captionLane = selected?.takeIf { it.caption }
         ?.let { clip -> view?.tracks?.firstOrNull { it.id == clip.trackId && it.captions != null } }
     val captionLinked = captionLane == null || (view!!.timelineId to captionLane.id) !in ui.singleCaptionPosition
     val mainTrackId = view?.let { v -> v.tracks.getOrNull(mainTrackIndex(v))?.id }
@@ -523,7 +523,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                         clip,
                                         { c, s, col, wt, extras -> model.saveText(clip.id, c, s, col, wt, extras) },
                                         close,
-                                        caption = view?.tracks?.firstOrNull { it.id == clip.trackId }?.captions != null,
+                                        caption = clip.caption,
                                     )
                                 }
                                 Panel.Effects -> PackagePanel(Shelf.Effects, catalogue, model, onMore = {

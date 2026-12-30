@@ -2,6 +2,8 @@
 package app.concat.editor.models
 
 import app.concat.editor.ui.editor.SpeechTiming
+import app.concat.editor.ui.editor.importSpeechTake
+import app.concat.editor.api.ApiException
 import app.concat.editor.ui.editor.speechDuration
 import java.io.File
 import java.io.RandomAccessFile
@@ -48,11 +50,41 @@ class SpeechModelsTest {
                 "qwen-1234/unknown", "speech_tokenizer/config.json").map(::put)
             val parts = listOf("render-124/part.wav", "render-124/mix.bin", "qwen-1234/requests.json",
                 "qwen-1234/part-11.wav", "qwen-678/load.log").map(::put)
+            val abandoned = File(root, "speech-987.wav").apply { writeText("unfinished") }
+            val unrelated = File(root, "speech-user.wav").apply { writeText("keep") }
             cleanSpeechScratch(root)
+            assertFalse(abandoned.exists())
+            assertTrue(unrelated.exists())
             assertTrue(retained.all { it.isFile })
             assertTrue(parts.none { it.exists() })
             assertFalse(File(dir, "render-124").exists())
             assertFalse(File(dir, "qwen-678").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun onlyRefusedImportsDiscardGeneratedAudio() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("speech-import").toFile()
+        try {
+            val pending = File(root, "draft.wav")
+            val target = File(root, "take.wav")
+            pending.writeText("take")
+            val refused = runCatching {
+                importSpeechTake(pending, target) { throw ApiException("failed", "probe") }
+            }
+            assertTrue(refused.exceptionOrNull() is ApiException)
+            assertFalse(target.exists())
+            pending.writeText("take")
+            importSpeechTake(pending, target) { assertEquals("take", target.readText()) }
+            assertFalse(pending.exists())
+            pending.writeText("second")
+            assertTrue(runCatching { importSpeechTake(pending, target) { fail() } }.isFailure)
+            assertEquals("take", target.readText())
+            val uncertain = File(root, "unknown.wav")
+            pending.writeText("third")
+            runCatching { importSpeechTake(pending, uncertain) { throw java.io.IOException("lost reply") } }
+            assertEquals("third", uncertain.readText())
         } finally {
             root.deleteRecursively()
         }

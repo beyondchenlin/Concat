@@ -41,7 +41,6 @@ class MaterialTransferService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val store = applicationContext.concat.materials
         val audioKey = intent?.getStringExtra(EXTRA_AUDIO_KEY)
         val group = intent?.getStringExtra(EXTRA_GROUP)
         ServiceCompat.startForeground(
@@ -50,6 +49,13 @@ class MaterialTransferService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
         )
         executor.execute {
+            val store = try {
+                applicationContext.concat.materials
+            } catch (failure: IllegalStateException) {
+                mainToast(failure.message.orEmpty())
+                stopSelf(startId)
+                return@execute
+            }
             try {
                 if (audioKey != null) extractAudio(store, audioKey)
                 else if (group != null) runGroup(store, group)
@@ -197,6 +203,15 @@ class MaterialTransferService : Service() {
         info.put("id", parser.workId)
         info.put("url", parser.site.canonicalWorkUrl(parser.workId, album = parser.slides.isNotEmpty()))
 
+        // Image caches are optional. Keep the prior image on download,
+        // decode or write failure, including when it came from a package.
+        fun cache(kind: String, write: (File) -> Unit): Boolean = runCatching {
+            PersonalPackage.replaceImage(dir, key, info, kind) { file ->
+                write(file)
+                verifyImage(file)
+            }
+        }.isSuccess
+
         val files = DownloadFiles(dir, id)
         files.prepare()
         if (parser.slides.isNotEmpty()) {
@@ -226,9 +241,10 @@ class MaterialTransferService : Service() {
                 throw e
             }
             if (downloadedFiles.isNotEmpty()) {
-                val thumb = File(dir, "$key.thumb")
-                if (parser.slides[0].isVideo) store.writeThumbnailFromVideo(downloadedFiles[0], thumb)
-                else store.writeThumbnailFromImage(downloadedFiles[0], thumb)
+                cache("thumb") { thumb ->
+                    if (parser.slides[0].isVideo) store.writeThumbnailFromVideo(downloadedFiles[0], thumb)
+                    else store.writeThumbnailFromImage(downloadedFiles[0], thumb)
+                }
             }
             info.put("album", albumMeta)
             info.put("bytes", totalBytes)
@@ -252,23 +268,22 @@ class MaterialTransferService : Service() {
             info.put("mediaType", "视频")
             info.put("pageCount", 0)
             info.put("imageCount", 0)
-            store.writeThumbnailFromVideo(temp, File(dir, "$key.thumb"))
+            cache("thumb") { store.writeThumbnailFromVideo(temp, it) }
         }
 
         // Best-effort cover & creator avatar cache
         if (parser.coverUrl.isNotEmpty()) {
-            val coverFile = File(dir, "$key.cover")
-            runCatching {
+            val saved = cache("cover") { coverFile ->
                 val index = parser.slides.indexOfFirst { !it.isVideo && parser.coverUrl in it.mirrors }
                 if (index >= 0) {
                     val image = File(files.stage, "p${index + 1}.img")
                     store.writeThumbnailFromImage(image, coverFile)
                 } else parser.downloadSmallImage(parser.coverUrl, coverFile, portrait = false)
-                info.put("cover", coverFile.name)
             }
+            if (saved) info.put("cover", "$key.cover")
         }
         if (parser.avatarUrl.isNotEmpty()) {
-            runCatching { parser.downloadSmallImage(parser.avatarUrl, File(dir, "$key.avatar"), portrait = true) }
+            cache("avatar") { parser.downloadSmallImage(parser.avatarUrl, it, portrait = true) }
         }
         val elapsed = SystemClock.elapsedRealtime() - started
         info.put("time", System.currentTimeMillis())

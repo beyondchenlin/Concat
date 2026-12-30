@@ -419,7 +419,13 @@ impl CustomApplicationHandler for DropHandler {
         // draws the frame as it handles this redraw, and a person presses
         // only what they can see. Before the match, whose arms may return.
         match event {
-            WindowEvent::RedrawRequested => crate::window_drew(),
+            WindowEvent::RedrawRequested => {
+                crate::window_drew();
+                #[cfg(windows)]
+                if !self.first_redraw && let Some(window) = slint_window {
+                    crate::studio::windows_open::redraw(window);
+                }
+            }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 ..
@@ -1077,8 +1083,11 @@ pub fn pick_files(title: &str, filter: Option<(&str, &[&str])>) -> Option<Vec<Pa
     dialog.pick_files()
 }
 
-/// Shows a written file in the platform's file manager.
+/// Shows a written file in the platform's file manager, which is another
+/// program and may know the file by another path; see
+/// [`concat_host::dirs::seen_from_outside`].
 pub fn reveal(path: &str) -> Result<(), String> {
+    let path = concat_host::dirs::seen_from_outside(std::path::Path::new(path));
     opener::reveal(path).map_err(|error| error.to_string())
 }
 

@@ -61,7 +61,7 @@ class MaterialBubbleService : Service() {
             MaterialTransferService.buildNotification(this, "悬浮收录已开启 · 点此返回关闭"),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
         )
-        if (!Settings.canDrawOverlays(this)) {
+        if (!Settings.canDrawOverlays(this) || runCatching { applicationContext.concat.requireWorkbench() }.isFailure) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -297,8 +297,8 @@ class MaterialBubbleService : Service() {
         root?.let { view ->
             if (view.isAttachedToWindow) runCatching { wm.removeView(view) }
         }
+        if (root != null) applicationContext.concat.materials.setOverlayActive(false)
         root = null
-        applicationContext.concat.materials.setOverlayActive(false)
         super.onDestroy()
     }
 

@@ -76,7 +76,7 @@ internal data class TaskLedger(
     }
     companion object {
         const val KEY = "materialTaskEvents.v1"
-        fun decode(raw: String?) = runCatching {
+        fun decode(raw: String?): TaskLedger {
             val arrays = JSONArray(raw ?: "[]")
             fun records(a: JSONArray) = (maxOf(0,a.length()-1000) until a.length()).map { i ->
                 val r = a.getJSONArray(i)
@@ -84,9 +84,11 @@ internal data class TaskLedger(
                     TaskEvent.valueOf(r.getString(5)),taskReason(r.getString(6)),r.getLong(7),
                     r.optJSONArray(8)?.let { ImportCounts(it.getInt(0),it.getInt(1),it.getInt(2),it.getInt(3),it.getInt(4)) })
             }
-            if (arrays.optJSONArray(0)?.optJSONArray(0) != null) {
-                TaskLedger(records(arrays.getJSONArray(0)),records(arrays.getJSONArray(1)).take(50))
+            val first = arrays.optJSONArray(0)
+            return if (first != null && (first.length() == 0 || first.optJSONArray(0) != null)) {
+                require(arrays.length() == 2)
+                TaskLedger(records(first), records(arrays.getJSONArray(1)).take(50))
             } else TaskLedger(records(arrays))
-        }.getOrDefault(TaskLedger())
+        }
     }
 }

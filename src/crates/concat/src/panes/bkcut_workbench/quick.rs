@@ -3,6 +3,7 @@ use super::*;
 use concat_host::projects;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Entry {
     pub path: String,
     pub name: String,
@@ -243,6 +244,7 @@ fn build_demo(
             .ok_or("缺少文字轨")?;
         let style = json!({"content":"","fontFamily":"BK Heavy","fontWeight":900,"fontSize":if big {0.057} else {0.033},
             "color":if big {"#ffdf62"} else {"#ffffff"},"strokeColor":"#172432","strokeWidth":if big {0.005} else {0.003}});
+        let mut cues = Vec::new();
         for (text, start, duration) in if big {
             vec![("晴日漫游", 0.0, duration)]
         } else if seven {
@@ -258,17 +260,21 @@ fn build_demo(
                 ("再改一改标题，分享你的故事", 4.6, 3.4),
             ]
         } {
+            if !big {
+                cues.push(json!({"text":text,"start":start,"duration":duration}));
+                continue;
+            }
             let mut words = style.clone();
             words["content"] = json!(text);
             let id = apply(json!({"op":"addTextClip","trackId":track,"above":true,"start":start,"duration":duration,
                 "style":words}))?.created_id.ok_or("缺少标题")?;
             apply(
-                json!({"op":"setClipTransform","clipId":id,"scale":1.0,"rotation":0.0,"offsetX":0.0,"offsetY":if big {-0.26} else {0.28}}),
+                json!({"op":"setClipTransform","clipId":id,"scale":1.0,"rotation":0.0,"offsetX":0.0,"offsetY":-0.26}),
             )?;
         }
         if !big {
             apply(
-                json!({"op":"setCaptionLook","trackId":track,"preservePositions":true,
+                json!({"op":"placeCaptions","trackId":track,"cues":cues,
                 "look":{"style":style,"offsetY":0.28}}),
             )?;
         }
@@ -683,6 +689,9 @@ mod tests {
         }
         assert_eq!(doc.media.len(), 9);
         assert!(doc.lanes.get(tracks[4]).unwrap().captions.is_some());
+        assert_eq!(on_lane(&doc, tracks[4]).filter(|(_, item)| doc.is_caption(item)).count(), 3);
+        assert!(on_lane(&doc, tracks[3]).all(|(_, item)| !doc.is_caption(item)));
+        assert_eq!(crate::srt::title_cues(&doc, Some(tracks[4])).len(), 3);
         assert!(doc.lanes.get(tracks[3]).unwrap().captions.is_none());
         drop(api);
         fs::remove_dir_all(tmp).unwrap();

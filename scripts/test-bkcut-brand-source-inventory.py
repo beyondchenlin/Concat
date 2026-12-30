@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import importlib.util
+import re
 from pathlib import Path
 import unittest
 
@@ -15,6 +16,15 @@ class SourceBrandReviewTests(unittest.TestCase):
     def evaluate(self, rows=None, entries=None):
         return inventory.evaluate([self.row] if rows is None else rows,
                                   {"contexts": [self.entry] if entries is None else entries})
+    def test_upstream_store_template_is_not_a_product_packaging_job(self):
+        # The Store template and executable aliases are upstream compatibility entries.
+        # Review that decision again if the job graph or its repository guard changes.
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/store.yml"
+        jobs = workflow.read_text(encoding="utf-8").split("\njobs:\n", 1)[1]
+        self.assertEqual(re.findall(r"^  (\S+):", jobs, re.M), ["package"])
+        conditions = re.findall(r"^    if: (.+)$", jobs, re.M)
+        self.assertEqual(conditions, ["github.repository == 'jub0t/Concat'"])
+
     def test_shared_rust_scope_includes_core_but_not_vendor(self):
         self.assertEqual(inventory.scope("src/crates/concat-worker/src/lib.rs"), "shared-rust")
         self.assertEqual(inventory.scope("src/crates/concat-api/src/contract.rs"), "shared-rust")

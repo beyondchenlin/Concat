@@ -386,7 +386,7 @@ fn whisper_gpu() -> Result<String, String> {
         // whisper's too: the device that froze the machine is the one it
         // would run on.
         if std::env::var("CONCAT_GPU").is_ok_and(|v| v.trim().eq_ignore_ascii_case("software")) {
-            return Err("Concat draws in software, which keeps the GPU out of it".to_owned());
+            return Err("BK CUT draws in software, which keeps the GPU out of it".to_owned());
         }
         // SAFETY: lookups in ggml's registry of devices, which ggml guards
         // itself; descriptions are C strings ggml owns for the life of the

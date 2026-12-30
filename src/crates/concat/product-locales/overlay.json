@@ -1520,6 +1520,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "التسجيلات"
+        },
+        "settings.updateCheckHint": {
+          "from": "عند التفعيل، يسأل Concat موقع GitHub عن الإصدارات الأحدث عند فتحه.",
+          "to": "عند التفعيل، يسأل BK CUT موقع GitHub عن الإصدارات الأحدث عند فتحه."
+        },
+        "update.closes": {
+          "from": "يُحفظ مشروعك أولاً، ثم يُغلق Concat لإكمال التحديث.",
+          "to": "يُحفظ مشروعك أولاً، ثم يُغلق BK CUT لإكمال التحديث."
+        },
+        "update.youHave": {
+          "from": "لديك Concat {0}.",
+          "to": "لديك BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "الحجم مضبوط خارج Concat، في بيئة هذا الحاسوب، لذا لن يغيّر أي اختيار هنا شيئًا.",
+          "to": "الحجم مضبوط خارج BK CUT، في بيئة هذا الحاسوب، لذا لن يغيّر أي اختيار هنا شيئًا."
+        },
+        "settings.scaleTooLarge": {
+          "from": "الحجم {0} لا يتسع لهذه الشاشة، لذا يُعرض Concat بحجم {1}، أكبر حجم يتسع لها.",
+          "to": "الحجم {0} لا يتسع لهذه الشاشة، لذا يُعرض BK CUT بحجم {1}، أكبر حجم يتسع لها."
+        },
+        "start.gpuHung": {
+          "from": "في المرة السابقة توقفت بطاقة الرسوميات عن الاستجابة أثناء الرسم، وهذا قد يجمّد الحاسوب كله، لذا يرسم Concat الآن برمجيًا: أبطأ، لكنه ثابت. لتجربة البطاقة مجددًا، فعّل تسريع العتاد من الإعدادات > عام.",
+          "to": "في المرة السابقة توقفت بطاقة الرسوميات عن الاستجابة أثناء الرسم، وهذا قد يجمّد الحاسوب كله، لذا يرسم BK CUT الآن برمجيًا: أبطأ، لكنه ثابت. لتجربة البطاقة مجددًا، فعّل تسريع العتاد من الإعدادات > عام."
+        },
+        "start.gpuOff": {
+          "from": "تسريع العتاد متوقف، لذا يعمل Concat ببطء ويسخّن الحاسوب أكثر. فعّله من الإعدادات > عام.",
+          "to": "تسريع العتاد متوقف، لذا يعمل BK CUT ببطء ويسخّن الحاسوب أكثر. فعّله من الإعدادات > عام."
         }
       },
       "removed": {
@@ -3135,6 +3163,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Səs yazıları"
+        },
+        "settings.updateCheckHint": {
+          "from": "Aktiv olanda Concat açılarkən GitHub-dan yeni versiyaları soruşur.",
+          "to": "Aktiv olanda BK CUT açılarkən GitHub-dan yeni versiyaları soruşur."
+        },
+        "update.closes": {
+          "from": "Əvvəlcə layihəniz saxlanılır, sonra tamamlamaq üçün Concat bağlanır.",
+          "to": "Əvvəlcə layihəniz saxlanılır, sonra tamamlamaq üçün BK CUT bağlanır."
+        },
+        "update.youHave": {
+          "from": "Sizdə Concat {0} var.",
+          "to": "Sizdə BK CUT {0} var."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "Ölçü Concat-dan kənarda, bu kompüterin mühitində təyin edilib, ona görə də burada seçim heç nəyi dəyişməz.",
+          "to": "Ölçü BK CUT-dan kənarda, bu kompüterin mühitində təyin edilib, ona görə də burada seçim heç nəyi dəyişməz."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} bu ekrana sığmır, ona görə də Concat sığan ən böyük ölçüdə, {1} ilə göstərilir.",
+          "to": "{0} bu ekrana sığmır, ona görə də BK CUT sığan ən böyük ölçüdə, {1} ilə göstərilir."
+        },
+        "start.gpuHung": {
+          "from": "Keçən dəfə qrafik kart çəkərkən cavab verməyi dayandırdı və bu, bütün kompüteri dondura bilər, ona görə Concat indi proqram vasitəsilə çəkir: daha yavaş, lakin sabit. Kartı yenidən sınamaq üçün Ayarlar > Ümumi bölməsində Aparat sürətləndirməsi seçimini aktiv edin.",
+          "to": "Keçən dəfə qrafik kart çəkərkən cavab verməyi dayandırdı və bu, bütün kompüteri dondura bilər, ona görə BK CUT indi proqram vasitəsilə çəkir: daha yavaş, lakin sabit. Kartı yenidən sınamaq üçün Ayarlar > Ümumi bölməsində Aparat sürətləndirməsi seçimini aktiv edin."
+        },
+        "start.gpuOff": {
+          "from": "Aparat sürətləndirməsi söndürülüb, ona görə Concat daha yavaş işləyir və kompüteri daha çox qızdırır. Onu Ayarlar > Ümumi bölməsində aktiv edin.",
+          "to": "Aparat sürətləndirməsi söndürülüb, ona görə BK CUT daha yavaş işləyir və kompüteri daha çox qızdırır. Onu Ayarlar > Ümumi bölməsində aktiv edin."
         }
       },
       "removed": {
@@ -4730,6 +4786,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "রেকর্ডিং"
+        },
+        "settings.updateCheckHint": {
+          "from": "চালু থাকলে Concat খোলার সময় GitHub-এ নতুন সংস্করণ আছে কি না দেখে।",
+          "to": "চালু থাকলে BK CUT খোলার সময় GitHub-এ নতুন সংস্করণ আছে কি না দেখে।"
+        },
+        "update.closes": {
+          "from": "আগে আপনার প্রজেক্ট সংরক্ষণ হয়, তারপর শেষ করতে Concat বন্ধ হয়।",
+          "to": "আগে আপনার প্রজেক্ট সংরক্ষণ হয়, তারপর শেষ করতে BK CUT বন্ধ হয়।"
+        },
+        "update.youHave": {
+          "from": "আপনার কাছে Concat {0} আছে।",
+          "to": "আপনার কাছে BK CUT {0} আছে।"
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "আকারটি Concat-এর বাইরে, এই কম্পিউটারের এনভায়রনমেন্টে ঠিক করা আছে, তাই এখানে কিছু বেছে নিলে কিছুই বদলাবে না।",
+          "to": "আকারটি BK CUT-এর বাইরে, এই কম্পিউটারের এনভায়রনমেন্টে ঠিক করা আছে, তাই এখানে কিছু বেছে নিলে কিছুই বদলাবে না।"
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} এই স্ক্রিনে আঁটে না, তাই Concat {1}-এ দেখানো হচ্ছে, যা আঁটে এমন সবচেয়ে বড় আকার।",
+          "to": "{0} এই স্ক্রিনে আঁটে না, তাই BK CUT {1}-এ দেখানো হচ্ছে, যা আঁটে এমন সবচেয়ে বড় আকার।"
+        },
+        "start.gpuHung": {
+          "from": "গতবার আঁকার সময় গ্রাফিক্স কার্ড সাড়া দেওয়া বন্ধ করেছিল, যা পুরো কম্পিউটার আটকে দিতে পারে, তাই Concat এখন সফটওয়্যারে আঁকছে: ধীর, কিন্তু স্থির। কার্ডটি আবার চেষ্টা করতে সেটিংস > সাধারণ-এ হার্ডওয়্যার অ্যাক্সিলারেশন চালু করুন।",
+          "to": "গতবার আঁকার সময় গ্রাফিক্স কার্ড সাড়া দেওয়া বন্ধ করেছিল, যা পুরো কম্পিউটার আটকে দিতে পারে, তাই BK CUT এখন সফটওয়্যারে আঁকছে: ধীর, কিন্তু স্থির। কার্ডটি আবার চেষ্টা করতে সেটিংস > সাধারণ-এ হার্ডওয়্যার অ্যাক্সিলারেশন চালু করুন।"
+        },
+        "start.gpuOff": {
+          "from": "হার্ডওয়্যার অ্যাক্সিলারেশন বন্ধ আছে, তাই Concat ধীরে চলে এবং কম্পিউটার বেশি গরম করে। সেটিংস > সাধারণ-এ এটি চালু করুন।",
+          "to": "হার্ডওয়্যার অ্যাক্সিলারেশন বন্ধ আছে, তাই BK CUT ধীরে চলে এবং কম্পিউটার বেশি গরম করে। সেটিংস > সাধারণ-এ এটি চালু করুন।"
         }
       },
       "removed": {
@@ -6405,6 +6489,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Aufnahmen"
+        },
+        "settings.updateCheckHint": {
+          "from": "Wenn aktiviert, fragt Concat beim Öffnen GitHub nach neueren Versionen.",
+          "to": "Wenn aktiviert, fragt BK CUT beim Öffnen GitHub nach neueren Versionen."
+        },
+        "update.closes": {
+          "from": "Dein Projekt wird zuerst gespeichert, dann schließt sich Concat, um fertig zu werden.",
+          "to": "Dein Projekt wird zuerst gespeichert, dann schließt sich BK CUT, um fertig zu werden."
+        },
+        "update.youHave": {
+          "from": "Du hast Concat {0}.",
+          "to": "Du hast BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "Die Größe ist außerhalb von Concat in der Umgebung dieses Computers festgelegt, daher würde eine Auswahl hier nichts ändern.",
+          "to": "Die Größe ist außerhalb von BK CUT in der Umgebung dieses Computers festgelegt, daher würde eine Auswahl hier nichts ändern."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} passt nicht auf diesen Bildschirm, daher wird Concat mit {1} angezeigt, der größten Größe, die passt.",
+          "to": "{0} passt nicht auf diesen Bildschirm, daher wird BK CUT mit {1} angezeigt, der größten Größe, die passt."
+        },
+        "start.gpuHung": {
+          "from": "Beim letzten Mal hat die Grafikkarte beim Zeichnen nicht mehr geantwortet, was den ganzen Computer einfrieren kann. Deshalb zeichnet Concat jetzt in Software: langsamer, aber stabil. Um die Grafikkarte wieder zu versuchen, schalte „Hardwarebeschleunigung“ unter Einstellungen > Allgemein ein.",
+          "to": "Beim letzten Mal hat die Grafikkarte beim Zeichnen nicht mehr geantwortet, was den ganzen Computer einfrieren kann. Deshalb zeichnet BK CUT jetzt in Software: langsamer, aber stabil. Um die Grafikkarte wieder zu versuchen, schalte „Hardwarebeschleunigung“ unter Einstellungen > Allgemein ein."
+        },
+        "start.gpuOff": {
+          "from": "„Hardwarebeschleunigung“ ist aus, deshalb ist Concat langsamer und der Computer wird wärmer. Schalte sie unter Einstellungen > Allgemein ein.",
+          "to": "„Hardwarebeschleunigung“ ist aus, deshalb ist BK CUT langsamer und der Computer wird wärmer. Schalte sie unter Einstellungen > Allgemein ein."
         }
       },
       "removed": {
@@ -7968,6 +8080,34 @@
         "voiceover.silent": {
           "from": "Only silence is reaching Concat. If the system is keeping the microphone from it, allow Concat under Privacy & Security › Microphone in the system settings.",
           "to": "Only silence is reaching BK CUT. If the system is keeping the microphone from it, allow BK CUT under Privacy & Security › Microphone in the system settings."
+        },
+        "settings.updateCheckHint": {
+          "from": "On, Concat asks GitHub for newer versions when it opens.",
+          "to": "On, BK CUT asks GitHub for newer versions when it opens."
+        },
+        "update.closes": {
+          "from": "Your project is saved first, and Concat closes to finish.",
+          "to": "Your project is saved first, and BK CUT closes to finish."
+        },
+        "update.youHave": {
+          "from": "You have Concat {0}.",
+          "to": "You have BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "The size is set outside Concat, in this computer's environment, so a choice here would change nothing.",
+          "to": "The size is set outside BK CUT, in this computer's environment, so a choice here would change nothing."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} does not fit this screen, so Concat is drawn at {1}, the largest size that does.",
+          "to": "{0} does not fit this screen, so BK CUT is drawn at {1}, the largest size that does."
+        },
+        "start.gpuHung": {
+          "from": "Last time the graphics card stopped answering while it drew, which can freeze the whole computer, so Concat draws in software now: slower, but steady. To try the card again, turn on Hardware acceleration in Settings > General.",
+          "to": "Last time the graphics card stopped answering while it drew, which can freeze the whole computer, so BK CUT draws in software now: slower, but steady. To try the card again, turn on Hardware acceleration in Settings > General."
+        },
+        "start.gpuOff": {
+          "from": "Hardware acceleration is off, so Concat runs slower and heats the computer more. Turn it on in Settings > General.",
+          "to": "Hardware acceleration is off, so BK CUT runs slower and heats the computer more. Turn it on in Settings > General."
         }
       },
       "removed": {
@@ -9531,6 +9671,34 @@
         "voiceover.silent": {
           "from": "Solo le llega silencio a Concat. Si el sistema le impide usar el micrófono, permite Concat en los ajustes del sistema, en Privacidad y seguridad › Micrófono.",
           "to": "Solo le llega silencio a BK CUT. Si el sistema le impide usar el micrófono, permite BK CUT en los ajustes del sistema, en Privacidad y seguridad › Micrófono."
+        },
+        "settings.updateCheckHint": {
+          "from": "Si está activado, Concat pregunta a GitHub por versiones más nuevas al abrirse.",
+          "to": "Si está activado, BK CUT pregunta a GitHub por versiones más nuevas al abrirse."
+        },
+        "update.closes": {
+          "from": "Primero se guarda tu proyecto y Concat se cierra para terminar.",
+          "to": "Primero se guarda tu proyecto y BK CUT se cierra para terminar."
+        },
+        "update.youHave": {
+          "from": "Tienes Concat {0}.",
+          "to": "Tienes BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "El tamaño se fija fuera de Concat, en el entorno de este equipo, así que elegir aquí no cambiaría nada.",
+          "to": "El tamaño se fija fuera de BK CUT, en el entorno de este equipo, así que elegir aquí no cambiaría nada."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} no cabe en esta pantalla, así que Concat se muestra a {1}, el tamaño más grande que cabe.",
+          "to": "{0} no cabe en esta pantalla, así que BK CUT se muestra a {1}, el tamaño más grande que cabe."
+        },
+        "start.gpuHung": {
+          "from": "La última vez la tarjeta gráfica dejó de responder mientras dibujaba, lo que puede congelar todo el ordenador, así que Concat ahora dibuja por software: más lento, pero estable. Para volver a probar la tarjeta, activa Aceleración por hardware en Ajustes > General.",
+          "to": "La última vez la tarjeta gráfica dejó de responder mientras dibujaba, lo que puede congelar todo el ordenador, así que BK CUT ahora dibuja por software: más lento, pero estable. Para volver a probar la tarjeta, activa Aceleración por hardware en Ajustes > General."
+        },
+        "start.gpuOff": {
+          "from": "Aceleración por hardware está desactivada, así que Concat va más lento y calienta más el ordenador. Actívala en Ajustes > General.",
+          "to": "Aceleración por hardware está desactivada, así que BK CUT va más lento y calienta más el ordenador. Actívala en Ajustes > General."
         }
       },
       "removed": {
@@ -11134,6 +11302,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "ضبط‌ها"
+        },
+        "settings.updateCheckHint": {
+          "from": "اگر روشن باشد، Concat هنگام باز شدن نسخه‌های جدیدتر را از GitHub می‌پرسد.",
+          "to": "اگر روشن باشد، BK CUT هنگام باز شدن نسخه‌های جدیدتر را از GitHub می‌پرسد."
+        },
+        "update.closes": {
+          "from": "ابتدا پروژهٔ شما ذخیره می‌شود و سپس Concat برای تکمیل کار بسته می‌شود.",
+          "to": "ابتدا پروژهٔ شما ذخیره می‌شود و سپس BK CUT برای تکمیل کار بسته می‌شود."
+        },
+        "update.youHave": {
+          "from": "شما Concat {0} را دارید.",
+          "to": "شما BK CUT {0} را دارید."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "اندازه بیرون از Concat، در محیط این رایانه، تعیین شده است؛ پس انتخاب در اینجا چیزی را تغییر نمی‌دهد.",
+          "to": "اندازه بیرون از BK CUT، در محیط این رایانه، تعیین شده است؛ پس انتخاب در اینجا چیزی را تغییر نمی‌دهد."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} در این صفحه‌نمایش جا نمی‌شود، پس Concat در اندازهٔ {1} نمایش داده می‌شود، بزرگ‌ترین اندازه‌ای که جا می‌شود.",
+          "to": "{0} در این صفحه‌نمایش جا نمی‌شود، پس BK CUT در اندازهٔ {1} نمایش داده می‌شود، بزرگ‌ترین اندازه‌ای که جا می‌شود."
+        },
+        "start.gpuHung": {
+          "from": "دفعهٔ قبل کارت گرافیک هنگام رسم دیگر پاسخ نداد، که می‌تواند کل رایانه را قفل کند، برای همین Concat اکنون به‌صورت نرم‌افزاری رسم می‌کند: کندتر، اما پایدار. برای امتحان دوبارهٔ کارت، «شتاب‌دهی سخت‌افزاری» را در تنظیمات > عمومی روشن کنید.",
+          "to": "دفعهٔ قبل کارت گرافیک هنگام رسم دیگر پاسخ نداد، که می‌تواند کل رایانه را قفل کند، برای همین BK CUT اکنون به‌صورت نرم‌افزاری رسم می‌کند: کندتر، اما پایدار. برای امتحان دوبارهٔ کارت، «شتاب‌دهی سخت‌افزاری» را در تنظیمات > عمومی روشن کنید."
+        },
+        "start.gpuOff": {
+          "from": "«شتاب‌دهی سخت‌افزاری» خاموش است، برای همین Concat کندتر کار می‌کند و رایانه را بیشتر گرم می‌کند. آن را در تنظیمات > عمومی روشن کنید.",
+          "to": "«شتاب‌دهی سخت‌افزاری» خاموش است، برای همین BK CUT کندتر کار می‌کند و رایانه را بیشتر گرم می‌کند. آن را در تنظیمات > عمومی روشن کنید."
         }
       },
       "removed": {
@@ -12829,6 +13025,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Enregistrements"
+        },
+        "settings.updateCheckHint": {
+          "from": "Activé, Concat demande à GitHub s’il existe des versions plus récentes à l’ouverture.",
+          "to": "Activé, BK CUT demande à GitHub s’il existe des versions plus récentes à l’ouverture."
+        },
+        "update.closes": {
+          "from": "Votre projet est d’abord enregistré, puis Concat se ferme pour terminer.",
+          "to": "Votre projet est d’abord enregistré, puis BK CUT se ferme pour terminer."
+        },
+        "update.youHave": {
+          "from": "Vous avez Concat {0}.",
+          "to": "Vous avez BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "La taille est fixée en dehors de Concat, dans l’environnement de cet ordinateur : un choix ici ne changerait rien.",
+          "to": "La taille est fixée en dehors de BK CUT, dans l’environnement de cet ordinateur : un choix ici ne changerait rien."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} ne tient pas sur cet écran : Concat s’affiche donc à {1}, la plus grande taille qui tienne.",
+          "to": "{0} ne tient pas sur cet écran : BK CUT s’affiche donc à {1}, la plus grande taille qui tienne."
+        },
+        "start.gpuHung": {
+          "from": "La dernière fois, la carte graphique a cessé de répondre pendant qu'elle dessinait, ce qui peut figer tout l'ordinateur ; Concat dessine donc maintenant de façon logicielle : plus lent, mais stable. Pour réessayer la carte, activez Accélération matérielle dans Réglages > Général.",
+          "to": "La dernière fois, la carte graphique a cessé de répondre pendant qu'elle dessinait, ce qui peut figer tout l'ordinateur ; BK CUT dessine donc maintenant de façon logicielle : plus lent, mais stable. Pour réessayer la carte, activez Accélération matérielle dans Réglages > Général."
+        },
+        "start.gpuOff": {
+          "from": "Accélération matérielle est désactivée : Concat est plus lent et fait chauffer davantage l'ordinateur. Activez-la dans Réglages > Général.",
+          "to": "Accélération matérielle est désactivée : BK CUT est plus lent et fait chauffer davantage l'ordinateur. Activez-la dans Réglages > Général."
         }
       },
       "removed": {
@@ -14424,6 +14648,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "הקלטות"
+        },
+        "settings.updateCheckHint": {
+          "from": "כשפעיל, Concat בודק ב-GitHub אם יש גרסאות חדשות כשהוא נפתח.",
+          "to": "כשפעיל, BK CUT בודק ב-GitHub אם יש גרסאות חדשות כשהוא נפתח."
+        },
+        "update.closes": {
+          "from": "הפרויקט נשמר תחילה, ואז Concat נסגר כדי לסיים.",
+          "to": "הפרויקט נשמר תחילה, ואז BK CUT נסגר כדי לסיים."
+        },
+        "update.youHave": {
+          "from": "יש לך Concat {0}.",
+          "to": "יש לך BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "הגודל נקבע מחוץ ל־Concat, בסביבה של המחשב הזה, כך שבחירה כאן לא תשנה דבר.",
+          "to": "הגודל נקבע מחוץ ל־BK CUT, בסביבה של המחשב הזה, כך שבחירה כאן לא תשנה דבר."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} לא נכנס במסך הזה, ולכן Concat מוצג ב־{1}, הגודל הגדול ביותר שנכנס.",
+          "to": "{0} לא נכנס במסך הזה, ולכן BK CUT מוצג ב־{1}, הגודל הגדול ביותר שנכנס."
+        },
+        "start.gpuHung": {
+          "from": "בפעם הקודמת כרטיס המסך הפסיק להגיב בזמן הציור, וזה עלול להקפיא את כל המחשב, ולכן Concat מצייר עכשיו בתוכנה: איטי יותר, אבל יציב. כדי לנסות שוב את הכרטיס, יש להפעיל את האצת חומרה בהגדרות > כללי.",
+          "to": "בפעם הקודמת כרטיס המסך הפסיק להגיב בזמן הציור, וזה עלול להקפיא את כל המחשב, ולכן BK CUT מצייר עכשיו בתוכנה: איטי יותר, אבל יציב. כדי לנסות שוב את הכרטיס, יש להפעיל את האצת חומרה בהגדרות > כללי."
+        },
+        "start.gpuOff": {
+          "from": "האצת חומרה כבויה, ולכן Concat איטי יותר ומחמם יותר את המחשב. אפשר להפעיל אותה בהגדרות > כללי.",
+          "to": "האצת חומרה כבויה, ולכן BK CUT איטי יותר ומחמם יותר את המחשב. אפשר להפעיל אותה בהגדרות > כללי."
         }
       },
       "removed": {
@@ -16019,6 +16271,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "रिकॉर्डिंग"
+        },
+        "settings.updateCheckHint": {
+          "from": "चालू होने पर Concat खुलते समय GitHub से नए संस्करण पूछता है।",
+          "to": "चालू होने पर BK CUT खुलते समय GitHub से नए संस्करण पूछता है।"
+        },
+        "update.closes": {
+          "from": "पहले आपका प्रोजेक्ट सहेजा जाता है, फिर काम पूरा करने के लिए Concat बंद होता है।",
+          "to": "पहले आपका प्रोजेक्ट सहेजा जाता है, फिर काम पूरा करने के लिए BK CUT बंद होता है।"
+        },
+        "update.youHave": {
+          "from": "आपके पास Concat {0} है।",
+          "to": "आपके पास BK CUT {0} है।"
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "आकार Concat के बाहर, इस कंप्यूटर के एनवायरनमेंट में तय किया गया है, इसलिए यहाँ चुनने से कुछ नहीं बदलेगा।",
+          "to": "आकार BK CUT के बाहर, इस कंप्यूटर के एनवायरनमेंट में तय किया गया है, इसलिए यहाँ चुनने से कुछ नहीं बदलेगा।"
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} इस स्क्रीन पर नहीं समाता, इसलिए Concat {1} पर दिखाया जा रहा है, जो समाने वाला सबसे बड़ा आकार है।",
+          "to": "{0} इस स्क्रीन पर नहीं समाता, इसलिए BK CUT {1} पर दिखाया जा रहा है, जो समाने वाला सबसे बड़ा आकार है।"
+        },
+        "start.gpuHung": {
+          "from": "पिछली बार ड्रॉ करते समय ग्राफ़िक्स कार्ड ने जवाब देना बंद कर दिया था, जिससे पूरा कंप्यूटर रुक सकता है, इसलिए Concat अब सॉफ़्टवेयर से ड्रॉ कर रहा है: धीमा, लेकिन स्थिर। कार्ड फिर से आज़माने के लिए सेटिंग > सामान्य में हार्डवेयर एक्सेलरेशन चालू करें।",
+          "to": "पिछली बार ड्रॉ करते समय ग्राफ़िक्स कार्ड ने जवाब देना बंद कर दिया था, जिससे पूरा कंप्यूटर रुक सकता है, इसलिए BK CUT अब सॉफ़्टवेयर से ड्रॉ कर रहा है: धीमा, लेकिन स्थिर। कार्ड फिर से आज़माने के लिए सेटिंग > सामान्य में हार्डवेयर एक्सेलरेशन चालू करें।"
+        },
+        "start.gpuOff": {
+          "from": "हार्डवेयर एक्सेलरेशन बंद है, इसलिए Concat धीमा चलता है और कंप्यूटर को ज़्यादा गर्म करता है। इसे सेटिंग > सामान्य में चालू करें।",
+          "to": "हार्डवेयर एक्सेलरेशन बंद है, इसलिए BK CUT धीमा चलता है और कंप्यूटर को ज़्यादा गर्म करता है। इसे सेटिंग > सामान्य में चालू करें।"
         }
       },
       "removed": {
@@ -17654,6 +17934,30 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Snimke"
+        },
+        "settings.updateCheckHint": {
+          "from": "Kad je uključeno, Concat pri otvaranju pita GitHub za novije verzije.",
+          "to": "Kad je uključeno, BK CUT pri otvaranju pita GitHub za novije verzije."
+        },
+        "update.closes": {
+          "from": "Projekt se prvo sprema, a zatim se Concat zatvara kako bi dovršio.",
+          "to": "Projekt se prvo sprema, a zatim se BK CUT zatvara kako bi dovršio."
+        },
+        "update.youHave": {
+          "from": "Imate Concat {0}.",
+          "to": "Imate BK CUT {0}."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} ne stane na ovaj zaslon, pa se Concat prikazuje na {1}, najvećoj veličini koja stane.",
+          "to": "{0} ne stane na ovaj zaslon, pa se BK CUT prikazuje na {1}, najvećoj veličini koja stane."
+        },
+        "start.gpuHung": {
+          "from": "Prošli put grafička kartica prestala je odgovarati dok je crtala, što može zamrznuti cijelo računalo, pa Concat sada crta softverski: sporije, ali stabilno. Da ponovno isprobaš karticu, uključi Hardversko ubrzanje u Postavke > Općenito.",
+          "to": "Prošli put grafička kartica prestala je odgovarati dok je crtala, što može zamrznuti cijelo računalo, pa BK CUT sada crta softverski: sporije, ali stabilno. Da ponovno isprobaš karticu, uključi Hardversko ubrzanje u Postavke > Općenito."
+        },
+        "start.gpuOff": {
+          "from": "Hardversko ubrzanje je isključeno, pa Concat radi sporije i više grije računalo. Uključi ga u Postavke > Općenito.",
+          "to": "Hardversko ubrzanje je isključeno, pa BK CUT radi sporije i više grije računalo. Uključi ga u Postavke > Općenito."
         }
       },
       "removed": {
@@ -19217,6 +19521,30 @@
         "voiceover.silent": {
           "from": "Csak csend érkezik a Concathoz. Ha a rendszer nem engedi hozzá a mikrofont, engedélyezd a Concatot a rendszerbeállítások Adatvédelem és biztonság › Mikrofon részében.",
           "to": "Csak csend érkezik a BK CUT-hoz. Ha a rendszer nem engedi hozzá a mikrofont, engedélyezd a BK CUT-ot a rendszerbeállítások Adatvédelem és biztonság › Mikrofon részében."
+        },
+        "settings.updateCheckHint": {
+          "from": "Bekapcsolva a Concat megnyitáskor újabb verziókat keres a GitHubon.",
+          "to": "Bekapcsolva a BK CUT megnyitáskor újabb verziókat keres a GitHubon."
+        },
+        "update.closes": {
+          "from": "Előbb a projekt mentése történik meg, majd a Concat bezárul a befejezéshez.",
+          "to": "Előbb a projekt mentése történik meg, majd a BK CUT bezárul a befejezéshez."
+        },
+        "update.youHave": {
+          "from": "Jelenleg a Concat {0} van telepítve.",
+          "to": "Jelenleg a BK CUT {0} van telepítve."
+        },
+        "settings.scaleTooLarge": {
+          "from": "A(z) {0} nem fér el ezen a képernyőn, ezért a Concat {1} méretben jelenik meg, a legnagyobban, amely elfér.",
+          "to": "A(z) {0} nem fér el ezen a képernyőn, ezért a BK CUT {1} méretben jelenik meg, a legnagyobban, amely elfér."
+        },
+        "start.gpuHung": {
+          "from": "Legutóbb a videokártya rajzolás közben nem válaszolt, ami az egész számítógépet lefagyaszthatja, ezért a Concat most szoftveresen rajzol: lassabb, de stabil. Ha újra ki szeretnéd próbálni a kártyát, kapcsold be a Hardveres gyorsítás opciót a Beállítások > Általános részben.",
+          "to": "Legutóbb a videokártya rajzolás közben nem válaszolt, ami az egész számítógépet lefagyaszthatja, ezért a BK CUT most szoftveresen rajzol: lassabb, de stabil. Ha újra ki szeretnéd próbálni a kártyát, kapcsold be a Hardveres gyorsítás opciót a Beállítások > Általános részben."
+        },
+        "start.gpuOff": {
+          "from": "A Hardveres gyorsítás ki van kapcsolva, ezért a Concat lassabb, és jobban melegíti a számítógépet. Kapcsold be a Beállítások > Általános részben.",
+          "to": "A Hardveres gyorsítás ki van kapcsolva, ezért a BK CUT lassabb, és jobban melegíti a számítógépet. Kapcsold be a Beállítások > Általános részben."
         }
       },
       "removed": {
@@ -20832,6 +21160,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Rekaman"
+        },
+        "settings.updateCheckHint": {
+          "from": "Jika aktif, Concat menanyakan versi yang lebih baru ke GitHub saat dibuka.",
+          "to": "Jika aktif, BK CUT menanyakan versi yang lebih baru ke GitHub saat dibuka."
+        },
+        "update.closes": {
+          "from": "Proyek Anda disimpan dulu, lalu Concat ditutup untuk menyelesaikannya.",
+          "to": "Proyek Anda disimpan dulu, lalu BK CUT ditutup untuk menyelesaikannya."
+        },
+        "update.youHave": {
+          "from": "Anda memakai Concat {0}.",
+          "to": "Anda memakai BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "Ukurannya diatur di luar Concat, di lingkungan komputer ini, jadi pilihan di sini tidak akan mengubah apa pun.",
+          "to": "Ukurannya diatur di luar BK CUT, di lingkungan komputer ini, jadi pilihan di sini tidak akan mengubah apa pun."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} tidak muat di layar ini, jadi Concat ditampilkan pada {1}, ukuran terbesar yang muat.",
+          "to": "{0} tidak muat di layar ini, jadi BK CUT ditampilkan pada {1}, ukuran terbesar yang muat."
+        },
+        "start.gpuHung": {
+          "from": "Terakhir kali kartu grafis berhenti merespons saat menggambar, yang bisa membuat seluruh komputer macet, jadi Concat sekarang menggambar secara perangkat lunak: lebih lambat, tetapi stabil. Untuk mencoba kartu itu lagi, aktifkan Akselerasi perangkat keras di Pengaturan > Umum.",
+          "to": "Terakhir kali kartu grafis berhenti merespons saat menggambar, yang bisa membuat seluruh komputer macet, jadi BK CUT sekarang menggambar secara perangkat lunak: lebih lambat, tetapi stabil. Untuk mencoba kartu itu lagi, aktifkan Akselerasi perangkat keras di Pengaturan > Umum."
+        },
+        "start.gpuOff": {
+          "from": "Akselerasi perangkat keras nonaktif, jadi Concat berjalan lebih lambat dan membuat komputer lebih panas. Aktifkan di Pengaturan > Umum.",
+          "to": "Akselerasi perangkat keras nonaktif, jadi BK CUT berjalan lebih lambat dan membuat komputer lebih panas. Aktifkan di Pengaturan > Umum."
         }
       },
       "removed": {
@@ -22527,6 +22883,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Registrazioni"
+        },
+        "settings.updateCheckHint": {
+          "from": "Se attivo, Concat chiede a GitHub se ci sono versioni più recenti quando si apre.",
+          "to": "Se attivo, BK CUT chiede a GitHub se ci sono versioni più recenti quando si apre."
+        },
+        "update.closes": {
+          "from": "Prima il progetto viene salvato, poi Concat si chiude per completare.",
+          "to": "Prima il progetto viene salvato, poi BK CUT si chiude per completare."
+        },
+        "update.youHave": {
+          "from": "Hai Concat {0}.",
+          "to": "Hai BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "La dimensione è impostata fuori da Concat, nell'ambiente di questo computer, quindi una scelta qui non cambierebbe nulla.",
+          "to": "La dimensione è impostata fuori da BK CUT, nell'ambiente di questo computer, quindi una scelta qui non cambierebbe nulla."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} non entra in questo schermo, quindi Concat viene mostrato al {1}, la dimensione più grande che ci sta.",
+          "to": "{0} non entra in questo schermo, quindi BK CUT viene mostrato al {1}, la dimensione più grande che ci sta."
+        },
+        "start.gpuHung": {
+          "from": "L'ultima volta la scheda grafica ha smesso di rispondere mentre disegnava, il che può bloccare l'intero computer, quindi ora Concat disegna via software: più lento, ma stabile. Per riprovare la scheda, attiva Accelerazione hardware in Impostazioni > Generale.",
+          "to": "L'ultima volta la scheda grafica ha smesso di rispondere mentre disegnava, il che può bloccare l'intero computer, quindi ora BK CUT disegna via software: più lento, ma stabile. Per riprovare la scheda, attiva Accelerazione hardware in Impostazioni > Generale."
+        },
+        "start.gpuOff": {
+          "from": "Accelerazione hardware è disattivata, quindi Concat è più lento e scalda di più il computer. Attivala in Impostazioni > Generale.",
+          "to": "Accelerazione hardware è disattivata, quindi BK CUT è più lento e scalda di più il computer. Attivala in Impostazioni > Generale."
         }
       },
       "removed": {
@@ -24118,6 +24502,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "録音"
+        },
+        "settings.updateCheckHint": {
+          "from": "オンにすると、Concat を開いたときに GitHub で新しいバージョンを確認します。",
+          "to": "オンにすると、BK CUT を開いたときに GitHub で新しいバージョンを確認します。"
+        },
+        "update.closes": {
+          "from": "先にプロジェクトを保存し、Concat を閉じて完了します。",
+          "to": "先にプロジェクトを保存し、BK CUT を閉じて完了します。"
+        },
+        "update.youHave": {
+          "from": "現在のバージョンは Concat {0} です。",
+          "to": "現在のバージョンは BK CUT {0} です。"
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "サイズは Concat の外、このコンピューターの環境で設定されているため、ここで選んでも何も変わりません。",
+          "to": "サイズは BK CUT の外、このコンピューターの環境で設定されているため、ここで選んでも何も変わりません。"
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} はこの画面に収まらないため、Concat は収まる最大のサイズの {1} で表示しています。",
+          "to": "{0} はこの画面に収まらないため、BK CUT は収まる最大のサイズの {1} で表示しています。"
+        },
+        "start.gpuHung": {
+          "from": "前回、描画中にグラフィックカードが応答しなくなりました。これはコンピューター全体を固まらせることがあるため、Concat は現在ソフトウェアで描画しています。遅くなりますが、安定しています。カードをもう一度試すには、設定 > 一般 で「ハードウェア アクセラレーション」をオンにしてください。",
+          "to": "前回、描画中にグラフィックカードが応答しなくなりました。これはコンピューター全体を固まらせることがあるため、BK CUT は現在ソフトウェアで描画しています。遅くなりますが、安定しています。カードをもう一度試すには、設定 > 一般 で「ハードウェア アクセラレーション」をオンにしてください。"
+        },
+        "start.gpuOff": {
+          "from": "「ハードウェア アクセラレーション」がオフのため、Concat の動作が遅くなり、コンピューターも熱くなりやすくなります。設定 > 一般 でオンにしてください。",
+          "to": "「ハードウェア アクセラレーション」がオフのため、BK CUT の動作が遅くなり、コンピューターも熱くなりやすくなります。設定 > 一般 でオンにしてください。"
         }
       },
       "removed": {
@@ -25797,6 +26209,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "녹음"
+        },
+        "settings.updateCheckHint": {
+          "from": "켜면 Concat을 열 때 GitHub에서 새 버전을 확인합니다.",
+          "to": "켜면 BK CUT을 열 때 GitHub에서 새 버전을 확인합니다."
+        },
+        "update.closes": {
+          "from": "먼저 프로젝트를 저장한 다음, 완료하기 위해 Concat을 닫습니다.",
+          "to": "먼저 프로젝트를 저장한 다음, 완료하기 위해 BK CUT을 닫습니다."
+        },
+        "update.youHave": {
+          "from": "현재 버전은 Concat {0}입니다.",
+          "to": "현재 버전은 BK CUT {0}입니다."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "크기가 Concat 밖, 이 컴퓨터의 환경에서 정해져 있어 여기서 골라도 바뀌는 것이 없습니다.",
+          "to": "크기가 BK CUT 밖, 이 컴퓨터의 환경에서 정해져 있어 여기서 골라도 바뀌는 것이 없습니다."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0}은(는) 이 화면에 맞지 않아, 맞는 가장 큰 크기인 {1}(으)로 Concat을 표시합니다.",
+          "to": "{0}은(는) 이 화면에 맞지 않아, 맞는 가장 큰 크기인 {1}(으)로 BK CUT을 표시합니다."
+        },
+        "start.gpuHung": {
+          "from": "지난번 그리는 도중 그래픽 카드가 응답을 멈췄습니다. 이는 컴퓨터 전체를 멈추게 할 수 있어 Concat은 지금 소프트웨어로 그리고 있습니다. 느리지만 안정적입니다. 카드를 다시 시도하려면 설정 > 일반에서 하드웨어 가속을 켜세요.",
+          "to": "지난번 그리는 도중 그래픽 카드가 응답을 멈췄습니다. 이는 컴퓨터 전체를 멈추게 할 수 있어 BK CUT은 지금 소프트웨어로 그리고 있습니다. 느리지만 안정적입니다. 카드를 다시 시도하려면 설정 > 일반에서 하드웨어 가속을 켜세요."
+        },
+        "start.gpuOff": {
+          "from": "하드웨어 가속이 꺼져 있어 Concat이 더 느리고 컴퓨터가 더 뜨거워집니다. 설정 > 일반에서 켜세요.",
+          "to": "하드웨어 가속이 꺼져 있어 BK CUT이 더 느리고 컴퓨터가 더 뜨거워집니다. 설정 > 일반에서 켜세요."
         }
       },
       "removed": {
@@ -27408,6 +27848,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Opnamen"
+        },
+        "settings.updateCheckHint": {
+          "from": "Als dit aan staat, vraagt Concat bij het openen aan GitHub of er nieuwere versies zijn.",
+          "to": "Als dit aan staat, vraagt BK CUT bij het openen aan GitHub of er nieuwere versies zijn."
+        },
+        "update.closes": {
+          "from": "Je project wordt eerst opgeslagen, daarna sluit Concat om het af te ronden.",
+          "to": "Je project wordt eerst opgeslagen, daarna sluit BK CUT om het af te ronden."
+        },
+        "update.youHave": {
+          "from": "Je hebt Concat {0}.",
+          "to": "Je hebt BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "De grootte is buiten Concat ingesteld, in de omgeving van deze computer, dus een keuze hier zou niets veranderen.",
+          "to": "De grootte is buiten BK CUT ingesteld, in de omgeving van deze computer, dus een keuze hier zou niets veranderen."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} past niet op dit scherm, dus Concat wordt getoond op {1}, de grootste maat die past.",
+          "to": "{0} past niet op dit scherm, dus BK CUT wordt getoond op {1}, de grootste maat die past."
+        },
+        "start.gpuHung": {
+          "from": "Vorige keer reageerde de videokaart niet meer tijdens het tekenen, wat de hele computer kan laten vastlopen, dus Concat tekent nu in software: trager, maar stabiel. Zet Hardwareversnelling aan in Instellingen > Algemeen om de kaart opnieuw te proberen.",
+          "to": "Vorige keer reageerde de videokaart niet meer tijdens het tekenen, wat de hele computer kan laten vastlopen, dus BK CUT tekent nu in software: trager, maar stabiel. Zet Hardwareversnelling aan in Instellingen > Algemeen om de kaart opnieuw te proberen."
+        },
+        "start.gpuOff": {
+          "from": "Hardwareversnelling staat uit, dus Concat is trager en maakt de computer warmer. Zet deze aan in Instellingen > Algemeen.",
+          "to": "Hardwareversnelling staat uit, dus BK CUT is trager en maakt de computer warmer. Zet deze aan in Instellingen > Algemeen."
         }
       },
       "removed": {
@@ -29007,6 +29475,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Nagrania"
+        },
+        "settings.updateCheckHint": {
+          "from": "Gdy włączone, Concat przy otwieraniu pyta GitHub o nowsze wersje.",
+          "to": "Gdy włączone, BK CUT przy otwieraniu pyta GitHub o nowsze wersje."
+        },
+        "update.closes": {
+          "from": "Najpierw projekt zostanie zapisany, a potem Concat zamknie się, aby dokończyć.",
+          "to": "Najpierw projekt zostanie zapisany, a potem BK CUT zamknie się, aby dokończyć."
+        },
+        "update.youHave": {
+          "from": "Masz Concat {0}.",
+          "to": "Masz BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "Rozmiar jest ustawiony poza Concat, w środowisku tego komputera, więc wybór tutaj niczego by nie zmienił.",
+          "to": "Rozmiar jest ustawiony poza BK CUT, w środowisku tego komputera, więc wybór tutaj niczego by nie zmienił."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} nie mieści się na tym ekranie, więc Concat jest wyświetlany w rozmiarze {1}, największym, który się mieści.",
+          "to": "{0} nie mieści się na tym ekranie, więc BK CUT jest wyświetlany w rozmiarze {1}, największym, który się mieści."
+        },
+        "start.gpuHung": {
+          "from": "Ostatnio karta graficzna przestała odpowiadać podczas rysowania, co może zamrozić cały komputer, więc Concat rysuje teraz programowo: wolniej, ale stabilnie. Aby znów spróbować karty, włącz opcję Akceleracja sprzętowa w Ustawienia > Ogólne.",
+          "to": "Ostatnio karta graficzna przestała odpowiadać podczas rysowania, co może zamrozić cały komputer, więc BK CUT rysuje teraz programowo: wolniej, ale stabilnie. Aby znów spróbować karty, włącz opcję Akceleracja sprzętowa w Ustawienia > Ogólne."
+        },
+        "start.gpuOff": {
+          "from": "Akceleracja sprzętowa jest wyłączona, więc Concat działa wolniej i bardziej nagrzewa komputer. Włącz ją w Ustawienia > Ogólne.",
+          "to": "Akceleracja sprzętowa jest wyłączona, więc BK CUT działa wolniej i bardziej nagrzewa komputer. Włącz ją w Ustawienia > Ogólne."
         }
       },
       "removed": {
@@ -30614,6 +31110,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Gravações"
+        },
+        "settings.updateCheckHint": {
+          "from": "Quando ativado, o Concat pergunta ao GitHub por versões mais novas ao abrir.",
+          "to": "Quando ativado, o BK CUT pergunta ao GitHub por versões mais novas ao abrir."
+        },
+        "update.closes": {
+          "from": "Seu projeto é salvo primeiro, e o Concat fecha para concluir.",
+          "to": "Seu projeto é salvo primeiro, e o BK CUT fecha para concluir."
+        },
+        "update.youHave": {
+          "from": "Você tem o Concat {0}.",
+          "to": "Você tem o BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "O tamanho é definido fora do Concat, no ambiente deste computador, então uma escolha aqui não mudaria nada.",
+          "to": "O tamanho é definido fora do BK CUT, no ambiente deste computador, então uma escolha aqui não mudaria nada."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} não cabe nesta tela, então o Concat é exibido em {1}, o maior tamanho que cabe.",
+          "to": "{0} não cabe nesta tela, então o BK CUT é exibido em {1}, o maior tamanho que cabe."
+        },
+        "start.gpuHung": {
+          "from": "Da última vez, a placa de vídeo parou de responder enquanto desenhava, o que pode travar o computador inteiro, então o Concat agora desenha por software: mais lento, mas estável. Para tentar a placa de novo, ligue Aceleração de hardware em Configurações > Geral.",
+          "to": "Da última vez, a placa de vídeo parou de responder enquanto desenhava, o que pode travar o computador inteiro, então o BK CUT agora desenha por software: mais lento, mas estável. Para tentar a placa de novo, ligue Aceleração de hardware em Configurações > Geral."
+        },
+        "start.gpuOff": {
+          "from": "Aceleração de hardware está desligada, então o Concat fica mais lento e esquenta mais o computador. Ligue em Configurações > Geral.",
+          "to": "Aceleração de hardware está desligada, então o BK CUT fica mais lento e esquenta mais o computador. Ligue em Configurações > Geral."
         }
       },
       "removed": {
@@ -32209,6 +32733,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Записи"
+        },
+        "settings.updateCheckHint": {
+          "from": "Если включено, Concat при открытии спрашивает у GitHub о новых версиях.",
+          "to": "Если включено, BK CUT при открытии спрашивает у GitHub о новых версиях."
+        },
+        "update.closes": {
+          "from": "Сначала сохранится проект, затем Concat закроется, чтобы завершить обновление.",
+          "to": "Сначала сохранится проект, затем BK CUT закроется, чтобы завершить обновление."
+        },
+        "update.youHave": {
+          "from": "У вас Concat {0}.",
+          "to": "У вас BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "Размер задан вне Concat, в окружении этого компьютера, поэтому выбор здесь ничего бы не изменил.",
+          "to": "Размер задан вне BK CUT, в окружении этого компьютера, поэтому выбор здесь ничего бы не изменил."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} не помещается на этом экране, поэтому Concat показан в размере {1}, самом большом из тех, что помещаются.",
+          "to": "{0} не помещается на этом экране, поэтому BK CUT показан в размере {1}, самом большом из тех, что помещаются."
+        },
+        "start.gpuHung": {
+          "from": "В прошлый раз видеокарта перестала отвечать во время отрисовки, а это может заморозить весь компьютер, поэтому сейчас Concat рисует программно: медленнее, но стабильно. Чтобы снова попробовать видеокарту, включите «Аппаратное ускорение» в Настройки > Общие.",
+          "to": "В прошлый раз видеокарта перестала отвечать во время отрисовки, а это может заморозить весь компьютер, поэтому сейчас BK CUT рисует программно: медленнее, но стабильно. Чтобы снова попробовать видеокарту, включите «Аппаратное ускорение» в Настройки > Общие."
+        },
+        "start.gpuOff": {
+          "from": "«Аппаратное ускорение» выключено, поэтому Concat работает медленнее и сильнее греет компьютер. Включите его в Настройки > Общие.",
+          "to": "«Аппаратное ускорение» выключено, поэтому BK CUT работает медленнее и сильнее греет компьютер. Включите его в Настройки > Общие."
         }
       },
       "removed": {
@@ -33804,6 +34356,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "รายการบันทึกเสียง"
+        },
+        "settings.updateCheckHint": {
+          "from": "เมื่อเปิดไว้ Concat จะถาม GitHub ว่ามีเวอร์ชันใหม่หรือไม่ทุกครั้งที่เปิด",
+          "to": "เมื่อเปิดไว้ BK CUT จะถาม GitHub ว่ามีเวอร์ชันใหม่หรือไม่ทุกครั้งที่เปิด"
+        },
+        "update.closes": {
+          "from": "ระบบจะบันทึกโปรเจกต์ก่อน แล้ว Concat จะปิดเพื่อทำให้เสร็จ",
+          "to": "ระบบจะบันทึกโปรเจกต์ก่อน แล้ว BK CUT จะปิดเพื่อทำให้เสร็จ"
+        },
+        "update.youHave": {
+          "from": "คุณใช้ Concat {0} อยู่",
+          "to": "คุณใช้ BK CUT {0} อยู่"
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "ขนาดถูกตั้งไว้นอก Concat ในสภาพแวดล้อมของคอมพิวเตอร์เครื่องนี้ การเลือกตรงนี้จึงไม่เปลี่ยนอะไร",
+          "to": "ขนาดถูกตั้งไว้นอก BK CUT ในสภาพแวดล้อมของคอมพิวเตอร์เครื่องนี้ การเลือกตรงนี้จึงไม่เปลี่ยนอะไร"
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} ใหญ่เกินหน้าจอนี้ Concat จึงแสดงที่ {1} ซึ่งเป็นขนาดใหญ่ที่สุดที่พอดี",
+          "to": "{0} ใหญ่เกินหน้าจอนี้ BK CUT จึงแสดงที่ {1} ซึ่งเป็นขนาดใหญ่ที่สุดที่พอดี"
+        },
+        "start.gpuHung": {
+          "from": "ครั้งที่แล้วการ์ดจอหยุดตอบสนองระหว่างวาด ซึ่งอาจทำให้ทั้งเครื่องค้าง ตอนนี้ Concat จึงวาดด้วยซอฟต์แวร์ ช้ากว่า แต่เสถียร หากต้องการลองใช้การ์ดอีกครั้ง ให้เปิด การเร่งด้วยฮาร์ดแวร์ ใน การตั้งค่า > ทั่วไป",
+          "to": "ครั้งที่แล้วการ์ดจอหยุดตอบสนองระหว่างวาด ซึ่งอาจทำให้ทั้งเครื่องค้าง ตอนนี้ BK CUT จึงวาดด้วยซอฟต์แวร์ ช้ากว่า แต่เสถียร หากต้องการลองใช้การ์ดอีกครั้ง ให้เปิด การเร่งด้วยฮาร์ดแวร์ ใน การตั้งค่า > ทั่วไป"
+        },
+        "start.gpuOff": {
+          "from": "ปิด การเร่งด้วยฮาร์ดแวร์ อยู่ Concat จึงทำงานช้าลงและทำให้เครื่องร้อนขึ้น เปิดได้ใน การตั้งค่า > ทั่วไป",
+          "to": "ปิด การเร่งด้วยฮาร์ดแวร์ อยู่ BK CUT จึงทำงานช้าลงและทำให้เครื่องร้อนขึ้น เปิดได้ใน การตั้งค่า > ทั่วไป"
         }
       },
       "removed": {
@@ -35491,6 +36071,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Kayıtlar"
+        },
+        "settings.updateCheckHint": {
+          "from": "Açıkken Concat, açılışta GitHub’a yeni sürümleri sorar.",
+          "to": "Açıkken BK CUT, açılışta GitHub’a yeni sürümleri sorar."
+        },
+        "update.closes": {
+          "from": "Önce projeniz kaydedilir, ardından tamamlamak için Concat kapanır.",
+          "to": "Önce projeniz kaydedilir, ardından tamamlamak için BK CUT kapanır."
+        },
+        "update.youHave": {
+          "from": "Sizde Concat {0} var.",
+          "to": "Sizde BK CUT {0} var."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "Boyut Concat dışında, bu bilgisayarın ortamında ayarlanmış; bu yüzden buradaki bir seçim hiçbir şeyi değiştirmez.",
+          "to": "Boyut BK CUT dışında, bu bilgisayarın ortamında ayarlanmış; bu yüzden buradaki bir seçim hiçbir şeyi değiştirmez."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} bu ekrana sığmıyor, bu yüzden Concat sığan en büyük boyut olan {1} ile gösteriliyor.",
+          "to": "{0} bu ekrana sığmıyor, bu yüzden BK CUT sığan en büyük boyut olan {1} ile gösteriliyor."
+        },
+        "start.gpuHung": {
+          "from": "Geçen sefer ekran kartı çizerken yanıt vermeyi bıraktı; bu tüm bilgisayarı dondurabilir, bu yüzden Concat şimdi yazılımla çiziyor: daha yavaş, ama kararlı. Kartı yeniden denemek için Ayarlar > Genel bölümünde Donanım hızlandırma seçeneğini açın.",
+          "to": "Geçen sefer ekran kartı çizerken yanıt vermeyi bıraktı; bu tüm bilgisayarı dondurabilir, bu yüzden BK CUT şimdi yazılımla çiziyor: daha yavaş, ama kararlı. Kartı yeniden denemek için Ayarlar > Genel bölümünde Donanım hızlandırma seçeneğini açın."
+        },
+        "start.gpuOff": {
+          "from": "Donanım hızlandırma kapalı, bu yüzden Concat daha yavaş çalışıyor ve bilgisayarı daha çok ısıtıyor. Ayarlar > Genel bölümünden açın.",
+          "to": "Donanım hızlandırma kapalı, bu yüzden BK CUT daha yavaş çalışıyor ve bilgisayarı daha çok ısıtıyor. Ayarlar > Genel bölümünden açın."
         }
       },
       "removed": {
@@ -37086,6 +37694,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "Записи"
+        },
+        "settings.updateCheckHint": {
+          "from": "Якщо ввімкнено, Concat під час відкриття запитує в GitHub про новіші версії.",
+          "to": "Якщо ввімкнено, BK CUT під час відкриття запитує в GitHub про новіші версії."
+        },
+        "update.closes": {
+          "from": "Спочатку збережеться проєкт, потім Concat закриється, щоб завершити оновлення.",
+          "to": "Спочатку збережеться проєкт, потім BK CUT закриється, щоб завершити оновлення."
+        },
+        "update.youHave": {
+          "from": "У вас Concat {0}.",
+          "to": "У вас BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "Розмір задано поза Concat, у середовищі цього комп’ютера, тож вибір тут нічого б не змінив.",
+          "to": "Розмір задано поза BK CUT, у середовищі цього комп’ютера, тож вибір тут нічого б не змінив."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} не вміщується на цьому екрані, тому Concat показано в розмірі {1}, найбільшому з тих, що вміщуються.",
+          "to": "{0} не вміщується на цьому екрані, тому BK CUT показано в розмірі {1}, найбільшому з тих, що вміщуються."
+        },
+        "start.gpuHung": {
+          "from": "Минулого разу відеокарта перестала відповідати під час малювання, а це може заморозити весь комп'ютер, тож зараз Concat малює програмно: повільніше, зате стабільно. Щоб знову спробувати відеокарту, увімкніть «Апаратне прискорення» в Налаштування > Загальні.",
+          "to": "Минулого разу відеокарта перестала відповідати під час малювання, а це може заморозити весь комп'ютер, тож зараз BK CUT малює програмно: повільніше, зате стабільно. Щоб знову спробувати відеокарту, увімкніть «Апаратне прискорення» в Налаштування > Загальні."
+        },
+        "start.gpuOff": {
+          "from": "«Апаратне прискорення» вимкнено, тому Concat працює повільніше й більше нагріває комп'ютер. Увімкніть це в Налаштування > Загальні.",
+          "to": "«Апаратне прискорення» вимкнено, тому BK CUT працює повільніше й більше нагріває комп'ютер. Увімкніть це в Налаштування > Загальні."
         }
       },
       "removed": {
@@ -38649,6 +39285,34 @@
         "voiceover.silent": {
           "from": "Concat تک صرف خاموشی پہنچ رہی ہے۔ اگر سسٹم اسے مائیکروفون سے روک رہا ہے تو سسٹم کی ترتیبات میں رازداری اور سیکیورٹی › مائیکروفون کے تحت Concat کو اجازت دیں۔",
           "to": "BK CUT تک صرف خاموشی پہنچ رہی ہے۔ اگر سسٹم اسے مائیکروفون سے روک رہا ہے تو سسٹم کی ترتیبات میں رازداری اور سیکیورٹی › مائیکروفون کے تحت BK CUT کو اجازت دیں۔"
+        },
+        "settings.updateCheckHint": {
+          "from": "آن ہو تو Concat کھلتے وقت GitHub سے نئے ورژن پوچھتا ہے۔",
+          "to": "آن ہو تو BK CUT کھلتے وقت GitHub سے نئے ورژن پوچھتا ہے۔"
+        },
+        "update.closes": {
+          "from": "پہلے آپ کا پروجیکٹ محفوظ ہوتا ہے، پھر مکمل کرنے کے لیے Concat بند ہو جاتا ہے۔",
+          "to": "پہلے آپ کا پروجیکٹ محفوظ ہوتا ہے، پھر مکمل کرنے کے لیے BK CUT بند ہو جاتا ہے۔"
+        },
+        "update.youHave": {
+          "from": "آپ کے پاس Concat {0} ہے۔",
+          "to": "آپ کے پاس BK CUT {0} ہے۔"
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "سائز Concat سے باہر، اس کمپیوٹر کے ماحول میں طے کیا گیا ہے، اس لیے یہاں انتخاب سے کچھ نہیں بدلے گا۔",
+          "to": "سائز BK CUT سے باہر، اس کمپیوٹر کے ماحول میں طے کیا گیا ہے، اس لیے یہاں انتخاب سے کچھ نہیں بدلے گا۔"
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} اس اسکرین پر پورا نہیں آتا، اس لیے Concat کو {1} پر دکھایا جا رہا ہے، جو پورا آنے والا سب سے بڑا سائز ہے۔",
+          "to": "{0} اس اسکرین پر پورا نہیں آتا، اس لیے BK CUT کو {1} پر دکھایا جا رہا ہے، جو پورا آنے والا سب سے بڑا سائز ہے۔"
+        },
+        "start.gpuHung": {
+          "from": "پچھلی بار ڈرا کرتے وقت گرافکس کارڈ نے جواب دینا بند کر دیا تھا، جس سے پورا کمپیوٹر رک سکتا ہے، اس لیے Concat اب سافٹ ویئر میں ڈرا کر رہا ہے: سست، مگر مستحکم۔ کارڈ دوبارہ آزمانے کے لیے ترتیبات > عمومی میں ہارڈویئر ایکسلریشن آن کریں۔",
+          "to": "پچھلی بار ڈرا کرتے وقت گرافکس کارڈ نے جواب دینا بند کر دیا تھا، جس سے پورا کمپیوٹر رک سکتا ہے، اس لیے BK CUT اب سافٹ ویئر میں ڈرا کر رہا ہے: سست، مگر مستحکم۔ کارڈ دوبارہ آزمانے کے لیے ترتیبات > عمومی میں ہارڈویئر ایکسلریشن آن کریں۔"
+        },
+        "start.gpuOff": {
+          "from": "ہارڈویئر ایکسلریشن بند ہے، اس لیے Concat سست چلتا ہے اور کمپیوٹر کو زیادہ گرم کرتا ہے۔ اسے ترتیبات > عمومی میں آن کریں۔",
+          "to": "ہارڈویئر ایکسلریشن بند ہے، اس لیے BK CUT سست چلتا ہے اور کمپیوٹر کو زیادہ گرم کرتا ہے۔ اسے ترتیبات > عمومی میں آن کریں۔"
         }
       },
       "removed": {
@@ -40288,6 +40952,34 @@
         "voices.newVoice": {
           "from": "Giọng nói mới",
           "to": "Giọng mới"
+        },
+        "settings.updateCheckHint": {
+          "from": "Khi bật, Concat hỏi GitHub về phiên bản mới hơn mỗi khi mở.",
+          "to": "Khi bật, BK CUT hỏi GitHub về phiên bản mới hơn mỗi khi mở."
+        },
+        "update.closes": {
+          "from": "Dự án của bạn được lưu trước, rồi Concat đóng để hoàn tất.",
+          "to": "Dự án của bạn được lưu trước, rồi BK CUT đóng để hoàn tất."
+        },
+        "update.youHave": {
+          "from": "Bạn đang dùng Concat {0}.",
+          "to": "Bạn đang dùng BK CUT {0}."
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "Cỡ được đặt bên ngoài Concat, trong môi trường của máy tính này, nên chọn ở đây sẽ không thay đổi gì.",
+          "to": "Cỡ được đặt bên ngoài BK CUT, trong môi trường của máy tính này, nên chọn ở đây sẽ không thay đổi gì."
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} không vừa màn hình này, nên Concat được hiển thị ở {1}, cỡ lớn nhất còn vừa.",
+          "to": "{0} không vừa màn hình này, nên BK CUT được hiển thị ở {1}, cỡ lớn nhất còn vừa."
+        },
+        "start.gpuHung": {
+          "from": "Lần trước card đồ họa ngừng phản hồi khi đang vẽ, điều này có thể làm treo cả máy tính, nên giờ Concat vẽ bằng phần mềm: chậm hơn, nhưng ổn định. Để thử lại card, hãy bật Tăng tốc phần cứng trong Cài đặt > Chung.",
+          "to": "Lần trước card đồ họa ngừng phản hồi khi đang vẽ, điều này có thể làm treo cả máy tính, nên giờ BK CUT vẽ bằng phần mềm: chậm hơn, nhưng ổn định. Để thử lại card, hãy bật Tăng tốc phần cứng trong Cài đặt > Chung."
+        },
+        "start.gpuOff": {
+          "from": "Tăng tốc phần cứng đang tắt, nên Concat chạy chậm hơn và làm máy nóng hơn. Hãy bật nó trong Cài đặt > Chung.",
+          "to": "Tăng tốc phần cứng đang tắt, nên BK CUT chạy chậm hơn và làm máy nóng hơn. Hãy bật nó trong Cài đặt > Chung."
         }
       },
       "removed": {
@@ -41851,6 +42543,34 @@
         "voiceover.silent": {
           "from": "传到 Concat 的只有静音。如果系统阻止了它使用麦克风，请在系统设置的“隐私与安全性 › 麦克风”中允许 Concat。",
           "to": "传到 BK CUT 的只有静音。如果系统阻止了它使用麦克风，请在系统设置的“隐私与安全性 › 麦克风”中允许 BK CUT。"
+        },
+        "settings.updateCheckHint": {
+          "from": "开启后，Concat 会在打开时向 GitHub 查询新版本。",
+          "to": "开启后，BK CUT 会在打开时向 GitHub 查询新版本。"
+        },
+        "update.closes": {
+          "from": "会先保存你的项目，然后 Concat 关闭以完成更新。",
+          "to": "会先保存你的项目，然后 BK CUT 关闭以完成更新。"
+        },
+        "update.youHave": {
+          "from": "你当前使用的是 Concat {0}。",
+          "to": "你当前使用的是 BK CUT {0}。"
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "尺寸是在 Concat 之外、这台电脑的环境中设定的，因此在这里选择不会改变任何东西。",
+          "to": "尺寸是在 BK CUT 之外、这台电脑的环境中设定的，因此在这里选择不会改变任何东西。"
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} 超出了这块屏幕，因此 Concat 以 {1} 显示，这是能放下的最大尺寸。",
+          "to": "{0} 超出了这块屏幕，因此 BK CUT 以 {1} 显示，这是能放下的最大尺寸。"
+        },
+        "start.gpuHung": {
+          "from": "上次显卡在绘制时停止响应，这可能让整台电脑卡住，因此 Concat 现在改用软件绘制：较慢，但稳定。要再次尝试使用显卡，请在“设置 > 通用”中打开“硬件加速”。",
+          "to": "上次显卡在绘制时停止响应，这可能让整台电脑卡住，因此 BK CUT 现在改用软件绘制：较慢，但稳定。要再次尝试使用显卡，请在“设置 > 通用”中打开“硬件加速”。"
+        },
+        "start.gpuOff": {
+          "from": "“硬件加速”已关闭，因此 Concat 运行较慢，电脑也更容易发热。请在“设置 > 通用”中打开。",
+          "to": "“硬件加速”已关闭，因此 BK CUT 运行较慢，电脑也更容易发热。请在“设置 > 通用”中打开。"
         }
       },
       "removed": {
@@ -43446,6 +44166,34 @@
         "voices.recordings": {
           "from": "Recordings",
           "to": "錄音"
+        },
+        "settings.updateCheckHint": {
+          "from": "開啟後，Concat 會在開啟時向 GitHub 查詢新版本。",
+          "to": "開啟後，BK CUT 會在開啟時向 GitHub 查詢新版本。"
+        },
+        "update.closes": {
+          "from": "會先儲存你的專案，然後 Concat 關閉以完成更新。",
+          "to": "會先儲存你的專案，然後 BK CUT 關閉以完成更新。"
+        },
+        "update.youHave": {
+          "from": "你目前使用的是 Concat {0}。",
+          "to": "你目前使用的是 BK CUT {0}。"
+        },
+        "settings.scaleSetByEnvironment": {
+          "from": "尺寸是在 Concat 之外、這台電腦的環境中設定的，因此在這裡選擇不會改變任何東西。",
+          "to": "尺寸是在 BK CUT 之外、這台電腦的環境中設定的，因此在這裡選擇不會改變任何東西。"
+        },
+        "settings.scaleTooLarge": {
+          "from": "{0} 超出了這個螢幕，因此 Concat 以 {1} 顯示，這是放得下的最大尺寸。",
+          "to": "{0} 超出了這個螢幕，因此 BK CUT 以 {1} 顯示，這是放得下的最大尺寸。"
+        },
+        "start.gpuHung": {
+          "from": "上次顯示卡在繪製時停止回應，這可能讓整台電腦卡住，因此 Concat 現在改用軟體繪製：較慢，但穩定。若要再次嘗試使用顯示卡，請在「設定 > 一般」中開啟「硬體加速」。",
+          "to": "上次顯示卡在繪製時停止回應，這可能讓整台電腦卡住，因此 BK CUT 現在改用軟體繪製：較慢，但穩定。若要再次嘗試使用顯示卡，請在「設定 > 一般」中開啟「硬體加速」。"
+        },
+        "start.gpuOff": {
+          "from": "「硬體加速」已關閉，因此 Concat 執行較慢，電腦也更容易發熱。請在「設定 > 一般」中開啟。",
+          "to": "「硬體加速」已關閉，因此 BK CUT 執行較慢，電腦也更容易發熱。請在「設定 > 一般」中開啟。"
         }
       },
       "removed": {
@@ -43541,11 +44289,16 @@
     "settings.restartMessage",
     "settings.restartTitle",
     "settings.scaleHint",
+    "settings.scaleSetByEnvironment",
+    "settings.scaleTooLarge",
     "settings.servesConcatApiWhile",
     "settings.upToDate",
     "settings.updateAvailable",
+    "settings.updateCheckHint",
     "settings.versionInstalled",
     "sounds.offline",
+    "start.gpuHung",
+    "start.gpuOff",
     "start.noGraphicsDriver",
     "start.notConcatProjectFolder",
     "start.onTheWeb",
@@ -43560,6 +44313,8 @@
     "studio.smartBrushSkipped",
     "studio.stabilizeSkipped",
     "studio.unreadKept",
+    "update.closes",
+    "update.youHave",
     "voiceover.silent"
   ],
   "schema": 1

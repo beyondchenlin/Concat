@@ -55,6 +55,10 @@ internal suspend fun <T> cancellableTransfer(disconnect: () -> Unit, read: () ->
 // Previous processes may have been killed without running finally. Only remove
 // the specific scratch files we create, never follow links or touch model data.
 internal fun cleanSpeechScratch(root: File) {
+    val take = Regex("""speech--?[0-9]+\.wav""")
+    for (file in root.listFiles().orEmpty()) {
+        if (take.matches(file.name) && !java.nio.file.Files.isSymbolicLink(file.toPath()) && file.isFile) file.delete()
+    }
     val temporary = Regex("""(?:render|qwen)-[0-9]+""")
     val artifact = Regex("""requests\.json|load\.log|part(?:-[0-9]+)?\.wav|mix\.bin""")
     for (model in SpeechModel.entries) {
@@ -78,6 +82,7 @@ class LocalSpeech(private val context: Context) {
         }
     }
     private val lock = Mutex()
+    internal fun newTake(): File = File.createTempFile("speech-", ".wav", root)
     private val qwenAudio = QwenAudioCache()
     private val gpuWorker get() = File(context.applicationInfo.nativeLibraryDir, "libbkqwenvk.so")
     private val probeLock = Mutex()

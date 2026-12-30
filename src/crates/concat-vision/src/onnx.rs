@@ -3,7 +3,7 @@
 
 //! Whether this machine can run ONNX Runtime at all.
 //!
-//! Everywhere but an Intel Mac the runtime is linked into the app, or
+//! Outside Android and Intel Macs the runtime is linked into the app, or
 //! shipped beside it and loaded at launch, and it runs wherever the app
 //! does. An Intel Mac gets Microsoft's 1.23.2, the last build there is for
 //! it, and that one is built for macOS 13.4 while the app runs on 12: it

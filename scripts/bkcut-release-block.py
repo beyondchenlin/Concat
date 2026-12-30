@@ -12,6 +12,8 @@ import subprocess
 import sys
 import zipfile
 
+from bkcut_apk_native import check_native
+
 
 def require(ok, message):
     if not ok:
@@ -38,13 +40,15 @@ def main():
     tools = args.build_tools.resolve(strict=True)
     info = subprocess.check_output([tools / "aapt.exe", "dump", "badging", apk]).decode(errors="replace")
     require(re.search(r"^package: name='com\.beyondchenlin\.bkcut\.beta' versionCode='[1-9]\d*' versionName='[\d.]+-beta\.\d+'", info)
-            and "application-debuggable" not in info and "native-code: 'arm64-v8a'" in info
-            and "application-label:'BK CUT Beta'" in info, "Wrong package, label, ABI or build variant")
+            and "application-debuggable" not in info
+            and "application-label:'BK CUT Beta'" in info, "Wrong package, label or build variant")
     subprocess.run([tools / "zipalign.exe", "-c", "-P", "16", "4", apk], check=True)
     with zipfile.ZipFile(apk) as archive:
         require("assets/licenses/BK-CUT-LICENSE.txt" in archive.namelist(), "Missing license")
-        engine = archive.read("lib/arm64-v8a/libconcat_mobile.so")
-        require(b"com.beyondchenlin.bkcut.beta" in engine, "Wrong native identity")
+        try:
+            check_native(archive, info, "com.beyondchenlin.bkcut.beta")
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
     if args.stage == "publish":
         require(args.certificate and re.fullmatch("[a-f0-9]{64}", args.certificate), "Pin the beta certificate")
         result = subprocess.check_output(["java", "-jar", tools / "lib/apksigner.jar", "verify",

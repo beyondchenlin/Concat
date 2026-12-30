@@ -62,6 +62,7 @@ import {
     MissingMediaItem,
 } from "dialogs/relink.slint";
 import { ConfirmData, ConfirmDialog } from "dialogs/confirm.slint";
+import { UpdateDialog, UpdateSheetData } from "dialogs/update.slint";
 import { AccountDialog, AccountPhase, AccountSheetData } from "dialogs/account.slint";
 import { CaptionsDialog, CaptionsSheetData } from "dialogs/captions.slint";
 import { Speech, SpeechDialog, SpeechSheetData } from "dialogs/speech.slint";
@@ -352,6 +353,8 @@ export component App inherits Window {
     // the workspace, when it does arrive, arrives with every callback already
     // bound rather than during the window's own construction.
     in property <bool> on-start: true;
+    // A direct Windows launch needs the surface before it can open the project.
+    in property <bool> launch-pending: false;
     in property <StartData> start;
     in property <[ChipOption]> start-aspects;
     in property <[ChipOption]> start-sizes;
@@ -411,7 +414,7 @@ export component App inherits Window {
     /// then, and nothing that acts on what the sheet covers.
     property <bool> sheet-up: root.start.composing || root.export.open || root.settings.open
         || root.project-sheet.open || root.new-voice.open || root.relink.open
-        || root.confirm.open || root.account.open || AgentSettingsUi.open;
+        || root.confirm.open || root.account.open || AgentSettingsUi.open || root.update.open;
     /// Which floating tool card is in front: "captions" or "speech". The
     /// one opened or grabbed last; Escape closes it first.
     property <string> front-tool: "captions";
@@ -500,6 +503,7 @@ export component App inherits Window {
     callback settings-click-moves-playhead-changed(on: bool);
     callback settings-playhead-step-changed(index: int);
     callback settings-library-changed(on: bool);
+    callback settings-update-check-changed(on: bool);
     callback settings-remember-layout-changed(on: bool);
     callback settings-gpu-changed(on: bool);
     callback settings-magnetic-changed(on: bool);
@@ -761,6 +765,10 @@ export component App inherits Window {
                 if (AgentSettingsUi.open) { AgentSettingsUi.close-requested(); return accept; }
                 if (root.confirm.open) { root.confirm-dismissed(); return accept; }
                 if (root.account.open) { root.account-dismissed(); return accept; }
+                if (root.update.open) {
+                    if (!root.update.installing) { root.update-later(); }
+                    return accept;
+                }
                 if (root.relink.open) { root.relink-dismiss(); return accept; }
                 if (root.new-voice.open) {
                     if (!root.new-voice.saving) { root.new-voice-closed(); }
@@ -908,7 +916,14 @@ export component App inherits Window {
                 export-clicked => { root.export-clicked(); }
             }
 
-            if root.on-start: StartScreen {
+            if root.on-start && root.launch-pending: Text {
+                vertical-stretch: 1;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: Theme.fg-muted;
+                text: I18n.t("phoneCommon.loading");
+            }
+            if root.on-start && !root.launch-pending: StartScreen {
                 vertical-stretch: 1;
 
                 recents: root.recents;
@@ -1176,6 +1191,7 @@ export component App inherits Window {
         click-moves-playhead-changed(on) => { root.settings-click-moves-playhead-changed(on); }
         playhead-step-changed(index) => { root.settings-playhead-step-changed(index); }
         library-changed(on) => { root.settings-library-changed(on); }
+        update-check-changed(on) => { root.settings-update-check-changed(on); }
         remember-layout-changed(on) => { root.settings-remember-layout-changed(on); }
         gpu-changed(on) => { root.settings-gpu-changed(on); }
         magnetic-changed(on) => { root.settings-magnetic-changed(on); }
@@ -1272,6 +1288,29 @@ export component App inherits Window {
         locate(id) => { root.relink-locate(id); }
         remove(id) => { root.relink-remove(id); }
         dismiss => { root.relink-dismiss(); }
+    }
+
+    // A newer release, offered as Concat starts. Under the questions: one
+    // asked while it installs - a save that failed - is answered over it.
+    in property <UpdateSheetData> update;
+    callback update-later();
+    callback update-notes();
+    callback update-install();
+
+    UpdateDialog {
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        x: 0;
+        y: root.sheets-top;
+        width: root.width;
+        height: root.height - root.sheets-top;
+        data: root.update;
+        later => { root.update-later(); }
+        notes => { root.update-notes(); }
+        install => { root.update-install(); }
+        cancel => { root.settings-install-cancel(); }
     }
 
     // A question before something is thrown away, over the workspace;

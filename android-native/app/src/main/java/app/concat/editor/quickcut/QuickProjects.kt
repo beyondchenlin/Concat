@@ -48,7 +48,7 @@ class QuickProjects(private val app: ConcatApplication) {
             .put("path", File(folder, "fonts/quick-v1-$file").absolutePath)
     }
 
-    private val prefs = app.getSharedPreferences("quick-projects", 0)
+    private val prefs = app.requireWorkbench().getValue("quick-projects")
     private val mutex = Mutex()
     private val state = MutableStateFlow(runCatching { read() }.getOrDefault(emptyList()))
     val entries = state.asStateFlow()
@@ -171,20 +171,20 @@ class QuickProjects(private val app: ConcatApplication) {
                 Commands.textStyle(text, if (big) 0.057 else 0.033, if (big) "#ffdf62" else "#ffffff", fontWeight = 900.0)
                     .put("fontFamily", "BK Heavy").put("strokeWidth", if (big) 0.005 else 0.003)
                     .put("strokeColor", "#172432").put("align", "center")
-            suspend fun label(track: String, text: String, start: Double, length: Double, y: Double, big: Boolean) {
-                val style = sampleStyle(text, big)
-                val item = api.apply(path, Commands.addTextClip(start, style, length, track))
-                api.apply(path, Commands.setClipTransform(checkNotNull(item.createdId), 1.0, 0.0, y, 0.0))
-            }
-            label(lane(false), "晴日漫游", 0.0, duration, -0.26, true)
-            val subtitles = lane(false)
+            val title = api.apply(path, Commands.addTextClip(0.0, sampleStyle("晴日漫游", true), duration, lane(false)))
+            api.apply(path, Commands.setClipTransform(checkNotNull(title.createdId), 1.0, 0.0, -0.26, 0.0))
             val firstCut = if (seven) 10.0 else 2.4
             val secondCut = if (seven) 25.0 else 4.6
-            label(subtitles, "留住今天的好心情", 0.0, firstCut, 0.28, false)
-            label(subtitles, "轻点画面，替换素材", firstCut, secondCut - firstCut, 0.28, false)
-            label(subtitles, "再改一改标题，分享你的故事", secondCut, duration - secondCut, 0.28, false)
-            api.apply(path, Commands.setCaptionLook(subtitles,
-                JSONObject().put("style", sampleStyle("", false)).put("offsetY", 0.28), preservePositions = true))
+            fun cue(text: String, start: Double, end: Double) = JSONObject()
+                .put("text", text).put("start", start).put("duration", end - start)
+            val cues = JSONArray()
+                .put(cue("留住今天的好心情", 0.0, firstCut))
+                .put(cue("轻点画面，替换素材", firstCut, secondCut))
+                .put(cue("再改一改标题，分享你的故事", secondCut, duration))
+            val placed = api.apply(path, JSONObject().put("op", "placeCaptions")
+                .put("cues", cues)
+                .put("look", JSONObject().put("style", sampleStyle("", false)).put("offsetY", 0.28)))
+            check(placed.clips.count { it.caption } == 3) { "示例字幕创建失败" }
             runCatching {
                 // The initial frames are known. Avoid opening two GPU preview
                 // sessions on first launch. The editor refreshes cards on exit.

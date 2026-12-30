@@ -82,22 +82,53 @@ internal object PersonalPackage {
         val files = mutableListOf<File>()
         override fun close() { files.forEach { it.delete() }; files.clear() }
         fun commit(store: MaterialStore) = synchronized(store) {
+            store.imports.requireReady()
             val writer = store.prefs.edit()
-            val drafts = store.studyPrefs.edit()
-            val stars = store.favPrefs.edit()
+            // Keep the private fields in the same durable commit as their material.
             for (r in rows) {
                 check(!store.prefs.contains("item:"+r.key) && !store.prefs.contains("work:"+r.key)) { "素材库已变化，取消导入" }
                 writer.putString("work:"+r.key, r.row.toString()).putString("item:"+r.key, r.row.toString())
                     .putString("personal:"+r.key, r.flags.toString())
-                if (r.draft.isNotEmpty()) drafts.putString(r.key, r.draft)
-                if (r.star) stars.putBoolean(r.key, true)
+                if (r.draft.isNotEmpty()) writer.putInt(ImportJournal.STAMP, ImportJournal.PENDING).putString(ImportJournal.DRAFT + r.key, r.draft)
+                if (r.star) writer.putInt(ImportJournal.STAMP, ImportJournal.PENDING).putBoolean(ImportJournal.STAR + r.key, true)
             }
-            check(writer.commit()) { "无法写入素材索引" }
+            // A failed commit may still be visible in memory. Do not delete
+            // files a later preference write might publish.
             files.clear()
-            val success = drafts.commit() and stars.commit()
-            store.reload()
-            check(success) { "原件已保存，但学习稿或收藏未完全写入" }
+            store.commitImported(writer)
         }
+    }
+
+    // An interrupted preview must never reserve the next import's filename.
+    // Only the committed row selects its images. Keep old fixed names readable.
+    internal fun newImage(row: JSONObject, kind: String): String {
+        require(kind in listOf("thumb", "cover", "avatar") && !row.has("importImage.$kind"))
+        val name = "import-$kind-${UUID.randomUUID()}.jpg"
+        row.put("importImage.$kind", name)
+        return name
+    }
+
+    // Publish the replacement only after writing and validating it. The
+    // download transaction merges this field into both the work and item.
+    internal fun replaceImage(dir: File, key: String, data: JSONObject, kind: String, write: (File) -> Unit) {
+        require(kind in listOf("thumb", "cover", "avatar") && key.matches(keyPattern))
+        val temp = File.createTempFile("cache-", ".part", dir)
+        try {
+            write(temp)
+            val target = File(dir, "$key.$kind")
+            check(temp.length() > 0)
+            java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            data.put("importImage.$kind", target.name)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    internal fun image(dir: File, key: String, row: JSONObject, kind: String): File? {
+        val name = row.optString("importImage.$kind", "$key.$kind")
+        if (name != "$key.$kind" && !name.matches(Regex("import-$kind-[0-9a-f-]{36}[.]jpg"))) return null
+        return File(dir, name).takeIf { it.isFile }
     }
 
     fun read(store: MaterialStore, stream: InputStream): Batch {
@@ -139,7 +170,7 @@ internal object PersonalPackage {
                         total += size
                         require(total <= 8589934592L)
                         val digest = if (skip) transfer(input, null, size) else {
-                            val name = if (kind in listOf("media","audio")) "asset-"+UUID.randomUUID()+".$ext" else "$key.$kind"
+                            val name = if (kind in listOf("media","audio")) "asset-"+UUID.randomUUID()+".$ext" else newImage(row, kind)
                             val f = File(store.mediaRoot, name)
                             check(f.createNewFile()) { "同名文件已存在，取消导入" }
                             batch.files.add(f)

@@ -405,7 +405,7 @@ fn said(body: &str) -> String {
 
 /// How Concat names itself to the Hub.
 pub(crate) fn agent() -> String {
-    format!("Concat/{}", env!("CARGO_PKG_VERSION"))
+    format!("BK-CUT/{}", env!("CARGO_PKG_VERSION"))
 }
 
 /// `ABCD2345` as it is shown, `ABCD-2345`.
@@ -496,7 +496,23 @@ pub enum Store {
 
 /// The name the sign-in is kept under in the system's store.
 #[cfg(any(target_os = "macos", windows))]
-const KEPT_AS: &str = "app.concat.editor.hub";
+const KEPT_AS: &str = if crate::AppDirs::is_isolated_build() {
+    "com.beyondchenlin.bkcut.synctest.hub"
+} else {
+    "com.beyondchenlin.bkcut.hub"
+};
+
+// Never read or remove a different application's Hub login, including during recovery.
+#[cfg(all(test, any(target_os = "macos", windows)))]
+#[test]
+fn hub_storage_matches_the_selected_build() {
+    let expected = if crate::AppDirs::is_isolated_build() {
+        "com.beyondchenlin.bkcut.synctest.hub".to_owned()
+    } else {
+        format!("{}.hub", crate::dirs::PRODUCT_IDENTIFIER)
+    };
+    assert_eq!(KEPT_AS, expected);
+}
 
 impl Store {
     /// The store for this machine; `dirs` is where the file goes on a
@@ -608,7 +624,7 @@ mod system {
 
     pub(super) fn save(token: &str) -> Result<(), String> {
         let mut target = wide(KEPT_AS);
-        let mut user = wide("Concat");
+        let mut user = wide("BK CUT");
         let mut blob = token.as_bytes().to_vec();
         let size = u32::try_from(blob.len()).map_err(|_| "the sign-in is too long".to_owned())?;
         // SAFETY: CREDENTIALW is plain data, and all-zero is its empty value.

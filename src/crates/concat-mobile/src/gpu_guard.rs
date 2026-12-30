@@ -147,7 +147,7 @@ pub(crate) fn start(data: &Path) -> u8 {
     };
     if settled.rung > before {
         log::warn!(
-            "gpu guard: the last run crashed in the phone's graphics driver ({}); this phone draws with {how} until Concat or the phone updates",
+            "gpu guard: the last run crashed in the phone's graphics driver ({}); this phone draws with {how} until BK CUT or the phone updates",
             crash.as_deref().and_then(crashed_in).unwrap_or("?")
         );
     } else if settled.rung > 0 {

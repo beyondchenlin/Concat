@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.media.MediaMetadataRetriever
 import app.concat.editor.api.Commands
 import app.concat.editor.api.ConcatApi
+import app.concat.editor.concat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -505,7 +506,7 @@ data class QuickCutProfile(
 
 /** Persistent copy library (imported 人设.txt packs with pin/fav/sort, favorite presets, and Quick Cut saved setups). */
 class CopyLibraryStore(context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("bkcut-copy-library", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = context.concat.requireWorkbench().getValue("bkcut-copy-library")
     private val _packs = MutableStateFlow<List<CopyPack>>(emptyList())
     val packs: StateFlow<List<CopyPack>> = _packs
 
@@ -568,7 +569,7 @@ class CopyLibraryStore(context: Context) {
                     wrapMode = wrap,
                     offsetX = o.optDouble("offsetX", 0.0),
                     offsetY = o.optDouble("offsetY", 0.24),
-                    bgmPath = o.optString("bgmPath").takeIf { it.isNotBlank() && File(it).isFile },
+                    bgmPath = o.optString("bgmPath").takeIf { it.isNotBlank() },
                     beatSync = o.optBoolean("beatSync", true),
                     pinned = o.optBoolean("pinned", false),
                     createdAt = o.optLong("createdAt", 0L),
@@ -679,7 +680,7 @@ class CopyLibraryStore(context: Context) {
         canvasWidth = prefs.getInt("last_width", QuickCutAspect.Portrait916.width).coerceIn(240, 4096),
         canvasHeight = prefs.getInt("last_height", QuickCutAspect.Portrait916.height).coerceIn(240, 4096),
         beatSync = prefs.getBoolean("last_beat_sync", true),
-        bgmPath = prefs.getString("last_bgm_path", null)?.takeIf { it.isNotBlank() && File(it).isFile },
+        bgmPath = prefs.getString("last_bgm_path", null)?.takeIf { it.isNotBlank() },
     )
 
     fun saveLastSession(session: QuickCutSessionPrefs) {
@@ -814,7 +815,7 @@ object BgmSortLogic {
 
 /** Persistent Reusable BGM Library supporting import, favorite, pin-to-top, and manual ordering. */
 class BgmLibraryStore(private val context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("bkcut-bgm-library", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = context.concat.requireWorkbench().getValue("bkcut-bgm-library")
     val bgmDir: File
         get() = File(context.filesDir, "bkcut-bgm").apply { mkdirs() }
 
@@ -831,7 +832,9 @@ class BgmLibraryStore(private val context: Context) {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val path = o.optString("path")
-            if (path.isBlank() || !File(path).isFile) continue
+            // An offline file is still a library entry. Only an explicit
+            // removal may drop it when another track is edited.
+            if (path.isBlank()) continue
             list.add(
                 BgmTrack(
                     id = o.optString("id").ifBlank { UUID.randomUUID().toString().take(8) },

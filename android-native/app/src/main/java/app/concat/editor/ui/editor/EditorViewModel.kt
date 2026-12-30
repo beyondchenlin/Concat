@@ -16,6 +16,7 @@ import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.api.AppliedEffect
+import app.concat.editor.api.ApiException
 import app.concat.editor.api.ClipBounds
 import app.concat.editor.api.CaptionSegment
 import app.concat.editor.api.ClipKind
@@ -50,6 +51,23 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+
+// Only a native refusal proves the bin did not acquire the take. A lost reply
+// or cancellation can happen after a successful import, so retain it then.
+internal suspend fun <T> importSpeechTake(pending: File, target: File, add: suspend () -> T): T {
+    try {
+        java.nio.file.Files.move(pending.toPath(), target.toPath())
+    } catch (error: IOException) {
+        pending.delete()
+        throw error
+    }
+    return try {
+        add()
+    } catch (error: ApiException) {
+        target.delete()
+        throw error
+    }
+}
 
 data class EditorUi(
     val view: ProjectView? = null,
@@ -436,12 +454,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /** A sound file (read aloud, recorded) into the bin and onto the timeline at [at]. */
-    fun placeSound(file: String, at: Double, label: String, onPlaced: (Boolean) -> Unit = {}): Boolean {
+    fun placeSound(file: String, at: Double, label: String, onPlaced: (Boolean) -> Unit = {},
+                   pendingTake: File? = null): Boolean {
         if (closed || closing) return false
         change(label) {
             var placed = false
             try {
-                val after = api.import(path, file)
+                val after = if (pendingTake == null) api.import(path, file)
+                    else importSpeechTake(pendingTake, File(file)) { api.import(path, file) }
                 val id = after.createdId ?: after.media.firstOrNull { it.path == file || File(it.path).name == File(file).name }?.id
                     ?: return@change after
                 val view = apply(Commands.addClipsInSequence(listOf(id), at))
@@ -805,7 +825,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val snapshot = _ui.value
         val view = snapshot.view ?: return
         val clip = view.clip(clipId) ?: return
-        val caption = clip.kind == ClipKind.Text && view.tracks.any { it.id == clip.trackId && it.captions != null }
+        val caption = clip.caption && view.tracks.any { it.id == clip.trackId && it.captions != null }
         if (!caption) {
             change(api.locale.text("clipInspector.transform")) { apply(Commands.setClipTransform(clipId, scale, offsetX, offsetY, rotation)) }
             return
@@ -821,7 +841,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             // Revalidate the actual native lane inside the serialized edit.
             val current = api.get(path)
             require(current.timelineId == view.timelineId &&
-                current.clip(clipId)?.let { it.kind == ClipKind.Text && it.trackId == clip.trackId } == true &&
+                current.clip(clipId)?.let { it.caption && it.trackId == clip.trackId } == true &&
                 current.tracks.any { it.id == clip.trackId && it.captions != null }) {
                 api.locale.text("bkcut.mobile.operationFailed")
             }
@@ -908,7 +928,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val font = app.quickProjects.fontCommand(styled(content, existing?.text).optString("fontFamily"))
         suspend fun commit(command: JSONObject) = apply(if (font == null) command else Commands.batch(listOf(font, command)))
         change(api.locale.text("common.text")) {
-            if (existing != null && lane != null && captions != null) {
+            if (existing != null && existing.caption && lane != null && captions != null) {
                 // A caption: its words are its own, its look is the lane's,
                 // and the lane's look restyles every caption on it - one edit.
                 val words = Commands.updateClip(existing.id, JSONObject().put("text", styled(content, existing.text)))

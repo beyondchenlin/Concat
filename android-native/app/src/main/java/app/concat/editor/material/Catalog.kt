@@ -138,6 +138,7 @@ internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withCont
     check(second.rows.size==plan.rows.size && second.files==plan.files && second.size==plan.size) { "工程引用或文件发生变化，请重新检查" }
     synchronized(downloads) {
         synchronized(this@execute) {
+            imports.requireReady()
             val ui = state.value
             check(!ui.busy && context.concat.exports.state.value !is ExportState.Running) { "有正在运行的任务，请稍后再试" }
             val live = (ui.allWorks + ui.trash).associateBy { it.key }
@@ -154,6 +155,7 @@ internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withCont
                     "恢复" -> { flags.remove("trashed");flags.put("offline","1") }
                     "彻底删除" -> {
                         editor.remove("item:$key").remove("work:$key").remove("personal:$key")
+                        editor.remove(ImportJournal.DRAFT + key).remove(ImportJournal.STAR + key)
                         drafts.remove(key)
                         stars.remove(key)
                         continue
@@ -190,6 +192,7 @@ internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withCont
     }
 }
 internal fun MaterialStore.organize(items:List<MaterialItem>,values:Map<String,String> = emptyMap(),star:Boolean? = null) = synchronized(this) {
+    imports.requireReady()
     val editor=prefs.edit()
     val stars=favPrefs.edit()
     for (m in items) {

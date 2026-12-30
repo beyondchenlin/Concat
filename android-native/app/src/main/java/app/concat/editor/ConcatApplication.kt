@@ -47,6 +47,13 @@ class ConcatApplication : Application() {
     internal val legacyImports by lazy { LegacyProjectImportController(this) }
     /** The timeline's filmstrips and waveforms, cached in memory. */
     val media: MediaCache by lazy { MediaCache(api, scope) }
+    // Cache failures too: a failed SharedPreferences commit may still mutate its in-memory map.
+    private val workbench by lazy { runCatching { WorkbenchStorage.open(this) } }
+
+    internal fun requireWorkbench() = workbench.getOrElse {
+        throw IllegalStateException("工作台格式不兼容或备份失败，已停止写入。请检查剩余空间并使用匹配的版本恢复。", it)
+    }
+
     val materials: MaterialStore by lazy { MaterialStore(this) }
     val copyLibrary: CopyLibraryStore by lazy { CopyLibraryStore(this) }
     val quickProjects by lazy { app.concat.editor.quickcut.QuickProjects(this) }

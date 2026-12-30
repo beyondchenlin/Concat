@@ -475,6 +475,1752 @@
       "key": "settings.logLevelHint",
       "sha256": "7ccc7109684a5084c6171e29d89538ffd886cc5176adf6fb146bc34f6a0928f8",
       "reason": "Historical CONCAT_LOG environment variable name; exact technical identifier, not product display name. Exact new locale value from fixed upstream target c0a87a23."
+    },
+    {
+      "language": "ar",
+      "key": "account.asking",
+      "sha256": "b0d6117aa83e57f60962b22cf6dac72934e73920a043aa0998002ef344ad2d1b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ar",
+      "key": "account.denied",
+      "sha256": "e43ff38082b41ae39bd8c6b51e2da7bf25fe41545ed26e00e501cae1f0b8efcd",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ar",
+      "key": "account.failed",
+      "sha256": "f5f1b880d78d3874332d6d38626d077e0ee98e51a77723338453edf7d9d02d91",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ar",
+      "key": "account.signInTitle",
+      "sha256": "d546416b2dbca6bc5bb5bb4125dce4efbb250a80e00ec3f8b58889ff342362e4",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ar",
+      "key": "account.signOutTitle",
+      "sha256": "394e56f1cddc2c5388162cd3eb05a611ed1eb573e1c3cc7307a4f0654a772e57",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ar",
+      "key": "settings.library",
+      "sha256": "aa3995535bf7347342518ad0a606d8ac552a36809133000e3ae7e464ac47a00b",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ar",
+      "key": "settings.libraryHint",
+      "sha256": "74a20b0f1ec667e6914d5a777c0c26827b035383b49efdd3bd97c8df3f0fb61e",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ar",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ar",
+      "key": "studio.earlierProject",
+      "sha256": "8ae8fee8660f222bbc5c71a7703e8755c20b7a468ed49866094ea16e3ce4ae71",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ar",
+      "key": "studio.earlierProjectMany",
+      "sha256": "3277a498dafcd7632b20fcb0660046c8ea3a7ba6b846f4a8c6e2fcdd23432873",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ar",
+      "key": "studio.earlierProjectOne",
+      "sha256": "cb83321ba1fc5f84e95dc7653c23509554bc15bfb7ae24ca74692fcf0a0dcf32",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "account.asking",
+      "sha256": "ade2ed3a30664ae19f2567e52af9e3ce46eb3339a8ca79d2b53d687a7bc0950e",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "account.denied",
+      "sha256": "e0033a66e67c6d38511902162662675641672027948f88838d5bacfe7ceab784",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "account.failed",
+      "sha256": "0403a5f99d332754d6fc950406f3ae69521ed5a4f0ca4dd9fc0ca125b951226c",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "account.signInTitle",
+      "sha256": "6007d887cc8bc1e021b6473701e487fd0119cc48d23b454c2bacd50d83236523",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "account.signOutTitle",
+      "sha256": "c56a12d9368467ba709d5e111ed5a6ca29a05d860e9bbd78c12f5287d36a993a",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "settings.library",
+      "sha256": "9ce43ef824e121bfc0123cdcf18ff83607d46477ddf671668de16cca408c420b",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "settings.libraryHint",
+      "sha256": "1b4810332c715368ff5426f17dc89794a533552adcd5e952330bb7fda7e5ff03",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "studio.earlierProject",
+      "sha256": "2dd364be734d749e704fc60121e636f3228e29b767012d1d24e565d0abbfc89e",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "studio.earlierProjectMany",
+      "sha256": "5d0aac94198448f9de3ff0d8302e9e2a1c909342977a40259f80318ca136c311",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "az",
+      "key": "studio.earlierProjectOne",
+      "sha256": "6c25cb0a3ae332b7b31582cbf696304f0569b90b995468533ef2b5e1bd1b66a5",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "account.asking",
+      "sha256": "06f257473fe43562252c0ed2ab98a500331932b2630ee23b2fb3506f482a7af6",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "account.denied",
+      "sha256": "15e4d8e0230dd120ae9eead2864e8c16513ca05aec76d8f707fa210cb3ae97eb",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "account.failed",
+      "sha256": "48697d4635b9454237dbf2df5394758f2065306594becf6814527799b35bc790",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "account.signInTitle",
+      "sha256": "4db64fe82f26930e22bba9a9d6aa40689c64ea43b0bf32866e1d259d558f2208",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "account.signOutTitle",
+      "sha256": "232c8e9848999dc4ce775858a029719be45821f09e643c9cdc03c5d3cbb33a0d",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "settings.library",
+      "sha256": "20b04f0220828c76d6179989b8bbc90212f7a715a2dff33025faf47d445ff742",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "settings.libraryHint",
+      "sha256": "c9638b16cb7b81ffe06504b0d2c612d38aad7d91e8546e1ebaa31f2d39e49617",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "studio.earlierProject",
+      "sha256": "ef2be7d6c0b73c5ee69474cbb465ef1e3b14fa4976f630174082069e4413e2ef",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "studio.earlierProjectMany",
+      "sha256": "3e9d11865157047501f1d544196d6935c62408be44d19fa3cfa160ea76178066",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "bn",
+      "key": "studio.earlierProjectOne",
+      "sha256": "d0a20616f299c3e1a8206ed0bb0cbe7f6bbe526f81d2ee0f3653b2e8ff44445d",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "account.asking",
+      "sha256": "8bfdb1147e56ccbf5a902000b0d4a9375e49f20aa12db8f6b0f022030638d411",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "account.denied",
+      "sha256": "7003067115d33478c6133f38e8b43907511117d94c191097caad4b91f01f35d0",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "account.failed",
+      "sha256": "4c12cf23a5e6d28b289ff353931f20fbb0ca3546a3a1f8e1d19a07df71e13f6b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "account.signInTitle",
+      "sha256": "d4759972892bfd7ef75759cf9b0ac0d6d0c1087be7f938fc18cdaacd5a60e70a",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "account.signOutTitle",
+      "sha256": "0aecd447a9f995bab977e7a791bcc345303420d205bb67a04164c8ddd88fdfa5",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "settings.library",
+      "sha256": "078c06d03245c698bfafdbb7036897fe7d81c026b2e4e74313e9a39d5c75bc3f",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "settings.libraryHint",
+      "sha256": "114fe7779b7a392925da2c32ad8397acf97de711d3c1774ff7ce5d65ee8192eb",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "studio.earlierProject",
+      "sha256": "01c1d11c5319e712bec318d268fd962a58777b89e98a0cab89c68b9e3fa2a841",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "studio.earlierProjectMany",
+      "sha256": "f26a275dea977b17d531018a37836cf64e43b1ae4f86f2c8fbbd497224cfad84",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "de",
+      "key": "studio.earlierProjectOne",
+      "sha256": "50eec4c11820c6808a65c6d9671324b863d2b61491e49506841d1dd4e48f77a1",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "account.asking",
+      "sha256": "fc2aee06b8db2fd2987bcf5dcbb8c5cfffec2a415b97116607e659adb9e56428",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "account.denied",
+      "sha256": "7dc80febb5717e13e141697295b749389750fcf4cfe809724a56884b91228224",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "account.failed",
+      "sha256": "c09c5d051ec38627af5f019347d7239252a8ca791928aba9cad88f5368e51c53",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "account.signInTitle",
+      "sha256": "eb066d81cbf54dd844906090ecea0cf96aad731d56655476d49b28339d76a9ce",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "account.signOutTitle",
+      "sha256": "1309f5e19e7b10bbe3750565fdaa080a700f27457ae5e7606296c57ffdaeda68",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "settings.library",
+      "sha256": "20c165111c864361033f7d383b1ba442fb790558823e6b11991d44a05cd3e414",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "settings.libraryHint",
+      "sha256": "99625bbc2f599a238e25de33fb984093efe673164f730321c24dc7f5a01569b3",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "studio.earlierProject",
+      "sha256": "bc51b1a6b4f86dfc2ef6c1761b57f1f81396b6ed1538979203a3a0d4328465bd",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "studio.earlierProjectMany",
+      "sha256": "b062a755506e9059f5ef28935d62775b22efb8eeeaab7627ac69377b46b25b39",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "en",
+      "key": "studio.earlierProjectOne",
+      "sha256": "f257ce38eaaba3ebb328ba257d036d1cfd2504b2406ef1d6cb1f37b4428466d9",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "account.asking",
+      "sha256": "3a155b860c302765e7e1f7802b1b02f029a619175b7b29a7dd836fb99fa08aa3",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "account.denied",
+      "sha256": "4ae3c7b13d568380a251178032053e6c10f79e4eefbffbf0116e7dba0998ad78",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "account.failed",
+      "sha256": "e3bad7c341dcb3a7856fde32a1f713554ce0291b741271f6353945305a264891",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "account.signInTitle",
+      "sha256": "bd45095d6a42355346112bfcb5cc935678fafef1d9044c64c0733a27c59d6192",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "account.signOutTitle",
+      "sha256": "1b7a286f046274a1d57774e6514a3a7abc15a850ec4de4c56e82ee59821762d9",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "settings.library",
+      "sha256": "b574490a79420a8b8497a0fc6dc4b10120d31d2fc6217613189d682c255cdb1b",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "settings.libraryHint",
+      "sha256": "ceaefba09755595c3949cd0d377db23a6f8c82c0ae4cdfe15c58ce6d55d2cb4f",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "studio.earlierProject",
+      "sha256": "0a44eb18e4015b0a95a9f5edb351d4ebff72b3e6c805b0448cd9b558bd7e8f3b",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "studio.earlierProjectMany",
+      "sha256": "3d74b8fda6a6e269ddb5f3720887aead7b7cbf03ce7bd99e8c2845154234a77b",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "es",
+      "key": "studio.earlierProjectOne",
+      "sha256": "c60c30e34b2321a57bff83ecd2055e40b79217f2311034ea1a5fa6feb1a7c599",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "account.asking",
+      "sha256": "031c79dc6df42e733b1b637f0f9736a80ae0aaa7b95124207e877b787ecf08b5",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "account.denied",
+      "sha256": "6cecbea150319fe35bd06fadaec25c772538a7a160c9d9d575197f3f6a3f95a7",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "account.failed",
+      "sha256": "625134287980ff1660d93c4572862a02ebaa70947848215314991ee225c734b6",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "account.signInTitle",
+      "sha256": "a1432e297386ab1de7c539c978854b3e282cd14bbd535b4e33ddf5002d342859",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "account.signOutTitle",
+      "sha256": "356797df1eae6ed6726694977cf6ed3361c4a7388ee78a0088a2af2a328e2a32",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "settings.library",
+      "sha256": "1400ba6b355f3c534e5f61e2c0ccb72c4282e6dad50ff4d2b246d432f056f5f3",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "settings.libraryHint",
+      "sha256": "aefd1a28199f0095be41acc6b1d61ee0d9b2da00758655298814ce64519b75a8",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "studio.earlierProject",
+      "sha256": "760e0519c99ffe657b7e0b8224a953a63f982e1cd6b33fd4ff931426d26e28b7",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "studio.earlierProjectMany",
+      "sha256": "dc22fa2c4bbf66fe0666e9b5bb778da1cd4f635ab88dfa61e7234afed0d650bf",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fa",
+      "key": "studio.earlierProjectOne",
+      "sha256": "4125b824262c775b064fc8d0d0a723b5b5af1fdea944860025532e19f55beaee",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "account.asking",
+      "sha256": "82e7161470ac58b9dcd0bede635f1cc1fe529858e284e2156a7b879b3cd5e1c8",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "account.denied",
+      "sha256": "5041635f70905a3a5c6bdddf29dd1f75fa3fa28fa4ce4c6a5a8ec7be12f8c5df",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "account.failed",
+      "sha256": "e3e0f90cb62314ef49f8425f7bd0002e76148527b15ffaa4043c6337dfab0ac0",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "account.signInTitle",
+      "sha256": "7430ee924e6b48a4d578728e5cfe8706c87606ab2f001c8b59abb955908c12c5",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "account.signOutTitle",
+      "sha256": "ab13311166e7025ee4637f2a08ed35804eab7acc54adf8aa275a51f936ee61fe",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "settings.library",
+      "sha256": "d5a399965568c44ae17e580ec361fceabac42f9d3b193fd6061a31c5e57b32c2",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "settings.libraryHint",
+      "sha256": "a0afa84c578391cbc266c0a5b30182a64da535f4d6b6e817dfe0143761ad0ada",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "studio.earlierProject",
+      "sha256": "60cd2273a6a526b1fe15262658e469e1dbe839cd3e022cc802b433982198b740",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "studio.earlierProjectMany",
+      "sha256": "ebda329128b7356872ff32815044046f7037a7e6cd32ac36e28725b9bb2968b2",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "fr",
+      "key": "studio.earlierProjectOne",
+      "sha256": "38ce229d19350fe88e4ec8302a7de94ffaf1419e73f081eccfe4a606807ebe5a",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "account.asking",
+      "sha256": "0cf71a001f20d2d28c626962d504a1fdc05e9c642ad77d5ac999d6e057381def",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "account.denied",
+      "sha256": "1122ef96a1dbb875d9b4ab43a9c23bf4793a5d7f696a7093b17e4b05f433ea93",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "account.failed",
+      "sha256": "164d6035da8a8a77c073f89368c9587213eea1a6e3b8fecb11ed445b8fddb96f",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "account.signInTitle",
+      "sha256": "19e5239fb219b7274ea8f1e17b1116b61725bad0e28937b88bdb0711e2a97ded",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "account.signOutTitle",
+      "sha256": "9f45cd2725ba42062a3251d4e65122ae401cbb37abeb9d51c6fea3ad06e3f2f6",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "settings.library",
+      "sha256": "2399949f732c31b6d106295f3cd0e86f984d8608b756048e1d8290bbed767b33",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "settings.libraryHint",
+      "sha256": "a268be9b13e8fac68bb3e6eaa20a2a89a22c4f2a7de96f816580affdfbd37876",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "studio.earlierProject",
+      "sha256": "64ba73b0173a968bce0deb440db557a26e3dcd04bd9689b623a3df0d5cc34024",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "studio.earlierProjectMany",
+      "sha256": "124e33b6914ad3e01447d986badf5063bc4b090c340ed2d5189f4f097cfaabc5",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "he",
+      "key": "studio.earlierProjectOne",
+      "sha256": "28251f6a68a677e2aa24996cb9e2a0f11cfd124dd77350ea815e548c0634b785",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "account.asking",
+      "sha256": "eb6073ed4a53b5879cba4f308250174210b014734d61eeb2804bce9cf0b7cfaf",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "account.denied",
+      "sha256": "eed31f0f9e97635370456d67bb63a6030d23d6c875d8ab74579f0b41a786d69f",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "account.failed",
+      "sha256": "500cde1259e1a5974aade6a6169ac1a4ccd85d28e9be5322b2f7090fa00c6fe2",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "account.signInTitle",
+      "sha256": "66f69489e666cefc96bd97f0ba74424cfb1203c244ea2332a6f371b086357f79",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "account.signOutTitle",
+      "sha256": "aa9edcae166a7d5d10a702476f06fd1ac6408fa6628bffa377368a7948c7ef21",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "settings.library",
+      "sha256": "bef1dbc929d90ba2a2eb77c065549242f417e059c56acb33fc17fba62122965e",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "settings.libraryHint",
+      "sha256": "db980b2864f2c3380e41e484abbc817aca351ea08285c75f0b158b6dee2bb863",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "studio.earlierProject",
+      "sha256": "fcad39d054bf835f3ae4c64b7f604e723c025f763b9b5d36902280a477687ec5",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "studio.earlierProjectMany",
+      "sha256": "5efa39f48575b773c3198b6c6339e3ff9de840f1ce5c189c824cff95c285fa22",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hi",
+      "key": "studio.earlierProjectOne",
+      "sha256": "fca2d00276184996ae6d28a4a5d05a8bf931627500ef9b54e77e68d11b0d690b",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hr",
+      "key": "account.asking",
+      "sha256": "49920ac5c34d6921d13efad63d2a45991db31c5cb495a4a3d67be621418ab20d",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hr",
+      "key": "account.denied",
+      "sha256": "62f0b73c48ac34e3c0ab74a133bfb21e6667912b9a350ef250af2309333ed358",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hr",
+      "key": "account.failed",
+      "sha256": "eece970fcf6410e060d2a613e5c0d7e55706e1e261e2f34adc1326b4a4b25021",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hr",
+      "key": "account.signInTitle",
+      "sha256": "a748318bad02f8c54171805ff61b0d55fb659102493448cf5b52d49392ca1c1c",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hr",
+      "key": "account.signOutTitle",
+      "sha256": "9e42cb4b1755347979e799333799e01f6add444e33028da975c441162d3aea21",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hr",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hu",
+      "key": "account.asking",
+      "sha256": "72004e6246efaa867bd6dd83ee165ba30aef88c6e5c93860df2b7f72bc6e6723",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hu",
+      "key": "account.denied",
+      "sha256": "f3f1e8b5f291d780b01f5c80328152b39413bd83dec40742d0ad513671310ece",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hu",
+      "key": "account.failed",
+      "sha256": "453b63e0073fbc8284171fa30cd0826266a3a17e7ec7a6591222f275f2f30728",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hu",
+      "key": "account.signInTitle",
+      "sha256": "0e3a5bc4754fffd3605e64016bd1092961a08e5de8ed1266b9bae2e793a6eee8",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hu",
+      "key": "account.signOutTitle",
+      "sha256": "0349cf50de71f9f2baed22d643df643465e3ea44ab015cfced6ad933bde5afce",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hu",
+      "key": "settings.libraryHint",
+      "sha256": "89392ccf2054eb7c035d04d508aa880d48ae9cd3e8a4c06f0d9b3be523a39d50",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hu",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hu",
+      "key": "studio.earlierProject",
+      "sha256": "f041275c2a423cb19f7704acd6f1e036fb78d33df45bbb273c67c829fd8f99c7",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hu",
+      "key": "studio.earlierProjectMany",
+      "sha256": "107a16b494a243d65b682392b5aae810d5e6f0ddc637548325a61ec40debde00",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "hu",
+      "key": "studio.earlierProjectOne",
+      "sha256": "eabdef755db94e1a1a5a051173b027cd748a31093b1807c0f6e9c79d1c834fa0",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "account.asking",
+      "sha256": "472f8d8d67c3ca73a344aeb329371d48f79c722eb727de4b7ea54397af564164",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "account.denied",
+      "sha256": "95f7a459e08f86e74de206fea6b3312fa2a2c9a44ea263cbe767d92735712d1e",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "account.failed",
+      "sha256": "b5ed18ab95a86d6772c68254d3f5883ae2935d7ab0a44875fd93ddfd8215f4fe",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "account.signInTitle",
+      "sha256": "355b8ef64377a804fbb5a6bd7cb27e268793dceec919d9cbe58fed50725f7b53",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "account.signOutTitle",
+      "sha256": "9cc6181bfa7b53de76a85654d923d46ef1fed9940ffd198f55c388ae5c6508b9",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "settings.library",
+      "sha256": "246550ce4cc22e0cfbb03f31c59de4057e070889a2a8462e26b9287df95beb44",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "settings.libraryHint",
+      "sha256": "11748b8e160c76676eb09c040c029af43ca6ded16d23cfa7e2e06f38a628270f",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "studio.earlierProject",
+      "sha256": "87e6cdd917b0afe4a759b1b914ac0fee6bb2ea717c54b8fa89d3cd362d60f73a",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "studio.earlierProjectMany",
+      "sha256": "c87632cd6366d468f1088d27e94c778fbcc573fd82236a0ebfa34673e00c51ab",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "id",
+      "key": "studio.earlierProjectOne",
+      "sha256": "769da7c48f3cb28a0e5a0c789755416c520c6271f6c95af4d0f6ec0b55b105a0",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "account.asking",
+      "sha256": "0e9356dda599ccb48f9e6f90cec93f85791a58232f3fb061263ec800c0288ace",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "account.denied",
+      "sha256": "d8f7e891cb9876e17584d32613d6603165a3bc597054551817ba768ea7f5f1e2",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "account.failed",
+      "sha256": "365ac99643efd104abd861d8d587fb84b8987cbd90d5b2421273528547a8e3d2",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "account.signInTitle",
+      "sha256": "123763dff4401ffbc6c950aed36d087715cd270d62c365ee3d0899e0e5cbefa1",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "account.signOutTitle",
+      "sha256": "f0ababca726f78c37e3383b1fc31c20baa6650c17f79fd77fe970760029ad949",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "settings.library",
+      "sha256": "6d31ea3b22453b269a3a6792deeb7c791ced3a77ed39352bd9e92c1cb4ad8c62",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "settings.libraryHint",
+      "sha256": "b6490df129570c79e4dab905b3810b88b20877632734da19d6ec498253afc359",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "studio.earlierProject",
+      "sha256": "fddbfa55f630b25be3dd8ae9ce2ce930fc4706f03580c0703211ec3fe5e8b19b",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "studio.earlierProjectMany",
+      "sha256": "c7946270688623fb1bc7608546e71cebdf12751a1f9d91caf9a9a6fbc6d571f8",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "it",
+      "key": "studio.earlierProjectOne",
+      "sha256": "bb154d299faa2d2031b10d97d9e5eda191a56c2bea359e554422ff6aabee621e",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "account.asking",
+      "sha256": "754367366a67a414de6fa3256fa5e17e520a2e1090f03e34f1065e18060b150c",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "account.denied",
+      "sha256": "49b61311057603b03442c6306c37be2907a96e30f7ef108a93732f14edaafe46",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "account.failed",
+      "sha256": "504f91c2248450f0e7384b5ec5deab906633223fe8ba50ee704905332d591b2a",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "account.signInTitle",
+      "sha256": "f9aa796c15d816f4d546f3f3ba1f5d336ebd760f647bf76f90f6fbe395353937",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "account.signOutTitle",
+      "sha256": "f37619e230948f505b581b7c08d2d8fe8e82659127f9c36f71eb885c8f835131",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "settings.library",
+      "sha256": "c39c60ed295c09ca9bf1460e5f29d8a3f0c7e087887e4702d24e23fe1b32b6d6",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "settings.libraryHint",
+      "sha256": "e68d86c8badcc4a94a97a5c5344918484c58056e4e846f4e10735d18b3bec8ce",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "studio.earlierProject",
+      "sha256": "b01fe9073432373435c3fd77c34ec74daf49ca2170a4400918c44263b3b7757d",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "studio.earlierProjectMany",
+      "sha256": "5dd46693606d5dfb3df01f592b7ab16d1d347a0158dd15bc2149ad660940495a",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ja",
+      "key": "studio.earlierProjectOne",
+      "sha256": "c67043a562d30fa46597c9abd0f857d0551cccb88f3d919cefcb95417c000ca8",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "account.asking",
+      "sha256": "43ce8945297adb610593bbaa14b0ef7ab4e268a10afe7f92b4b266f08a21dbfc",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "account.denied",
+      "sha256": "10f968a877dfe4a09d6893ce794c80fc47ced0106d3b6b7155ae8f701bb2ac0a",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "account.failed",
+      "sha256": "ac1fd8891b95d73d5cf334f14686196f3c0871cd94c5b65f1f523c5f818394bf",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "account.signInTitle",
+      "sha256": "214058267735b0ab504778c6d47a9440cc9a3490d3d1b6d19bec00d95cc04b5a",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "account.signOutTitle",
+      "sha256": "3aa04692a6ce9407e6025c582c0355dec6ffe5b06c341a1b2af16ef0a7558195",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "settings.library",
+      "sha256": "a327f0914c22e5f49f39c6a6e1d1de6fef4b46d1ffa4b086785acdfb2086aff8",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "settings.libraryHint",
+      "sha256": "5e764f36890845c31d0da3a80452332450c3d2014008b177f404fcf956a3fea5",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "studio.earlierProject",
+      "sha256": "a79d106f796822a60373d1ba2d2a4d8dcbeb4a93c69d8b2232b324a740dc380a",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "studio.earlierProjectMany",
+      "sha256": "caff060433e0ae5776463e0403b47d41517ef648d08b9686be0d4bd5f09e6507",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ko",
+      "key": "studio.earlierProjectOne",
+      "sha256": "741af8a947c42d5e76d08145bfa45b80944e51fad8dc32a9beb13ce46cd6642a",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "account.asking",
+      "sha256": "e0563512fbfd923fff7d7d71b2bb4a15ff8b598c18a8e00c0beda27235ab2c7f",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "account.denied",
+      "sha256": "f280e8a0e48f848380aa7e6ee48a8fa2a19663ae838533d9de01ece8278fd033",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "account.failed",
+      "sha256": "3bab9e3f2ef11f7a2971079392756a7b92efc742d6caa40ac0541851a14e2e75",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "account.signInTitle",
+      "sha256": "0246a8636837441dfa94669b12e2f2af5f5f6ec303733eb9bb506a2ed58ec31b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "account.signOutTitle",
+      "sha256": "76bc014e7423d4717d60fef375927596beef58217bcee6f8956d6a54f1997e7a",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "settings.library",
+      "sha256": "363acea010cb82b75d23552e09d8db031f3000c07d54b9694bb9658eba4a0797",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "settings.libraryHint",
+      "sha256": "439a1e49046b30e58526a50c20a066029a4908c8a4a43b3a08f8b0d3bb210a9e",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "studio.earlierProject",
+      "sha256": "6b2fc3f9dc6661904a33486e6b2428cd645bba10584c9b64fa4d9eddf5f5af5f",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "studio.earlierProjectMany",
+      "sha256": "c91ce02c2a71de2c128cd6fee34b929f8034797446f5e7d8e2dcb6b6e0db48fa",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "nl",
+      "key": "studio.earlierProjectOne",
+      "sha256": "2e2960359cade91c97f6b4b2bb7b7d07ff6fbf26727176d7876a2d948a7e1bfb",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "account.asking",
+      "sha256": "49bbdfb6b2260d3fb82aed55a85be9ed2fd594a71391e5e3b7a1af71ad67df6d",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "account.denied",
+      "sha256": "5e67714d593877a3c31224ab0b95c06ca21e1d2c9a61ba10e304f5af89119f45",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "account.failed",
+      "sha256": "8e121a3b6b3b127afab38845ffbb66fc768343ca55dada4fa5ec42f6c324d45c",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "account.signInTitle",
+      "sha256": "828ffe6858c5e63d29238b25519e844763f4080287d6cc8a4ceb238afb348ad5",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "account.signOutTitle",
+      "sha256": "1185066b88de6ad22e5aa562a13215489605973217feabb1c6b8879b3631bec6",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "settings.library",
+      "sha256": "177ddd08390cf81c055e7919e58280f001f79b407791f1eecabf53527c814d57",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "settings.libraryHint",
+      "sha256": "ee1082a1b88e0f0f2e2d1b37c00b9b36b4c383b6c6cbeaad31d0acec5edefa11",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "studio.earlierProject",
+      "sha256": "a6f6da3a19c37dbd2f409a9eed23d1f52f11ef268e2745bba19f0fef8b303414",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "studio.earlierProjectMany",
+      "sha256": "26a8fe9032aa9656641db00ec647c2ae415f78f2fc9591a4e78eb1e16df0ca54",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pl",
+      "key": "studio.earlierProjectOne",
+      "sha256": "47c81a8378835d2c5c7970fd9c545a490757fd15a70c83df9924a4a84835fa5e",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "account.asking",
+      "sha256": "16bc5592e020ea094ba286d54cc1e2f5612103581ff3c229acd4b609ec3b0b82",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "account.denied",
+      "sha256": "de538ea8070596e7a91a8a1d3dcedc8b09304d453f211405967a4115cdf8cf2f",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "account.failed",
+      "sha256": "580cf2f55fa827a19eaa24532c7a9e926c558d10f30fe84b3ca925d22d98abcb",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "account.signInTitle",
+      "sha256": "259dac649363db4a9145c8d062158e7c15070c90ba2cb3c6e1f58824c4e40f1b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "account.signOutTitle",
+      "sha256": "0c8d3514db9a40dea1be87cfc199d13aa4b0d78c3b4aefb757113130ccb78403",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "settings.library",
+      "sha256": "153bff9a789f7d22c571ac9ef4456040adc7e495b7bb620c4aa873d63eb601b4",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "settings.libraryHint",
+      "sha256": "39685e9bb56afb1ebb909cf372b6bd3b821e75be558bbb081a7d9a0b5dfb27d7",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "studio.earlierProject",
+      "sha256": "58386e68d651424cb944df817fb7fdea7aa35efd5c308d0771934215942be295",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "studio.earlierProjectMany",
+      "sha256": "dfee3aa227cf78b36015c58de390213f67ee839c42f37ff165bd93b3b0f813a8",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "pt-BR",
+      "key": "studio.earlierProjectOne",
+      "sha256": "0cf80be4228fbbbb0b0bb563302790ec7d95cb0062802405ea65c1d4fdc33388",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "account.asking",
+      "sha256": "d2d3d2877f5c816c936f1aee7176344bbb38597066143855ae343cbf41cc2f0e",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "account.denied",
+      "sha256": "f4205f126ed788f127415c2459e11d3d452ec00f072761694b2f9a130506b386",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "account.failed",
+      "sha256": "27a3397260e9d6deaeed1a06def2848cc5c2a4cff27e720f388e6cf4b3fe2b0e",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "account.signInTitle",
+      "sha256": "b04c5f7ea617bfef77c51a945b753609f917f16530c9e556e96cbedd04d1c036",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "account.signOutTitle",
+      "sha256": "7eb773b3600f093acde54d01ce8ce77bef30f01233ffe3f9e9c6ddd8dd87f4ee",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "settings.library",
+      "sha256": "d2ba482d46567ffff4d730407beee50d8870b91bdbb9eb9779774595485e0a49",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "settings.libraryHint",
+      "sha256": "f8f1504b5ce3212295cc2cf5486e70c7ebe4fff81fdf5be590ce503ac0727ccd",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "studio.earlierProject",
+      "sha256": "f501849a617ba240f867a1381107cd37599eeff09e496221b953f26af8a8f8f9",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "studio.earlierProjectMany",
+      "sha256": "92b3e3b01dc72b020bd0c349b4b2eb86dbea81ca81aada7c54170fb289382622",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ru",
+      "key": "studio.earlierProjectOne",
+      "sha256": "fe1bd26b1b55392bedc32006301eb0ec681d028f9ed66051412d3189f217226b",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "account.asking",
+      "sha256": "af3eeaae637df7e67ba3c9a8473d46e37a4ac15a04e1242baef7ceaf5058f69d",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "account.denied",
+      "sha256": "d5a3e7999676d5fb9313f8f7020ac93adffc84db6d8ec00877a9d169d79a0e79",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "account.failed",
+      "sha256": "78d431ddaf91b4eda4f2d292be3454090fc26c24e314ef36c3f9cbb6951e193f",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "account.signInTitle",
+      "sha256": "e4f5942d165cb48c7c3bb94538b60ba601fc12c2fe93466dedaf8f51e3209271",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "account.signOutTitle",
+      "sha256": "4db4a4df2f5c9530b63989ebca2a29ebf253f548e981c6e1f9f94510995458d3",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "settings.library",
+      "sha256": "ddd9094d7a96d80da435e935e2a6813c29de95647bdeb1f2916d7eb1a39d60f7",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "settings.libraryHint",
+      "sha256": "6d1ae5125a2863129b1890e0d76239ec0bc269fc54caa14b54574c0d758e404c",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "studio.earlierProject",
+      "sha256": "321e87295cc0ba2fc064d866eff30d691188c99580ca9fc05d7095e0a17e657e",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "studio.earlierProjectMany",
+      "sha256": "b583c317af4787bed93e61626be39b36426a07a3816109528e870416c983d799",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "th",
+      "key": "studio.earlierProjectOne",
+      "sha256": "2eea76775e980487cd2aecc0ff73750c6586a84370e65ab97fc9a5fcc9d8e231",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "account.asking",
+      "sha256": "9db58c95d356ba17360d620b8cc1226131f0c186d2d1cb4c3374281ac038a39c",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "account.denied",
+      "sha256": "edcc3820ec3061cdbf429a6232f2be45a9e46d78c1e56e02a37d168f94360a60",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "account.failed",
+      "sha256": "609b8b18cee05a0e650c8fa015c443e958868f040629f6cfe0083843e1dbf361",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "account.signInTitle",
+      "sha256": "27b446cb5cc9f4ab4860ad3de1c855dc7d7050539c8a0b0f2017c50588dfe727",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "account.signOutTitle",
+      "sha256": "07307ade84fc5e676c825c6eec79e1c706df855f4c5c58ddef3acf1b4252978d",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "settings.library",
+      "sha256": "4ca1e774729127da0a3724809677e33b068da093ff14af60795a8cb59aa59fcf",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "settings.libraryHint",
+      "sha256": "2ee7cae151612a28ea0c30ec33519843e8483029eb65409f9751fc9bacb2b663",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "studio.earlierProject",
+      "sha256": "c88fe50ee705f7bb3c820d592b882be5bad4b4cdc4a89f8e483f949cf1eddff0",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "studio.earlierProjectMany",
+      "sha256": "77b28fa227ef15512c78bc1e726cd67c627c9f939c2fb09b254b44789ecdb665",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "tr",
+      "key": "studio.earlierProjectOne",
+      "sha256": "1eb8a7d72e8489819926b7af26748515032ab46aeea0a35fec05f7420adb8989",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "account.asking",
+      "sha256": "d8b85b102cf7156081fe259b1dcbf7896b1c4b7ae92801474472294c90f38046",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "account.denied",
+      "sha256": "67f78d1ba97c3dfaa1c3594f6139a6ff6a3a14cef98536877564dfa965d4952f",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "account.failed",
+      "sha256": "4848036d5d700d46fae7c58c3b352820b76ea9a1e5897884931e996d4d016719",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "account.signInTitle",
+      "sha256": "d50d31362eb74317e43a2247453997f994c99127a748f24000d63b6cc13ae36b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "account.signOutTitle",
+      "sha256": "a782170d7d012ca5024bad2b3dabb2ec629f88a9e2068c2fd340f90b2fd247d0",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "settings.library",
+      "sha256": "7956421b81529bad503469cb05c2fbfe37c02c97f754aa2e28cfcd9d519bef73",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "settings.libraryHint",
+      "sha256": "f412e0a85ce2d73dafdd581890ca22513c17da62207a6900c36f475cab87991f",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "studio.earlierProject",
+      "sha256": "4f0c24f650d8f4b11f029fe2b4c9d5c52ca5f307e73b9fb079859cc3746a9997",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "studio.earlierProjectMany",
+      "sha256": "ebd998068916f73e6bb285b855ae5373e6d8b46f6c3eadb4286b1170ff86625c",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "uk",
+      "key": "studio.earlierProjectOne",
+      "sha256": "e8a1b35cbb70f44e22cbe4c76eaac9a6d93b5f495e46c37b4289a3920c0e78f6",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "account.asking",
+      "sha256": "caf14068313a01233fab410b452e818e5afa2b03e41ec44ba6e8c3b6fd41c6fe",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "account.denied",
+      "sha256": "a8ab89dcab1e7bf671d5615cc3e72d5c1c1c69b4fc79d225094dd00be9862fe3",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "account.failed",
+      "sha256": "d02db3f90a0ee2b5137a2d306a998d0431eb9ac55f8eb33d463867bafb08cae9",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "account.signInTitle",
+      "sha256": "c3d2ca35683c92a21b7aaf749eb3939a39f082c0f6ffc6d748abd99721ef8c7e",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "account.signOutTitle",
+      "sha256": "12136331aa1454788229fedd36b785a32b0af35705ade17059a3cf16726c8681",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "settings.library",
+      "sha256": "a0ceda4615319614a8f930b345eb6cb4a2f1384dc99d0c23da84bd664a251a13",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "settings.libraryHint",
+      "sha256": "6e5983239ca1bcb020bb4bd87a97d760d7df35373ca298864fbb0c5c53eff1d6",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "studio.earlierProject",
+      "sha256": "3a8c57493469c9c735901270fca34df7de388a6bf80b425501d0cc9040e1028e",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "studio.earlierProjectMany",
+      "sha256": "9cb62a65cdc30cc96a4bd9555bd796e6f811f5930c1bdddc213afd7fa487e5fd",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "ur",
+      "key": "studio.earlierProjectOne",
+      "sha256": "fd71dde5e64ac7b32d5f8700bd0cfa39d1e4b45cff05e8eb5336755be940c069",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "account.asking",
+      "sha256": "a3d4d1e0de29e8bc51d9d37ff2efb81bc24af410a627167f28cae48cac90383f",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "account.denied",
+      "sha256": "1218d5ae6b8ee388525e5e7399572dc9df578e1836c1db89cd5cb915b818963c",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "account.failed",
+      "sha256": "c70da359a6a95dc241f9ff4218d59dbef6cc5c32af629a85372ba35f0b76c8bc",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "account.signInTitle",
+      "sha256": "a3b765af596f331bec9434a5fc9bed3a456a77481a991067b4318b6b3d9a0daf",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "account.signOutTitle",
+      "sha256": "b891206f8a0e8c48e36ca301f7c41abfc23cc46eb2389f2a272e232817ff5808",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "settings.library",
+      "sha256": "22ecbe864365e25085b6677c3e42b34b975505f9fc1b7ad73d5727d83a02065c",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "settings.libraryHint",
+      "sha256": "6d640884cdf7183a1ad8fed2a5b6ac1eb149ce3f9ef724ddd1446c7d04a69d43",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "studio.earlierProject",
+      "sha256": "bd13085766e677906c1d383b4e04e85dd93457e02ea813426ada3c1fa8b4023e",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "studio.earlierProjectMany",
+      "sha256": "88f17fda12a63a0e3b3392fb225a443987a75a59ae34e4d662f4a1b85c384484",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "vi",
+      "key": "studio.earlierProjectOne",
+      "sha256": "d3a53e31992f9921e20df83c5af323ae6531e2df5db93363cbedef0f4027045d",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "account.asking",
+      "sha256": "0138215e91b4433f2cdec29a39ed99eb9e5bf7af59f512666f4bb4e76679d28b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "account.denied",
+      "sha256": "cf67c44dee9011a3c8f032fdb880a36822ddd2943d26c9ac085b5d53371317dd",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "account.failed",
+      "sha256": "d8892a952c6b2680d429b2fe0abd83b114faeb11aac88c8e0724ac985467feb9",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "account.signInTitle",
+      "sha256": "19b019818ed0305707d5821e75d5334632305e1728dbcd2dbf7ab686d212c707",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "account.signOutTitle",
+      "sha256": "5aa1e427aaa7b4be76a3c9a26f5b214d502a2913836896c53140635efaab39e4",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "settings.library",
+      "sha256": "403ac881ae6ece94518380b19afc9809a35d6fef1e742b6544e3e4c3cc5eb588",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "settings.libraryHint",
+      "sha256": "d949e455074dcd963ecd60a2dd0b51b4b46293a97302a9d721d59458a9644948",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "studio.earlierProject",
+      "sha256": "9c00b03a26de5716fd2f899dbb9e110760fe6b6744d1536ac77b7fc4ef19b7c2",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "studio.earlierProjectMany",
+      "sha256": "b785a6a3f44331854b019d98bdc05ce4d2b98305423b16c2926599dddf09aa3b",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-Hans",
+      "key": "studio.earlierProjectOne",
+      "sha256": "e7b480201d16a5f81a1a8078c7027dc7bc49a8d1eba1ee54174d3c42144c4f56",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "account.asking",
+      "sha256": "ae4496cbee559d2dc9b89bacbda1f0442c5a8daa26387ffbe46ab95342c34e86",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "account.denied",
+      "sha256": "a13fd7def1dcdd93d6aea965637c352c4158752ed2ce1f41090b3302ba2f7201",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "account.failed",
+      "sha256": "c9897e2a2c0f135fbbe31eac3376eaa24e1f072459f162a37416880b6e393316",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "account.signInTitle",
+      "sha256": "4093f06d1bb8539e21b2d0f942e3c62162e1a5b8a5b2a6d9400018f6c8f48cb3",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "account.signOutTitle",
+      "sha256": "37b07e4dbf85d81368eed8a33137b05a0793a3582659f6c1ca0abc82db459709",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "settings.library",
+      "sha256": "d3f102f52b2e9bc8bdf093118e8ef7ad5de911ef0690301c29213d5784138efe",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "settings.libraryHint",
+      "sha256": "a2f929a7089ed6392594827f1d25d27583086ee96d31dc90ba6920f1a2af1891",
+      "reason": "Effects supplied by the upstream Concat library via the Hub API. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "start.onTheWeb",
+      "sha256": "a15f479597ee2d802c7da289f946d88f2afe917411e5d4e1b340262d1d24b52b",
+      "reason": "External Concat Hub service name and sign-in destination. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "studio.earlierProject",
+      "sha256": "846d8be2a6d61a4379ed9db592ec888cba0021a53a46444503df88f3ed2171f4",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "studio.earlierProjectMany",
+      "sha256": "dce28b86088a98ef68bcc3fc51ca2a9bba9a72917ccb86beb85c89806fa6cec0",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
+    },
+    {
+      "language": "zh-TW",
+      "key": "studio.earlierProjectOne",
+      "sha256": "5ffeb0c5e1d6bd31dcca5e80e7c699980dd50fc8a72e0c38414ed6c4dcf61f88",
+      "reason": "Earlier Concat project provenance. The current application is separately named BK CUT. Reviewed against c5873ddf."
     }
   ],
   "requiredHistoricalMarkers": [

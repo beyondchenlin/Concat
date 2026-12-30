@@ -27,17 +27,20 @@ def main():
         raise SystemExit("Expected a clean https://github.com/0xShug0/audio.cpp checkout at " + REV)
     # Apply the app's speaker mix to a private build copy, never the user's checkout.
     patch = ROOT / "qwen-custom-voice.patch"
-    key = hashlib.sha256(REV.encode() + patch.read_bytes()).hexdigest()[:12]
+    vk_patch = ROOT / "qwen-vulkan.patch"
+    key = hashlib.sha256(b"\0".join((REV.encode(), patch.read_bytes(), vk_patch.read_bytes()))).hexdigest()[:12]
     staging = ROOT / "build" / ("qwen-src-" + key)
     if not staging.exists():
-        subprocess.run(["git", "clone", "--quiet", "--local", "--no-checkout", source, staging], check=True)
-        subprocess.run(["git", "-C", staging, "checkout", "--quiet", "--detach", REV], check=True)
-        subprocess.run(["git", "-C", staging, "apply", "--index", patch], check=True)
+        staging.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=staging.parent) as temp:
+            checkout = Path(temp) / "source"
+            subprocess.run(["git", "clone", "--quiet", "--local", "--no-checkout", source, checkout], check=True)
+            subprocess.run(["git", "-C", checkout, "checkout", "--quiet", "--detach", REV], check=True)
+            subprocess.run(["git", "-C", checkout, "apply", "--index", patch], check=True)
+            subprocess.run(["git", "-C", checkout, "apply", "--ignore-space-change", "--index", vk_patch], check=True)
+            checkout.rename(staging)
     source = staging
-    vk_patch = ROOT / "qwen-vulkan.patch"
     vk_source = "external/ggml/src/ggml-vulkan/ggml-vulkan.cpp"
-    if git("diff", "--cached", "--name-only") == "src/models/qwen3_tts/talker.cpp":
-        subprocess.run(["git", "-C", staging, "apply", "--ignore-space-change", "--index", vk_patch], check=True)
     if git("rev-parse", "HEAD") != REV or git("diff", "--name-only") or \
             git("diff", "--cached", "--name-only").splitlines() != [vk_source, "src/models/qwen3_tts/talker.cpp"]:
         raise SystemExit("Unexpected Qwen build tree: " + str(staging))
@@ -84,4 +87,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

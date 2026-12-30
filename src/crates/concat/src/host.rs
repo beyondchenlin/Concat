@@ -659,6 +659,15 @@ fn spawn_at<T: Send + 'static>(
     // Art is of the project open when it was asked for: a strip still
     // decoding when another project opens is dropped, not filed under it.
     let epoch = project_epoch();
+    #[cfg(windows)]
+    concat_host::scheduler().submit(priority, move || {
+        if !stale(Some(epoch)) {
+            deliver_then(Some(epoch), work(), then, |_, _, models| {
+                models.opening.artwork_changed();
+            });
+        }
+    });
+    #[cfg(not(windows))]
     concat_host::scheduler().submit(priority, move || deliver(Some(epoch), work(), then));
 }
 
@@ -764,6 +773,10 @@ pub fn image_at(path: &std::path::Path) -> Option<slint::Image> {
     slint::Image::load_from_path(path).ok()
 }
 
+#[cfg(windows)]
+pub(crate) mod windows_art;
+
+#[cfg(not(windows))]
 /// A filmstrip restored from the project's artwork cache.
 pub struct CachedStrip {
     /// The strip image.
@@ -777,6 +790,7 @@ pub struct CachedStrip {
 }
 
 /// Artwork restored from the project's cache.
+#[cfg(not(windows))]
 pub struct CachedMediaArt {
     /// Cached thumbnail, when present.
     pub thumbnail: Option<slint::Image>,
@@ -789,6 +803,7 @@ pub struct CachedMediaArt {
 /// The cache key includes the media id plus the source file's size and mtime,
 /// so replacing a file with the same project media id naturally misses and
 /// regenerates fresh artwork.
+#[cfg(not(windows))]
 pub fn cached_media_art(project: &str, id: &str, path: &str, kind: MediaKind) -> CachedMediaArt {
     if kind == MediaKind::Audio {
         return CachedMediaArt {
@@ -916,6 +931,7 @@ fn save_frame_jpeg(
 /// spans 1/2^k of it, and cell `j` starts at j/2^(k+1), so cells overlap by
 /// half and any cut no longer than half a cell fits wholly in one. See
 /// [`strip_window`].
+#[cfg(not(windows))]
 pub fn cached_window_art(
     project: &str,
     id: &str,
@@ -1165,7 +1181,7 @@ mod epoch_tests {
 
 #[cfg(test)]
 #[path = "host/frame_publication_tests.rs"]
-mod frame_publication_tests;
+pub(crate) mod frame_publication_tests;
 
 #[cfg(test)]
 mod lane_tests {

@@ -30,6 +30,12 @@ class DownloadInstrumentation : Instrumentation() {
         val result = Bundle()
         try {
             check(targetContext.packageName == "com.beyondchenlin.bkcut.synctest")
+            if (phase == "package" || phase == "reopen") {
+                checkWindowsPackage()
+                result.putString("status", "passed-$phase")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (phase == "seed" || phase == "restore") {
                 checkRestart()
                 result.putString("status", "passed-$phase")
@@ -38,6 +44,12 @@ class DownloadInstrumentation : Instrumentation() {
             }
             val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (phase == "onnx-native" || phase == "onnx-translated") {
+                checkInference(phase == "onnx-translated")
+                result.putString("status", "passed-$phase")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             val store = targetContext.concat.materials
             val queue = store.downloads
             sample?.let { link ->
@@ -120,6 +132,73 @@ class DownloadInstrumentation : Instrumentation() {
         }
     }
 
+    // Use a fresh isolated install. A cached analysis must never stand in
+    // for creating a real session or testing the native bridge guard.
+    private fun checkInference(translated: Boolean) = kotlinx.coroutines.runBlocking {
+        val clip = File(targetContext.cacheDir, "story.mp4")
+        check(clip.isFile)
+        val model = File(targetContext.filesDir, "app.concat.editor/material-models/transnetv2.onnx")
+        check(model.length() == 31248056L)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(model.readBytes())
+        check(digest.joinToString("") { "%02x".format(it) } ==
+            "336870e6f49bf6aaefacbc1277dcc03ef20dda4ce6377b28df92f26d7a1645b2")
+        val api = targetContext.concat.api
+        val request = JSONObject().put("method", "material.analyze").put("path", clip.absolutePath)
+            .put("task", "onnx-probe").put("action", "read")
+        for (advanced in if (translated) listOf(true, false) else listOf(true)) {
+            val prior = api.request(request.put("advanced", advanced)) as JSONObject
+            check(prior.getJSONArray("shots").length() == 0) {
+                "Cached shots (advanced=$advanced). Reinstall the isolated app before this probe."
+            }
+        }
+        request.put("action", "shots").put("advanced", true)
+        val answer = runCatching { api.request(request) as JSONObject }
+        if (translated) {
+            check(answer.exceptionOrNull()?.message?.contains("x86_64") == true) {
+                "ARM64 translation should return an actionable model error: $answer"
+            }
+            // Even after that request, the editor's non-ONNX detector works.
+            check((api.request(request.put("advanced", false)) as JSONObject)
+                .getJSONArray("shots").length() == 4)
+        } else {
+            check(answer.getOrThrow().getJSONArray("shots").length() == 4)
+        }
+    }
+
+    // Input comes from the Windows private_package_device test. Use an
+    // isolated profile and two processes so an in-memory write cannot pass.
+    private fun checkWindowsPackage() {
+        val store = targetContext.concat.materials
+        val input = File(targetContext.cacheDir, "Windows.bkmat")
+        val keys = listOf("DY-6666666666666666666", "XHS-12345678901234567890abcd")
+        val probe = targetContext.getSharedPreferences("download-test-only", 0)
+        if (phase == "package") {
+            check(keys.none { store.itemByKey(it) != null })
+            val before = store.mediaRoot.list().orEmpty().toSet()
+            val corrupt = input.readBytes()
+            // Damage the last attachment digest, before the four-byte terminator.
+            corrupt[corrupt.size - 5] = (corrupt[corrupt.size - 5].toInt() xor 1).toByte()
+            check(runCatching { PersonalPackage.read(store, corrupt.inputStream()).use { } }.isFailure)
+            check(store.mediaRoot.list().orEmpty().toSet() == before)
+            PersonalPackage.read(store, input.inputStream()).use { batch ->
+                check(batch.rows.map { it.key } == keys)
+                batch.commit(store)
+            }
+            check(probe.edit().putInt("import-pid", android.os.Process.myPid()).commit())
+        } else {
+            check(probe.contains("import-pid") && probe.getInt("import-pid", -1) != android.os.Process.myPid())
+        }
+        val rows = keys.map { checkNotNull(store.itemByKey(it)) }
+        check(rows.all { it.downloaded && it.favorite && it.studyDraft == "城市漫步 · 私人学习稿" })
+        check(rows.all { it.personal.getString("label") == "旅行" && it.personal.getString("note") == "地铁口" })
+        check(rows.first().localFile?.isFile == true && rows.last().albumFiles.size == 2)
+        check(store.prefs.all.keys.none { it.startsWith(ImportJournal.DRAFT) || it.startsWith(ImportJournal.STAR) })
+        PersonalPackage.read(store, input.inputStream()).use { check(it.rows.isEmpty() && it.files.isEmpty()) }
+        if (phase == "reopen") {
+            PersonalPackage.write(rows, File(targetContext.cacheDir, "Android.bkmat").outputStream())
+        }
+    }
+
     // Two separate instrumentation launches prove cold-start behavior using real SharedPreferences.
     private fun checkRestart() {
         val prefs = targetContext.getSharedPreferences("download-test-only", 0)
@@ -145,7 +224,8 @@ class DownloadInstrumentation : Instrumentation() {
             val info = JSONObject().put("site", "DY").put("id", ready.key.substringAfter('-'))
                 .put("file", "${files.target.name}/video.mp4").put("bytes", file.length())
             val staged = ready.copy(phase = DownloadPhase.PUBLISHING, ready = info.toString())
-            check(targetContext.getSharedPreferences("bkcut-material-index", 0).edit()
+            // The legacy group must stay byte-identical after activation.
+            check(store.prefs.edit()
                 .putString("download:" + ready.id, staged.encode()).commit())
             check(prefs.edit().putString("id", active.id).putString("key", ready.key)
                 .putInt("process", android.os.Process.myPid()).commit())
