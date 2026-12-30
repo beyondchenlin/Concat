@@ -41,7 +41,6 @@ class MaterialTransferService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val store = applicationContext.concat.materials
         val audioKey = intent?.getStringExtra(EXTRA_AUDIO_KEY)
         val group = intent?.getStringExtra(EXTRA_GROUP)
         ServiceCompat.startForeground(
@@ -50,6 +49,13 @@ class MaterialTransferService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
         )
         executor.execute {
+            val store = try {
+                applicationContext.concat.materials
+            } catch (failure: IllegalStateException) {
+                mainToast(failure.message.orEmpty())
+                stopSelf(startId)
+                return@execute
+            }
             try {
                 if (audioKey != null) extractAudio(store, audioKey)
                 else if (group != null) runGroup(store, group)

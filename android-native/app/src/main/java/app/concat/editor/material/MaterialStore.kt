@@ -51,9 +51,9 @@ data class MaterialLibraryUi(
  * while persisting 40-column metadata, favorites, private study drafts and backfill queue cleanly.
  */
 class MaterialStore(internal val context: Context) {
-    internal val prefs: SharedPreferences = context.getSharedPreferences(PREFS_INDEX, Context.MODE_PRIVATE)
-    internal val studyPrefs: SharedPreferences = context.getSharedPreferences(PREFS_STUDY, Context.MODE_PRIVATE)
-    internal val favPrefs: SharedPreferences = context.getSharedPreferences(PREFS_FAV, Context.MODE_PRIVATE)
+    internal val prefs: SharedPreferences = context.concat.requireWorkbench().getValue(PREFS_INDEX)
+    internal val studyPrefs: SharedPreferences = context.concat.requireWorkbench().getValue(PREFS_STUDY)
+    internal val favPrefs: SharedPreferences = context.concat.requireWorkbench().getValue(PREFS_FAV)
 
     val mediaRoot: File
         get() = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir, "bkcut-materials")

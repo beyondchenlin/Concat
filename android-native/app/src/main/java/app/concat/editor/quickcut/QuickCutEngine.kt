@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.media.MediaMetadataRetriever
 import app.concat.editor.api.Commands
 import app.concat.editor.api.ConcatApi
+import app.concat.editor.concat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -505,7 +506,7 @@ data class QuickCutProfile(
 
 /** Persistent copy library (imported 人设.txt packs with pin/fav/sort, favorite presets, and Quick Cut saved setups). */
 class CopyLibraryStore(context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("bkcut-copy-library", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = context.concat.requireWorkbench().getValue("bkcut-copy-library")
     private val _packs = MutableStateFlow<List<CopyPack>>(emptyList())
     val packs: StateFlow<List<CopyPack>> = _packs
 
@@ -814,7 +815,7 @@ object BgmSortLogic {
 
 /** Persistent Reusable BGM Library supporting import, favorite, pin-to-top, and manual ordering. */
 class BgmLibraryStore(private val context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("bkcut-bgm-library", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = context.concat.requireWorkbench().getValue("bkcut-bgm-library")
     val bgmDir: File
         get() = File(context.filesDir, "bkcut-bgm").apply { mkdirs() }
 

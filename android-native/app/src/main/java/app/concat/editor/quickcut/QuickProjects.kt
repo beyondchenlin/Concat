@@ -48,7 +48,7 @@ class QuickProjects(private val app: ConcatApplication) {
             .put("path", File(folder, "fonts/quick-v1-$file").absolutePath)
     }
 
-    private val prefs = app.getSharedPreferences("quick-projects", 0)
+    private val prefs = app.requireWorkbench().getValue("quick-projects")
     private val mutex = Mutex()
     private val state = MutableStateFlow(runCatching { read() }.getOrDefault(emptyList()))
     val entries = state.asStateFlow()
