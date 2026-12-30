@@ -154,6 +154,7 @@ internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withCont
                     "恢复" -> { flags.remove("trashed");flags.put("offline","1") }
                     "彻底删除" -> {
                         editor.remove("item:$key").remove("work:$key").remove("personal:$key")
+                        editor.remove(ImportJournal.DRAFT + key).remove(ImportJournal.STAR + key)
                         drafts.remove(key)
                         stars.remove(key)
                         continue
@@ -197,7 +198,7 @@ internal fun MaterialStore.organize(items:List<MaterialItem>,values:Map<String,S
         val flags=JSONObject(m.personal.toString())
         for((k,v) in values) if(items.size==1 || k!="note" && v.isNotBlank()) flags.put(k,v.trim().take(2000))
         editor.putString("personal:"+m.key,flags.toString())
-        star?.let { stars.putBoolean(m.key,it) }
+        star?.let { editor.remove(ImportJournal.STAR + m.key); stars.putBoolean(m.key,it) }
     }
     check(editor.commit() && stars.commit()) { "无法保存分类与标签" }
     reload()

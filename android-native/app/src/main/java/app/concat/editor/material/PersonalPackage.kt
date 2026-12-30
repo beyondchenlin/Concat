@@ -83,20 +83,20 @@ internal object PersonalPackage {
         override fun close() { files.forEach { it.delete() }; files.clear() }
         fun commit(store: MaterialStore) = synchronized(store) {
             val writer = store.prefs.edit()
-            val drafts = store.studyPrefs.edit()
-            val stars = store.favPrefs.edit()
+            // Keep the private fields in the same durable commit as their material.
             for (r in rows) {
                 check(!store.prefs.contains("item:"+r.key) && !store.prefs.contains("work:"+r.key)) { "素材库已变化，取消导入" }
                 writer.putString("work:"+r.key, r.row.toString()).putString("item:"+r.key, r.row.toString())
                     .putString("personal:"+r.key, r.flags.toString())
-                if (r.draft.isNotEmpty()) drafts.putString(r.key, r.draft)
-                if (r.star) stars.putBoolean(r.key, true)
+                if (r.draft.isNotEmpty()) writer.putString(ImportJournal.DRAFT + r.key, r.draft)
+                if (r.star) writer.putBoolean(ImportJournal.STAR + r.key, true)
             }
-            check(writer.commit()) { "无法写入素材索引" }
+            // A failed commit may still be visible in memory. Do not delete
+            // files a later preference write might publish.
             files.clear()
-            val success = drafts.commit() and stars.commit()
+            check(writer.commit()) { "无法写入素材索引，请检查空间并重启" }
+            ImportJournal.finish(store.prefs, store.studyPrefs, store.favPrefs)
             store.reload()
-            check(success) { "原件已保存，但学习稿或收藏未完全写入" }
         }
     }
 

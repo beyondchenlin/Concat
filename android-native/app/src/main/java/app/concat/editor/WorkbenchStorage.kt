@@ -43,17 +43,57 @@ internal object WorkbenchStorage {
             }
             check(editor.commit()) { "Workbench storage write failed" }
         }
-        return groups.associateWith { prefs(live(it)) }
+        val opened = groups.associateWith { prefs(live(it)) }
+        app.concat.editor.material.ImportJournal.finish(
+            opened.getValue("bkcut-material-index"),
+            opened.getValue("bkcut-material-study"),
+            opened.getValue("bkcut-material-favorites"),
+        )
+        return opened
     }
 
     // Check formats before repository constructors can silently skip damaged rows and save defaults.
     private fun validate(group: String, values: Map<String, *>) {
-        fun rows(name: String, required: String? = null) {
+        fun rows(name: String, fields: String) {
             if (name !in values) return
+            val allowed = fields.split(' ').toSet()
+            val seen = HashSet<String>()
             val list = JSONArray(values[name] as String)
             repeat(list.length()) { i ->
                 val row = list.getJSONObject(i)
-                if (required != null) check(row.getString(required).isNotBlank())
+                // These lists are rewritten as a whole. Never activate a row
+                // whose contents the current writer would silently discard.
+                row.keys().forEach { key ->
+                    check(key in allowed)
+                    val field = row.get(key)
+                    check(when (key) {
+                        "pin", "fav", "pinned", "favorite", "shadow", "plateEnabled", "beatSync" -> field is Boolean
+                        "width", "height", "canvasWidth", "canvasHeight", "sortOrder" -> field is Int
+                        "rateNum", "rateDen", "openedAt", "createdAt", "durationMs" -> field is Int || field is Long
+                        "fontSize", "lineHeight", "letterSpacing", "strokeWidth", "offsetX", "offsetY",
+                        "defaultVolume", "fadeOutSec" -> field is Number && field.toDouble().isFinite()
+                        "lines" -> field is JSONArray && field.length() > 0 &&
+                            (0 until field.length()).all { j -> (field.get(j) as? String)?.isNotBlank() == true }
+                        "wrapMode" -> field is String && field in setOf("AUTO", "PUNCTUATION", "FIXED", "MANUAL")
+                        else -> field is String
+                    })
+                }
+                val key = if (name == "list") "path" else "id"
+                val id = row.optString(key)
+                check(id.isNotBlank() && seen.add(id))
+                when (name) {
+                    "packs" -> check(row.has("lines") && row.has("name"))
+                    "qc_profiles" -> check(row.optString("name").isNotBlank())
+                    "tracks" -> check(row.optString("path").isNotBlank())
+                }
+            }
+        }
+
+        fun fields(vararg types: Pair<String, Class<*>>) {
+            for ((keys, type) in types) {
+                for (key in keys.split(' ')) {
+                    if (key in values) check(type.isInstance(values[key]))
+                }
             }
         }
         when (group) {
@@ -61,6 +101,7 @@ internal object WorkbenchStorage {
                 when {
                     key == TaskLedger.KEY -> TaskLedger.decode(value as String)
                     key.startsWith("materialTaskEvents.") -> error("Unsupported task format")
+                    key.startsWith("queue:") -> check(value is String)
                     key.startsWith("download:") -> check(key == "download:" + DownloadJob.decode(value as String).id)
                     key.startsWith("work:") || key.startsWith("item:") || key.startsWith("personal:") -> JSONObject(value as String)
                     key == "cleanup" -> check(value is Set<*> && value.all { it is String })
@@ -68,12 +109,25 @@ internal object WorkbenchStorage {
             }
             "bkcut-material-study" -> check(values.all { (k, v) -> k == STAMP || v is String })
             "bkcut-material-favorites" -> check(values.all { (k, v) -> k == STAMP || v is Boolean })
-            "quick-projects" -> rows("list", "path")
-            "bkcut-copy-library" -> {
-                rows("packs")
-                rows("qc_profiles")
+            "quick-projects" -> {
+                fields("pending pending-seven" to String::class.java,
+                    "initialized initialized-seven short-names-v1" to Boolean::class.javaObjectType)
+                rows("list", "path name width height rateNum rateDen openedAt pin fav")
             }
-            "bkcut-bgm-library" -> rows("tracks", "path")
+            "bkcut-copy-library" -> {
+                fields("last_width last_height" to Int::class.javaObjectType,
+                    "last_preset last_aspect last_bgm_path" to String::class.java,
+                    "last_beat_sync" to Boolean::class.javaObjectType)
+                if ("fav_presets" in values) {
+                    val presets = values["fav_presets"]
+                    check(presets is Set<*> && presets.all { it is String })
+                }
+                rows("packs", "id name createdAt pinned favorite sortOrder lines")
+                rows("qc_profiles", "id name aspectLabel canvasWidth canvasHeight presetId fontSize lineHeight " +
+                    "letterSpacing align strokeWidth shadow plateEnabled wrapMode offsetX offsetY bgmPath beatSync pinned createdAt")
+            }
+            "bkcut-bgm-library" -> rows("tracks",
+                "id name path durationMs sourceLabel pinned favorite sortOrder createdAt defaultVolume fadeOutSec")
         }
     }
 

@@ -181,14 +181,18 @@ class MaterialStore(internal val context: Context) {
 
     fun itemByKey(key: String): MaterialItem? = _state.value.allWorks.firstOrNull { it.key == key }
 
+    @Synchronized
     fun toggleFavorite(key: String) {
+        if (prefs.contains(ImportJournal.STAR + key)) prefs.edit().remove(ImportJournal.STAR + key).apply()
         val next = !favPrefs.getBoolean(key, false)
         if (next) favPrefs.edit().putBoolean(key, true).apply()
         else favPrefs.edit().remove(key).apply()
         reload()
     }
 
+    @Synchronized
     fun saveStudyDraft(key: String, text: String) {
+        if (prefs.contains(ImportJournal.DRAFT + key)) prefs.edit().remove(ImportJournal.DRAFT + key).apply()
         val clean = text.take(20_000)
         if (clean.isBlank()) studyPrefs.edit().remove(key).apply()
         else studyPrefs.edit().putString(key, clean).apply()
@@ -519,5 +523,46 @@ class MaterialStore(internal val context: Context) {
         private const val PREFIX_ITEM = "item:"
         private const val PREFIX_DOWNLOAD = "download:"
         private const val PREFIX_QUEUE = "queue:"
+    }
+}
+
+// The index and pending private edits share one SharedPreferences transaction.
+// A process death after either secondary commit leaves a replayable receipt.
+// A later explicit edit supersedes the corresponding field, never the other.
+internal object ImportJournal {
+    const val DRAFT = "importDraft.v1:"
+    const val STAR = "importStar.v1:"
+
+    fun replay(
+        entries: Map<String, *>,
+        writeDrafts: (Map<String, String>) -> Boolean,
+        writeStars: (Map<String, Boolean>) -> Boolean,
+        acknowledge: (Set<String>) -> Boolean,
+    ) {
+        val drafts = mutableMapOf<String, String>()
+        val stars = mutableMapOf<String, Boolean>()
+        val receipt = mutableSetOf<String>()
+        for ((name, value) in entries) {
+            if (!name.startsWith(DRAFT) && !name.startsWith(STAR)) continue
+            val key = name.substringAfter(':')
+            check(key.isNotBlank() && key != "__bkcut_workbench_format__")
+            check("work:$key" in entries || "item:$key" in entries)
+            if (name.startsWith(DRAFT)) drafts[key] = value as String
+            else stars[key] = value as Boolean
+            receipt.add(name)
+        }
+        if (receipt.isEmpty()) return
+        check((drafts.isEmpty() || writeDrafts(drafts)) &&
+            (stars.isEmpty() || writeStars(stars)) && acknowledge(receipt)) {
+            "私人信息保存未完成，请检查剩余空间并重启以恢复"
+        }
+    }
+
+    fun finish(index: SharedPreferences, study: SharedPreferences, favorites: SharedPreferences) {
+        replay(index.all,
+            { rows -> study.edit().apply { rows.forEach { (key, value) -> putString(key, value) } }.commit() },
+            { rows -> favorites.edit().apply { rows.forEach { (key, value) -> putBoolean(key, value) } }.commit() },
+            { names -> index.edit().apply { names.forEach { remove(it) } }.commit() },
+        )
     }
 }

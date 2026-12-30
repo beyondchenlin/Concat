@@ -166,6 +166,18 @@ mod windows_compat {
 
         let old = Secret::new(format!("synthetic-v1-{namespace}")).unwrap();
         old_write(&target, &old);
+        if option_env!("BK_CUT_BUILD_IDENTITY") != Some("production") {
+            assert_eq!(store.status(&scope).unwrap(), CredentialStatus::Missing);
+            let isolated = Secret::new(format!("synthetic-isolated-{namespace}")).unwrap();
+            store.write(&scope, &isolated).unwrap();
+            assert!(old_matches(&target, &old));
+            assert!(store.read(&scope).unwrap().unwrap().expose_secret() == isolated.expose_secret());
+            store.delete(&scope).unwrap();
+            assert_eq!(store.status(&scope).unwrap(), CredentialStatus::Missing);
+            assert!(old_matches(&target, &old));
+            println!("ISOLATED_HISTORICAL_CREDENTIAL_SEPARATION_PASS");
+            return;
+        }
         let read = store.read(&scope).unwrap().unwrap();
         assert!(
             read.expose_secret() == old.expose_secret(),

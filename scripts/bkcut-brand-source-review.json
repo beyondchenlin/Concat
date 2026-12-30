@@ -23865,6 +23865,22 @@
       "status": "approved_compat",
       "reason": "Catalogue effect or transition identifier, package resource or library compatibility test fixture.",
       "phase": "2026-12-30 upstream 88fbda88 compatibility review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/WorkbenchStorage.kt",
+      "contextSha256": "577986e53e5bca85fc2d3a55e88b6addc2f79d9dd21618354a98866a3d00a5bb",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Qualified JVM reference to the private import journal. The Android package namespace is independent of the installation identity.",
+      "phase": "2026-12-30 import recovery review"
+    },
+    {
+      "path": "android-native/app/src/test/java/app/concat/editor/WorkbenchStorageTest.kt",
+      "contextSha256": "d0acd7f85ea73247f4f93f9c4490d4c5428445947316245b798fdf63ded0a5c8",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Qualified JVM reference to the private import journal. The Android package namespace is independent of the installation identity.",
+      "phase": "2026-12-30 import recovery review"
     }
   ]
 }

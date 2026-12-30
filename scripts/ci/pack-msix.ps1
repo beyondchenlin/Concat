@@ -16,6 +16,12 @@ param(
   [Parameter(Mandatory = $true)][string]$Out
 )
 $ErrorActionPreference = "Stop"
+# This template carries the upstream Store identity. Never sign or install
+# a test package on a developer workstation or a fork runner.
+if ($env:GITHUB_ACTIONS -ne "true" -or $env:GITHUB_REPOSITORY -ne "jub0t/Concat" -or
+    $env:GITHUB_WORKFLOW_REF -notlike "jub0t/Concat/.github/workflows/store.yml@*") {
+  throw "Upstream Store workflow only. BK CUT does not use this channel."
+}
 
 foreach ($name in "MSSTORE_IDENTITY_NAME", "MSSTORE_PUBLISHER", "MSSTORE_PUBLISHER_DISPLAY_NAME") {
   if (-not [Environment]::GetEnvironmentVariable($name)) { throw "$name is not set" }

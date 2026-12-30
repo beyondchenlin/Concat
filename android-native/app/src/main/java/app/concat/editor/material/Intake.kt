@@ -343,8 +343,6 @@ internal class Intake {
         val live=all.allWorks.associateBy { it.key }
         val blocked=all.trash.map { it.key }.toSet()
         val index=store.prefs.edit()
-        val stars=store.favPrefs.edit()
-        val drafts=store.studyPrefs.edit()
         var added=0;var merged=0
         val ready=attachable(store)
         val written=mutableListOf<File>()
@@ -382,17 +380,16 @@ internal class Intake {
                 index.putString("personal:$key",flags.toString())
                 index.putString("item:$key",item.toString())
             }
-            if(e.star) stars.putBoolean(key,true)
-            if(e.draft.isNotBlank() && m?.studyDraft.isNullOrBlank())drafts.putString(key,e.draft)
+            if(e.star) index.putBoolean(ImportJournal.STAR + key,true)
+            if(e.draft.isNotBlank() && m?.studyDraft.isNullOrBlank())index.putString(ImportJournal.DRAFT + key,e.draft)
         }
-        check(index.commit()) { "索引未写入，请检查空间" }
-        indexed=true
+        indexed=true // commit failure can still publish the in-memory map later
+        check(index.commit()) { "索引未写入，请检查空间并重启" }
+        ImportJournal.finish(store.prefs, store.studyPrefs, store.favPrefs)
         val counts = ImportCounts(added,merged,duplicates,skipped+entries.size-added-merged,
             links.keys.count { it !in entries })
         store.captureEvent(TaskEvent.CAPTURE,"ALL",added+merged,"离线导入",taskBatch,counts)
-        val ok=stars.commit() and drafts.commit()
         store.reload()
-        check(ok) { "部分私人信息未写入，可重新导入" }
         "已新增 $added 条 · 合并 $merged 条 · 复制 "+written.size+" 个原件"
         } finally {
             if(!indexed)written.forEach { it.delete() }

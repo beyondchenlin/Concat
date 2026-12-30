@@ -17,10 +17,17 @@ pub use concat_host::srt::{Cue, decode, parse, write};
 /// be an empty subtitle, which reads back as nothing. A lane with captions
 /// on it gives those alone: a title of its own beside them is not said.
 pub fn title_cues(doc: &Model, lane: Option<LaneId>) -> Vec<Cue> {
+    let mut has_captions = std::collections::HashMap::new();
     let mut cues: Vec<Cue> = doc_view::items(doc)
         .into_iter()
         .filter(|(_, item)| lane.is_none_or(|lane| item.lane == lane))
-        .filter(|(_, item)| doc.is_caption(item) || !holds_captions(doc, item.lane))
+        .filter(|(_, item)| doc_view::title(item).is_some())
+        .filter(|(_, item)| {
+            doc.is_caption(item)
+                || !*has_captions
+                    .entry(item.lane)
+                    .or_insert_with(|| holds_captions(doc, item.lane))
+        })
         .filter_map(|(_, item)| {
             let title = doc_view::title(item).filter(|title| !title.content.trim().is_empty())?;
             Some(Cue {

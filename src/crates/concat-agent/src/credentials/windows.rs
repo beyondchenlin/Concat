@@ -19,8 +19,14 @@ use super::{CredentialError, CredentialScope, CredentialStore, MAX_SECRET_BYTES,
 pub struct WindowsCredentialStore;
 
 fn target(scope: &CredentialScope) -> Vec<u16> {
-    format!("BKCAT:model-credential:v1:{}", scope.key_id())
-        .encode_utf16()
+    // The production spelling is the historical vault ABI. A sync test must
+    // never fall back to it, even with an identical imported channel profile.
+    let name = if option_env!("BK_CUT_BUILD_IDENTITY") == Some("production") {
+        format!("BKCAT:model-credential:v1:{}", scope.key_id())
+    } else {
+        format!("com.beyondchenlin.bkcut.synctest:model-credential:v1:{}", scope.key_id())
+    };
+    name.encode_utf16()
         .chain(Some(0))
         .collect()
 }

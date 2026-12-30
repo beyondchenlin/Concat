@@ -11,6 +11,12 @@
 # every Windows. For a runner that is thrown away: it trusts a certificate.
 param([Parameter(Mandatory = $true)][string]$Package)
 $ErrorActionPreference = "Stop"
+# This template carries the upstream Store identity. Never sign or install
+# a test package on a developer workstation or a fork runner.
+if ($env:GITHUB_ACTIONS -ne "true" -or $env:GITHUB_REPOSITORY -ne "jub0t/Concat" -or
+    $env:GITHUB_WORKFLOW_REF -notlike "jub0t/Concat/.github/workflows/store.yml@*") {
+  throw "Upstream Store workflow only. BK CUT does not use this channel."
+}
 
 $temp = [IO.Path]::GetTempPath()
 $signed = Join-Path $temp "concat-signed.msix"

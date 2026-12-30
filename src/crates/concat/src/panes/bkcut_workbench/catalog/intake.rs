@@ -917,6 +917,8 @@ pub(super) fn resume(
         db.catalog_cleanup.remove(f);
     }
     let mut count = 0;
+    // A stale plan must fail before the first irreversible side effect.
+    storage::verify_revision(&st.store_file, st.revision.get()).map_err(|e| e.to_string())?;
     for f in check.files.keys() {
         if owned(f, dirs) && fs::remove_file(f).is_ok() {
             db.catalog_cleanup.remove(f);
@@ -1020,6 +1022,18 @@ mod tests {
         let plan = audit(&st.persisted, &dirs).unwrap();
         assert_eq!(plan.files.len(), 1);
         assert_eq!(plan.gone.len(), 1);
+        // A different writer has re-imported the file without changing its bytes.
+        let mut other = DesktopWorkbenchState::load(&dirs.data);
+        let mut added = other.persisted.materials[0].clone();
+        added.key = "LOCAL-reimport".to_owned();
+        added.local_path = retry.clone();
+        other.persisted.materials.push(added);
+        other.save().unwrap();
+        assert!(resume(&mut st, &dirs, &plan).is_err());
+        assert_eq!(fs::read(&retry).unwrap(), b"test");
+        other.persisted.materials.pop();
+        other.save().unwrap();
+        let mut st = DesktopWorkbenchState::load(&dirs.data);
         fs::write(&retry, b"changed").unwrap();
         assert!(resume(&mut st, &dirs, &plan).is_err());
         let plan = audit(&st.persisted, &dirs).unwrap();

@@ -21,6 +21,29 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
+// Index transactions are short. The writer lease must also cover recovery,
+// background transfers and deleting files between transactions.
+pub(super) fn writer(data: &Path) -> io::Result<File> {
+    let root = data.join("bkcut-workbench");
+    fs::create_dir_all(&root)?;
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.join("writer.lock"))?;
+    file.try_lock()
+        .map_err(|_| io::Error::other("另一个窗口正在使用工作台，请关闭该窗口后重启"))?;
+    Ok(file)
+}
+
+pub(super) fn verify_revision(path: &Path, expected: [u8; 32]) -> io::Result<()> {
+    if <[u8; 32]>::from(Sha256::digest(fs::read(path)?)) != expected {
+        return Err(invalid("工作台已被其他程序更改，请重新打开，未覆盖磁盘数据"));
+    }
+    Ok(())
+}
+
 fn lock(root: &Path) -> io::Result<File> {
     let file = File::options()
         .read(true)
@@ -133,11 +156,7 @@ pub(super) fn save(
         .and_then(Path::parent)
         .ok_or_else(|| invalid("工作台路径无效"))?;
     let _guard = lock(root)?;
-    if <[u8; 32]>::from(Sha256::digest(fs::read(path)?)) != expected {
-        return Err(invalid(
-            "工作台已被其他程序更改，请重新打开，未覆盖磁盘数据",
-        ));
-    }
+    verify_revision(path, expected)?;
     let tmp = path.with_extension(short_id("tmp"));
     if let Err(error) = write_new(&tmp, &bytes).and_then(|_| fs::rename(&tmp, path)) {
         let _ = fs::remove_file(tmp);
@@ -157,6 +176,32 @@ mod tests {
         let root = home.join("bkcut-workbench");
         fs::create_dir_all(&root).unwrap();
         (home, root)
+    }
+
+    #[test]
+    fn second_process_cannot_start_recovery_or_cleanup() {
+        const CHILD: &str = "BK_CUT_WORKBENCH_LEASE_CHILD";
+        if let Some(dir) = std::env::var_os(CHILD) {
+            let error = writer(Path::new(&dir)).expect_err("second writer");
+            assert_eq!(error.kind(), io::ErrorKind::Other);
+            println!("writer correctly refused");
+            return;
+        }
+        let (home, root) = fixture();
+        let lease = writer(&home).unwrap();
+        let page = root.join("001.jpg");
+        fs::write(&page, b"active transfer").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .env(CHILD, &home)
+            .args(["second_process_cannot_start_recovery_or_cleanup", "--nocapture"])
+            .output()
+            .unwrap();
+        assert!(child.status.success());
+        assert!(String::from_utf8_lossy(&child.stdout).contains("writer correctly refused"));
+        assert_eq!(fs::read(page).unwrap(), b"active transfer");
+        drop(lease);
+        drop(writer(&home).unwrap());
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

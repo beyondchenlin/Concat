@@ -569,7 +569,7 @@ class CopyLibraryStore(context: Context) {
                     wrapMode = wrap,
                     offsetX = o.optDouble("offsetX", 0.0),
                     offsetY = o.optDouble("offsetY", 0.24),
-                    bgmPath = o.optString("bgmPath").takeIf { it.isNotBlank() && File(it).isFile },
+                    bgmPath = o.optString("bgmPath").takeIf { it.isNotBlank() },
                     beatSync = o.optBoolean("beatSync", true),
                     pinned = o.optBoolean("pinned", false),
                     createdAt = o.optLong("createdAt", 0L),
@@ -832,7 +832,9 @@ class BgmLibraryStore(private val context: Context) {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val path = o.optString("path")
-            if (path.isBlank() || !File(path).isFile) continue
+            // An offline file is still a library entry. Only an explicit
+            // removal may drop it when another track is edited.
+            if (path.isBlank()) continue
             list.add(
                 BgmTrack(
                     id = o.optString("id").ifBlank { UUID.randomUUID().toString().take(8) },

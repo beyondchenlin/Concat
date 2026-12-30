@@ -1973,6 +1973,7 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
         app.global::<BkCutWorkbench>().set_status_notice(
             format!("正在下载 · {} · 后续 {} 条", item.site_code, st.downloads.pending.len()).into(),
         );
+        let writer = st.writer.clone();
         std::thread::spawn(move || {
             let fetched = download::transfer(&item, &root, &ticket, prepared, &existing, |text| {
                 let target = weak.clone();
@@ -1983,6 +1984,7 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
                 });
             });
             let _ = slint::invoke_from_event_loop(move || {
+                let _writer = writer;
                 let Some(app) = weak.upgrade() else { return };
                 DESKTOP_WB_STATE.with(|slot| {
                     let Some(rc) = slot.borrow().clone() else { return };
@@ -2087,6 +2089,7 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
 }
 
 struct DesktopWorkbenchState {
+    writer: Option<std::sync::Arc<fs::File>>,
     downloads: DownloadQueue,
     store_file: PathBuf,
     revision: std::cell::Cell<[u8; 32]>,
@@ -2171,6 +2174,7 @@ impl DesktopWorkbenchState {
         persisted.tasks.restore(&queued,&persisted.download_failed);
         let paused = !queued.is_empty();
         let state = Self {
+            writer: None,
             downloads: DownloadQueue {
                 pending: queued.into(),
                 paused,
@@ -2435,7 +2439,16 @@ pub fn wire(
     open_project: Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>,
     refresh_recents: Arc<dyn Fn() + Send + Sync>,
 ) {
-    let state = Rc::new(RefCell::new(DesktopWorkbenchState::load(&dirs.data)));
+    let writer = match storage::writer(&dirs.data) {
+        Ok(file) => std::sync::Arc::new(file),
+        Err(error) => {
+            app.global::<BkCutWorkbench>().set_status_notice(error.to_string().into());
+            return;
+        }
+    };
+    let mut loaded = DesktopWorkbenchState::load(&dirs.data);
+    loaded.writer = Some(writer);
+    let state = Rc::new(RefCell::new(loaded));
     if let Some(error) = &state.borrow().load_error {
         // Even registering the quick-project and catalog handlers can run recovery.
         app.global::<BkCutWorkbench>().set_status_notice(error.as_str().into());
@@ -2466,14 +2479,17 @@ pub fn wire(
         };
     }
 
+    // View-only callbacks must not serialize and fsync the whole library.
     macro_rules! bind_simple {
-        ($cb:ident, |$st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
+        ($cb:ident, $($rest:tt)*) => { bind_simple!(@bind true, $cb, $($rest)*); };
+        (@view $cb:ident, $($rest:tt)*) => { bind_simple!(@bind false, $cb, $($rest)*); };
+        (@bind $persist:literal, $cb:ident, |$st:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
             let state = Rc::clone(&state);
             let weak = app.as_weak();
             wb.$cb(move |$($arg: $ty),*| {
                 let mut $st = state.borrow_mut();
                 $body
-                save_or_report!($st, weak);
+                if $persist { save_or_report!($st, weak); }
                 if let Some(a) = weak.upgrade() {
                     $st.publish(&a);
                 }
@@ -2504,47 +2520,47 @@ pub fn wire(
         st.style.wrap_mode = w;
         st.persisted.last_wrap = w;
     });
-    bind_simple!(on_qc_nudge_font_size, |st, delta: f32| {
+    bind_simple!(@view on_qc_nudge_font_size, |st, delta: f32| {
         st.style.font_size = (st.style.font_size + delta as f64).clamp(0.03, 0.16);
     });
-    bind_simple!(on_qc_nudge_line_height, |st, delta: f32| {
+    bind_simple!(@view on_qc_nudge_line_height, |st, delta: f32| {
         st.style.line_height = (st.style.line_height + delta as f64).clamp(0.9, 2.0);
     });
-    bind_simple!(on_qc_set_align, |st, align: i32| {
+    bind_simple!(@view on_qc_set_align, |st, align: i32| {
         st.style.align = align.clamp(0, 2);
     });
-    bind_simple!(on_qc_nudge_stroke, |st, delta: f32| {
+    bind_simple!(@view on_qc_nudge_stroke, |st, delta: f32| {
         st.style.stroke_width = (st.style.stroke_width + delta as f64).clamp(0.0, 0.035);
     });
-    bind_simple!(on_qc_toggle_shadow, |st| {
+    bind_simple!(@view on_qc_toggle_shadow, |st| {
         st.style.shadow = !st.style.shadow;
     });
-    bind_simple!(on_qc_toggle_plate, |st| {
+    bind_simple!(@view on_qc_toggle_plate, |st| {
         st.style.plate_enabled = !st.style.plate_enabled;
     });
-    bind_simple!(on_qc_copy_edited, |st, text: SharedString| {
+    bind_simple!(@view on_qc_copy_edited, |st, text: SharedString| {
         st.copy_text = text.to_string();
     });
-    bind_simple!(on_qc_offset_changed, |st, x: f32, y: f32| {
+    bind_simple!(@view on_qc_offset_changed, |st, x: f32, y: f32| {
         st.style.offset_x = (x as f64).clamp(-0.42, 0.42);
         st.style.offset_y = (y as f64).clamp(-0.42, 0.42);
     });
-    bind_simple!(on_qc_set_copy_fav_only, |st, fav_only: bool| {
+    bind_simple!(@view on_qc_set_copy_fav_only, |st, fav_only: bool| {
         st.copy_fav_only = fav_only;
     });
-    bind_simple!(on_qc_set_bgm_fav_only, |st, fav_only: bool| {
+    bind_simple!(@view on_qc_set_bgm_fav_only, |st, fav_only: bool| {
         st.bgm_fav_only = fav_only;
     });
-    bind_simple!(on_qc_clear_media, |st| {
+    bind_simple!(@view on_qc_clear_media, |st| {
         st.selected_media.clear();
     });
     bind_simple!(on_qc_toggle_beat_sync, |st| {
         st.persisted.last_beat_sync = !st.persisted.last_beat_sync;
     });
-    bind_simple!(on_qc_toggle_batch_mode, |st| {
+    bind_simple!(@view on_qc_toggle_batch_mode, |st| {
         st.batch_mode = !st.batch_mode;
     });
-    bind_simple!(on_qc_select_copy_pack, |st, id: SharedString| {
+    bind_simple!(@view on_qc_select_copy_pack, |st, id: SharedString| {
         if let Some(p) = st.persisted.copy_packs.iter().find(|p| p.id == id.as_str()).cloned() {
             st.active_pack_id = Some(p.id);
             if let Some(first) = p.lines.first() {
@@ -2573,7 +2589,7 @@ pub fn wire(
     });
 
     // BGM Library actions + native local preview playback
-    bind_simple!(on_qc_preview_bgm, |st, id: SharedString| {
+    bind_simple!(@view on_qc_preview_bgm, |st, id: SharedString| {
         if st.playing_bgm_id.as_deref() == Some(id.as_str()) {
             win_media::stop_bgm();
             st.playing_bgm_id = None;
