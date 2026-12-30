@@ -30,6 +30,12 @@ class DownloadInstrumentation : Instrumentation() {
         val result = Bundle()
         try {
             check(targetContext.packageName == "com.beyondchenlin.bkcut.synctest")
+            if (phase == "package" || phase == "reopen") {
+                checkWindowsPackage()
+                result.putString("status", "passed-$phase")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (phase == "seed" || phase == "restore") {
                 checkRestart()
                 result.putString("status", "passed-$phase")
@@ -120,6 +126,40 @@ class DownloadInstrumentation : Instrumentation() {
         }
     }
 
+    // Input comes from the Windows private_package_device test. Use an
+    // isolated profile and two processes so an in-memory write cannot pass.
+    private fun checkWindowsPackage() {
+        val store = targetContext.concat.materials
+        val input = File(targetContext.cacheDir, "Windows.bkmat")
+        val keys = listOf("DY-6666666666666666666", "XHS-12345678901234567890abcd")
+        val probe = targetContext.getSharedPreferences("download-test-only", 0)
+        if (phase == "package") {
+            check(keys.none { store.itemByKey(it) != null })
+            val before = store.mediaRoot.list().orEmpty().toSet()
+            val corrupt = input.readBytes()
+            // Damage the last attachment digest, before the four-byte terminator.
+            corrupt[corrupt.size - 5] = (corrupt[corrupt.size - 5].toInt() xor 1).toByte()
+            check(runCatching { PersonalPackage.read(store, corrupt.inputStream()).use { } }.isFailure)
+            check(store.mediaRoot.list().orEmpty().toSet() == before)
+            PersonalPackage.read(store, input.inputStream()).use { batch ->
+                check(batch.rows.map { it.key } == keys)
+                batch.commit(store)
+            }
+            check(probe.edit().putInt("import-pid", android.os.Process.myPid()).commit())
+        } else {
+            check(probe.contains("import-pid") && probe.getInt("import-pid", -1) != android.os.Process.myPid())
+        }
+        val rows = keys.map { checkNotNull(store.itemByKey(it)) }
+        check(rows.all { it.downloaded && it.favorite && it.studyDraft == "城市漫步 · 私人学习稿" })
+        check(rows.all { it.personal.getString("label") == "旅行" && it.personal.getString("note") == "地铁口" })
+        check(rows.first().localFile?.isFile == true && rows.last().albumFiles.size == 2)
+        check(store.prefs.all.keys.none { it.startsWith(ImportJournal.DRAFT) || it.startsWith(ImportJournal.STAR) })
+        PersonalPackage.read(store, input.inputStream()).use { check(it.rows.isEmpty() && it.files.isEmpty()) }
+        if (phase == "reopen") {
+            PersonalPackage.write(rows, File(targetContext.cacheDir, "Android.bkmat").outputStream())
+        }
+    }
+
     // Two separate instrumentation launches prove cold-start behavior using real SharedPreferences.
     private fun checkRestart() {
         val prefs = targetContext.getSharedPreferences("download-test-only", 0)
@@ -145,7 +185,8 @@ class DownloadInstrumentation : Instrumentation() {
             val info = JSONObject().put("site", "DY").put("id", ready.key.substringAfter('-'))
                 .put("file", "${files.target.name}/video.mp4").put("bytes", file.length())
             val staged = ready.copy(phase = DownloadPhase.PUBLISHING, ready = info.toString())
-            check(targetContext.getSharedPreferences("bkcut-material-index", 0).edit()
+            // The legacy group must stay byte-identical after activation.
+            check(store.prefs.edit()
                 .putString("download:" + ready.id, staged.encode()).commit())
             check(prefs.edit().putString("id", active.id).putString("key", ready.key)
                 .putInt("process", android.os.Process.myPid()).commit())

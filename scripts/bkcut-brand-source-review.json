@@ -18621,7 +18621,7 @@
     {
       "path": "android-native/app/src/downloadTest/java/app/concat/editor/material/DownloadInstrumentation.kt",
       "contextSha256": "bb18ce636f86c2964f2d9e0776e732e2d5de9574335c4ef4310edd39b661974c",
-      "count": 2,
+      "count": 3,
       "status": "approved_compat",
       "reason": "Kotlin qualified symbol or application extension accessor. No user-facing identity.",
       "phase": "2026-12-30 upstream 88fbda88 compatibility review"
