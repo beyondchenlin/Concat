@@ -7,3 +7,6 @@ src/patches/** linguist-vendored
 
 # Preserve original fourth-stage verification bytes and their recorded hashes.
 docs/development/evidence/m4-*/** -text
+
+# Keep git apply context lines intact on Windows checkouts.
+docs/reviews/*.patch text eol=lf

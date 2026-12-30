@@ -16,7 +16,7 @@ diff --git a/scripts/bkcut-brand-source-review.json b/scripts/bkcut-brand-source
      {
        "path": "android-native/app/src/main/java/app/concat/editor/ui/editor/Speech.kt",
        "contextSha256": "3bc49be9ff04443485c67750ecbc9dafc39c7dc398cedeea031ebff19383dced",
-@@ -23889,6 +23881,334 @@
+@@ -23873,6 +23865,334 @@
        "status": "approved_compat",
        "reason": "Qualified JVM reference to the private import journal. The Android package namespace is independent of the installation identity.",
        "phase": "2026-12-30 import recovery review"
@@ -348,6 +348,6 @@ diff --git a/scripts/bkcut-brand-source-review.json b/scripts/bkcut-brand-source
 +      "reason": "Internal Android model package or voice catalog import. The name does not appear in the interface.",
 +      "status": "approved_compat",
 +      "phase": "2026-12-30 voice catalog integration review"
-     }
-   ]
- }
+     },
+     {
+       "path": "android-native/app/src/test/java/app/concat/editor/WorkbenchStorageTest.kt",
