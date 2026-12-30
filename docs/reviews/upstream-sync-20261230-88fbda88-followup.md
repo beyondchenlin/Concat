@@ -48,3 +48,6 @@ Windows Debug 首次导入后、开始编码前仍出现约 1.2 至 1.6 秒的�
 | Windows 隔离 EXE | `164844ba4cbdfc864ec6763486bd50a22c61e5fbd48c87bc1dacd742ce4f5898` |
 | Android ARM64 | `0306a6f5aa244a8fbe48eccbf844e43e32e3ac281c1fcdeb5899ef311d466b3f` |
 | Android x86_64 冒烟包 | `9a7d6567142f7e0c880dfcb3e18875c81cdfde68aed1b4a48d44ad43d5de0f1a` |
+| Windows 回退测试后重建的 0.2.15 EXE | `43122687a5e78f94e868b269ef606ec2c9b5b1e7781c1d927fc407b64167bf87` |
+
+回退演练结束后已将共用编译目录恢复为 0.2.15。重建程序再次通过启动和导出验证，2 秒样本与首次默认导出的成片逐字节一致。
