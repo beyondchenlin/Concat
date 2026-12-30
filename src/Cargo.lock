@@ -1573,6 +1573,7 @@ dependencies = [
 name = "concat-vision"
 version = "0.2.15"
 dependencies = [
+ "android_system_properties",
  "concat-core",
  "concat-doc",
  "log",

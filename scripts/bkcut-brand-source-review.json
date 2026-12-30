@@ -23913,6 +23913,22 @@
       "reason": "Regression test references the shipped monochrome effect by its stable package ID.",
       "status": "approved_compat",
       "phase": "2026-12-30 Windows startup review"
+    },
+    {
+      "path": "android-native/app/src/downloadTest/java/app/concat/editor/material/DownloadInstrumentation.kt",
+      "contextSha256": "95ec977a6ab022855bbbb4feecce2d95849556757b04304808b0d07fbe8e0acf",
+      "count": 1,
+      "reason": "Path to a preverified offline model under the isolated Android test application files directory. No production data or name is accessed.",
+      "status": "approved_compat",
+      "phase": "2026-12-30 Android inference startup review"
+    },
+    {
+      "path": "android-native/app/src/downloadTest/java/app/concat/editor/material/DownloadInstrumentation.kt",
+      "contextSha256": "a6aaad341ab7c4bd84175c47df57273eeda5586e00387734bda8e56f1660c0f1",
+      "count": 1,
+      "reason": "Kotlin application context accessor used to run the editor API in isolated instrumentation.",
+      "status": "approved_compat",
+      "phase": "2026-12-30 Android inference startup review"
     }
   ]
 }

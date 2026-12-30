@@ -13,9 +13,8 @@ name: Build for phones
 # NDK - and the two native libraries that cannot be fetched prebuilt for a
 # phone are built from source here and cached: FFmpeg by
 # src/scripts/ffmpeg-mobile.sh, with the platform's
-# hardware codecs, and whisper.cpp by its crate. ONNX Runtime comes from
-# ort's own downloads, and on Android the C++ runtime it links (and the
-# emulator's ONNX Runtime) from src/scripts/android-libs.sh.
+# hardware codecs, and whisper.cpp by its crate. On Android, src/scripts/android-libs.sh
+# supplies the C++ runtime and ONNX Runtime for both ABIs.
 #
 # src/scripts/mobile-env.sh is the one description of the build
 # environment, here and on a developer's machine.
@@ -308,7 +307,8 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          eval "$(src/scripts/mobile-env.sh "$TARGET")"
+          mobile_env=$(src/scripts/mobile-env.sh "$TARGET")
+          eval "$mobile_env"
           readelf=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -path '*/bin/llvm-readelf' | head -1)
           built=src/target/$TARGET/release/libconcat_mobile.so
           packed=$RUNNER_TEMP/packed-libconcat_mobile.so

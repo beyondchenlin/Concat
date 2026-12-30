@@ -44,6 +44,12 @@ class DownloadInstrumentation : Instrumentation() {
             }
             val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (phase == "onnx-native" || phase == "onnx-translated") {
+                checkInference(phase == "onnx-translated")
+                result.putString("status", "passed-$phase")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             val store = targetContext.concat.materials
             val queue = store.downloads
             sample?.let { link ->
@@ -123,6 +129,39 @@ class DownloadInstrumentation : Instrumentation() {
             android.util.Log.e("DownloadTest", "Failed", error)
             result.putString("failure", error.toString())
             finish(Activity.RESULT_CANCELED, result)
+        }
+    }
+
+    // Use a fresh isolated install. A cached analysis must never stand in
+    // for creating a real session or testing the native bridge guard.
+    private fun checkInference(translated: Boolean) = kotlinx.coroutines.runBlocking {
+        val clip = File(targetContext.cacheDir, "story.mp4")
+        check(clip.isFile)
+        val model = File(targetContext.filesDir, "app.concat.editor/material-models/transnetv2.onnx")
+        check(model.length() == 31248056L)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(model.readBytes())
+        check(digest.joinToString("") { "%02x".format(it) } ==
+            "336870e6f49bf6aaefacbc1277dcc03ef20dda4ce6377b28df92f26d7a1645b2")
+        val api = targetContext.concat.api
+        val request = JSONObject().put("method", "material.analyze").put("path", clip.absolutePath)
+            .put("task", "onnx-probe").put("action", "read")
+        for (advanced in if (translated) listOf(true, false) else listOf(true)) {
+            val prior = api.request(request.put("advanced", advanced)) as JSONObject
+            check(prior.getJSONArray("shots").length() == 0) {
+                "Cached shots (advanced=$advanced). Reinstall the isolated app before this probe."
+            }
+        }
+        request.put("action", "shots").put("advanced", true)
+        val answer = runCatching { api.request(request) as JSONObject }
+        if (translated) {
+            check(answer.exceptionOrNull()?.message?.contains("x86_64") == true) {
+                "ARM64 translation should return an actionable model error: $answer"
+            }
+            // Even after that request, the editor's non-ONNX detector works.
+            check((api.request(request.put("advanced", false)) as JSONObject)
+                .getJSONArray("shots").length() == 4)
+        } else {
+            check(answer.getOrThrow().getJSONArray("shots").length() == 4)
         }
     }
 

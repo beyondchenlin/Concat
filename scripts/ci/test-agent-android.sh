@@ -43,7 +43,8 @@ target=x86_64-linux-android
 if [ "$mode" = build ]; then
   [ "$(uname -s)" = Linux ] || fail "build requires the existing Linux Android CI runner"
   # Reuse the exact SDK/NDK and target flags already used by the APK build.
-  eval "$("$repo/src/scripts/mobile-env.sh" "$target")"
+  mobile_env=$("$repo/src/scripts/mobile-env.sh" "$target")
+  eval "$mobile_env"
   ndk_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
   cc="$ndk_bin/x86_64-linux-android26-clang"
   [ -x "$cc" ] || fail "missing NDK API 26 compiler: $cc"

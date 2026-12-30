@@ -45,9 +45,8 @@ source-ffmpeg       https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz   8155bdaf66
 onnxruntime-nuget             https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.28.0/microsoft.ml.onnxruntime.1.28.0.nupkg   769d1d3ea8ab6cd69f737c9dd4d4462aa4ad0ccfa106eaf506efc40d7bead5db
 onnxruntime-nuget-intel-mac   https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.23.2/microsoft.ml.onnxruntime.1.23.2.nupkg   25fe172f7fcdf34f2b5b02c8b997f6b88abc282956849d4af4335af23d0c4e4a
 
-# The Android emulator's ONNX Runtime (x86_64), from Microsoft's AAR on
-# Maven Central: ort publishes none for that ABI. src/scripts/android-libs.sh
-# takes jni/x86_64/libonnxruntime.so out of it. Phones (arm64) link ort's own.
+# src/scripts/android-libs.sh extracts the matching shared library from
+# Microsoft's AAR for both arm64-v8a and x86_64.
 onnxruntime-android         https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.28.0/onnxruntime-android-1.28.0.aar   f351a0638696f54b35184290dbc001d66daae17281ad0b548d2c70347d53b8a9
 
 

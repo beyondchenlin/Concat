@@ -4,7 +4,7 @@
 #   android-native/build-rust.sh [release|debug] [aarch64-linux-android|x86_64-linux-android] [isolated|production]
 #
 # libconcat_mobile.so goes into app/src/main/jniLibs/<abi> beside the
-# runtime libraries the engine links (libc++_shared, ONNX Runtime), and
+# runtime libraries the engine uses (libc++_shared, ONNX Runtime), and
 # the UniFFI Kotlin into app/src/main/java/uniffi.
 #
 # FFmpeg and the Android libraries come from the main checkout's vendor/
@@ -39,7 +39,8 @@ if [ ! -d "$workspace/vendor/ffmpeg/$target" ]; then
 fi
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$vendor_from/target}
 
-eval "$("$vendor_from/scripts/mobile-env.sh" "$target")"
+mobile_env=$("$vendor_from/scripts/mobile-env.sh" "$target")
+eval "$mobile_env"
 
 flags=()
 [ "$profile" = release ] && flags+=(--release)
@@ -52,16 +53,11 @@ so=$CARGO_TARGET_DIR/$target/$profile/libconcat_mobile.so
 libs=$here/app/src/main/jniLibs/$abi
 mkdir -p "$libs"
 cp "$so" "$libs/"
-# The runtime libraries the Slint APK carries too, where the engine needs
-# them: ask the linker's own record.
-needed=$("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf -d "$so" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')
-echo "libconcat_mobile.so needs: $(echo $needed)"
-for lib in $needed; do
-  if [ -f "$CONCAT_ANDROID_LIBS/$lib" ]; then cp "$CONCAT_ANDROID_LIBS/$lib" "$libs/"; fi
+# ORT loads on demand, so DT_NEEDED on the engine cannot identify
+# these libraries. Always refresh both, even for an incremental build.
+for lib in libc++_shared.so libonnxruntime.so; do
+  cp "$CONCAT_ANDROID_LIBS/$lib" "$libs/"
 done
-if echo "$needed" | grep -q 'libc++_shared.so' && [ ! -f "$libs/libc++_shared.so" ]; then
-  cp "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/sysroot/usr/lib/$target/libc++_shared.so "$libs/"
-fi
 
 # The bindings, from the library's own metadata, by a bindgen built for
 # this machine from the same uniffi.

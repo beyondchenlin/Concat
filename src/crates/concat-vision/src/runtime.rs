@@ -58,7 +58,7 @@ pub struct Output {
 /// so does every model download: a gigabyte fetched for a runtime that
 /// cannot run it is a gigabyte wasted.
 ///
-/// Only an Intel Mac has anything to do. Its runtime is loaded now rather
+/// An Intel Mac loads its runtime now rather
 /// than at launch (see [`crate::onnx`]), and not at all on a macOS older
 /// than the one it is built for, where loading it is what closed the app.
 /// The answer is kept: neither changes while the process runs.
@@ -81,8 +81,47 @@ pub fn ready() -> Result<(), String> {
             })
             .clone()
     }
-    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+    #[cfg(target_os = "android")]
+    {
+        static LOADED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+        LOADED.get_or_init(|| {
+            #[cfg(target_arch = "aarch64")]
+            {
+                let props = android_system_properties::AndroidSystemProperties::new();
+                let abi = props.get("ro.product.cpu.abi");
+                if translated_arm64(abi.as_deref()) {
+                    return Err("ARM64 translation cannot safely run ONNX Runtime. Install the x86_64 build on this device.".into());
+                }
+            }
+            // Resolve the APK's own library through the Android linker namespace.
+            let _ = ort::init_from("libonnxruntime.so")
+                .map_err(|error| format!("could not load ONNX Runtime: {error}"))?
+                .commit();
+            Ok(())
+        }).clone()
+    }
+    #[cfg(not(any(
+        target_os = "android",
+        all(target_os = "macos", target_arch = "x86_64")
+    )))]
     Ok(())
+}
+
+// ORT 1.28 can fault in its ELF constructor under ARM64 translation on
+// x86 Android, before dlopen can return an error. The packaged x86_64
+// engine is native there. Never infer translation from the core count.
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+fn translated_arm64(device_abi: Option<&str>) -> bool {
+    matches!(device_abi, Some("x86_64" | "x86"))
+}
+
+#[test]
+fn arm64_runtime_guard_only_rejects_confirmed_x86_devices() {
+    assert!(translated_arm64(Some("x86_64")));
+    assert!(translated_arm64(Some("x86")));
+    for abi in [Some("arm64-v8a"), Some("armeabi-v7a"), Some(""), None] {
+        assert!(!translated_arm64(abi));
+    }
 }
 
 /// A loaded model.

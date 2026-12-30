@@ -42,7 +42,12 @@ ort = { workspace = true, optional = true, features = ["coreml"] }
 ort = { workspace = true, optional = true, features = ["directml"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-ort = { workspace = true, optional = true, features = ["nnapi"] }
+# Keep the editor loadable when an Android native bridge cannot run the
+# ARM64 runtime's CPU detection. See runtime::ready.
+ort = { workspace = true, optional = true, features = ["nnapi", "load-dynamic"] }
+
+[target.'cfg(all(target_os = "android", target_arch = "aarch64"))'.dependencies]
+android_system_properties = "0.1.6"
 
 # The ONNX Runtime API ort asks for: 27, served by the 1.28 every other
 # target links, everywhere but an Intel Mac.
