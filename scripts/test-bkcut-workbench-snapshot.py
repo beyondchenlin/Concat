@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from pathlib import Path
+import json
 import tempfile
 import unittest
 
@@ -32,6 +33,18 @@ class OfflineBackup(unittest.TestCase):
             backup.restore(self.snapshot, trial)
         with self.assertRaises(ValueError):
             backup.restore(self.snapshot, self.project / "trial")
+
+    def test_source_mapping_is_required_before_restoring(self):
+        backup.capture(self.snapshot, [self.project])
+        path = self.snapshot / "manifest.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["sources"]
+        for roots in [None, [], ["relative"], [str(self.project)] * 2]:
+            if roots is not None:
+                data["sources"] = roots
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                backup.verify(self.snapshot)
 
     def test_tamper_blocks_restore_and_sources_cannot_contain_backup(self):
         with self.assertRaises(ValueError):

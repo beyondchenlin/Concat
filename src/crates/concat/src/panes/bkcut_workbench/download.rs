@@ -1679,16 +1679,8 @@ pub(super) fn recover(root: &Path, ticket: &str, key: &str) -> Option<Batch> {
     }
     let ready = dir.join("ready.json");
     if dir != target && !ready.exists() {
-        // Interrupted before verification. Only discard this recorded staging ticket's own files.
-        let owned = Regex::new(r"^(?:transfer\.part|[0-9]{3}\.(?:mp4|webm|png|jpg|webp))$").ok()?;
-        for entry in fs::read_dir(&dir).ok()?.flatten() {
-            if entry.file_type().ok()?.is_file()
-                && owned.is_match(&entry.file_name().to_string_lossy())
-            {
-                let _ = fs::remove_file(entry.path());
-            }
-        }
-        let _ = fs::remove_dir(dir);
+        // A pre-lease process might still be writing these pages. There is
+        // no proof of abandonment. Leave the staging ticket untouched.
         return None;
     }
     let meta = fs::symlink_metadata(&ready).ok()?;
@@ -2451,7 +2443,7 @@ mod tests {
             fs::write(temp.join(name), b"abc").unwrap();
         }
         assert!(recover(&root, &ticket, "DY-url:test").is_none());
-        assert!(!temp.join("transfer.part").exists() && !temp.join("001.png").exists());
+        assert!(temp.join("transfer.part").exists() && temp.join("001.png").exists());
         assert!(temp.join("user.jpg").exists());
         fs::remove_dir_all(root).unwrap();
     }

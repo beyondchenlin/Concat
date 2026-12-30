@@ -138,6 +138,7 @@ internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withCont
     check(second.rows.size==plan.rows.size && second.files==plan.files && second.size==plan.size) { "工程引用或文件发生变化，请重新检查" }
     synchronized(downloads) {
         synchronized(this@execute) {
+            imports.requireReady()
             val ui = state.value
             check(!ui.busy && context.concat.exports.state.value !is ExportState.Running) { "有正在运行的任务，请稍后再试" }
             val live = (ui.allWorks + ui.trash).associateBy { it.key }

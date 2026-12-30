@@ -40,6 +40,17 @@ class WorkbenchStorageTest {
         }
     }
 
+    @Test fun onlyTheActiveIndexCanCarryThePendingImportStamp() {
+        migrate()
+        val stamp = "__bkcut_workbench_format__"
+        val active = "bkcut-v1-$index"
+        db[active] = db.getValue(active) + (stamp to -101) + ("importStar.v1:DY-1" to true)
+        migrate(failAt = 1)
+        val other = "bkcut-v1-quick-projects"
+        db[other] = db.getValue(other) + (stamp to -101)
+        assertThrows(IllegalStateException::class.java) { migrate() }
+    }
+
     @Test fun oldWriterCannotReplaceLiveOrSnapshot() {
         migrate()
         db[index] = emptyMap<String, Any>()

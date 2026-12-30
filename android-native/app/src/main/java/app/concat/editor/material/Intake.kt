@@ -339,6 +339,7 @@ internal class Intake {
         require(entries.isNotEmpty()) { "没有可导入的作品" }
     }
     fun commit(store:MaterialStore):String=synchronized(store) {
+        store.imports.requireReady()
         val all=store.state.value
         val live=all.allWorks.associateBy { it.key }
         val blocked=all.trash.map { it.key }.toSet()
@@ -380,16 +381,14 @@ internal class Intake {
                 index.putString("personal:$key",flags.toString())
                 index.putString("item:$key",item.toString())
             }
-            if(e.star) index.putBoolean(ImportJournal.STAR + key,true)
-            if(e.draft.isNotBlank() && m?.studyDraft.isNullOrBlank())index.putString(ImportJournal.DRAFT + key,e.draft)
+            if(e.star) index.putInt(ImportJournal.STAMP, ImportJournal.PENDING).putBoolean(ImportJournal.STAR + key,true)
+            if(e.draft.isNotBlank() && m?.studyDraft.isNullOrBlank())index.putInt(ImportJournal.STAMP, ImportJournal.PENDING).putString(ImportJournal.DRAFT + key,e.draft)
         }
         indexed=true // commit failure can still publish the in-memory map later
-        check(index.commit()) { "索引未写入，请检查空间并重启" }
-        ImportJournal.finish(store.prefs, store.studyPrefs, store.favPrefs)
+        store.commitImported(index)
         val counts = ImportCounts(added,merged,duplicates,skipped+entries.size-added-merged,
             links.keys.count { it !in entries })
         store.captureEvent(TaskEvent.CAPTURE,"ALL",added+merged,"离线导入",taskBatch,counts)
-        store.reload()
         "已新增 $added 条 · 合并 $merged 条 · 复制 "+written.size+" 个原件"
         } finally {
             if(!indexed)written.forEach { it.delete() }

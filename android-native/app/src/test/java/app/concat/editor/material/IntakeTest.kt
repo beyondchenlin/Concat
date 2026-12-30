@@ -6,6 +6,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class IntakeTest {
+    @Test fun interruptedPreviewNeverBlocksImageRetry() {
+        val dir = java.nio.file.Files.createTempDirectory("images").toFile()
+        try {
+            for (kind in listOf("thumb", "cover", "avatar")) {
+                val old = dir.resolve("DY-1.$kind").apply { writeText("old") }
+                val partial = dir.resolve(PersonalPackage.newImage(JSONObject(), kind)).apply { writeText("partial") }
+                val row = JSONObject()
+                val retry = dir.resolve(PersonalPackage.newImage(row, kind))
+                assertTrue(retry.createNewFile())
+                assertEquals(retry, PersonalPackage.image(dir, "DY-1", row, kind))
+                assertEquals(old, PersonalPackage.image(dir, "DY-1", JSONObject(), kind))
+                assertEquals("partial", partial.readText())
+                assertTrue(runCatching { PersonalPackage.newImage(row, kind) }.isFailure)
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun importFailureRefreshesAndBlocksSameProcessRetry() {
+        for (step in 0..2) {
+            val guard = ImportGuard()
+            var writes = 0
+            var refreshes = 0
+            fun attempt() = runCatching {
+                guard.commit({ writes++; step != 0 }, { check(step != 1) }, { refreshes++ })
+            }
+            assertEquals(step == 2, attempt().isSuccess)
+            assertEquals(step == 2, attempt().isSuccess)
+            assertEquals(if (step == 2) 2 else 1, writes)
+            assertEquals(writes, refreshes)
+        }
+    }
+
     @Test fun sameSourceAndExportBoundary() {
         val parsed=MaterialWorkTable.parseCsvText("平台,作品编号,来源批次,命中关键词,recommended,score\n"+
             "抖音,7340000000000000001,spring,travel,true,98\n"+

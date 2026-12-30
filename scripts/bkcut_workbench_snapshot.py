@@ -53,9 +53,18 @@ def verify(snapshot):
     if not ordinary(snapshot) or ordinary(manifest):
         raise ValueError("missing backup manifest")
     data = json.loads(manifest.read_text(encoding="utf-8"))
-    if data.get("version") != 1 or inventory(snapshot / "files") != data["entries"]:
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise ValueError("invalid backup manifest")
+    sources = data.get("sources")
+    if (not isinstance(sources, list) or not sources
+            or not all(isinstance(s, str) and Path(s).is_absolute() for s in sources)):
+        raise ValueError("missing source directories")
+    entries = inventory(snapshot / "files")
+    roots = {str(i) for i in range(len(sources))}
+    if (entries != data.get("entries") or {p for p in entries if "/" not in p} != roots
+            or any(entries[k] is not None for k in roots)):
         raise ValueError("backup incomplete or changed")
-    return data["entries"]
+    return entries
 
 
 def capture(snapshot, roots):

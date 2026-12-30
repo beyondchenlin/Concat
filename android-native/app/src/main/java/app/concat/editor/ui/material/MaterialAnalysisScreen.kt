@@ -130,6 +130,7 @@ private suspend fun ConcatApi.createShots(
     root: String, mediaDir: File, source: String, result: JSONObject, picks: List<Int>,
     existing: String?, quick: Boolean, work: String, setup: ShotSetup?, copy: String,
 ): String = withContext(Dispatchers.IO + NonCancellable) {
+    require(setup?.track?.let { File(it.path).isFile } != false) { "配乐文件已离线，请更换方案或选择原片直剪" }
     val rows = result.rows("shots")
     require(picks.isNotEmpty() && picks.all { it in rows.indices }) { "请重新选择镜头" }
     require(picks.size <= 1023) { "一次最多选择 1023 个镜头，请分批创建工程" }
@@ -367,7 +368,14 @@ internal fun MaterialAnalysisScreen(key: String, initialModel: String, initialTi
             LazyColumn(Modifier.heightIn(max = 350.dp)) {
                 item { TextButton(onClick = { chosen = null; showSetups = false }) { Text("原片直剪") } }
                 itemsIndexed(setups) { _, setup ->
-                    TextButton(onClick = { chosen = setup; showSetups = false }) {
+                    TextButton(onClick = {
+                        if (setup.track?.let { File(it.path).isFile } == false) {
+                            notice = "配乐文件已离线，请更换方案或选择原片直剪"
+                        } else {
+                            chosen = setup
+                        }
+                        showSetups = false
+                    }) {
                         Text("${setup.label} · ${setup.width}×${setup.height}", Modifier.fillMaxWidth())
                     }
                 }

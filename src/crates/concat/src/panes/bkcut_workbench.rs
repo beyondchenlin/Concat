@@ -2125,12 +2125,21 @@ impl DesktopWorkbenchState {
         false
     }
 
+    #[cfg(test)]
     fn load(data_dir: &Path) -> Self {
+        // Detached snapshots let tests exercise stale writes after a lease ends.
+        let writer = std::sync::Arc::new(storage::writer(data_dir).unwrap());
+        let mut state = Self::load_locked(data_dir, writer);
+        state.writer = None;
+        state
+    }
+
+    fn load_locked(data_dir: &Path, writer: std::sync::Arc<fs::File>) -> Self {
         let root = data_dir.join("bkcut-workbench");
         let bgm_dir = root.join("bgm");
         let _ = fs::create_dir_all(&bgm_dir);
         let store_file = root.join("index/workbench.json");
-        let (mut persisted, revision, load_error) = match storage::open(&root) {
+        let (mut persisted, revision, load_error) = match storage::open(&root, &writer) {
             Ok((data, revision)) => (data, revision, None),
             Err(e) => (
                 PersistedWorkbench::default(),
@@ -2174,7 +2183,7 @@ impl DesktopWorkbenchState {
         persisted.tasks.restore(&queued,&persisted.download_failed);
         let paused = !queued.is_empty();
         let state = Self {
-            writer: None,
+            writer: Some(writer),
             downloads: DownloadQueue {
                 pending: queued.into(),
                 paused,
@@ -2225,7 +2234,7 @@ impl DesktopWorkbenchState {
             .chain(self.downloads.pending.iter())
             .cloned()
             .collect();
-        let revision = storage::save(&self.store_file, self.revision.get(), &snapshot)?;
+        let revision = storage::save(&self.store_file, self.revision.get(), &snapshot, self.writer.as_deref())?;
         self.revision.set(revision);
         Ok(())
     }
@@ -2238,6 +2247,12 @@ impl DesktopWorkbenchState {
             crate::ui::QuickEntry { path: e.path.as_str().into(), name: label.into(),
                 pinned: e.pinned, favorite: e.favorite, missing: !concat_host::projects::is_project(Path::new(&e.path)) }
         }).collect::<Vec<_>>())));
+        self.publish_quick(app);
+        self.publish_materials(app);
+    }
+
+    fn publish_quick(&self, app: &App) {
+        let wb = app.global::<BkCutWorkbench>();
         wb.set_qc_aspect(self.persisted.last_aspect);
         wb.set_qc_custom_w(self.persisted.last_custom_w as i32);
         wb.set_qc_custom_h(self.persisted.last_custom_h as i32);
@@ -2347,7 +2362,11 @@ impl DesktopWorkbenchState {
             .collect();
         wb.set_profiles(ModelRc::new(VecModel::from(prof_items)));
 
-        // Materials
+    }
+
+    fn publish_materials(&self, app: &App) {
+        let wb = app.global::<BkCutWorkbench>();
+        let pending: std::collections::HashSet<_> = self.downloads.pending.iter().collect();
         wb.set_mat_has_browser(cfg!(target_os = "windows"));
         wb.set_mat_can_retry(self.persisted.materials.iter().any(|m| {
             self.persisted.download_failed.contains(&m.key)
@@ -2371,7 +2390,9 @@ impl DesktopWorkbenchState {
             .materials
             .iter()
             .filter(|m| m.matches_filter(&self.site_filter))
-            .map(|m| WorkbenchMaterialItem {
+            .map(|m| {
+                let available = m.available();
+                WorkbenchMaterialItem {
                 key: SharedString::from(&m.key),
                 title: SharedString::from(m.fields.get("title").cloned().unwrap_or_else(|| m.key.clone())),
                 author: SharedString::from(m.fields.get("author").cloned().unwrap_or_else(|| "本机素材".to_string())),
@@ -2382,9 +2403,9 @@ impl DesktopWorkbenchState {
                 media_type: SharedString::from(m.fields.get("mediaType").cloned().unwrap_or_else(|| "视频".to_string())),
                 state_label: SharedString::from(if self.downloads.current.as_ref() == Some(&m.key) {
                     "正在下载".to_string()
-                } else if self.downloads.pending.contains(&m.key) {
+                } else if pending.contains(&m.key) {
                     if self.downloads.paused { "已暂停" } else { "排队中" }.to_string()
-                } else if m.available() {
+                } else if available {
                     "已落盘".to_string()
                 } else if let Some(deadline)=self.persisted.download_holds.get(&m.site_code).filter(|n|**n>now_ms()) {
                     format!("平台限流 · {} 秒后可重试",(*deadline-now_ms().min(*deadline)).div_ceil(1000))
@@ -2396,7 +2417,8 @@ impl DesktopWorkbenchState {
                 likes_label: SharedString::from(m.fields.get("likes").cloned().unwrap_or_default()),
                 favorite: m.favorite,
                 study_draft: SharedString::from(&m.study_draft),
-                has_local: m.available(),
+                has_local: available,
+                }
             })
             .collect();
         wb.set_materials(ModelRc::new(VecModel::from(filtered_mats)));
@@ -2446,8 +2468,7 @@ pub fn wire(
             return;
         }
     };
-    let mut loaded = DesktopWorkbenchState::load(&dirs.data);
-    loaded.writer = Some(writer);
+    let loaded = DesktopWorkbenchState::load_locked(&dirs.data, writer);
     let state = Rc::new(RefCell::new(loaded));
     if let Some(error) = &state.borrow().load_error {
         // Even registering the quick-project and catalog handlers can run recovery.
@@ -2491,7 +2512,7 @@ pub fn wire(
                 $body
                 if $persist { save_or_report!($st, weak); }
                 if let Some(a) = weak.upgrade() {
-                    $st.publish(&a);
+                    if $persist { $st.publish(&a); } else { $st.publish_quick(&a); }
                 }
             });
         }};

@@ -310,6 +310,11 @@ fun QuickCutScreen(
 
     fun generate(openAssistant: Boolean) {
         if (generating) return
+        if (bgmPath?.let { !File(it).isFile } == true) {
+            Toast.makeText(context, "配乐文件已离线，请重新选择或取消配乐", Toast.LENGTH_LONG).show()
+            showBgmSheet = true
+            return
+        }
         generating = true
         scope.launch {
             val stamp = SimpleDateFormat("MM-dd HH.mm", Locale.ROOT).format(Date())
@@ -725,8 +730,12 @@ fun QuickCutScreen(
                     tracks = bgmTracks,
                     activePath = bgmPath,
                     onSelect = { chosen ->
-                        bgmPath = chosen
-                        showBgmSheet = false
+                        if (chosen != null && !File(chosen).isFile) {
+                            Toast.makeText(context, "配乐文件已离线，请重新选择或取消配乐", Toast.LENGTH_LONG).show()
+                        } else {
+                            bgmPath = chosen
+                            showBgmSheet = false
+                        }
                     },
                     onImportAudio = { audioFilePicker.launch(arrayOf("audio/*")) },
                     onSaveExtractedToLibrary = { path, title ->
@@ -818,7 +827,12 @@ fun QuickCutScreen(
                         bgmPath = prof.bgmPath
                         beatSync = prof.beatSync
                         showProfilesSheet = false
-                        Toast.makeText(context, "已切换至「${prof.name}」", Toast.LENGTH_SHORT).show()
+                        if (prof.bgmPath?.let { !File(it).isFile } == true) {
+                            Toast.makeText(context, "配置中的配乐已离线，请重新选择或取消配乐", Toast.LENGTH_LONG).show()
+                            showBgmSheet = true
+                        } else {
+                            Toast.makeText(context, "已切换至「${prof.name}」", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     onTogglePin = { app.copyLibrary.togglePinProfile(it) },
                     onDelete = { app.copyLibrary.deleteProfile(it) },

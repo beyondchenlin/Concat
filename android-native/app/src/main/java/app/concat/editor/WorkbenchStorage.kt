@@ -140,7 +140,8 @@ internal object WorkbenchStorage {
             // A missing group after activation must not silently resurrect an older copy.
             for (group in groups) {
                 val values = read(live(group))
-                check(values[STAMP] == VERSION)
+                check(values[STAMP] == VERSION ||
+                    (group == "bkcut-material-index" && values[STAMP] == app.concat.editor.material.ImportJournal.PENDING))
                 validate(group, values)
             }
             return

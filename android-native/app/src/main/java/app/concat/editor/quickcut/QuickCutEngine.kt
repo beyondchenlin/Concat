@@ -680,7 +680,7 @@ class CopyLibraryStore(context: Context) {
         canvasWidth = prefs.getInt("last_width", QuickCutAspect.Portrait916.width).coerceIn(240, 4096),
         canvasHeight = prefs.getInt("last_height", QuickCutAspect.Portrait916.height).coerceIn(240, 4096),
         beatSync = prefs.getBoolean("last_beat_sync", true),
-        bgmPath = prefs.getString("last_bgm_path", null)?.takeIf { it.isNotBlank() && File(it).isFile },
+        bgmPath = prefs.getString("last_bgm_path", null)?.takeIf { it.isNotBlank() },
     )
 
     fun saveLastSession(session: QuickCutSessionPrefs) {

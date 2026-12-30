@@ -21,20 +21,12 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-// Index transactions are short. The writer lease must also cover recovery,
-// background transfers and deleting files between transactions.
+// Hold the original index lock across recovery, transfers and cleanup too.
+// Earlier schema-v1 writers already check this file before opening or saving.
 pub(super) fn writer(data: &Path) -> io::Result<File> {
     let root = data.join("bkcut-workbench");
     fs::create_dir_all(&root)?;
-    let file = File::options()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(root.join("writer.lock"))?;
-    file.try_lock()
-        .map_err(|_| io::Error::other("另一个窗口正在使用工作台，请关闭该窗口后重启"))?;
-    Ok(file)
+    lock(&root)
 }
 
 pub(super) fn verify_revision(path: &Path, expected: [u8; 32]) -> io::Result<()> {
@@ -52,7 +44,7 @@ fn lock(root: &Path) -> io::Result<File> {
         .truncate(false)
         .open(root.join("index.lock"))?;
     file.try_lock()
-        .map_err(|_| io::Error::other("工作台正在写入，请稍后重试"))?;
+        .map_err(|_| io::Error::other("另一个窗口正在使用工作台，请关闭该窗口后重启"))?;
     Ok(file)
 }
 
@@ -70,8 +62,7 @@ fn read_index(path: &Path) -> io::Result<(PersistedWorkbench, [u8; 32])> {
     Ok((data, Sha256::digest(&bytes).into()))
 }
 
-pub(super) fn open(root: &Path) -> io::Result<(PersistedWorkbench, [u8; 32])> {
-    let mut guard = lock(root)?;
+pub(super) fn open(root: &Path, mut guard: &File) -> io::Result<(PersistedWorkbench, [u8; 32])> {
     let live = root.join("index");
     // Record cutover outside the new directory too. A missing directory must
     // not make an old, now divergent, index look like a first migration.
@@ -148,6 +139,7 @@ pub(super) fn save(
     path: &Path,
     expected: [u8; 32],
     data: &PersistedWorkbench,
+    writer: Option<&File>,
 ) -> io::Result<[u8; 32]> {
     check(data)?;
     let bytes = serde_json::to_vec_pretty(data)?;
@@ -155,7 +147,7 @@ pub(super) fn save(
         .parent()
         .and_then(Path::parent)
         .ok_or_else(|| invalid("工作台路径无效"))?;
-    let _guard = lock(root)?;
+    let _guard = writer.is_none().then(|| lock(root)).transpose()?;
     verify_revision(path, expected)?;
     let tmp = path.with_extension(short_id("tmp"));
     if let Err(error) = write_new(&tmp, &bytes).and_then(|_| fs::rename(&tmp, path)) {
@@ -188,7 +180,11 @@ mod tests {
             return;
         }
         let (home, root) = fixture();
-        let lease = writer(&home).unwrap();
+        let lease = std::sync::Arc::new(writer(&home).unwrap());
+        let active = State::load_locked(&home, lease.clone());
+        active.save().unwrap();
+        assert!(lock(&root).is_err());
+        drop(active);
         let page = root.join("001.jpg");
         fs::write(&page, b"active transfer").unwrap();
         let child = std::process::Command::new(std::env::current_exe().unwrap())

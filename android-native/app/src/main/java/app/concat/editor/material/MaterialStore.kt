@@ -51,6 +51,12 @@ data class MaterialLibraryUi(
  * while persisting 40-column metadata, favorites, private study drafts and backfill queue cleanly.
  */
 class MaterialStore(internal val context: Context) {
+    internal val imports = ImportGuard()
+
+    internal fun commitImported(editor: SharedPreferences.Editor) {
+        imports.commit(editor::commit, { ImportJournal.finish(prefs, studyPrefs, favPrefs) }, ::reload)
+    }
+
     internal val prefs: SharedPreferences = context.concat.requireWorkbench().getValue(PREFS_INDEX)
     internal val studyPrefs: SharedPreferences = context.concat.requireWorkbench().getValue(PREFS_STUDY)
     internal val favPrefs: SharedPreferences = context.concat.requireWorkbench().getValue(PREFS_FAV)
@@ -131,9 +137,9 @@ class MaterialStore(internal val context: Context) {
             }
             val downloaded = videoFile != null || (albumArr != null && albumArr.length() > 0 && albumFiles.size == albumArr.length())
             merged.put("state", if (downloaded) "已下载" else "仅清单")
-            val thumb = File(dir, "$key.thumb").takeIf { it.isFile }
-            val cover = File(dir, "$key.cover").takeIf { it.isFile }
-            val avatar = File(dir, "$key.avatar").takeIf { it.isFile }
+            val thumb = PersonalPackage.image(dir, key, merged, "thumb")
+            val cover = PersonalPackage.image(dir, key, merged, "cover")
+            val avatar = PersonalPackage.image(dir, key, merged, "avatar")
             val fav = favPrefs.getBoolean(key, false)
             val draft = studyPrefs.getString(key, "").orEmpty()
             val personal = runCatching { JSONObject(prefs.getString("personal:$key", "{}")!!) }.getOrDefault(JSONObject())
@@ -323,6 +329,7 @@ class MaterialStore(internal val context: Context) {
 
     @Synchronized
     fun commitImport(parsed: MaterialWorkTable.ParsedWorkList, queueMissing: Boolean): List<String> {
+        imports.requireReady()
         val byKey = _state.value.allWorks.associateBy { it.key }
         val queued = ArrayList<String>()
         val editor = prefs.edit()
@@ -365,8 +372,7 @@ class MaterialStore(internal val context: Context) {
                 }
             }
         }
-        check(editor.commit()) { "无法保存导入清单" }
-        reload()
+        commitImported(editor)
         return queued
     }
 
@@ -526,10 +532,34 @@ class MaterialStore(internal val context: Context) {
     }
 }
 
+// Serialized by the store. After commit(false) SharedPreferences may still
+// expose unflushed changes. Only a fresh process can trust disk state again.
+internal class ImportGuard {
+    private var ready = true
+
+    fun requireReady() = check(ready) { "上次导入未完成，请检查剩余空间并重启应用后再试" }
+
+    fun commit(index: () -> Boolean, finish: () -> Unit, refresh: () -> Unit) {
+        requireReady()
+        ready = false
+        try {
+            check(index()) { "索引未写入，请检查剩余空间并重启应用" }
+            finish()
+        } finally {
+            refresh()
+        }
+        ready = true
+    }
+}
+
 // The index and pending private edits share one SharedPreferences transaction.
 // A process death after either secondary commit leaves a replayable receipt.
 // A later explicit edit supersedes the corresponding field, never the other.
 internal object ImportJournal {
+    // Older v1 builds reject this temporary group stamp. Clear it only in
+    // the same durable edit that acknowledges the last private fields.
+    const val STAMP = "__bkcut_workbench_format__"
+    const val PENDING = -101
     const val DRAFT = "importDraft.v1:"
     const val STAR = "importStar.v1:"
 
@@ -551,7 +581,7 @@ internal object ImportJournal {
             else stars[key] = value as Boolean
             receipt.add(name)
         }
-        if (receipt.isEmpty()) return
+        if (receipt.isEmpty() && entries[STAMP] != PENDING) return
         check((drafts.isEmpty() || writeDrafts(drafts)) &&
             (stars.isEmpty() || writeStars(stars)) && acknowledge(receipt)) {
             "私人信息保存未完成，请检查剩余空间并重启以恢复"
@@ -562,7 +592,7 @@ internal object ImportJournal {
         replay(index.all,
             { rows -> study.edit().apply { rows.forEach { (key, value) -> putString(key, value) } }.commit() },
             { rows -> favorites.edit().apply { rows.forEach { (key, value) -> putBoolean(key, value) } }.commit() },
-            { names -> index.edit().apply { names.forEach { remove(it) } }.commit() },
+            { names -> index.edit().putInt(STAMP, 1).apply { names.forEach { remove(it) } }.commit() },
         )
     }
 }

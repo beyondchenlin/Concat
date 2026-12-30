@@ -23881,6 +23881,14 @@
       "status": "approved_compat",
       "reason": "Qualified JVM reference to the private import journal. The Android package namespace is independent of the installation identity.",
       "phase": "2026-12-30 import recovery review"
+    },
+    {
+      "path": "android-native/app/src/main/java/app/concat/editor/WorkbenchStorage.kt",
+      "contextSha256": "7a6c545f49d344f9f8497a66ab78a3d8fc78082f71fd5c55b37d90980f523ad7",
+      "count": 1,
+      "status": "approved_compat",
+      "reason": "Qualified JVM reference to the private import journal. The Android package namespace is independent of the installation identity.",
+      "phase": "2026-12-30 import recovery review"
     }
   ]
 }
