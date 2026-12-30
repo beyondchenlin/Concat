@@ -79,6 +79,12 @@ mod inspector;
 mod keyboard;
 mod keyframes;
 mod listed;
+#[cfg(windows)]
+mod windows_cards;
+#[cfg(windows)]
+use windows_cards::CardArt;
+#[cfg(not(windows))]
+type CardArt = HashMap<String, slint::Image>;
 mod look_panel;
 mod menus;
 #[cfg(test)]
@@ -1382,7 +1388,7 @@ pub struct Studio {
     /// and kept: the shelves are rebuilt on every publish and a picture
     /// read from disk each time would be the slowest thing in the window.
     /// A card not drawn yet is kept as no picture until it arrives.
-    look_art: std::cell::RefCell<HashMap<String, slint::Image>>,
+    look_art: RefCell<CardArt>,
     /// Where each picture package's card is kept, by package id; see
     /// `concat_host::cards`. Planned whenever the catalogue loads.
     card_paths: HashMap<String, std::path::PathBuf>,
@@ -1690,6 +1696,7 @@ mod bundled_cards {
 /// draws no cards, and minutes on a Windows GPU whose shaders compile
 /// through FXC, which spends them on a blur's loops while every card after
 /// it waits - a shelf of sparkles (#416).
+#[cfg(any(not(windows), test))]
 fn bundled_card(id: &str) -> Option<slint::Image> {
     let (_, bytes) = bundled_cards::CARDS.iter().find(|(card, _)| *card == id)?;
     let picture = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
@@ -1709,11 +1716,20 @@ fn bundled_card(id: &str) -> Option<slint::Image> {
 /// one it shipped with, else the library's; read once and kept.
 fn package_art(
     package: &concat_effects::catalogue::Package,
-    look_art: &std::cell::RefCell<HashMap<String, slint::Image>>,
+    look_art: &RefCell<CardArt>,
     card_paths: &HashMap<String, std::path::PathBuf>,
     listed: &listed::Listed,
 ) -> slint::Image {
     let id = package.id();
+    #[cfg(windows)]
+    {
+        look_art
+            .borrow_mut()
+            .request(id, package.folder.as_deref(), card_paths.get(id))
+            .or_else(|| listed.picture(id))
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
     look_art
         .borrow_mut()
         .entry(id.to_owned())
@@ -1758,7 +1774,7 @@ fn shelves(
     kind: PackageKind,
     view: &LibraryView,
     favourites: &[String],
-    look_art: &std::cell::RefCell<HashMap<String, slint::Image>>,
+    look_art: &RefCell<CardArt>,
     card_paths: &HashMap<String, std::path::PathBuf>,
     listed: &listed::Listed,
     keep: impl Fn(&concat_effects::catalogue::Package) -> bool,
@@ -3331,7 +3347,7 @@ impl Studio {
             commit_timer: slint::Timer::default(),
             layout_timer: slint::Timer::default(),
             shelf_stamp: std::cell::RefCell::new(None),
-            look_art: std::cell::RefCell::new(HashMap::new()),
+            look_art: RefCell::default(),
             card_paths: HashMap::new(),
             cards_drawn: 0,
             cards_busy: false,

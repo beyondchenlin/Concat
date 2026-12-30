@@ -1049,6 +1049,10 @@ fn check_names(expr: &Expr, known: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+// Only this pristine template is shared. A reload still vets the current
+// user, library and project packages and applies the current recall list.
+static BUILT_INS: std::sync::LazyLock<Catalogue> = std::sync::LazyLock::new(Catalogue::compiled_in);
+
 /// The catalogue every caller reads; see `Catalogue::builtin`.
 static CURRENT: RwLock<Option<&'static Catalogue>> = RwLock::new(None);
 
@@ -1077,7 +1081,7 @@ impl Catalogue {
         if let Some(current) = *slot {
             return current;
         }
-        let built: &'static Catalogue = Box::leak(Box::new(Catalogue::compiled_in()));
+        let built: &'static Catalogue = &BUILT_INS;
         *slot = Some(built);
         built
     }
@@ -1122,7 +1126,7 @@ impl Catalogue {
             carried,
             recalled,
         } = *sources;
-        let mut catalogue = Catalogue::compiled_in();
+        let mut catalogue = BUILT_INS.clone();
         // A built-in that is recalled goes before the library is read, so
         // a version of it the library holds that is not recalled can take
         // its place.
@@ -1210,7 +1214,7 @@ impl Catalogue {
     pub fn shipped_version(id: &str) -> Option<u32> {
         static VERSIONS: std::sync::LazyLock<HashMap<String, u32>> =
             std::sync::LazyLock::new(|| {
-                Catalogue::compiled_in()
+                BUILT_INS
                     .packages
                     .iter()
                     .map(|package| (package.id().to_owned(), package.manifest.effect.version))
@@ -1641,6 +1645,25 @@ mod tests {
             id: id.to_owned(),
             version,
         }
+    }
+
+    #[test]
+    fn recalled_built_in_returns_on_a_clean_reload() {
+        let user = tempfile::tempdir().unwrap();
+        let library = tempfile::tempdir().unwrap();
+        let id = "concat.mono";
+        let (without, _) = Catalogue::assemble(
+            &sources(&user, &library, None, &[recall(id, None)]),
+            &mut |_| Ok(()),
+        );
+        assert!(without.get(id).is_none());
+        let (clean, _) = Catalogue::assemble(&sources(&user, &library, None, &[]), &mut |_| Ok(()));
+        let restored = clean.get(id).unwrap();
+        assert!(restored.folder.is_none());
+        assert_eq!(
+            Catalogue::shipped_version(id),
+            Some(restored.manifest.effect.version)
+        );
     }
 
     /// A project's copy of a package is used when this computer lacks

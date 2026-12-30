@@ -23889,6 +23889,30 @@
       "status": "approved_compat",
       "reason": "Qualified JVM reference to the private import journal. The Android package namespace is independent of the installation identity.",
       "phase": "2026-12-30 import recovery review"
+    },
+    {
+      "path": "src/crates/concat-effects/src/catalogue.rs",
+      "contextSha256": "0c07b9d3b470d564a77194e2e77248b085912ca754ef27a15bb05cf0ef953316",
+      "count": 1,
+      "reason": "Regression test references the shipped monochrome effect by its stable package ID.",
+      "status": "approved_compat",
+      "phase": "2026-12-30 Windows startup review"
+    },
+    {
+      "path": "src/crates/concat/src/studio/windows_cards.rs",
+      "contextSha256": "0c07b9d3b470d564a77194e2e77248b085912ca754ef27a15bb05cf0ef953316",
+      "count": 1,
+      "reason": "Regression test references the shipped monochrome effect by its stable package ID.",
+      "status": "approved_compat",
+      "phase": "2026-12-30 Windows startup review"
+    },
+    {
+      "path": "src/crates/concat/src/studio/windows_cards.rs",
+      "contextSha256": "645cd9a3c51d4180d613a3cfa570509c2881155b51f6fcb7772cade5b3bf055d",
+      "count": 1,
+      "reason": "Regression test references the shipped monochrome effect by its stable package ID.",
+      "status": "approved_compat",
+      "phase": "2026-12-30 Windows startup review"
     }
   ]
 }

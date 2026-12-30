@@ -1819,6 +1819,8 @@ impl Studio {
             self.listed.show(&self.host.dirs, 3, away_among(&entries));
             sync(&models.catalogue_transitions, entries);
             *self.shelf_stamp.borrow_mut() = Some(stamp);
+            #[cfg(windows)]
+            self.look_art.borrow_mut().dispatch();
         }
         sync(
             &models.library_views,

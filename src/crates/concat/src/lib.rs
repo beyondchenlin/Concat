@@ -3583,6 +3583,7 @@ fn open_launch_project(studio: &mut Studio, path: std::path::PathBuf) {
 #[cfg(windows)]
 fn start_windows_preview() {
     Shell::with(|shell, app| {
+        let started = std::time::Instant::now();
         {
             let mut studio = shell.studio.borrow_mut();
             studio.reload_packages(false);
@@ -3595,7 +3596,10 @@ fn start_windows_preview() {
         }
         shell.studio.borrow().publish(&app, &shell.models);
         WINDOWS_PREVIEW_READY.set(true);
-        log::debug!("start: Windows preview ready after first redraw");
+        log::debug!(
+            "start: Windows preview ready after first redraw · preparation took {} ms",
+            started.elapsed().as_millis()
+        );
     });
 }
 
