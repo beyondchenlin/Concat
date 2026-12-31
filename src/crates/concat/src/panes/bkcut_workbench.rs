@@ -9,9 +9,9 @@
 //! bit-for-bit compatible native Concat project folders.
 
 mod download;
-mod storage;
-#[cfg(target_os="windows")]
+#[cfg(target_os = "windows")]
 mod material_browser;
+mod storage;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -22,10 +22,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-mod quick;
 mod analysis;
-mod material_tools;
 mod catalog;
+mod material_tools;
+mod quick;
 mod tasks;
 
 // Read the saved document after the ordinary editor releases it, including
@@ -36,19 +36,27 @@ pub(crate) fn refresh_quick_card(path: String) {
             let slot = slot.borrow();
             let Some(state) = slot.as_ref() else { return };
             let mut state = state.borrow_mut();
-            if !state.persisted.quick_projects.iter().any(|row| quick::same_project(&row.path, &path)) { return; }
+            if !state
+                .persisted
+                .quick_projects
+                .iter()
+                .any(|row| quick::same_project(&row.path, &path))
+            {
+                return;
+            }
             if state.persisted.quick_action(&path, "save").is_ok() {
                 if let Err(e) = state.save() {
-                    app.global::<BkCutWorkbench>().set_status_notice(e.to_string().into());
+                    app.global::<BkCutWorkbench>()
+                        .set_status_notice(e.to_string().into());
                 }
                 state.publish(app);
             }
         });
     });
 }
+use concat_api::{Api, AppDirs, Reply, Request, Response};
 pub(crate) use quick::fonts as install_quick_fonts;
 pub(crate) use quick::picker_file_available;
-use concat_api::{Api, AppDirs, Reply, Request, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -414,9 +422,9 @@ struct PersistedWorkbench {
     copy_packs: Vec<CopyPack>,
     profiles: Vec<QuickCutProfile>,
     materials: Vec<MaterialRecord>,
-    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     trash: Vec<MaterialRecord>,
-    #[serde(default,skip_serializing_if="std::collections::BTreeSet::is_empty")]
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     catalog_cleanup: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     download_queue: Vec<String>,
@@ -425,7 +433,7 @@ struct PersistedWorkbench {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     download_ticket: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    download_holds: BTreeMap<String,u64>,
+    download_holds: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     download_failed: std::collections::BTreeSet<String>,
     #[serde(default)]
@@ -483,8 +491,16 @@ fn short_id(prefix: &str) -> String {
 pub fn normalize_bgms(mut list: Vec<BgmTrack>) -> Vec<BgmTrack> {
     let mut pinned: Vec<BgmTrack> = list.iter().filter(|t| t.pinned).cloned().collect();
     let mut normal: Vec<BgmTrack> = list.drain(..).filter(|t| !t.pinned).collect();
-    pinned.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then(b.created_at.cmp(&a.created_at)));
-    normal.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then(b.created_at.cmp(&a.created_at)));
+    pinned.sort_by(|a, b| {
+        a.sort_order
+            .cmp(&b.sort_order)
+            .then(b.created_at.cmp(&a.created_at))
+    });
+    normal.sort_by(|a, b| {
+        a.sort_order
+            .cmp(&b.sort_order)
+            .then(b.created_at.cmp(&a.created_at))
+    });
     for (i, t) in pinned.iter_mut().enumerate() {
         t.sort_order = i as i32;
     }
@@ -519,12 +535,20 @@ pub fn move_bgm(list: Vec<BgmTrack>, id: &str, delta: i32) -> Vec<BgmTrack> {
     let Some(target_pinned) = norm.iter().find(|t| t.id == id).map(|t| t.pinned) else {
         return norm;
     };
-    let mut group: Vec<BgmTrack> = norm.iter().filter(|t| t.pinned == target_pinned).cloned().collect();
-    let other: Vec<BgmTrack> = norm.into_iter().filter(|t| t.pinned != target_pinned).collect();
+    let mut group: Vec<BgmTrack> = norm
+        .iter()
+        .filter(|t| t.pinned == target_pinned)
+        .cloned()
+        .collect();
+    let other: Vec<BgmTrack> = norm
+        .into_iter()
+        .filter(|t| t.pinned != target_pinned)
+        .collect();
     let Some(idx) = group.iter().position(|t| t.id == id) else {
         return other;
     };
-    let dst = (idx as isize + delta as isize).clamp(0, group.len().saturating_sub(1) as isize) as usize;
+    let dst =
+        (idx as isize + delta as isize).clamp(0, group.len().saturating_sub(1) as isize) as usize;
     if idx != dst {
         let item = group.remove(idx);
         group.insert(dst, item);
@@ -544,8 +568,16 @@ pub fn move_bgm(list: Vec<BgmTrack>, id: &str, delta: i32) -> Vec<BgmTrack> {
 pub fn normalize_copies(mut list: Vec<CopyPack>) -> Vec<CopyPack> {
     let mut pinned: Vec<CopyPack> = list.iter().filter(|p| p.pinned).cloned().collect();
     let mut normal: Vec<CopyPack> = list.drain(..).filter(|p| !p.pinned).collect();
-    pinned.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then(b.created_at.cmp(&a.created_at)));
-    normal.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then(b.created_at.cmp(&a.created_at)));
+    pinned.sort_by(|a, b| {
+        a.sort_order
+            .cmp(&b.sort_order)
+            .then(b.created_at.cmp(&a.created_at))
+    });
+    normal.sort_by(|a, b| {
+        a.sort_order
+            .cmp(&b.sort_order)
+            .then(b.created_at.cmp(&a.created_at))
+    });
     for (i, p) in pinned.iter_mut().enumerate() {
         p.sort_order = i as i32;
     }
@@ -580,12 +612,20 @@ pub fn move_copy(list: Vec<CopyPack>, id: &str, delta: i32) -> Vec<CopyPack> {
     let Some(target_pinned) = norm.iter().find(|p| p.id == id).map(|p| p.pinned) else {
         return norm;
     };
-    let mut group: Vec<CopyPack> = norm.iter().filter(|p| p.pinned == target_pinned).cloned().collect();
-    let other: Vec<CopyPack> = norm.into_iter().filter(|p| p.pinned != target_pinned).collect();
+    let mut group: Vec<CopyPack> = norm
+        .iter()
+        .filter(|p| p.pinned == target_pinned)
+        .cloned()
+        .collect();
+    let other: Vec<CopyPack> = norm
+        .into_iter()
+        .filter(|p| p.pinned != target_pinned)
+        .collect();
     let Some(idx) = group.iter().position(|p| p.id == id) else {
         return other;
     };
-    let dst = (idx as isize + delta as isize).clamp(0, group.len().saturating_sub(1) as isize) as usize;
+    let dst =
+        (idx as isize + delta as isize).clamp(0, group.len().saturating_sub(1) as isize) as usize;
     if idx != dst {
         let item = group.remove(idx);
         group.insert(dst, item);
@@ -618,13 +658,39 @@ pub fn format_quickcut_text(raw: &str, wrap_mode: i32) -> String {
 fn is_forbidden_line_start(ch: char) -> bool {
     matches!(
         ch,
-        '，' | '。' | '！' | '？' | '；' | '：' | '、' | '）' | '】' | '》' | '」' | '』' | '”' | '’' | '…' | '—' | '·'
-            | ',' | '.' | '!' | '?' | ';' | ':' | ')' | ']' | '}'
+        '，' | '。'
+            | '！'
+            | '？'
+            | '；'
+            | '：'
+            | '、'
+            | '）'
+            | '】'
+            | '》'
+            | '」'
+            | '』'
+            | '”'
+            | '’'
+            | '…'
+            | '—'
+            | '·'
+            | ','
+            | '.'
+            | '!'
+            | '?'
+            | ';'
+            | ':'
+            | ')'
+            | ']'
+            | '}'
     )
 }
 
 fn is_split_punctuation(ch: char) -> bool {
-    matches!(ch, '，' | '。' | '！' | '？' | '；' | ',' | '.' | '!' | '?' | ';')
+    matches!(
+        ch,
+        '，' | '。' | '！' | '？' | '；' | ',' | '.' | '!' | '?' | ';'
+    )
 }
 
 fn format_by_punctuation(text: &str, max_chars: usize) -> String {
@@ -640,8 +706,11 @@ fn format_by_punctuation(text: &str, max_chars: usize) -> String {
         let mut chars = trimmed.chars().peekable();
         while let Some(ch) = chars.next() {
             cur.push(ch);
-            if is_split_punctuation(ch) && cur.chars().count() >= 4
-                && !chars.peek().is_some_and(|&next| is_forbidden_line_start(next))
+            if is_split_punctuation(ch)
+                && cur.chars().count() >= 4
+                && !chars
+                    .peek()
+                    .is_some_and(|&next| is_forbidden_line_start(next))
             {
                 lines.push(cur.trim().to_string());
                 cur.clear();
@@ -696,12 +765,19 @@ const MAX_IMPORT_BYTES: u64 = 8 * 1024 * 1024;
 fn read_import(mut input: impl Read, allow_image: bool) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     if allow_image {
-        input.by_ref().take(12).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        input
+            .by_ref()
+            .take(12)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
         if matches!(parse_copy_bytes(&bytes), CopyParseResult::ImageMedia(_)) {
             return Ok(bytes);
         }
     }
-    input.take(MAX_IMPORT_BYTES + 1 - bytes.len() as u64).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    input
+        .take(MAX_IMPORT_BYTES + 1 - bytes.len() as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_IMPORT_BYTES {
         return Err("导入文件超过 8 MiB 上限".into());
     }
@@ -773,14 +849,28 @@ fn decode_gbk(bytes: &[u8]) -> Option<String> {
     const MB_ERR_INVALID_CHARS: u32 = 0x0000_0008;
     let len = i32::try_from(bytes.len()).ok()?;
     let needed = unsafe {
-        MultiByteToWideChar(CP_GBK, MB_ERR_INVALID_CHARS, bytes.as_ptr(), len, std::ptr::null_mut(), 0)
+        MultiByteToWideChar(
+            CP_GBK,
+            MB_ERR_INVALID_CHARS,
+            bytes.as_ptr(),
+            len,
+            std::ptr::null_mut(),
+            0,
+        )
     };
     if needed <= 0 {
         return None;
     }
     let mut buf = vec![0u16; needed as usize];
     let written = unsafe {
-        MultiByteToWideChar(CP_GBK, MB_ERR_INVALID_CHARS, bytes.as_ptr(), len, buf.as_mut_ptr(), needed)
+        MultiByteToWideChar(
+            CP_GBK,
+            MB_ERR_INVALID_CHARS,
+            bytes.as_ptr(),
+            len,
+            buf.as_mut_ptr(),
+            needed,
+        )
     };
     if written <= 0 {
         return None;
@@ -795,8 +885,14 @@ fn decode_gbk(_bytes: &[u8]) -> Option<String> {
 
 fn strip_numbered_prefix(line: &str) -> Option<&str> {
     let trimmed = line.trim_start();
-    let rest = if let Some(after_open) = trimmed.strip_prefix('(').or_else(|| trimmed.strip_prefix('（')) {
-        let digits = after_open.chars().take_while(|c| c.is_ascii_digit()).count();
+    let rest = if let Some(after_open) = trimmed
+        .strip_prefix('(')
+        .or_else(|| trimmed.strip_prefix('（'))
+    {
+        let digits = after_open
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .count();
         if digits == 0 || digits > 3 {
             return None;
         }
@@ -827,7 +923,10 @@ pub fn split_copy_lines(raw: &str) -> Vec<String> {
         return Vec::new();
     }
     let raw_lines: Vec<&str> = trimmed.split('\n').collect();
-    let numbered_count = raw_lines.iter().filter(|l| strip_numbered_prefix(l).is_some()).count();
+    let numbered_count = raw_lines
+        .iter()
+        .filter(|l| strip_numbered_prefix(l).is_some())
+        .count();
     if numbered_count >= 2 {
         let mut items = Vec::new();
         let mut cur = String::new();
@@ -874,23 +973,37 @@ pub fn parse_material_link(raw: &str) -> Result<(String, String, String, String)
         return Err("请粘贴一条作品链接".to_string());
     }
     let text = trimmed.replace("：//", "://");
-    let start = regex::Regex::new(r"(?i)https?://").unwrap()
-        .find(&text).ok_or_else(|| "未在粘贴内容中找到链接".to_string())?.end();
+    let start = regex::Regex::new(r"(?i)https?://")
+        .unwrap()
+        .find(&text)
+        .ok_or_else(|| "未在粘贴内容中找到链接".to_string())?
+        .end();
     let token = text[start..].split_whitespace().next().unwrap_or("");
     let token = token.trim_end_matches(['.', ',', '!', ')', '）', '。', '，', ']', '】']);
     let mut url = format!("https://{token}");
     if let Some((host, _)) = token.split_once('/')
-        && matches!(host.to_ascii_lowercase().as_str(), "xhslink.com" | "xhslink.cn" | "www.xhslink.com" | "www.xhslink.cn")
+        && matches!(
+            host.to_ascii_lowercase().as_str(),
+            "xhslink.com" | "xhslink.cn" | "www.xhslink.com" | "www.xhslink.cn"
+        )
         && let Some(end) = url.find(|c: char| !c.is_ascii())
     {
         url.truncate(end);
     }
     let after_scheme = &url["https://".len()..];
     let authority = after_scheme.split('/').next().unwrap_or("");
-    if authority.contains('@') || authority.split_once(':').is_some_and(|(_, port)| port != "443") {
+    if authority.contains('@')
+        || authority
+            .split_once(':')
+            .is_some_and(|(_, port)| port != "443")
+    {
         return Err("链接包含不安全的认证字段".to_string());
     }
-    let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
+    let host = authority
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     let path_and_query = after_scheme.strip_prefix(authority).unwrap_or("");
     let path = path_and_query.split(['?', '#']).next().unwrap_or("");
 
@@ -910,20 +1023,30 @@ pub fn parse_material_link(raw: &str) -> Result<(String, String, String, String)
     let (site_code, site_label, work_id) = if host_matches(&["douyin.com", "iesdouyin.com"]) {
         let id = download::douyin_id(&url)?.unwrap_or_else(link_id);
         ("DY", "抖音", id)
-    } else if host_matches(&["kuaishou.com", "chenzhongtech.com", "gifshow.com"]) || host == "v.kuaishouapp.com" {
-        let id = extract_segment_after(path, &["short-video", "photo", "f"])
-            .unwrap_or_else(link_id);
+    } else if host_matches(&["kuaishou.com", "chenzhongtech.com", "gifshow.com"])
+        || host == "v.kuaishouapp.com"
+    {
+        let id =
+            extract_segment_after(path, &["short-video", "photo", "f"]).unwrap_or_else(link_id);
         ("KS", "快手", id)
     } else if matches!(host.as_str(), "rednote.com" | "www.rednote.com") {
         let id = download::page_id("XHS", &url).unwrap_or_else(link_id);
         ("XHS", "小红书", id)
     } else if host_matches(&["xiaohongshu.com", "xhslink.com", "xhslink.cn"]) {
         let id = extract_segment_after(path, &["explore", "item"])
-            .or_else(|| path.strip_prefix("/user/profile/")?.split('/').nth(1).filter(|id| !id.is_empty()).map(str::to_string))
+            .or_else(|| {
+                path.strip_prefix("/user/profile/")?
+                    .split('/')
+                    .nth(1)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_string)
+            })
             .unwrap_or_else(link_id);
         ("XHS", "小红书", id)
     } else if host_matches(&["instagram.com", "instagr.am"]) {
-        let id = if path.starts_with("/share/") { link_id() } else {
+        let id = if path.starts_with("/share/") {
+            link_id()
+        } else {
             extract_segment_after(path, &["reel", "reels", "p", "tv"]).unwrap_or_else(link_id)
         };
         ("IG", "Instagram", id)
@@ -980,12 +1103,20 @@ pub fn encode_worktable_csv(records: &[MaterialRecord]) -> Vec<u8> {
             .iter()
             .map(|k| {
                 let val = match *k {
-                    "description" => rec.fields.get("description").or_else(|| rec.fields.get("desc")),
+                    "description" => rec
+                        .fields
+                        .get("description")
+                        .or_else(|| rec.fields.get("desc")),
                     "audio" => None, // device-local, as in Android's shared table
                     _ => rec.fields.get(*k),
-                }.map(String::as_str).unwrap_or("");
-                if *k=="url" && rec.site_code!="LOCAL" {
-                    return format_csv_cell(&download::public_link(&rec.site_code,val).unwrap_or_default(),false);
+                }
+                .map(String::as_str)
+                .unwrap_or("");
+                if *k == "url" && rec.site_code != "LOCAL" {
+                    return format_csv_cell(
+                        &download::public_link(&rec.site_code, val).unwrap_or_default(),
+                        false,
+                    );
                 }
                 let long_id = matches!(*k, "id" | "authorId");
                 format_csv_cell(val, long_id)
@@ -1012,8 +1143,8 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
             col_map.push((idx, WORKTABLE_KEYS[pos]));
         } else if let Some(pos) = WORKTABLE_KEYS.iter().position(|k| *k == header) {
             col_map.push((idx, WORKTABLE_KEYS[pos]));
-        } else if let Some(k)=catalog::intake::column(header) {
-            col_map.push((idx,k));
+        } else if let Some(k) = catalog::intake::column(header) {
+            col_map.push((idx, k));
         }
     }
     let has = |key: &str| col_map.iter().any(|(_, k)| *k == key);
@@ -1027,7 +1158,12 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
         }
         let mut fields = BTreeMap::new();
         for &(col, key) in &col_map {
-            let mut val = row.get(col).map(|s| s.trim()).unwrap_or("").trim_start_matches('\t').to_string();
+            let mut val = row
+                .get(col)
+                .map(|s| s.trim())
+                .unwrap_or("")
+                .trim_start_matches('\t')
+                .to_string();
             if val.strip_prefix('\'').is_some_and(|raw| {
                 raw.starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
                     || raw.len() >= 15 && raw.bytes().all(|b| b.is_ascii_digit())
@@ -1038,7 +1174,9 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
                 fields.insert(key.to_string(), val);
             }
         }
-        let link = fields.get("url").and_then(|url| parse_material_link(url).ok());
+        let link = fields
+            .get("url")
+            .and_then(|url| parse_material_link(url).ok());
         let site_code = match fields.get("site").map(String::as_str).unwrap_or("") {
             "抖音" | "DY" | "dy" => "DY",
             "快手" | "KS" | "ks" => "KS",
@@ -1050,11 +1188,18 @@ pub fn parse_worktable_csv(raw_text: &str) -> Result<Vec<MaterialRecord>, String
             .get("id")
             .cloned()
             .filter(|s| !s.is_empty() && !s.to_ascii_lowercase().contains("e+"))
-            .or_else(|| link.as_ref().filter(|(code, ..)| code == site_code).map(|(_, _, id, _)| id.clone()))
+            .or_else(|| {
+                link.as_ref()
+                    .filter(|(code, ..)| code == site_code)
+                    .map(|(_, _, id, _)| id.clone())
+            })
             .ok_or_else(|| format!("第 {} 条记录没有有效作品编号或链接", index + 1))?;
         fields.insert("id".into(), id.clone());
         if !fields.contains_key("url") {
-            let album = matches!(fields.get("mediaType").map(String::as_str), Some("图集" | "单图" | "图文"));
+            let album = matches!(
+                fields.get("mediaType").map(String::as_str),
+                Some("图集" | "单图" | "图文")
+            );
             if let Some(link) = download::canonical(site_code, &id, album) {
                 fields.insert("url".into(), link);
             }
@@ -1131,35 +1276,67 @@ fn parse_csv_records(text: &str) -> Result<Vec<Vec<String>>, String> {
 }
 
 fn preset_text_style_json(style: &QuickCutStyleParams, formatted: &str) -> Value {
-    let (font_family, font_weight, color, stroke_color, plate_bg, pad_x, pad_y, radius, plate_edge, edge_w) =
-        match style.preset {
-            1 => ("Hanken Grotesk", 800.0, "#FFE169", "#141418", "#181B22BF", 0.042, 0.024, 0.022, None, 0.0),
-            2 => (
-                "Hanken Grotesk",
-                600.0,
-                "#F5F5F7",
-                "#000000",
-                "#181B22BF",
-                0.042,
-                0.024,
-                0.022,
-                Some("#FFFFFF38"),
-                0.018,
-            ),
-            3 => (
-                "serif",
-                500.0,
-                "#FAF7F0",
-                "#18181B",
-                "#14161A80",
-                0.048,
-                0.026,
-                0.008,
-                Some("#FAF7F0CC"),
-                0.025,
-            ),
-            _ => ("Hanken Grotesk", 700.0, "#FFFFFF", "#000000", "#181B22BF", 0.042, 0.024, 0.022, None, 0.0),
-        };
+    let (
+        font_family,
+        font_weight,
+        color,
+        stroke_color,
+        plate_bg,
+        pad_x,
+        pad_y,
+        radius,
+        plate_edge,
+        edge_w,
+    ) = match style.preset {
+        1 => (
+            "Hanken Grotesk",
+            800.0,
+            "#FFE169",
+            "#141418",
+            "#181B22BF",
+            0.042,
+            0.024,
+            0.022,
+            None,
+            0.0,
+        ),
+        2 => (
+            "Hanken Grotesk",
+            600.0,
+            "#F5F5F7",
+            "#000000",
+            "#181B22BF",
+            0.042,
+            0.024,
+            0.022,
+            Some("#FFFFFF38"),
+            0.018,
+        ),
+        3 => (
+            "serif",
+            500.0,
+            "#FAF7F0",
+            "#18181B",
+            "#14161A80",
+            0.048,
+            0.026,
+            0.008,
+            Some("#FAF7F0CC"),
+            0.025,
+        ),
+        _ => (
+            "Hanken Grotesk",
+            700.0,
+            "#FFFFFF",
+            "#000000",
+            "#181B22BF",
+            0.042,
+            0.024,
+            0.022,
+            None,
+            0.0,
+        ),
+    };
     let align_str = match style.align {
         0 => "left",
         2 => "right",
@@ -1173,11 +1350,17 @@ fn preset_text_style_json(style: &QuickCutStyleParams, formatted: &str) -> Value
     obj.insert("color".into(), json!(color));
     obj.insert("opacity".into(), json!(1.0));
     obj.insert("align".into(), json!(align_str));
-    obj.insert("lineHeight".into(), json!(style.line_height.clamp(0.8, 2.5)));
+    obj.insert(
+        "lineHeight".into(),
+        json!(style.line_height.clamp(0.8, 2.5)),
+    );
     obj.insert("tracking".into(), json!(0.0));
     obj.insert("maxWidth".into(), json!(0.86));
     obj.insert("strokeColor".into(), json!(stroke_color));
-    obj.insert("strokeWidth".into(), json!(style.stroke_width.clamp(0.0, 0.04)));
+    obj.insert(
+        "strokeWidth".into(),
+        json!(style.stroke_width.clamp(0.0, 0.04)),
+    );
     obj.insert("shadow".into(), json!(style.shadow));
     if style.plate_enabled {
         obj.insert("background".into(), json!(plate_bg));
@@ -1228,7 +1411,8 @@ pub fn resolve_projects_dir(dirs: &AppDirs) -> PathBuf {
 }
 
 fn dispatch_reply(api: &mut Api, body: Value) -> Result<Reply, String> {
-    let req: Request = serde_json::from_value(body).map_err(|e| format!("构造引擎命令失败: {e}"))?;
+    let req: Request =
+        serde_json::from_value(body).map_err(|e| format!("构造引擎命令失败: {e}"))?;
     match api.dispatch(req) {
         Response::Result(result) => Ok(result),
         Response::Error(error) => Err(error.message),
@@ -1243,7 +1427,10 @@ fn dispatch_json(api: &mut Api, body: Value) -> Result<Value, String> {
 fn dispatch_view(api: &mut Api, body: Value) -> Result<concat_api::EditorView, String> {
     match dispatch_reply(api, body)? {
         Reply::View(view) => Ok(*view),
-        other => Err(format!("预期返回工程视图，但收到 {:?}", serde_json::to_value(other).ok())),
+        other => Err(format!(
+            "预期返回工程视图，但收到 {:?}",
+            serde_json::to_value(other).ok()
+        )),
     }
 }
 
@@ -1279,7 +1466,11 @@ pub fn build_desktop_quickcut_project(
     let (w, h) = aspect_dimensions(aspect, custom_w, custom_h);
     let mut api = Api::with_dirs(dirs, Arc::new(|_| {}));
 
-    for file in media_paths.iter().map(String::as_str).chain(bgm_path.filter(|p| !p.is_empty())) {
+    for file in media_paths
+        .iter()
+        .map(String::as_str)
+        .chain(bgm_path.filter(|p| !p.is_empty()))
+    {
         if !Path::new(file).is_file() {
             return Err(format!("找不到选中的素材：{file}"));
         }
@@ -1293,7 +1484,9 @@ pub fn build_desktop_quickcut_project(
             "video": { "width": w, "height": h, "rateNum": 30, "rateDen": 1 }
         }),
     )?;
-    let path = created.created_path.ok_or_else(|| "引擎未返回工程路径".to_string())?;
+    let path = created
+        .created_path
+        .ok_or_else(|| "引擎未返回工程路径".to_string())?;
 
     let mut duration_sec = if beat_sync { 6.0 } else { 5.0 };
     let mut imported_ids = Vec::new();
@@ -1402,16 +1595,33 @@ pub fn build_desktop_quickcut_project(
     }
 
     quick_text(&mut api, &path, style, copy_line, duration_sec)?;
-    dispatch_json(&mut api, json!({ "method": "project.close", "path": path, "save": true }))?;
+    dispatch_json(
+        &mut api,
+        json!({ "method": "project.close", "path": path, "save": true }),
+    )?;
     Ok(path)
 }
 
-fn quick_text(api: &mut Api, path: &str, style: &QuickCutStyleParams, copy_line: &str, duration_sec: f64) -> Result<(), String> {
+fn quick_text(
+    api: &mut Api,
+    path: &str,
+    style: &QuickCutStyleParams,
+    copy_line: &str,
+    duration_sec: f64,
+) -> Result<(), String> {
     let formatted = format_quickcut_text(copy_line, style.wrap_mode);
     insert_text(api, path, style, &formatted, None, 0.0, duration_sec)
 }
 
-fn insert_text(api: &mut Api, path: &str, style: &QuickCutStyleParams, formatted: &str, track: Option<&str>, start: f64, duration_sec: f64) -> Result<(), String> {
+fn insert_text(
+    api: &mut Api,
+    path: &str,
+    style: &QuickCutStyleParams,
+    formatted: &str,
+    track: Option<&str>,
+    start: f64,
+    duration_sec: f64,
+) -> Result<(), String> {
     if !formatted.is_empty() {
         let style_json = preset_text_style_json(style, formatted);
         let added_txt = dispatch_view(
@@ -1467,7 +1677,10 @@ mod win_media {
     }
 
     fn send_mci(cmd: &str) -> bool {
-        let wide: Vec<u16> = OsStr::new(cmd).encode_wide().chain(std::iter::once(0)).collect();
+        let wide: Vec<u16> = OsStr::new(cmd)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
         unsafe { mciSendStringW(wide.as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) == 0 }
     }
 
@@ -1486,12 +1699,16 @@ mod win_media {
         unsafe { PlaySoundW(wav.as_ptr(), std::ptr::null_mut(), 0x0004 | 0x0002) != 0 }
     }
     pub fn stop_listen() {
-        unsafe { PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0); }
+        unsafe {
+            PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0);
+        }
     }
     pub fn play_bgm(path: &str) -> bool {
         stop_bgm();
         let escaped = path.replace('"', "");
-        if send_mci(&format!("open \"{escaped}\" type mpegvideo alias bkcut_bgm")) {
+        if send_mci(&format!(
+            "open \"{escaped}\" type mpegvideo alias bkcut_bgm"
+        )) {
             send_mci("play bkcut_bgm")
         } else if send_mci(&format!("open \"{escaped}\" alias bkcut_bgm")) {
             send_mci("play bkcut_bgm")
@@ -1504,7 +1721,9 @@ mod win_media {
 #[cfg(not(target_os = "windows"))]
 mod win_media {
     pub fn stop_bgm() {}
-    pub fn listen(_: &[u8]) -> bool { false }
+    pub fn listen(_: &[u8]) -> bool {
+        false
+    }
     pub fn stop_listen() {}
     pub fn play_bgm(_path: &str) -> bool {
         false
@@ -1550,7 +1769,6 @@ fn extract_html_meta(html: &str) -> (Option<String>, Option<String>) {
     (og_title, og_desc)
 }
 
-
 // Download on explicit selection. A batch owns a snapshot of keys, never the current filter.
 #[derive(Default)]
 struct DownloadQueue {
@@ -1569,7 +1787,13 @@ impl MaterialRecord {
     fn matches_filter(&self, filter: &str) -> bool {
         match filter {
             "" => true,
-            "AUDIO" => self.site_code == "LOCAL" || self.fields.get("mediaType").is_some_and(|v| v.contains("音频")),
+            "AUDIO" => {
+                self.site_code == "LOCAL"
+                    || self
+                        .fields
+                        .get("mediaType")
+                        .is_some_and(|v| v.contains("音频"))
+            }
             site => self.site_code == site,
         }
     }
@@ -1585,13 +1809,24 @@ impl MaterialRecord {
             return false;
         }
         let mut total = 0u64;
-        let sizes = self.fields.get("albumSizes").map(|v| v.split(',').collect::<Vec<_>>());
-        if sizes.as_ref().is_some_and(|v| v.len() != self.album_tail.len() + 1) {
+        let sizes = self
+            .fields
+            .get("albumSizes")
+            .map(|v| v.split(',').collect::<Vec<_>>());
+        if sizes
+            .as_ref()
+            .is_some_and(|v| v.len() != self.album_tail.len() + 1)
+        {
             return false;
         }
         for (i, path) in self.paths().iter().enumerate() {
-            let Ok(meta) = fs::metadata(path) else { return false };
-            if sizes.as_ref().is_some_and(|v| v[i].parse::<u64>().ok() != Some(meta.len())) {
+            let Ok(meta) = fs::metadata(path) else {
+                return false;
+            };
+            if sizes
+                .as_ref()
+                .is_some_and(|v| v[i].parse::<u64>().ok() != Some(meta.len()))
+            {
                 return false;
             }
             if !meta.is_file() || meta.len() == 0 {
@@ -1616,9 +1851,12 @@ impl MaterialRecord {
         if self.album_tail.is_empty() {
             self.fields.remove("albumSizes");
         } else {
-            let sizes = result.paths.iter()
+            let sizes = result
+                .paths
+                .iter()
                 .map(|p| fs::metadata(p).map_or(0, |m| m.len()).to_string())
-                .collect::<Vec<_>>().join(",");
+                .collect::<Vec<_>>()
+                .join(",");
             self.fields.insert("albumSizes".into(), sizes);
         }
         self.key = format!("{}-{}", self.site_code, result.id);
@@ -1632,12 +1870,18 @@ impl MaterialRecord {
             "单图"
         };
         // Retain working localized RedNote and Instagram Reel permalinks on recovery.
-        let permalink = self.fields.get("url")
+        let permalink = self
+            .fields
+            .get("url")
             .filter(|_| matches!(self.site_code.as_str(), "XHS" | "IG"))
             .and_then(|link| download::public_link(&self.site_code, link))
-            .filter(|link| download::page_id(&self.site_code, link).as_ref() == Some(&result.id)
-                || self.site_code == "XHS" && download::xhs_short(link));
-        if let Some(url) = permalink.or_else(|| download::canonical(&self.site_code, &result.id, !video)) {
+            .filter(|link| {
+                download::page_id(&self.site_code, link).as_ref() == Some(&result.id)
+                    || self.site_code == "XHS" && download::xhs_short(link)
+            });
+        if let Some(url) =
+            permalink.or_else(|| download::canonical(&self.site_code, &result.id, !video))
+        {
             self.fields.insert("url".into(), url);
         }
         for (name, value) in [
@@ -1688,18 +1932,26 @@ fn add_link(
     title: String,
 ) -> String {
     let key = format!("{code}-{id}");
-    if st.persisted.trash.iter().any(|m|m.key==key){return key;}
+    if st.persisted.trash.iter().any(|m| m.key == key) {
+        return key;
+    }
     let public = download::public_link(&code, &url).unwrap_or_default();
     if public != url {
         st.downloads.links.insert(key.clone(), url);
-    } else if matches!(code.as_str(), "XHS" | "IG") && st.downloads.links.get(&key)
-        .is_some_and(|old| download::public_link(&code, old).as_ref() != Some(&public))
+    } else if matches!(code.as_str(), "XHS" | "IG")
+        && st
+            .downloads
+            .links
+            .get(&key)
+            .is_some_and(|old| download::public_link(&code, old).as_ref() != Some(&public))
     {
         st.downloads.links.remove(&key);
     }
     if let Some(item) = st.persisted.materials.iter_mut().find(|m| m.key == key) {
         // Allow a freshly shared link to repair a previously failed entry.
-        if matches!(code.as_str(), "XHS" | "IG") && download::page_id(&code, &public).as_ref() == Some(&id) {
+        if matches!(code.as_str(), "XHS" | "IG")
+            && download::page_id(&code, &public).as_ref() == Some(&id)
+        {
             item.fields.insert("url".into(), public);
         }
     } else {
@@ -1753,7 +2005,7 @@ fn identify_record(rows: &mut Vec<MaterialRecord>, index: usize, id: &str) -> us
         let alias = rows.remove(index);
         let other = if index < other { other - 1 } else { other };
         let row = &mut rows[other];
-        catalog::intake::combine(row,&alias);
+        catalog::intake::combine(row, &alias);
         row.favorite |= alias.favorite;
         if !alias.study_draft.is_empty() && alias.study_draft != row.study_draft {
             if !row.study_draft.is_empty() {
@@ -1761,7 +2013,8 @@ fn identify_record(rows: &mut Vec<MaterialRecord>, index: usize, id: &str) -> us
             }
             row.study_draft.push_str(&alias.study_draft);
         }
-        if !row.available() && let Some(link) = alias.fields.get("url")
+        if !row.available()
+            && let Some(link) = alias.fields.get("url")
             && let Some(public) = download::public_link(&row.site_code, link)
         {
             row.fields.insert("url".into(), public);
@@ -1790,14 +2043,32 @@ fn enqueue(app: &App, st: &mut DesktopWorkbenchState, key: &str, retry: bool) {
     if !retry && key.is_empty() && !st.downloads.pending.is_empty() {
         st.downloads.paused = !st.downloads.paused;
         for k in &st.downloads.pending {
-            st.persisted.tasks.change(k,if st.downloads.paused {"已暂停"}else{"排队中"},"");
+            st.persisted.tasks.change(
+                k,
+                if st.downloads.paused {
+                    "已暂停"
+                } else {
+                    "排队中"
+                },
+                "",
+            );
         }
-        if st.save().is_err(){
-            st.downloads.paused=!st.downloads.paused;
+        if st.save().is_err() {
+            st.downloads.paused = !st.downloads.paused;
             for k in &st.downloads.pending {
-                st.persisted.tasks.change(k,if st.downloads.paused {"已暂停"}else{"排队中"},"");
+                st.persisted.tasks.change(
+                    k,
+                    if st.downloads.paused {
+                        "已暂停"
+                    } else {
+                        "排队中"
+                    },
+                    "",
+                );
             }
-            app.global::<BkCutWorkbench>().set_status_notice("无法保存队列".into());return;
+            app.global::<BkCutWorkbench>()
+                .set_status_notice("无法保存队列".into());
+            return;
         }
         st.publish(app);
         pump_downloads(app, st);
@@ -1819,7 +2090,8 @@ fn enqueue(app: &App, st: &mut DesktopWorkbenchState, key: &str, retry: bool) {
                 m.key == key
             };
             scope
-                && (!key.is_empty() || (!m.fields.contains_key("noMedia") && !m.fields.contains_key("offline")))
+                && (!key.is_empty()
+                    || (!m.fields.contains_key("noMedia") && !m.fields.contains_key("offline")))
                 && (!retry || st.persisted.download_failed.contains(&m.key))
                 && (!key.is_empty() || !st.persisted.tasks.held(&m.key))
                 && !st
@@ -1828,7 +2100,8 @@ fn enqueue(app: &App, st: &mut DesktopWorkbenchState, key: &str, retry: bool) {
                     .get(&m.site_code)
                     .is_some_and(|n| *n > now_ms())
                 && m.site_code != "LOCAL"
-                && m.fields.get("state").map(String::as_str) != Some(download::Failure::Profile.message())
+                && m.fields.get("state").map(String::as_str)
+                    != Some(download::Failure::Profile.message())
                 && !m.available()
                 && m.fields.contains_key("url")
                 && st.downloads.current.as_ref() != Some(&m.key)
@@ -1844,7 +2117,8 @@ fn enqueue(app: &App, st: &mut DesktopWorkbenchState, key: &str, retry: bool) {
             .find(|(site, until)| {
                 **until > now_ms()
                     && (key.starts_with(&format!("{site}-"))
-                        || key.is_empty() && (st.site_filter.is_empty() || &st.site_filter == *site))
+                        || key.is_empty()
+                            && (st.site_filter.is_empty() || &st.site_filter == *site))
             })
             .map(|(site, until)| {
                 format!(
@@ -1853,7 +2127,8 @@ fn enqueue(app: &App, st: &mut DesktopWorkbenchState, key: &str, retry: bool) {
                 )
             })
             .unwrap_or_else(|| "当前范围没有待下载的作品链接".into());
-        app.global::<BkCutWorkbench>().set_status_notice(notice.into());
+        app.global::<BkCutWorkbench>()
+            .set_status_notice(notice.into());
         return;
     }
     if (retry || !key.is_empty()) && st.downloads.paused && !st.downloads.pending.is_empty() {
@@ -1863,11 +2138,11 @@ fn enqueue(app: &App, st: &mut DesktopWorkbenchState, key: &str, retry: bool) {
     }
     st.downloads.paused = false;
     let previous = st.downloads.pending.len();
-    let prior=st.persisted.tasks.clone();
+    let prior = st.persisted.tasks.clone();
     st.persisted.tasks.queue(&keys);
     st.downloads.pending.extend(keys);
     if st.save().is_err() {
-        st.persisted.tasks=prior;
+        st.persisted.tasks = prior;
         st.downloads.pending.truncate(previous);
         app.global::<BkCutWorkbench>()
             .set_status_notice("无法保存下载队列".into());
@@ -1877,11 +2152,18 @@ fn enqueue(app: &App, st: &mut DesktopWorkbenchState, key: &str, retry: bool) {
     pump_downloads(app, st);
 }
 
-fn record_failure(st: &mut DesktopWorkbenchState, site: &str, idx: usize, error: download::Failure) {
+fn record_failure(
+    st: &mut DesktopWorkbenchState,
+    site: &str,
+    idx: usize,
+    error: download::Failure,
+) {
     use download::Failure::*;
     let item = &mut st.persisted.materials[idx];
     item.fields.insert("state".into(), error.message().into());
-    st.persisted.tasks.change(&item.key,"失败",error.message());
+    st.persisted
+        .tasks
+        .change(&item.key, "失败", error.message());
     st.persisted.download_failed.insert(item.key.clone());
     st.downloads.failed += 1;
     let streak = st.downloads.streak.entry(site.to_owned()).or_default();
@@ -1889,11 +2171,17 @@ fn record_failure(st: &mut DesktopWorkbenchState, site: &str, idx: usize, error:
         *streak += 1;
     }
     if let Wait(until) = error {
-        let deadline = st.persisted.download_holds.entry(site.to_owned()).or_default();
+        let deadline = st
+            .persisted
+            .download_holds
+            .entry(site.to_owned())
+            .or_default();
         *deadline = (*deadline).max(until);
     }
     if error == Storage {
-        for k in &st.downloads.pending{st.persisted.tasks.change(k,"已暂停","存储空间不足");}
+        for k in &st.downloads.pending {
+            st.persisted.tasks.change(k, "已暂停", "存储空间不足");
+        }
         st.downloads.paused = true;
         return;
     }
@@ -1910,7 +2198,7 @@ fn record_failure(st: &mut DesktopWorkbenchState, site: &str, idx: usize, error:
                     "连续失败，暂停本平台"
                 };
                 row.fields.insert("state".into(), label.into());
-                st.persisted.tasks.change(&key,"批次暂停",label);
+                st.persisted.tasks.change(&key, "批次暂停", label);
                 st.persisted.download_failed.insert(key.clone());
                 st.downloads.prepared.remove(&key);
             }
@@ -1939,8 +2227,13 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
             st.persisted.tasks.forget(&key);
             continue;
         };
-        if st.persisted.download_holds.get(&item.site_code).is_some_and(|until| *until > now_ms()) {
-            st.persisted.tasks.change(&key,"失败","平台限流");
+        if st
+            .persisted
+            .download_holds
+            .get(&item.site_code)
+            .is_some_and(|until| *until > now_ms())
+        {
+            st.persisted.tasks.change(&key, "失败", "平台限流");
             st.persisted.download_failed.insert(key.clone());
             st.downloads.prepared.remove(&key);
             continue;
@@ -1948,19 +2241,23 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
         if let Some(raw) = st.downloads.links.get(&key) {
             item.fields.insert("url".into(), raw.clone());
         }
-        let existing = st.persisted.materials.iter()
+        let existing = st
+            .persisted
+            .materials
+            .iter()
             .filter(|m| m.site_code == item.site_code && m.available())
-            .map(|m| m.key.clone()).collect();
+            .map(|m| m.key.clone())
+            .collect();
         let ticket = short_id("original");
         st.persisted.download_ticket = Some(ticket.clone());
-        st.persisted.tasks.change(&key,"下载中","");
+        st.persisted.tasks.change(&key, "下载中", "");
         st.downloads.current = Some(key.clone());
         let weak = app.as_weak();
         let root = st.bgm_dir.with_file_name("materials");
         if st.save().is_err() {
             st.persisted.download_ticket = None;
             st.downloads.paused = true;
-            st.persisted.tasks.change(&key,"已暂停","无法保存队列");
+            st.persisted.tasks.change(&key, "已暂停", "无法保存队列");
             st.downloads.pending.push_front(key);
             st.downloads.current = None;
             st.publish(app);
@@ -1971,7 +2268,12 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
         let prepared = st.downloads.prepared.remove(&key);
         st.publish(app);
         app.global::<BkCutWorkbench>().set_status_notice(
-            format!("正在下载 · {} · 后续 {} 条", item.site_code, st.downloads.pending.len()).into(),
+            format!(
+                "正在下载 · {} · 后续 {} 条",
+                item.site_code,
+                st.downloads.pending.len()
+            )
+            .into(),
         );
         let writer = st.writer.clone();
         std::thread::spawn(move || {
@@ -1987,38 +2289,60 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
                 let _writer = writer;
                 let Some(app) = weak.upgrade() else { return };
                 DESKTOP_WB_STATE.with(|slot| {
-                    let Some(rc) = slot.borrow().clone() else { return };
+                    let Some(rc) = slot.borrow().clone() else {
+                        return;
+                    };
                     let mut st = rc.borrow_mut();
                     if st.downloads.current.as_ref() != Some(&key)
-                        || st.persisted.download_ticket.as_ref() != Some(&ticket) {
+                        || st.persisted.download_ticket.as_ref() != Some(&ticket)
+                    {
                         return;
                     }
-                    app.global::<BkCutWorkbench>().set_mat_progress(SharedString::default());
+                    app.global::<BkCutWorkbench>()
+                        .set_mat_progress(SharedString::default());
                     st.downloads.current = None;
                     st.persisted.download_ticket = None;
-                    if let Some(idx) =
-                        st.persisted.materials.iter().position(|m| {
-                            m.key == key && !m.available()
-                        })
+                    if let Some(idx) = st
+                        .persisted
+                        .materials
+                        .iter()
+                        .position(|m| m.key == key && !m.available())
                     {
                         let previous = st.persisted.materials[idx].clone();
-                        let prior_tasks=st.persisted.tasks.clone();
-                        let prior_failures=st.persisted.download_failed.clone();
-                        let prior_pending=st.downloads.pending.clone();
+                        let prior_tasks = st.persisted.tasks.clone();
+                        let prior_failures = st.persisted.download_failed.clone();
+                        let prior_pending = st.downloads.pending.clone();
                         let mut before_merge = None;
                         let mut keep = None;
                         match fetched {
                             Ok(batch) => {
                                 let canonical = format!("{}-{}", item.site_code, batch.id);
-                                if canonical != key && st.persisted.materials.iter().any(|m| m.key == canonical && m.available()) {
-                                    record_failure(&mut st, &item.site_code, idx, download::Failure::Duplicate);
+                                if canonical != key
+                                    && st
+                                        .persisted
+                                        .materials
+                                        .iter()
+                                        .any(|m| m.key == canonical && m.available())
+                                {
+                                    record_failure(
+                                        &mut st,
+                                        &item.site_code,
+                                        idx,
+                                        download::Failure::Duplicate,
+                                    );
                                 } else {
-                                    if canonical != key && st.persisted.materials.iter().any(|m| m.key == canonical) {
+                                    if canonical != key
+                                        && st.persisted.materials.iter().any(|m| m.key == canonical)
+                                    {
                                         before_merge = Some(st.persisted.materials.clone());
                                     }
-                                    let target = identify_record(&mut st.persisted.materials, idx, &batch.id);
+                                    let target = identify_record(
+                                        &mut st.persisted.materials,
+                                        idx,
+                                        &batch.id,
+                                    );
                                     st.persisted.materials[target].set_download(&batch);
-                                    st.persisted.tasks.change(&key,"已完成","");
+                                    st.persisted.tasks.change(&key, "已完成", "");
                                     st.persisted.tasks.forget(&canonical);
                                     st.persisted.download_failed.remove(&key);
                                     st.persisted.download_failed.remove(&canonical);
@@ -2041,16 +2365,17 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
                                 st.persisted.materials[idx] = previous;
                             }
                             st.selected_mat_key = key.clone();
-                            st.persisted.tasks=prior_tasks;
-                            st.persisted.download_failed=prior_failures;
-                            st.downloads.pending=prior_pending;
-                            st.persisted.tasks.change(&key,"已暂停","无法保存索引");
+                            st.persisted.tasks = prior_tasks;
+                            st.persisted.download_failed = prior_failures;
+                            st.downloads.pending = prior_pending;
+                            st.persisted.tasks.change(&key, "已暂停", "无法保存索引");
                             st.downloads.pending.push_front(key);
                             st.downloads.paused = true;
                             if let Some(batch) = &mut keep {
                                 st.persisted.download_ticket = Some(ticket);
                                 batch.retain_for_recovery();
-                                st.load_error = Some("素材索引写入失败，重启后将核对已下载文件".into());
+                                st.load_error =
+                                    Some("素材索引写入失败，重启后将核对已下载文件".into());
                             }
                             st.publish(&app);
                             app.global::<BkCutWorkbench>()
@@ -2085,7 +2410,8 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
         st.persisted.download_failed.len()
     );
     st.publish(app);
-    app.global::<BkCutWorkbench>().set_status_notice(message.into());
+    app.global::<BkCutWorkbench>()
+        .set_status_notice(message.into());
 }
 
 struct DesktopWorkbenchState {
@@ -2115,7 +2441,11 @@ impl DesktopWorkbenchState {
         let key = wb.get_mat_selected_key();
         let draft = wb.get_mat_selected_draft();
         if !key.is_empty()
-            && let Some(row) = self.persisted.materials.iter_mut().find(|m| m.key == key.as_str())
+            && let Some(row) = self
+                .persisted
+                .materials
+                .iter_mut()
+                .find(|m| m.key == key.as_str())
             && row.study_draft != draft.as_str()
         {
             row.study_draft = draft.to_string();
@@ -2165,22 +2495,30 @@ impl DesktopWorkbenchState {
         let mut recovered = None;
         if let Some(ticket) = persisted.download_ticket.take()
             && let Some(key) = queued.first().cloned()
-            && let Some(idx) = persisted.materials.iter().position(|m| m.key == key && !m.available())
+            && let Some(idx) = persisted
+                .materials
+                .iter()
+                .position(|m| m.key == key && !m.available())
             && let Some(batch) = download::recover(&root.join("materials"), &ticket, &key)
         {
             let canonical = format!("{}-{}", persisted.materials[idx].site_code, batch.id);
-            if canonical == key || !persisted.materials.iter().any(|m| m.key == canonical && m.available()) {
+            if canonical == key
+                || !persisted
+                    .materials
+                    .iter()
+                    .any(|m| m.key == canonical && m.available())
+            {
                 let target = identify_record(&mut persisted.materials, idx, &batch.id);
                 persisted.materials[target].set_download(&batch);
                 persisted.download_failed.remove(&key);
                 persisted.download_failed.remove(&canonical);
                 queued.retain(|entry| entry != &key && entry != &canonical);
-                persisted.tasks.change(&key,"已恢复","已核对原片");
+                persisted.tasks.change(&key, "已恢复", "已核对原片");
                 persisted.tasks.forget(&canonical);
                 recovered = Some(batch);
             }
         }
-        persisted.tasks.restore(&queued,&persisted.download_failed);
+        persisted.tasks.restore(&queued, &persisted.download_failed);
         let paused = !queued.is_empty();
         let state = Self {
             writer: Some(writer),
@@ -2234,19 +2572,39 @@ impl DesktopWorkbenchState {
             .chain(self.downloads.pending.iter())
             .cloned()
             .collect();
-        let revision = storage::save(&self.store_file, self.revision.get(), &snapshot, self.writer.as_deref())?;
+        let revision = storage::save(
+            &self.store_file,
+            self.revision.get(),
+            &snapshot,
+            self.writer.as_deref(),
+        )?;
         self.revision.set(revision);
         Ok(())
     }
 
     fn publish(&self, app: &App) {
-        tasks::render(app,self);
+        tasks::render(app, self);
         let wb = app.global::<BkCutWorkbench>();
-        wb.set_quick_projects(ModelRc::new(VecModel::from(self.persisted.quick_projects.iter().map(|e| {
-            let label = if e.width == 0 { e.name.clone() } else { format!("{}   ·   {} × {}", e.name, e.width, e.height) };
-            crate::ui::QuickEntry { path: e.path.as_str().into(), name: label.into(),
-                pinned: e.pinned, favorite: e.favorite, missing: !concat_host::projects::is_project(Path::new(&e.path)) }
-        }).collect::<Vec<_>>())));
+        wb.set_quick_projects(ModelRc::new(VecModel::from(
+            self.persisted
+                .quick_projects
+                .iter()
+                .map(|e| {
+                    let label = if e.width == 0 {
+                        e.name.clone()
+                    } else {
+                        format!("{}   ·   {} × {}", e.name, e.width, e.height)
+                    };
+                    crate::ui::QuickEntry {
+                        path: e.path.as_str().into(),
+                        name: label.into(),
+                        pinned: e.pinned,
+                        favorite: e.favorite,
+                        missing: !concat_host::projects::is_project(Path::new(&e.path)),
+                    }
+                })
+                .collect::<Vec<_>>(),
+        )));
         self.publish_quick(app);
         self.publish_materials(app);
     }
@@ -2310,7 +2668,10 @@ impl DesktopWorkbenchState {
                 favorite: t.favorite,
                 active: self.active_bgm_id.as_deref() == Some(t.id.as_str()),
                 playing: self.playing_bgm_id.as_deref() == Some(t.id.as_str()),
-                volume_label: SharedString::from(format!("音量 {}%", (t.default_volume * 100.0).round() as i32)),
+                volume_label: SharedString::from(format!(
+                    "音量 {}%",
+                    (t.default_volume * 100.0).round() as i32
+                )),
                 fade_label: SharedString::from(if t.fade_out_sec > 0.0 {
                     format!("淡出 {:.1}s", t.fade_out_sec)
                 } else {
@@ -2361,7 +2722,6 @@ impl DesktopWorkbenchState {
             })
             .collect();
         wb.set_profiles(ModelRc::new(VecModel::from(prof_items)));
-
     }
 
     fn publish_materials(&self, app: &App) {
@@ -2393,51 +2753,116 @@ impl DesktopWorkbenchState {
             .map(|m| {
                 let available = m.available();
                 WorkbenchMaterialItem {
-                key: SharedString::from(&m.key),
-                title: SharedString::from(m.fields.get("title").cloned().unwrap_or_else(|| m.key.clone())),
-                author: SharedString::from(m.fields.get("author").cloned().unwrap_or_else(|| "本机素材".to_string())),
-                site_code: SharedString::from(&m.site_code),
-                site_label: SharedString::from(m.fields.get("site").cloned().unwrap_or_else(|| m.site_code.clone())),
-                url: SharedString::from(m.fields.get("url").cloned().unwrap_or_default()),
-                local_path: SharedString::from(&m.local_path),
-                media_type: SharedString::from(m.fields.get("mediaType").cloned().unwrap_or_else(|| "视频".to_string())),
-                state_label: SharedString::from(if self.downloads.current.as_ref() == Some(&m.key) {
-                    "正在下载".to_string()
-                } else if pending.contains(&m.key) {
-                    if self.downloads.paused { "已暂停" } else { "排队中" }.to_string()
-                } else if available {
-                    "已落盘".to_string()
-                } else if let Some(deadline)=self.persisted.download_holds.get(&m.site_code).filter(|n|**n>now_ms()) {
-                    format!("平台限流 · {} 秒后可重试",(*deadline-now_ms().min(*deadline)).div_ceil(1000))
-                } else if !m.local_path.is_empty() {
-                    "本地文件缺失或不完整".to_string()
-                } else {
-                    m.fields.get("state").cloned().unwrap_or_else(|| "仅清单".to_string())
-                }),
-                likes_label: SharedString::from(m.fields.get("likes").cloned().unwrap_or_default()),
-                favorite: m.favorite,
-                study_draft: SharedString::from(&m.study_draft),
-                has_local: available,
+                    key: SharedString::from(&m.key),
+                    title: SharedString::from(
+                        m.fields
+                            .get("title")
+                            .cloned()
+                            .unwrap_or_else(|| m.key.clone()),
+                    ),
+                    author: SharedString::from(
+                        m.fields
+                            .get("author")
+                            .cloned()
+                            .unwrap_or_else(|| "本机素材".to_string()),
+                    ),
+                    site_code: SharedString::from(&m.site_code),
+                    site_label: SharedString::from(
+                        m.fields
+                            .get("site")
+                            .cloned()
+                            .unwrap_or_else(|| m.site_code.clone()),
+                    ),
+                    url: SharedString::from(m.fields.get("url").cloned().unwrap_or_default()),
+                    local_path: SharedString::from(&m.local_path),
+                    media_type: SharedString::from(
+                        m.fields
+                            .get("mediaType")
+                            .cloned()
+                            .unwrap_or_else(|| "视频".to_string()),
+                    ),
+                    state_label: SharedString::from(
+                        if self.downloads.current.as_ref() == Some(&m.key) {
+                            "正在下载".to_string()
+                        } else if pending.contains(&m.key) {
+                            if self.downloads.paused {
+                                "已暂停"
+                            } else {
+                                "排队中"
+                            }
+                            .to_string()
+                        } else if available {
+                            "已落盘".to_string()
+                        } else if let Some(deadline) = self
+                            .persisted
+                            .download_holds
+                            .get(&m.site_code)
+                            .filter(|n| **n > now_ms())
+                        {
+                            format!(
+                                "平台限流 · {} 秒后可重试",
+                                (*deadline - now_ms().min(*deadline)).div_ceil(1000)
+                            )
+                        } else if !m.local_path.is_empty() {
+                            "本地文件缺失或不完整".to_string()
+                        } else {
+                            m.fields
+                                .get("state")
+                                .cloned()
+                                .unwrap_or_else(|| "仅清单".to_string())
+                        },
+                    ),
+                    likes_label: SharedString::from(
+                        m.fields.get("likes").cloned().unwrap_or_default(),
+                    ),
+                    favorite: m.favorite,
+                    study_draft: SharedString::from(&m.study_draft),
+                    has_local: available,
                 }
             })
             .collect();
         wb.set_materials(ModelRc::new(VecModel::from(filtered_mats)));
 
-        if let Some(sel) = self.persisted.materials.iter().find(|m| m.key == self.selected_mat_key && m.matches_filter(&self.site_filter)) {
+        if let Some(sel) = self
+            .persisted
+            .materials
+            .iter()
+            .find(|m| m.key == self.selected_mat_key && m.matches_filter(&self.site_filter))
+        {
             if wb.get_mat_selected_key().as_str() != sel.key {
                 wb.set_mat_selected_draft(SharedString::from(&sel.study_draft));
             }
             material_tools::select(app, Some(sel));
-            analysis::select(app, &sel.key, if sel.album_tail.is_empty() && sel.available() { &sel.local_path } else { "" });
+            analysis::select(
+                app,
+                &sel.key,
+                if sel.album_tail.is_empty() && sel.available() {
+                    &sel.local_path
+                } else {
+                    ""
+                },
+            );
             wb.set_mat_selected_key(SharedString::from(&sel.key));
             wb.set_mat_selected_title(SharedString::from(
-                sel.fields.get("title").cloned().unwrap_or_else(|| sel.key.clone()),
+                sel.fields
+                    .get("title")
+                    .cloned()
+                    .unwrap_or_else(|| sel.key.clone()),
             ));
             wb.set_mat_selected_meta(SharedString::from(format!(
                 "{} · {} · {}",
-                sel.fields.get("site").cloned().unwrap_or_else(|| sel.site_code.clone()),
-                sel.fields.get("author").cloned().unwrap_or_else(|| "未知博主".to_string()),
-                sel.fields.get("url").cloned().unwrap_or_else(|| sel.local_path.clone()),
+                sel.fields
+                    .get("site")
+                    .cloned()
+                    .unwrap_or_else(|| sel.site_code.clone()),
+                sel.fields
+                    .get("author")
+                    .cloned()
+                    .unwrap_or_else(|| "未知博主".to_string()),
+                sel.fields
+                    .get("url")
+                    .cloned()
+                    .unwrap_or_else(|| sel.local_path.clone()),
             )));
         } else {
             material_tools::select(app, None);
@@ -2464,7 +2889,8 @@ pub fn wire(
     let writer = match storage::writer(&dirs.data) {
         Ok(file) => std::sync::Arc::new(file),
         Err(error) => {
-            app.global::<BkCutWorkbench>().set_status_notice(error.to_string().into());
+            app.global::<BkCutWorkbench>()
+                .set_status_notice(error.to_string().into());
             return;
         }
     };
@@ -2472,16 +2898,34 @@ pub fn wire(
     let state = Rc::new(RefCell::new(loaded));
     if let Some(error) = &state.borrow().load_error {
         // Even registering the quick-project and catalog handlers can run recovery.
-        app.global::<BkCutWorkbench>().set_status_notice(error.as_str().into());
+        app.global::<BkCutWorkbench>()
+            .set_status_notice(error.as_str().into());
         DESKTOP_WB_STATE.with(|slot| *slot.borrow_mut() = None);
         return;
     }
     DESKTOP_WB_STATE.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&state)));
-    tasks::wire(app,state.clone());
-    catalog::wire(app,dirs.clone(),state.clone());
-    material_tools::wire(app, dirs.clone(), state.clone(), open_project.clone(), refresh_recents.clone());
-    analysis::wire(app, dirs.clone(), open_project.clone(), refresh_recents.clone());
-    quick::wire(app, &dirs, &state, Arc::clone(&open_project), Arc::clone(&refresh_recents));
+    tasks::wire(app, state.clone());
+    catalog::wire(app, dirs.clone(), state.clone());
+    material_tools::wire(
+        app,
+        dirs.clone(),
+        state.clone(),
+        open_project.clone(),
+        refresh_recents.clone(),
+    );
+    analysis::wire(
+        app,
+        dirs.clone(),
+        open_project.clone(),
+        refresh_recents.clone(),
+    );
+    quick::wire(
+        app,
+        &dirs,
+        &state,
+        Arc::clone(&open_project),
+        Arc::clone(&refresh_recents),
+    );
     state.borrow().publish(app);
 
     let wb = app.global::<BkCutWorkbench>();
@@ -2491,9 +2935,10 @@ pub fn wire(
             if let Err(error) = $st.save() {
                 if let Some(a) = $weak.upgrade() {
                     $st.publish(&a);
-                    a.global::<BkCutWorkbench>().set_status_notice(
-                        SharedString::from(format!("工作台更改未保存：{error}")),
-                    );
+                    a.global::<BkCutWorkbench>()
+                        .set_status_notice(SharedString::from(format!(
+                            "工作台更改未保存：{error}"
+                        )));
                 }
                 return;
             }
@@ -2590,7 +3035,8 @@ pub fn wire(
         }
     });
     bind_simple!(on_qc_pin_copy_pack, |st, id: SharedString| {
-        st.persisted.copy_packs = toggle_copy_pin(std::mem::take(&mut st.persisted.copy_packs), id.as_str());
+        st.persisted.copy_packs =
+            toggle_copy_pin(std::mem::take(&mut st.persisted.copy_packs), id.as_str());
     });
     bind_simple!(on_qc_fav_copy_pack, |st, id: SharedString| {
         for p in &mut st.persisted.copy_packs {
@@ -2600,7 +3046,11 @@ pub fn wire(
         }
     });
     bind_simple!(on_qc_move_copy_pack, |st, id: SharedString, delta: i32| {
-        st.persisted.copy_packs = move_copy(std::mem::take(&mut st.persisted.copy_packs), id.as_str(), delta);
+        st.persisted.copy_packs = move_copy(
+            std::mem::take(&mut st.persisted.copy_packs),
+            id.as_str(),
+            delta,
+        );
     });
     bind_simple!(on_qc_delete_copy_pack, |st, id: SharedString| {
         st.persisted.copy_packs.retain(|p| p.id != id.as_str());
@@ -2633,7 +3083,8 @@ pub fn wire(
         st.persisted.last_bgm_id = None;
     });
     bind_simple!(on_qc_pin_bgm, |st, id: SharedString| {
-        st.persisted.bgm_tracks = toggle_bgm_pin(std::mem::take(&mut st.persisted.bgm_tracks), id.as_str());
+        st.persisted.bgm_tracks =
+            toggle_bgm_pin(std::mem::take(&mut st.persisted.bgm_tracks), id.as_str());
     });
     bind_simple!(on_qc_fav_bgm, |st, id: SharedString| {
         for t in &mut st.persisted.bgm_tracks {
@@ -2643,7 +3094,11 @@ pub fn wire(
         }
     });
     bind_simple!(on_qc_move_bgm, |st, id: SharedString, delta: i32| {
-        st.persisted.bgm_tracks = move_bgm(std::mem::take(&mut st.persisted.bgm_tracks), id.as_str(), delta);
+        st.persisted.bgm_tracks = move_bgm(
+            std::mem::take(&mut st.persisted.bgm_tracks),
+            id.as_str(),
+            delta,
+        );
     });
     bind_simple!(on_qc_cycle_bgm_volume, |st, id: SharedString| {
         let steps = [0.20, 0.40, 0.70, 1.00];
@@ -2669,7 +3124,12 @@ pub fn wire(
             win_media::stop_bgm();
             st.playing_bgm_id = None;
         }
-        if let Some(pos) = st.persisted.bgm_tracks.iter().position(|t| t.id == id.as_str()) {
+        if let Some(pos) = st
+            .persisted
+            .bgm_tracks
+            .iter()
+            .position(|t| t.id == id.as_str())
+        {
             // Existing projects and undo history can point at the managed
             // file directly. Removing a library entry must preserve its bytes.
             st.persisted.bgm_tracks.remove(pos);
@@ -2712,7 +3172,13 @@ pub fn wire(
         st.persisted.profiles.truncate(20);
     });
     bind_simple!(on_qc_apply_profile, |st, id: SharedString| {
-        if let Some(p) = st.persisted.profiles.iter().find(|p| p.id == id.as_str()).cloned() {
+        if let Some(p) = st
+            .persisted
+            .profiles
+            .iter()
+            .find(|p| p.id == id.as_str())
+            .cloned()
+        {
             st.persisted.last_aspect = p.aspect;
             st.persisted.last_custom_w = p.custom_w.clamp(360, 3840);
             st.persisted.last_custom_h = p.custom_h.clamp(360, 3840);
@@ -2741,9 +3207,11 @@ pub fn wire(
                 p.pinned = !p.pinned;
             }
         }
-        st.persisted
-            .profiles
-            .sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.created_at.cmp(&a.created_at)));
+        st.persisted.profiles.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then(b.created_at.cmp(&a.created_at))
+        });
     });
     bind_simple!(on_qc_delete_profile, |st, id: SharedString| {
         st.persisted.profiles.retain(|p| p.id != id.as_str());
@@ -2755,7 +3223,10 @@ pub fn wire(
         let weak = app.as_weak();
         wb.on_qc_pick_media(move || {
             let files = rfd::FileDialog::new()
-                .add_filter("视频与图片", &["mp4", "mov", "mkv", "webm", "png", "jpg", "jpeg", "webp"])
+                .add_filter(
+                    "视频与图片",
+                    &["mp4", "mov", "mkv", "webm", "png", "jpg", "jpeg", "webp"],
+                )
                 .pick_files();
             if let Some(list) = files {
                 let mut st = state.borrow_mut();
@@ -2786,11 +3257,15 @@ pub fn wire(
                 .and_then(|n| n.to_str())
                 .unwrap_or("文案.txt")
                 .to_string();
-            let bytes = match fs::File::open(&file).map_err(|e| e.to_string()).and_then(|f| read_import(f, true)) {
+            let bytes = match fs::File::open(&file)
+                .map_err(|e| e.to_string())
+                .and_then(|f| read_import(f, true))
+            {
                 Ok(b) => b,
                 Err(e) => {
                     if let Some(a) = weak.upgrade() {
-                        a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(format!("读取失败: {e}")));
+                        a.global::<BkCutWorkbench>()
+                            .set_status_notice(SharedString::from(format!("读取失败: {e}")));
                     }
                     return;
                 }
@@ -2813,7 +3288,8 @@ pub fn wire(
                     st.copy_text = first;
                     st.persisted.copy_packs.retain(|p| p.name != name);
                     st.persisted.copy_packs.insert(0, pack);
-                    st.persisted.copy_packs = normalize_copies(std::mem::take(&mut st.persisted.copy_packs));
+                    st.persisted.copy_packs =
+                        normalize_copies(std::mem::take(&mut st.persisted.copy_packs));
                     save_or_report!(st, weak);
                     format!("已导入 {name}（{count} 条 · {charset}）")
                 }
@@ -2828,7 +3304,8 @@ pub fn wire(
             };
             if let Some(a) = weak.upgrade() {
                 st.publish(&a);
-                a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(notice));
+                a.global::<BkCutWorkbench>()
+                    .set_status_notice(SharedString::from(notice));
             }
         });
     }
@@ -2865,14 +3342,17 @@ pub fn wire(
                     fade_out_sec: 1.5,
                 };
                 st.persisted.bgm_tracks.insert(0, track);
-                st.persisted.bgm_tracks = normalize_bgms(std::mem::take(&mut st.persisted.bgm_tracks));
+                st.persisted.bgm_tracks =
+                    normalize_bgms(std::mem::take(&mut st.persisted.bgm_tracks));
                 st.active_bgm_id = Some(id.clone());
                 st.persisted.last_bgm_id = Some(id);
                 save_or_report!(st, weak);
                 if let Some(a) = weak.upgrade() {
                     st.publish(&a);
                     a.global::<BkCutWorkbench>()
-                        .set_status_notice(SharedString::from(format!("已导入常用 BGM：{display}")));
+                        .set_status_notice(SharedString::from(format!(
+                            "已导入常用 BGM：{display}"
+                        )));
                 }
             }
         });
@@ -2903,7 +3383,10 @@ pub fn wire(
                 .and_then(|id| st.persisted.bgm_tracks.iter().find(|t| t.id == *id))
                 .cloned();
             let bgm_path = active_bgm.as_ref().map(|b| b.path.clone());
-            let bgm_vol = active_bgm.as_ref().map(|b| b.default_volume).unwrap_or(0.25);
+            let bgm_vol = active_bgm
+                .as_ref()
+                .map(|b| b.default_volume)
+                .unwrap_or(0.25);
             let bgm_fade = active_bgm.as_ref().map(|b| b.fade_out_sec).unwrap_or(1.5);
             let copy_line = st.copy_text.clone();
             let batch_lines: Option<Vec<String>> = if st.batch_mode && !open_assistant {
@@ -2919,7 +3402,8 @@ pub fn wire(
 
             if let Some(a) = weak.upgrade() {
                 a.global::<BkCutWorkbench>().set_busy(true);
-                a.global::<BkCutWorkbench>().set_status_notice(SharedString::from("正在生成真实时间轴工程…"));
+                a.global::<BkCutWorkbench>()
+                    .set_status_notice(SharedString::from("正在生成真实时间轴工程…"));
             }
 
             let weak_done = weak.clone();
@@ -2934,7 +3418,9 @@ pub fn wire(
                             let slice: Vec<String> = if media.is_empty() {
                                 Vec::new()
                             } else {
-                                (0..media.len()).map(|k| media[(idx + k) % media.len()].clone()).collect()
+                                (0..media.len())
+                                    .map(|k| media[(idx + k) % media.len()].clone())
+                                    .collect()
                             };
                             let name = format!("快剪批量-{}-{stamp}", idx + 1);
                             let p = build_desktop_quickcut_project(
@@ -2983,19 +3469,23 @@ pub fn wire(
                             Ok((paths, is_batch)) => {
                                 refresh_done();
                                 if is_batch {
-                                    a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(format!(
-                                        "已批量生成 {} 个真实工程，列表已刷新",
-                                        paths.len()
-                                    )));
+                                    a.global::<BkCutWorkbench>().set_status_notice(
+                                        SharedString::from(format!(
+                                            "已批量生成 {} 个真实工程，列表已刷新",
+                                            paths.len()
+                                        )),
+                                    );
                                     a.global::<BkCutWorkbench>().set_active_section(0);
                                 } else if let Some(first) = paths.first() {
                                     if let Err(err) = open_done(first, open_assistant) {
-                                        a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(err));
+                                        a.global::<BkCutWorkbench>()
+                                            .set_status_notice(SharedString::from(err));
                                     }
                                 }
                             }
                             Err(err) => {
-                                a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(err));
+                                a.global::<BkCutWorkbench>()
+                                    .set_status_notice(SharedString::from(err));
                             }
                         }
                     }
@@ -3008,22 +3498,27 @@ pub fn wire(
     {
         let state = Rc::clone(&state);
         let weak = app.as_weak();
-        let select = Rc::new(move |key: Option<SharedString>, filter: Option<SharedString>| {
-            let Some(a) = weak.upgrade() else { return };
-            let mut st = state.borrow_mut();
-            st.capture_draft(&a);
-            if let Some(filter) = filter {
-                st.site_filter = filter.to_string();
-                if !st.persisted.materials.iter().any(|m| m.key == st.selected_mat_key && m.matches_filter(&st.site_filter)) {
-                    st.selected_mat_key.clear();
-                }
-            }
-            if let Some(key) = key {
-                st.selected_mat_key = key.to_string();
-            }
-            save_or_report!(st, weak);
-            st.publish(&a);
-        });
+        let select =
+            Rc::new(
+                move |key: Option<SharedString>, filter: Option<SharedString>| {
+                    let Some(a) = weak.upgrade() else { return };
+                    let mut st = state.borrow_mut();
+                    st.capture_draft(&a);
+                    if let Some(filter) = filter {
+                        st.site_filter = filter.to_string();
+                        if !st.persisted.materials.iter().any(|m| {
+                            m.key == st.selected_mat_key && m.matches_filter(&st.site_filter)
+                        }) {
+                            st.selected_mat_key.clear();
+                        }
+                    }
+                    if let Some(key) = key {
+                        st.selected_mat_key = key.to_string();
+                    }
+                    save_or_report!(st, weak);
+                    st.publish(&a);
+                },
+            );
         let set_filter = Rc::clone(&select);
         wb.on_mat_set_filter(move |code| set_filter(None, Some(code)));
         wb.on_mat_select(move |key| select(Some(key), None));
@@ -3035,14 +3530,17 @@ pub fn wire(
             }
         }
     });
-    bind_simple!(on_mat_save_draft, |st, key: SharedString, draft: SharedString| {
-        for m in &mut st.persisted.materials {
-            if m.key == key.as_str() {
-                m.study_draft = draft.to_string();
-                m.updated_at = now_ms();
+    bind_simple!(
+        on_mat_save_draft,
+        |st, key: SharedString, draft: SharedString| {
+            for m in &mut st.persisted.materials {
+                if m.key == key.as_str() {
+                    m.study_draft = draft.to_string();
+                    m.updated_at = now_ms();
+                }
             }
         }
-    });
+    );
     {
         let state = Rc::clone(&state);
         let weak = app.as_weak();
@@ -3090,14 +3588,22 @@ pub fn wire(
                     .set_status_notice("请粘贴一个平台链接，或先选中作品".into());
                 return;
             };
-            if st.persisted.download_holds.get(&site).is_some_and(|n| *n > now_ms()) {
+            if st
+                .persisted
+                .download_holds
+                .get(&site)
+                .is_some_and(|n| *n > now_ms())
+            {
                 app.global::<BkCutWorkbench>()
                     .set_status_notice("平台限流，请在等待时间结束后再试".into());
                 return;
             }
             if site == "DY"
-                && let Some(public) =
-                    download::canonical(&site, &id, link.contains("/note/") || link.contains("/slides/"))
+                && let Some(public) = download::canonical(
+                    &site,
+                    &id,
+                    link.contains("/note/") || link.contains("/slides/"),
+                )
             {
                 link = public;
             }
@@ -3111,22 +3617,38 @@ pub fn wire(
                     let _ = slint::invoke_from_event_loop(move || {
                         let Some(app) = weak.upgrade() else { return };
                         DESKTOP_WB_STATE.with(|slot| {
-                            let Some(rc) = slot.borrow().clone() else { return };
+                            let Some(rc) = slot.borrow().clone() else {
+                                return;
+                            };
                             let mut st = rc.borrow_mut();
                             let before = st.persisted.materials.len();
                             let mut target = None;
-                            let source_batch=selection.batch.clone();
-                            let site=initial.split('-').next().unwrap_or("");
-                            if let Some((count,reason))=selection.scan {
-                                st.persisted.tasks.profile(site,count,&source_batch,Some(reason));
-                                if st.save().is_err(){app.global::<BkCutWorkbench>().set_status_notice("探测记录保存失败".into());}
+                            let source_batch = selection.batch.clone();
+                            let site = initial.split('-').next().unwrap_or("");
+                            if let Some((count, reason)) = selection.scan {
+                                st.persisted.tasks.profile(
+                                    site,
+                                    count,
+                                    &source_batch,
+                                    Some(reason),
+                                );
+                                if st.save().is_err() {
+                                    app.global::<BkCutWorkbench>()
+                                        .set_status_notice("探测记录保存失败".into());
+                                }
                                 st.publish(&app);
                                 return;
                             }
-                            let mut chosen=vec![];
-                            let previous=st.persisted.clone();
-                            let capture_count=if selection.source.is_none(){selection.links.len()}else{0};
-                            for (rank,(url,title)) in selection.links.into_iter().enumerate().rev() {
+                            let mut chosen = vec![];
+                            let previous = st.persisted.clone();
+                            let capture_count = if selection.source.is_none() {
+                                selection.links.len()
+                            } else {
+                                0
+                            };
+                            for (rank, (url, title)) in
+                                selection.links.into_iter().enumerate().rev()
+                            {
                                 if let Ok(input) = parse_material_link(&url) {
                                     if selection.source.is_some()
                                         && initial.contains("-url:")
@@ -3139,29 +3661,51 @@ pub fn wire(
                                     {
                                         target = Some(initial.clone());
                                     } else {
-                                        let key=add_link(&mut st,input,title);
-                                        if let Some(row)=st.persisted.materials.iter_mut().find(|m|m.key==key){
-                                            if selection.source.is_none(){
-                                                let order=selection.ranks.get(rank).copied().unwrap_or(rank+1);
-                                                catalog::intake::mark(row,&source_batch,order);
-                                                if selection.download && !row.available(){chosen.push((key.clone(),order));}
+                                        let key = add_link(&mut st, input, title);
+                                        if let Some(row) =
+                                            st.persisted.materials.iter_mut().find(|m| m.key == key)
+                                        {
+                                            if selection.source.is_none() {
+                                                let order = selection
+                                                    .ranks
+                                                    .get(rank)
+                                                    .copied()
+                                                    .unwrap_or(rank + 1);
+                                                catalog::intake::mark(row, &source_batch, order);
+                                                if selection.download && !row.available() {
+                                                    chosen.push((key.clone(), order));
+                                                }
                                             }
                                         }
-                                        target=Some(key);
+                                        target = Some(key);
                                     }
                                 }
                             }
-                            if capture_count>0 {st.persisted.tasks.profile(site,capture_count,&source_batch,None);}
-                            let queue_len=st.downloads.pending.len();
+                            if capture_count > 0 {
+                                st.persisted.tasks.profile(
+                                    site,
+                                    capture_count,
+                                    &source_batch,
+                                    None,
+                                );
+                            }
+                            let queue_len = st.downloads.pending.len();
                             chosen.reverse();
-                            let (keys,ranks):(Vec<_>,Vec<_>)=chosen.into_iter().filter(|(k,_)|{
-                                st.downloads.current.as_ref()!=Some(k) && !st.downloads.pending.contains(k) && !st.persisted.tasks.held(k)
-                            }).unzip();
-                            let count=keys.len();
-                            st.persisted.tasks.queue_ranked(&keys,&source_batch,&ranks);
+                            let (keys, ranks): (Vec<_>, Vec<_>) = chosen
+                                .into_iter()
+                                .filter(|(k, _)| {
+                                    st.downloads.current.as_ref() != Some(k)
+                                        && !st.downloads.pending.contains(k)
+                                        && !st.persisted.tasks.held(k)
+                                })
+                                .unzip();
+                            let count = keys.len();
+                            st.persisted
+                                .tasks
+                                .queue_ranked(&keys, &source_batch, &ranks);
                             st.downloads.pending.extend(keys);
                             if st.save().is_err() {
-                                st.persisted=previous;
+                                st.persisted = previous;
                                 st.downloads.pending.truncate(queue_len);
                                 app.global::<BkCutWorkbench>()
                                     .set_status_notice("无法写入素材清单".into());
@@ -3169,10 +3713,14 @@ pub fn wire(
                             }
                             st.publish(&app);
                             if selection.download {
-                                if queue_len==0 && st.downloads.current.is_none(){st.downloads.streak.clear();}
-                                pump_downloads(&app,&mut st);
-                                app.global::<BkCutWorkbench>().set_status_notice(format!("已收录所选作品 · 新增 {count} 个下载任务").into());
-                            }else if let (Some(key), Some(source)) = (target, selection.source) {
+                                if queue_len == 0 && st.downloads.current.is_none() {
+                                    st.downloads.streak.clear();
+                                }
+                                pump_downloads(&app, &mut st);
+                                app.global::<BkCutWorkbench>().set_status_notice(
+                                    format!("已收录所选作品 · 新增 {count} 个下载任务").into(),
+                                );
+                            } else if let (Some(key), Some(source)) = (target, selection.source) {
                                 st.downloads.prepared.insert(key.clone(), source);
                                 enqueue(&app, &mut st, &key, false);
                                 if !st.downloads.pending.contains(&key) {
@@ -3203,9 +3751,12 @@ pub fn wire(
         });
     }
     {
-        let weak=app.as_weak();
-        wb.on_mat_delete(move|key|{
-            if let Some(app)=weak.upgrade(){app.global::<BkCutWorkbench>().invoke_catalog("delete".into(),key);}
+        let weak = app.as_weak();
+        wb.on_mat_delete(move |key| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<BkCutWorkbench>()
+                    .invoke_catalog("delete".into(), key);
+            }
         });
     }
 
@@ -3225,9 +3776,12 @@ pub fn wire(
                 return;
             }
             let before = st.persisted.materials.len();
-            let source_batch=format!("粘贴-{}",now_ms());
-            let captured_site=inputs.first().map(|input|input.0.clone()).unwrap_or_default();
-            for (rank,input) in inputs.into_iter().enumerate().rev() {
+            let source_batch = format!("粘贴-{}", now_ms());
+            let captured_site = inputs
+                .first()
+                .map(|input| input.0.clone())
+                .unwrap_or_default();
+            for (rank, input) in inputs.into_iter().enumerate().rev() {
                 if url::Url::parse(&input.3)
                     .ok()
                     .is_some_and(|u| download::profile(&input.0, &u).is_some())
@@ -3242,24 +3796,31 @@ pub fn wire(
                     continue;
                 }
                 let raw = input.3.clone();
-                let held = st.persisted.download_holds.get(&input.0).is_some_and(|n| *n > now_ms());
+                let held = st
+                    .persisted
+                    .download_holds
+                    .get(&input.0)
+                    .is_some_and(|n| *n > now_ms());
                 let key = add_link(&mut st, input, String::new());
-                if let Some(row)=st.persisted.materials.iter_mut().find(|m|m.key==key){
-                    catalog::intake::mark(row,&source_batch,rank+1);
+                if let Some(row) = st.persisted.materials.iter_mut().find(|m| m.key == key) {
+                    catalog::intake::mark(row, &source_batch, rank + 1);
                 }
                 if count == 1 && !held && before < st.persisted.materials.len() {
                     bg_fetch = Some((key, raw));
                 }
             }
-            let added=st.persisted.materials.len()-before;
-            st.persisted.tasks.capture(&captured_site,added,"分享链接");
+            let added = st.persisted.materials.len() - before;
+            st.persisted
+                .tasks
+                .capture(&captured_site, added, "分享链接");
             save_or_report!(st, weak);
             let notice = format!(
                 "识别 {count} 条链接，新增 {} 条作品",
                 st.persisted.materials.len() - before
             );
             if let Some(a) = weak.upgrade() {
-                a.global::<BkCutWorkbench>().set_mat_link_input(SharedString::default());
+                a.global::<BkCutWorkbench>()
+                    .set_mat_link_input(SharedString::default());
                 st.publish(&a);
                 a.global::<BkCutWorkbench>()
                     .set_status_notice(SharedString::from(notice));
@@ -3269,8 +3830,9 @@ pub fn wire(
             if let Some((fetch_key, fetch_url)) = bg_fetch {
                 let weak_meta = weak.clone();
                 std::thread::spawn(move || {
-                    let head = download::page_head(&fetch_key, &fetch_url)
-                        .map(|(id, html)| (id, (!html.is_empty()).then(|| extract_html_meta(&html))));
+                    let head = download::page_head(&fetch_key, &fetch_url).map(|(id, html)| {
+                        (id, (!html.is_empty()).then(|| extract_html_meta(&html)))
+                    });
                     let _ = slint::invoke_from_event_loop(move || {
                         DESKTOP_WB_STATE.with(|slot| {
                             if let Some(rc) = slot.borrow().as_ref() {
@@ -3278,12 +3840,24 @@ pub fn wire(
                                 let mut fetch_key = fetch_key;
                                 let fetched = match head {
                                     Ok(data) => Some(data),
-                                    Err(error @ (download::Failure::Wait(_) | download::Failure::Gate | download::Failure::Profile)) => {
-                                        if let Some(idx) = st.persisted.materials.iter().position(|m| m.key == fetch_key && !m.available()) {
-                                            let site = st.persisted.materials[idx].site_code.clone();
+                                    Err(
+                                        error @ (download::Failure::Wait(_)
+                                        | download::Failure::Gate
+                                        | download::Failure::Profile),
+                                    ) => {
+                                        if let Some(idx) = st
+                                            .persisted
+                                            .materials
+                                            .iter()
+                                            .position(|m| m.key == fetch_key && !m.available())
+                                        {
+                                            let site =
+                                                st.persisted.materials[idx].site_code.clone();
                                             if error == download::Failure::Profile {
                                                 st.downloads.pending.retain(|k| k != &fetch_key);
-                                                st.persisted.materials[idx].fields.insert("state".into(), error.message().into());
+                                                st.persisted.materials[idx]
+                                                    .fields
+                                                    .insert("state".into(), error.message().into());
                                             } else {
                                                 record_failure(&mut st, &site, idx, error);
                                             }
@@ -3302,10 +3876,15 @@ pub fn wire(
                                     && !st.downloads.pending.contains(&fetch_key)
                                     && !st.persisted.download_failed.contains(&fetch_key)
                                     && let Some((site, _)) = fetch_key.split_once('-')
-                                    && let Some(index) = st.persisted.materials.iter().position(|m| m.key == fetch_key)
+                                    && let Some(index) = st
+                                        .persisted
+                                        .materials
+                                        .iter()
+                                        .position(|m| m.key == fetch_key)
                                 {
                                     let canonical = format!("{site}-{id}");
-                                    let target = identify_record(&mut st.persisted.materials, index, id);
+                                    let target =
+                                        identify_record(&mut st.persisted.materials, index, id);
                                     if let Some(app) = weak_meta.upgrade() {
                                         migrate_selection(&app, &mut st, &fetch_key, &canonical);
                                     }
@@ -3328,20 +3907,33 @@ pub fn wire(
                                 {
                                     if let Some((_, Some((og_title, og_desc)))) = fetched {
                                         if let Some(t) = og_title {
-                                            rec.fields.insert("title".to_string(), t.chars().take(120).collect());
+                                            rec.fields.insert(
+                                                "title".to_string(),
+                                                t.chars().take(120).collect(),
+                                            );
                                         }
                                         if let Some(d) = og_desc {
-                                            rec.fields
-                                                .insert("description".to_string(), d.chars().take(400).collect());
+                                            rec.fields.insert(
+                                                "description".to_string(),
+                                                d.chars().take(400).collect(),
+                                            );
                                         }
 
-                                        if rec.fields.get("state").is_some_and(|state| state == "已收录链接")
+                                        if rec
+                                            .fields
+                                            .get("state")
+                                            .is_some_and(|state| state == "已收录链接")
                                         {
-                                            rec.fields.insert("state".to_string(), "已抓元数据".to_string());
+                                            rec.fields.insert(
+                                                "state".to_string(),
+                                                "已抓元数据".to_string(),
+                                            );
                                         }
-                                    } else if rec.fields.get("author").map(String::as_str) == Some("解析中…")
+                                    } else if rec.fields.get("author").map(String::as_str)
+                                        == Some("解析中…")
                                     {
-                                        rec.fields.insert("author".to_string(), "仅清单".to_string());
+                                        rec.fields
+                                            .insert("author".to_string(), "仅清单".to_string());
                                     }
                                     rec.updated_at = now_ms();
                                     save_or_report!(st, weak_meta);
@@ -3361,7 +3953,12 @@ pub fn wire(
         let weak = app.as_weak();
         wb.on_mat_import_local(move || {
             let Some(files) = rfd::FileDialog::new()
-                .add_filter("媒体素材", &["mp4", "mov", "mkv", "webm", "m4a", "mp3", "wav", "png", "jpg", "webp"])
+                .add_filter(
+                    "媒体素材",
+                    &[
+                        "mp4", "mov", "mkv", "webm", "m4a", "mp3", "wav", "png", "jpg", "webp",
+                    ],
+                )
                 .pick_files()
             else {
                 return;
@@ -3370,11 +3967,25 @@ pub fn wire(
             let mut added = 0usize;
             for f in files {
                 let path = f.to_string_lossy().into_owned();
-                if st.persisted.materials.iter().chain(&st.persisted.trash).any(|m| m.local_path == path) {
+                if st
+                    .persisted
+                    .materials
+                    .iter()
+                    .chain(&st.persisted.trash)
+                    .any(|m| m.local_path == path)
+                {
                     continue;
                 }
-                let title = f.file_stem().and_then(|s| s.to_str()).unwrap_or("本地素材").to_string();
-                let ext = f.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+                let title = f
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("本地素材")
+                    .to_string();
+                let ext = f
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
                 let media_type = match ext.as_str() {
                     "m4a" | "mp3" | "wav" | "flac" | "aac" => "音频",
                     "png" | "jpg" | "jpeg" | "webp" => "图片",
@@ -3420,21 +4031,37 @@ pub fn wire(
         let state = Rc::clone(&state);
         let weak = app.as_weak();
         wb.on_mat_import_csv(move || {
-            let Some(file) = rfd::FileDialog::new().add_filter("BK CUT 作品表 CSV", &["csv"]).pick_file() else {
+            let Some(file) = rfd::FileDialog::new()
+                .add_filter("BK CUT 作品表 CSV", &["csv"])
+                .pick_file()
+            else {
                 return;
             };
-            let notice = match fs::File::open(&file).map_err(|e| e.to_string())
+            let notice = match fs::File::open(&file)
+                .map_err(|e| e.to_string())
                 .and_then(|f| read_import(f, false))
                 .and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()))
-                .and_then(|t| parse_worktable_csv(&t)) {
+                .and_then(|t| parse_worktable_csv(&t))
+            {
                 Ok(records) => {
                     let mut st = state.borrow_mut();
                     let mut added = 0usize;
                     for mut rec in records {
-                        if let Some(link)=rec.fields.get_mut("url") && let Some(public)=download::public_link(&rec.site_code,link) && public!=*link{
-                            st.downloads.links.insert(rec.key.clone(),std::mem::replace(link,public));
+                        if let Some(link) = rec.fields.get_mut("url")
+                            && let Some(public) = download::public_link(&rec.site_code, link)
+                            && public != *link
+                        {
+                            st.downloads
+                                .links
+                                .insert(rec.key.clone(), std::mem::replace(link, public));
                         }
-                        if !st.persisted.materials.iter().chain(&st.persisted.trash).any(|m| m.key == rec.key) {
+                        if !st
+                            .persisted
+                            .materials
+                            .iter()
+                            .chain(&st.persisted.trash)
+                            .any(|m| m.key == rec.key)
+                        {
                             st.persisted.materials.push(rec);
                             added += 1;
                         }
@@ -3448,7 +4075,8 @@ pub fn wire(
                 Err(e) => format!("导入失败：{e}"),
             };
             if let Some(a) = weak.upgrade() {
-                a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(notice));
+                a.global::<BkCutWorkbench>()
+                    .set_status_notice(SharedString::from(notice));
             }
         });
     }
@@ -3466,8 +4094,13 @@ pub fn wire(
             };
             let (bytes, count) = {
                 let st = state.borrow();
-                let rows: Vec<_> = st.persisted.materials.iter()
-                    .filter(|m| m.matches_filter(&st.site_filter)).cloned().collect();
+                let rows: Vec<_> = st
+                    .persisted
+                    .materials
+                    .iter()
+                    .filter(|m| m.matches_filter(&st.site_filter))
+                    .cloned()
+                    .collect();
                 (encode_worktable_csv(&rows), rows.len())
             };
             let notice = match fs::write(&dest, bytes) {
@@ -3478,7 +4111,8 @@ pub fn wire(
                 Err(e) => format!("导出失败：{e}"),
             };
             if let Some(a) = weak.upgrade() {
-                a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(notice));
+                a.global::<BkCutWorkbench>()
+                    .set_status_notice(SharedString::from(notice));
             }
         });
     }
@@ -3487,18 +4121,29 @@ pub fn wire(
         let weak = app.as_weak();
         wb.on_mat_send_quickcut(move |key: SharedString| {
             let mut st = state.borrow_mut();
-            if let Some(a) = weak.upgrade() && st.capture_draft(&a) {
+            if let Some(a) = weak.upgrade()
+                && st.capture_draft(&a)
+            {
                 save_or_report!(st, weak);
             }
-            if let Some(item) = st.persisted.materials.iter().find(|m| m.key == key.as_str()).cloned() {
+            if let Some(item) = st
+                .persisted
+                .materials
+                .iter()
+                .find(|m| m.key == key.as_str())
+                .cloned()
+            {
                 if !item.available() {
                     if let Some(a) = weak.upgrade() {
-                        a.global::<BkCutWorkbench>().set_status_notice("请先下载完整素材再送快剪".into());
+                        a.global::<BkCutWorkbench>()
+                            .set_status_notice("请先下载完整素材再送快剪".into());
                     }
                     return;
                 }
                 for path in material_tools::selected(&item) {
-                    if !st.selected_media.contains(&path) { st.selected_media.push(path); }
+                    if !st.selected_media.contains(&path) {
+                        st.selected_media.push(path);
+                    }
                 }
                 if !item.study_draft.trim().is_empty() {
                     st.copy_text = item.study_draft;
@@ -3518,9 +4163,19 @@ pub fn wire(
         let weak = app.as_weak();
         wb.on_mat_save_audio_to_bgm(move |key: SharedString| {
             let mut st = state.borrow_mut();
-            let notice = if let Some(item) = st.persisted.materials.iter().find(|m| m.key == key.as_str()).cloned() {
+            let notice = if let Some(item) = st
+                .persisted
+                .materials
+                .iter()
+                .find(|m| m.key == key.as_str())
+                .cloned()
+            {
                 if quick::usable_audio(Path::new(&item.local_path)) {
-                    let title = item.fields.get("title").cloned().unwrap_or_else(|| item.key.clone());
+                    let title = item
+                        .fields
+                        .get("title")
+                        .cloned()
+                        .unwrap_or_else(|| item.key.clone());
                     let id = short_id("bgm");
                     let track = BgmTrack {
                         id: id.clone(),
@@ -3535,7 +4190,8 @@ pub fn wire(
                         fade_out_sec: 1.5,
                     };
                     st.persisted.bgm_tracks.insert(0, track);
-                    st.persisted.bgm_tracks = normalize_bgms(std::mem::take(&mut st.persisted.bgm_tracks));
+                    st.persisted.bgm_tracks =
+                        normalize_bgms(std::mem::take(&mut st.persisted.bgm_tracks));
                     st.active_bgm_id = Some(id.clone());
                     st.persisted.last_bgm_id = Some(id);
                     save_or_report!(st, weak);
@@ -3548,7 +4204,8 @@ pub fn wire(
             };
             if let Some(a) = weak.upgrade() {
                 st.publish(&a);
-                a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(notice));
+                a.global::<BkCutWorkbench>()
+                    .set_status_notice(SharedString::from(notice));
             }
         });
     }
@@ -3556,7 +4213,12 @@ pub fn wire(
         let state = Rc::clone(&state);
         wb.on_mat_reveal(move |key: SharedString| {
             let st = state.borrow();
-            if let Some(item) = st.persisted.materials.iter().find(|m| m.key == key.as_str()) {
+            if let Some(item) = st
+                .persisted
+                .materials
+                .iter()
+                .find(|m| m.key == key.as_str())
+            {
                 if !item.local_path.is_empty() && Path::new(&item.local_path).exists() {
                     let _ = opener::reveal(&item.local_path);
                 } else {
@@ -3574,7 +4236,9 @@ pub fn wire(
         wb.on_mat_one_tap_edit(move |key: SharedString| {
             if let Some(a) = weak.upgrade() {
                 let mut st = state.borrow_mut();
-                if st.capture_draft(&a) { save_or_report!(st, weak); }
+                if st.capture_draft(&a) {
+                    save_or_report!(st, weak);
+                }
             }
             let item = state
                 .borrow()
@@ -3588,7 +4252,8 @@ pub fn wire(
             let projects_dir = resolve_projects_dir(&dirs);
             if !item.available() {
                 if let Some(a) = weak.upgrade() {
-                    a.global::<BkCutWorkbench>().set_status_notice("请先下载完整素材再创建剪辑工程".into());
+                    a.global::<BkCutWorkbench>()
+                        .set_status_notice("请先下载完整素材再创建剪辑工程".into());
                 }
                 return;
             }
@@ -3621,11 +4286,13 @@ pub fn wire(
                             Ok(path) => {
                                 refresh_done();
                                 if let Err(err) = open_done(&path, false) {
-                                    a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(err));
+                                    a.global::<BkCutWorkbench>()
+                                        .set_status_notice(SharedString::from(err));
                                 }
                             }
                             Err(err) => {
-                                a.global::<BkCutWorkbench>().set_status_notice(SharedString::from(err));
+                                a.global::<BkCutWorkbench>()
+                                    .set_status_notice(SharedString::from(err));
                             }
                         }
                     }
@@ -3642,7 +4309,8 @@ mod tests {
     #[test]
     fn copy_parser_handles_utf8_png_and_binary() {
         let numbered = "\u{FEFF}1. 第一条开场\n2、第二条观点\n3) 第三条结尾\n";
-        let CopyParseResult::TextPack { lines, charset } = parse_copy_bytes(numbered.as_bytes()) else {
+        let CopyParseResult::TextPack { lines, charset } = parse_copy_bytes(numbered.as_bytes())
+        else {
             panic!("expected TextPack");
         };
         assert_eq!(charset, "UTF-8");
@@ -3650,15 +4318,30 @@ mod tests {
 
         let png = [0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
         assert_eq!(parse_copy_bytes(&png), CopyParseResult::ImageMedia("png"));
-        assert!(matches!(parse_copy_bytes(b"PK\x03\x04\x00\x00"), CopyParseResult::BinaryRejected(_)));
-        assert!(matches!(parse_copy_bytes(b"ab\x00cd"), CopyParseResult::BinaryRejected(_)));
+        assert!(matches!(
+            parse_copy_bytes(b"PK\x03\x04\x00\x00"),
+            CopyParseResult::BinaryRejected(_)
+        ));
+        assert!(matches!(
+            parse_copy_bytes(b"ab\x00cd"),
+            CopyParseResult::BinaryRejected(_)
+        ));
     }
 
     #[test]
     fn wrapping_preserves_punctuation_clusters_and_manual_breaks() {
-        assert_eq!(wrap_prevent_line_start("晴日漫游！？下一站", 8), "晴日漫游！？\n下一站");
-        assert_eq!(format_by_punctuation("晴日漫游。\n出发", 12), "晴日漫游。\n出发");
-        assert_eq!(format_by_punctuation("晴日漫游！？今天继续出发", 12), "晴日漫游！？\n今天继续出发");
+        assert_eq!(
+            wrap_prevent_line_start("晴日漫游！？下一站", 8),
+            "晴日漫游！？\n下一站"
+        );
+        assert_eq!(
+            format_by_punctuation("晴日漫游。\n出发", 12),
+            "晴日漫游。\n出发"
+        );
+        assert_eq!(
+            format_by_punctuation("晴日漫游！？今天继续出发", 12),
+            "晴日漫游！？\n今天继续出发"
+        );
     }
 
     #[test]
@@ -3667,7 +4350,10 @@ mod tests {
         let out = wrap_prevent_line_start(sample, 16);
         for line in out.lines() {
             let first = line.chars().next().expect("non-empty line");
-            assert!(!is_forbidden_line_start(first), "line started with forbidden char: {line}");
+            assert!(
+                !is_forbidden_line_start(first),
+                "line started with forbidden char: {line}"
+            );
         }
     }
 
@@ -3731,7 +4417,10 @@ mod tests {
         fields.insert("title".into(), "=cmd|' /C calc'!A0".into());
         fields.insert("site".into(), "抖音".into());
         fields.insert("id".into(), "7312345678901234567".into());
-        fields.insert("url".into(), "https://www.douyin.com/video/7312345678901234567".into());
+        fields.insert(
+            "url".into(),
+            "https://www.douyin.com/video/7312345678901234567".into(),
+        );
         let rec = MaterialRecord {
             key: "DY-7312345678901234567".into(),
             site_code: "DY".into(),
@@ -3750,7 +4439,10 @@ mod tests {
         let parsed = parse_worktable_csv(&csv_str).unwrap();
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].key, "DY-7312345678901234567");
-        assert_eq!(parsed[0].fields.get("title").map(String::as_str), Some("=cmd|' /C calc'!A0"));
+        assert_eq!(
+            parsed[0].fields.get("title").map(String::as_str),
+            Some("=cmd|' /C calc'!A0")
+        );
     }
 
     #[test]
@@ -3764,12 +4456,18 @@ mod tests {
         let reopened = parse_worktable_csv(&csv).unwrap();
         assert_eq!(reopened[0].key, rows[0].key);
         assert_eq!(reopened[1].fields["site"], "快手");
-        assert_eq!(parse_worktable_csv("平台,作品编号\nIns,abc123").unwrap()[0].key, "IG-abc123");
+        assert_eq!(
+            parse_worktable_csv("平台,作品编号\nIns,abc123").unwrap()[0].key,
+            "IG-abc123"
+        );
         assert!(parse_worktable_csv("标题\n无作品编号").is_err());
         assert!(parse_worktable_csv("平台,作品编号\n抖音,7.31E+18").is_err());
         assert!(parse_worktable_csv("作品链接\n\"https://v.douyin.com/abc").is_err());
         let short = "作品链接\nhttps://v.douyin.com/abc/";
-        assert_eq!(parse_worktable_csv(short).unwrap()[0].key, parse_worktable_csv(short).unwrap()[0].key);
+        assert_eq!(
+            parse_worktable_csv(short).unwrap()[0].key,
+            parse_worktable_csv(short).unwrap()[0].key
+        );
     }
 
     #[test]
@@ -3791,7 +4489,9 @@ mod tests {
         let loaded = DesktopWorkbenchState::load(&root);
         assert!(loaded.downloads.current.is_none() && loaded.downloads.paused);
         assert_eq!(loaded.downloads.pending.len(), 2);
-        let mut record = parse_worktable_csv("平台,作品编号\nIns,abc123").unwrap().remove(0);
+        let mut record = parse_worktable_csv("平台,作品编号\nIns,abc123")
+            .unwrap()
+            .remove(0);
         record.local_path = loaded.store_file.to_string_lossy().into_owned();
         assert!(record.available());
         record.album_tail.push("missing-page".into());
@@ -3813,10 +4513,17 @@ mod tests {
 
     #[test]
     fn android_csv_protected_id_and_platform_scope() {
-        let records = parse_worktable_csv("平台,作品编号\n抖音,'7312345678901234567\n快手,abcde").unwrap();
+        let records =
+            parse_worktable_csv("平台,作品编号\n抖音,'7312345678901234567\n快手,abcde").unwrap();
         assert_eq!(records[0].key, "DY-7312345678901234567");
-        assert_eq!(records[0].fields["url"], "https://www.douyin.com/video/7312345678901234567");
-        let visible: Vec<_> = records.into_iter().filter(|m| m.matches_filter("KS")).collect();
+        assert_eq!(
+            records[0].fields["url"],
+            "https://www.douyin.com/video/7312345678901234567"
+        );
+        let visible: Vec<_> = records
+            .into_iter()
+            .filter(|m| m.matches_filter("KS"))
+            .collect();
         let csv = String::from_utf8(encode_worktable_csv(&visible)).unwrap();
         assert!(csv.contains("abcde") && !csv.contains("7312345678901234567"));
     }
@@ -3839,10 +4546,16 @@ mod tests {
         let mut state = DesktopWorkbenchState::load(&root);
         let id = "1234567890abcdef12345678";
         let note = format!("https://www.xiaohongshu.com/explore/{id}");
-        add_link(&mut state, parse_material_link(&note).unwrap(), String::new());
+        add_link(
+            &mut state,
+            parse_material_link(&note).unwrap(),
+            String::new(),
+        );
         state.persisted.materials[0].favorite = true;
         state.persisted.materials[0].study_draft = "已保存的学习稿".into();
-        let link = share_links("HTTPS：//xhslink.cn/o/AbC123复制后打开【小红书】").pop().unwrap();
+        let link = share_links("HTTPS：//xhslink.cn/o/AbC123复制后打开【小红书】")
+            .pop()
+            .unwrap();
         assert_eq!(link.3, "https://xhslink.cn/o/AbC123");
         add_link(&mut state, link, String::new());
         let target = identify_record(&mut state.persisted.materials, 0, id);
@@ -3867,7 +4580,11 @@ mod tests {
         }
         assert!(state.downloads.links.values().any(|v| v.contains("secret")));
         state.save().unwrap();
-        assert!(!fs::read_to_string(&state.store_file).unwrap().contains("secret"));
+        assert!(
+            !fs::read_to_string(&state.store_file)
+                .unwrap()
+                .contains("secret")
+        );
         assert!(
             !String::from_utf8(encode_worktable_csv(&state.persisted.materials))
                 .unwrap()
@@ -3882,7 +4599,10 @@ mod tests {
         let mut state = DesktopWorkbenchState::load(&root);
         state.persisted.materials =
             parse_worktable_csv("平台,作品编号\n快手,abcde\n快手,defgh\nIns,abcde").unwrap();
-        state.downloads.pending.extend(["KS-defgh".into(), "IG-abcde".into()]);
+        state
+            .downloads
+            .pending
+            .extend(["KS-defgh".into(), "IG-abcde".into()]);
         let deadline = now_ms() + 90000;
         record_failure(&mut state, "KS", 0, download::Failure::Wait(deadline));
         state.save().unwrap();
@@ -3900,7 +4620,8 @@ mod tests {
         let root = std::env::temp_dir().join(short_id("streak"));
         let mut state = DesktopWorkbenchState::load(&root);
         state.persisted.materials =
-            parse_worktable_csv("平台,作品编号\nIns,abcde\nIns,abcdf\nIns,abcdg\nIns,abcdh").unwrap();
+            parse_worktable_csv("平台,作品编号\nIns,abcde\nIns,abcdf\nIns,abcdg\nIns,abcdh")
+                .unwrap();
         state.downloads.pending.push_back("IG-abcdh".into());
         for idx in 0..3 {
             assert_eq!(state.downloads.pending.len(), 1);
@@ -3921,7 +4642,8 @@ mod tests {
         let link = share_links(&input).into_iter().next().unwrap();
         let key = add_link(&mut state, link, String::new());
         if std::env::var_os("BK_CUT_PUBLIC_TEST_IDENTIFY").is_some() {
-            let (id, html) = download::page_head(&key, &state.persisted.materials[0].fields["url"]).unwrap();
+            let (id, html) =
+                download::page_head(&key, &state.persisted.materials[0].fields["url"]).unwrap();
             assert_eq!(id, expected);
             assert!(html.is_empty());
             identify_record(&mut state.persisted.materials, 0, &id);
@@ -3933,7 +4655,7 @@ mod tests {
         state.save().unwrap();
         let mut record = state.persisted.materials[0].clone();
         if let Some(raw) = state.downloads.links.get(&record.key) {
-            record.fields.insert("url".into(),raw.clone());
+            record.fields.insert("url".into(), raw.clone());
         }
         let permalink = record.fields["url"].clone();
         let mut reports = 0;
@@ -3950,21 +4672,38 @@ mod tests {
         assert_eq!(batch.id, expected);
         eprintln!(
             "verified {}x{} {} ms {} bytes {} files",
-            batch.width, batch.height, batch.ms, batch.bytes, batch.paths.len()
+            batch.width,
+            batch.height,
+            batch.ms,
+            batch.bytes,
+            batch.paths.len()
         );
         if let Ok(expected) = std::env::var("BK_CUT_PUBLIC_TEST_PAGES") {
             assert_eq!(batch.paths.len(), expected.parse::<usize>().unwrap());
         }
         if let Ok(kind) = std::env::var("BK_CUT_PUBLIC_TEST_KIND") {
-            assert_eq!(if batch.ms > 0 && batch.paths.len() == 1 { "video" } else { "album" }, kind);
+            assert_eq!(
+                if batch.ms > 0 && batch.paths.len() == 1 {
+                    "video"
+                } else {
+                    "album"
+                },
+                kind
+            );
         }
         batch.retain_for_recovery();
         drop(state);
         let recovered = DesktopWorkbenchState::load(&root);
         assert!(recovered.downloads.pending.is_empty());
         assert_eq!(recovered.persisted.materials[0].paths(), batch.paths);
-        if matches!(record.site_code.as_str(), "XHS" | "IG") && (download::page_id(&record.site_code, &permalink).is_some() || download::xhs_short(&permalink)) {
-            assert_eq!(recovered.persisted.materials[0].fields["url"], download::public_link(&record.site_code, &permalink).unwrap());
+        if matches!(record.site_code.as_str(), "XHS" | "IG")
+            && (download::page_id(&record.site_code, &permalink).is_some()
+                || download::xhs_short(&permalink))
+        {
+            assert_eq!(
+                recovered.persisted.materials[0].fields["url"],
+                download::public_link(&record.site_code, &permalink).unwrap()
+            );
         }
         assert!(recovered.persisted.materials[0].available());
         assert!(DesktopWorkbenchState::load(&root).persisted.materials[0].available());
@@ -3973,7 +4712,8 @@ mod tests {
 
     #[test]
     fn material_link_enforces_four_platform_allowlist() {
-        let (code, _, id, _) = parse_material_link("复制 https://www.douyin.com/video/7312345678901234567").unwrap();
+        let (code, _, id, _) =
+            parse_material_link("复制 https://www.douyin.com/video/7312345678901234567").unwrap();
         assert_eq!(code, "DY");
         assert_eq!(id, "7312345678901234567");
         assert!(parse_material_link("https://evil.example/video/123").is_err());
@@ -3987,7 +4727,10 @@ mod tests {
         state.save().unwrap();
         state.persisted.last_custom_w = 1440;
         state.save().unwrap();
-        assert_eq!(DesktopWorkbenchState::load(&root).persisted.last_custom_w, 1440);
+        assert_eq!(
+            DesktopWorkbenchState::load(&root).persisted.last_custom_w,
+            1440
+        );
         fs::write(&state.store_file, b"{broken").unwrap();
         assert!(DesktopWorkbenchState::load(&root).save().is_err());
         assert_eq!(fs::read(&state.store_file).unwrap(), b"{broken");
@@ -4005,8 +4748,19 @@ mod tests {
         let dirs = AppDirs { config: cfg, data };
         let missing = root.join("missing.mp4").to_string_lossy().into_owned();
         let failed = build_desktop_quickcut_project(
-            dirs.clone(), &projects, "Missing", 0, 1080, 1920, &QuickCutStyleParams::for_preset(0),
-            &[missing], None, 0.25, 1.5, false, "文案",
+            dirs.clone(),
+            &projects,
+            "Missing",
+            0,
+            1080,
+            1920,
+            &QuickCutStyleParams::for_preset(0),
+            &[missing],
+            None,
+            0.25,
+            1.5,
+            false,
+            "文案",
         );
         assert!(failed.is_err());
         assert!(!projects.join("Missing").exists());
@@ -4032,7 +4786,10 @@ mod tests {
             "每天拍一条短视频，别纠结设备！",
         )
         .expect("preset 0 project creation must succeed");
-        assert!(Path::new(&path0).is_dir(), "project folder must exist on disk");
+        assert!(
+            Path::new(&path0).is_dir(),
+            "project folder must exist on disk"
+        );
 
         // Reopen with real Api and verify frame, transparent text background, and transform
         let mut api = Api::with_dirs(dirs.clone(), Arc::new(|_| {}));
@@ -4040,7 +4797,8 @@ mod tests {
             .expect("reopen created project");
         assert_eq!(opened.settings.width, 1080);
         assert_eq!(opened.settings.height, 1920);
-        let dur = view_duration_sec(&opened).expect("text clip must give positive timeline duration");
+        let dur =
+            view_duration_sec(&opened).expect("text clip must give positive timeline duration");
         assert!(dur >= 5.9, "expected >= 6.0s beatSync duration, got {dur}");
         let doc = opened.document().expect("valid native document");
         let (title_item, title) = doc
@@ -4051,10 +4809,16 @@ mod tests {
                 _ => None,
             })
             .expect("must contain transparent text clip");
-        assert!(title.plate.is_none(), "preset 0 must be 100% pure transparent (no plate)");
+        assert!(
+            title.plate.is_none(),
+            "preset 0 must be 100% pure transparent (no plate)"
+        );
         assert!((title_item.picture.offset_x.value - 0.12).abs() < 1e-4);
         assert!((title_item.picture.offset_y.value + 0.18).abs() < 1e-4);
-        let _ = dispatch_json(&mut api, json!({ "method": "project.close", "path": path0, "save": false }));
+        let _ = dispatch_json(
+            &mut api,
+            json!({ "method": "project.close", "path": path0, "save": false }),
+        );
 
         // Test 2: Art Frame preset (preset 3) with native finish.plate hairline border & custom 3:4 aspect
         let s3 = QuickCutStyleParams::for_preset(3);
@@ -4087,12 +4851,23 @@ mod tests {
                 _ => None,
             })
             .expect("must contain art frame title");
-        assert!(title3.plate.is_some(), "art frame has light translucent plate");
         assert!(
-            title3.finish.as_ref().and_then(|f| f.plate.as_ref()).and_then(|p| p.edge).is_some(),
+            title3.plate.is_some(),
+            "art frame has light translucent plate"
+        );
+        assert!(
+            title3
+                .finish
+                .as_ref()
+                .and_then(|f| f.plate.as_ref())
+                .and_then(|p| p.edge)
+                .is_some(),
             "art frame must carry native hairline plate edge finish"
         );
-        let _ = dispatch_json(&mut api, json!({ "method": "project.close", "path": path3, "save": false }));
+        let _ = dispatch_json(
+            &mut api,
+            json!({ "method": "project.close", "path": path3, "save": false }),
+        );
 
         // Test 3: HTML metadata extractor
         let (t, d) = extract_html_meta(

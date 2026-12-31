@@ -66,6 +66,12 @@ RUST_CALL = re.compile(r"(?<![A-Za-z_])(?:i18n::)?tf?\(\s*" + LITERAL)
 # Complete literal Kotlin locale arguments, including LocalMobileLocale.current.
 # Concatenated provider IDs are already enumerated in the native catalogue.
 KOTLIN_CALL = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9_]*\.)+text\(\s*" + LITERAL + r"\s*(?=[,)])")
+# A conditional first argument can select either of two keys. Match the
+# branches, not string literals inside the condition (including method calls).
+KOTLIN_CHOICE = re.compile(
+    r"\blocale\.text\(\s*if\s*\((?:[^()\n]|\([^()\n]*\))*\)\s*"
+    + LITERAL + r"\s+else\s+" + LITERAL + r"\s*(?=[,)])"
+)
 KOTLIN_SOURCE_DIRS = [
     "android-native/app/src/main/java/app/concat/editor",
     "android-native/app/src/native/java/app/concat/editor",
@@ -88,6 +94,8 @@ KEY_TABLES = [
     "src/crates/concat-agent/src/tool_approval.rs",
     "src/crates/concat-host/src/product_preferences.rs",
     # These native UI owners also select keys in branches or keep them in state.
+    "android-native/app/src/main/java/app/concat/editor/MainActivity.kt",
+    "android-native/app/src/main/java/app/concat/editor/quickcut/QuickCutEngine.kt",
     "android-native/app/src/main/java/app/concat/editor/ui/projects/ProjectsScreen.kt",
     "android-native/app/src/main/java/app/concat/editor/ui/settings/DownloadPreferencesRow.kt",
     "android-native/app/src/main/java/app/concat/editor/ui/settings/ModelConnectionsScreen.kt",
@@ -144,6 +152,22 @@ def live(text: str, rust: bool):
     return "\n".join("" if line.lstrip().startswith("//") else line for line in text.split("\n"))
 
 
+def kotlin_keys(source: str, relative: str) -> set[str]:
+    """Collect main catalogue calls, keeping the pre-engine recovery UI separate."""
+    text = live(source, False)
+    keys = set()
+    for choice in KOTLIN_CHOICE.finditer(text):
+        keys.update(unescape(key) for key in choice.groups() if "$" not in key)
+    for match in KOTLIN_CALL.finditer(text):
+        call = match.group(0)
+        if relative == PROFILE_ACTIVITY and re.search(r"(^|\.)text\.text\(", call):
+            continue
+        if relative == PROFILE_SETTINGS and call.startswith("profileText.text("):
+            continue
+        keys.add(unescape(match.group(1)))
+    return keys
+
+
 def code_keys() -> set[str]:
     out: set[str] = set()
     for path in (CRATE / "ui").rglob("*.slint"):
@@ -156,20 +180,7 @@ def code_keys() -> set[str]:
         out.update(unescape(m.group(1)) for m in RUST_CALL.finditer(live(path.read_text(encoding="utf-8"), True)))
     for directory in KOTLIN_SOURCE_DIRS:
         for path in (ROOT / directory).rglob("*.kt"):
-            text = live(path.read_text(encoding="utf-8"), False)
-            # Recovery uses its own independent catalogue before the main
-            # application/locale engine exists. Do not treat its bare keys as
-            # main UI keys; validate this catalogue separately below.
-            relative = path.relative_to(ROOT).as_posix()
-            profile = relative == PROFILE_ACTIVITY
-            settings = relative == PROFILE_SETTINGS
-            for m in KOTLIN_CALL.finditer(text):
-                call = m.group(0)
-                if profile and re.search(r"(^|\.)text\.text\(", call):
-                    continue
-                if settings and call.startswith("profileText.text("):
-                    continue
-                out.add(unescape(m.group(1)))
+            out.update(kotlin_keys(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix()))
     for path in ANDROID.rglob("*.kt"):
         if "uniffi" in path.parts or "test" in path.parts or "androidTest" in path.parts:
             continue

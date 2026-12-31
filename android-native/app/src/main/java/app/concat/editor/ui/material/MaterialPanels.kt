@@ -126,7 +126,11 @@ internal fun MaterialWorkToolsSheet(
         // 1:1 original top 4 shortcuts
         SheetShortcutRow(
             listOf(
-                SheetShortcut(ConcatIcons.MaskStar, if (item.favorite) "取消收藏" else "本地收藏", active = item.favorite) {
+                SheetShortcut(
+                    ConcatIcons.MaskStar,
+                    locale.text(if (item.favorite) "bkcut.material.unfavorite" else "bkcut.material.favorite"),
+                    active = item.favorite,
+                ) {
                     onDismiss(); onToggleFavorite()
                 },
                 SheetShortcut(ConcatIcons.Tag, "标签和分类") {

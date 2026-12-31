@@ -14,11 +14,11 @@ use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use concat_doc::Document;
+use concat_doc::model::{Cover, MediaId, MediaKind, Model};
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use concat_doc::model::{Cover, MediaId, MediaKind, Model};
-use concat_doc::Document;
 use sha2::{Digest, Sha256};
 
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
@@ -401,10 +401,15 @@ struct Source {
 fn read_source(context: &Context) -> Result<Source> {
     // This protocol transports one earlier manifest, not a native pair.
     // Never mistake an incomplete native transfer for an empty old project.
-    for name in ["project.concat", "project.concat.prev", "project.opened.concat", "bkcut-save.pending.json"] {
+    for name in [
+        "project.concat",
+        "project.concat.prev",
+        "project.opened.concat",
+        "bkcut-save.pending.json",
+    ] {
         match fs::symlink_metadata(context.staging.join(name)) {
             Ok(_) => return Err(ImportError::new(ImportErrorCode::UnsupportedDocument)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {},
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(io_error(error)),
         }
     }
@@ -483,13 +488,16 @@ fn unsupported() -> ImportError {
 
 fn native_project(document: &Value) -> Result<LegacyRead> {
     if document.get(crate::projects::NATIVE_FIELD).is_some()
-        || document.get("version").is_some_and(|v| !matches!(v.as_u64(), Some(1 | 2)))
+        || document
+            .get("version")
+            .is_some_and(|v| !matches!(v.as_u64(), Some(1 | 2)))
     {
         return Err(unsupported());
     }
     let info = crate::projects::describe_manifest("", document).map_err(|_| unsupported())?;
     let settings = crate::session::settings_of(&info).map_err(|_| unsupported())?;
-    if info.width > concat_core::frame::MAX_SIDE || info.height > concat_core::frame::MAX_SIDE
+    if info.width > concat_core::frame::MAX_SIDE
+        || info.height > concat_core::frame::MAX_SIDE
         || concat_core::time::FrameRate::checked(info.rate_num, info.rate_den).is_none()
     {
         return Err(unsupported());
@@ -521,16 +529,29 @@ fn references(document: &Value, read: &LegacyRead) -> Result<Vec<DependencyRefer
     let mut media_ids = BTreeSet::new();
     let mut bound_media = BTreeSet::new();
     let mut bound_fonts = BTreeSet::new();
-    for (field, kind) in [("media", ReferenceKind::Media), ("fonts", ReferenceKind::Font)] {
-        let Some(value) = document.get(field) else { continue };
-        let array = value.as_array().ok_or_else(|| ImportError::new(ImportErrorCode::MalformedManifest))?;
+    for (field, kind) in [
+        ("media", ReferenceKind::Media),
+        ("fonts", ReferenceKind::Font),
+    ] {
+        let Some(value) = document.get(field) else {
+            continue;
+        };
+        let array = value
+            .as_array()
+            .ok_or_else(|| ImportError::new(ImportErrorCode::MalformedManifest))?;
         for (index, entry) in array.iter().enumerate() {
             let pointer = format!("/{field}/{index}/path");
             if kind == ReferenceKind::Media {
-                let id = entry.get("id").and_then(Value::as_str).filter(|id| !id.is_empty());
+                let id = entry
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty());
                 if let Some(id) = id {
                     if !media_ids.insert(id) {
-                        return Err(ImportError::reference(ImportErrorCode::AmbiguousBinding, &pointer));
+                        return Err(ImportError::reference(
+                            ImportErrorCode::AmbiguousBinding,
+                            &pointer,
+                        ));
                     }
                 }
                 // Unknown kinds are retained verbatim in the source transfer,
@@ -542,14 +563,18 @@ fn references(document: &Value, read: &LegacyRead) -> Result<Vec<DependencyRefer
                     Some(Value::String(k)) if k == "image" => MediaKind::Image,
                     _ => continue,
                 };
-                let id = id.and_then(|id| read.media_ids.get(id)).ok_or_else(unsupported)?;
+                let id = id
+                    .and_then(|id| read.media_ids.get(id))
+                    .ok_or_else(unsupported)?;
                 let item = project.media.get(*id).ok_or_else(unsupported)?;
-                let source = entry.get("path").and_then(Value::as_str)
-                    .ok_or_else(|| ImportError::reference(ImportErrorCode::MissingBinding, &pointer))?;
+                let source = entry.get("path").and_then(Value::as_str).ok_or_else(|| {
+                    ImportError::reference(ImportErrorCode::MissingBinding, &pointer)
+                })?;
                 if item.kind != expected || item.path != source || !bound_media.insert(*id) {
                     return Err(unsupported());
                 }
-                if source.is_empty() && item.placeholder
+                if source.is_empty()
+                    && item.placeholder
                     && entry.get("placeholder").and_then(Value::as_bool) == Some(true)
                 {
                     continue;
@@ -557,16 +582,37 @@ fn references(document: &Value, read: &LegacyRead) -> Result<Vec<DependencyRefer
             } else {
                 // The native importer keeps a font once per path. Never guess
                 // which of two raw rows a selected dependency belongs to.
-                let Some(family) = entry.get("family").and_then(Value::as_str).filter(|s| !s.is_empty()) else { continue };
-                let Some(path) = entry.get("path").and_then(Value::as_str).filter(|s| !s.is_empty()) else { continue };
-                if !project.fonts.iter().any(|font| font.family == family && font.path == path) {
+                let Some(family) = entry
+                    .get("family")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                else {
+                    continue;
+                };
+                let Some(path) = entry
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                else {
+                    continue;
+                };
+                if !project
+                    .fonts
+                    .iter()
+                    .any(|font| font.family == family && font.path == path)
+                {
                     return Err(unsupported());
                 }
                 if !bound_fonts.insert(path) {
-                    return Err(ImportError::reference(ImportErrorCode::AmbiguousBinding, &pointer));
+                    return Err(ImportError::reference(
+                        ImportErrorCode::AmbiguousBinding,
+                        &pointer,
+                    ));
                 }
             }
-            let source = entry.get("path").and_then(Value::as_str)
+            let source = entry
+                .get("path")
+                .and_then(Value::as_str)
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| ImportError::reference(ImportErrorCode::MissingBinding, &pointer))?;
             references.push(DependencyReference {
@@ -581,9 +627,15 @@ fn references(document: &Value, read: &LegacyRead) -> Result<Vec<DependencyRefer
     }
     let cover_media = if let Some(Cover::Picture { media }) = &project.cover {
         let item = project.media.get(*media).ok_or_else(unsupported)?;
-        let source = document.pointer("/cover/path").and_then(Value::as_str)
-            .filter(|value| !value.is_empty() && *value == item.path && item.kind == MediaKind::Image)
-            .ok_or_else(|| ImportError::reference(ImportErrorCode::MissingBinding, "/cover/path"))?;
+        let source = document
+            .pointer("/cover/path")
+            .and_then(Value::as_str)
+            .filter(|value| {
+                !value.is_empty() && *value == item.path && item.kind == MediaKind::Image
+            })
+            .ok_or_else(|| {
+                ImportError::reference(ImportErrorCode::MissingBinding, "/cover/path")
+            })?;
         references.push(DependencyReference {
             reference: "/cover/path".into(),
             kind: ReferenceKind::PictureCover,

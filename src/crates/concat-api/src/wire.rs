@@ -1197,14 +1197,15 @@ impl TextStyle {
             tracking: self.tracking,
             max_width: self.max_width,
             max_height: self.max_height,
-            caption_layout: self.caption_layout.as_ref().map(|profile| {
-                match profile.as_str() {
+            caption_layout: self
+                .caption_layout
+                .as_ref()
+                .map(|profile| match profile.as_str() {
                     Some("bottom") => m::CaptionLayout::Bottom,
                     Some("middle") => m::CaptionLayout::Middle,
                     Some("top") => m::CaptionLayout::Top,
                     _ => m::CaptionLayout::Unknown(m::Raw(profile.to_string())),
-                }
-            }),
+                }),
             stroke_color: colour(&self.stroke_color)?,
             stroke_width: self.stroke_width,
             shadow: self.shadow,
@@ -1638,7 +1639,6 @@ pub struct RunStyle {
     pub stroke_color: Option<String>,
 }
 
-
 /// Exact imported source range for the five-role film template.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -1672,20 +1672,32 @@ pub struct TemplateText {
     pub offset_y: f64,
 }
 
-fn strict_template_style<'de,D:Deserializer<'de>>(de:D)->Result<TextStyle,D::Error>{
+fn strict_template_style<'de, D: Deserializer<'de>>(de: D) -> Result<TextStyle, D::Error> {
     use serde::de::Error;
-    let value=serde_json::Value::deserialize(de)?;
-    let object=value.as_object().ok_or_else(||D::Error::custom("Template style must be an object"))?;
-    let fields=serde_json::to_value(TextStyle::default()).map_err(D::Error::custom)?;
-    for name in object.keys(){
-        if fields.get(name).is_none()&&name!="captionLayout"{return Err(D::Error::custom(format!("Unknown template style field {name}")));}
+    let value = serde_json::Value::deserialize(de)?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| D::Error::custom("Template style must be an object"))?;
+    let fields = serde_json::to_value(TextStyle::default()).map_err(D::Error::custom)?;
+    for name in object.keys() {
+        if fields.get(name).is_none() && name != "captionLayout" {
+            return Err(D::Error::custom(format!(
+                "Unknown template style field {name}"
+            )));
+        }
     }
-    if let Some(runs)=object.get("runs"){
-        let runs=runs.as_array().ok_or_else(||D::Error::custom("Template runs must be an array"))?;
-        let allowed=serde_json::to_value(TextRun::default()).map_err(D::Error::custom)?;
-        for run in runs{
-            let run=run.as_object().ok_or_else(||D::Error::custom("Template run must be an object"))?;
-            if run.keys().any(|name|allowed.get(name).is_none()){return Err(D::Error::custom("Unknown template run field"));}
+    if let Some(runs) = object.get("runs") {
+        let runs = runs
+            .as_array()
+            .ok_or_else(|| D::Error::custom("Template runs must be an array"))?;
+        let allowed = serde_json::to_value(TextRun::default()).map_err(D::Error::custom)?;
+        for run in runs {
+            let run = run
+                .as_object()
+                .ok_or_else(|| D::Error::custom("Template run must be an object"))?;
+            if run.keys().any(|name| allowed.get(name).is_none()) {
+                return Err(D::Error::custom("Unknown template run field"));
+            }
         }
     }
     serde_json::from_value(value).map_err(D::Error::custom)
@@ -1710,129 +1722,237 @@ pub struct SingleMainPlan {
     pub voice: Vec<TemplateMedia>,
 }
 
-const TEMPLATE_EPS:f64=1e-9;
-fn template_time(start:f64,len:f64)->Result<(),String>{
-    if !start.is_finite()||!len.is_finite()||start<0.0||len<1.0/60.0||start+len>360_000.0{
+const TEMPLATE_EPS: f64 = 1e-9;
+fn template_time(start: f64, len: f64) -> Result<(), String> {
+    if !start.is_finite()
+        || !len.is_finite()
+        || start < 0.0
+        || len < 1.0 / 60.0
+        || start + len > 360_000.0
+    {
         return Err("Template time is out of range".into());
     }
     Ok(())
 }
-fn template_color(s:&str)->bool{
-    s.trim().strip_prefix('#').is_some_and(|v|matches!(v.len(),6|8)&&v.bytes().all(|b|b.is_ascii_hexdigit()))
+fn template_color(s: &str) -> bool {
+    s.trim()
+        .strip_prefix('#')
+        .is_some_and(|v| matches!(v.len(), 6 | 8) && v.bytes().all(|b| b.is_ascii_hexdigit()))
 }
-fn template_title(s:&TextStyle)->Result<m::Title,String>{
-    if !template_color(&s.color)||!template_color(&s.stroke_color)
-        ||(!s.background.is_empty()&&!template_color(&s.background))
-        ||s.runs.iter().any(|r|r.color.as_deref().is_some_and(|c|!template_color(c))
-            ||r.stroke_color.as_deref().is_some_and(|c|!template_color(c))){
+fn template_title(s: &TextStyle) -> Result<m::Title, String> {
+    if !template_color(&s.color)
+        || !template_color(&s.stroke_color)
+        || (!s.background.is_empty() && !template_color(&s.background))
+        || s.runs.iter().any(|r| {
+            r.color.as_deref().is_some_and(|c| !template_color(c))
+                || r.stroke_color
+                    .as_deref()
+                    .is_some_and(|c| !template_color(c))
+        })
+    {
         return Err("Template colors must be #rrggbb or #rrggbbaa".into());
     }
-    if s.caption_layout.as_ref().is_some_and(|v|!matches!(v.as_str(),Some("bottom"|"middle"|"top"))){
+    if s.caption_layout
+        .as_ref()
+        .is_some_and(|v| !matches!(v.as_str(), Some("bottom" | "middle" | "top")))
+    {
         return Err("Unknown template caption layout".into());
     }
-    let mut normalized=s.clone();
-    normalized.color=normalized.color.trim().into();
-    normalized.stroke_color=normalized.stroke_color.trim().into();
-    normalized.background=normalized.background.trim().into();
+    let mut normalized = s.clone();
+    normalized.color = normalized.color.trim().into();
+    normalized.stroke_color = normalized.stroke_color.trim().into();
+    normalized.background = normalized.background.trim().into();
     for run in &mut normalized.runs {
-        run.color=run.color.take().map(|v|v.trim().to_owned());
-        run.stroke_color=run.stroke_color.take().map(|v|v.trim().to_owned());
+        run.color = run.color.take().map(|v| v.trim().to_owned());
+        run.stroke_color = run.stroke_color.take().map(|v| v.trim().to_owned());
     }
     normalized.doc()
 }
 impl SingleMainPlan {
     /// Native real-file verification can inspect these references, never
     /// execute them as a placement batch (no target lane is granted).
-    pub fn media_commands(&self)->Vec<Command>{
-        self.videos.iter().map(|m|(m,ExactMediaKind::Video))
-            .chain(self.music.iter().chain(&self.voice).map(|m|(m,ExactMediaKind::Audio)))
-            .map(|(m,kind)|Command::AddMediaClipExact{
-                media_id:m.media_id.clone(),track_id:String::new(),kind,start:self.start+m.start,
-                source_start:m.source_start,source_end:m.source_end
-            }).collect()
+    pub fn media_commands(&self) -> Vec<Command> {
+        self.videos
+            .iter()
+            .map(|m| (m, ExactMediaKind::Video))
+            .chain(
+                self.music
+                    .iter()
+                    .chain(&self.voice)
+                    .map(|m| (m, ExactMediaKind::Audio)),
+            )
+            .map(|(m, kind)| Command::AddMediaClipExact {
+                media_id: m.media_id.clone(),
+                track_id: String::new(),
+                kind,
+                start: self.start + m.start,
+                source_start: m.source_start,
+                source_end: m.source_end,
+            })
+            .collect()
     }
 
     /// Check seconds before conversion; only the previous nanosecond-sized
     /// boundary tolerance is allowed. Quantization then uses exact native
     /// source durations, never gaps or automatic lane seeking.
-    pub fn doc(&self,model:&Model)->Result<doc::SingleMainPlan,String>{
-        let count=[self.videos.len(),self.music.len(),self.voice.len(),self.subtitles.len(),self.overlays.len()]
-            .into_iter().fold(0usize,usize::saturating_add);
-        if self.videos.is_empty()||count>doc::single_main::MAX_TEMPLATE_CLIPS{return Err("Template requires a bounded nonempty video sequence".into());}
-        let mut film=0.0;
-        let mut exact_end=Tick::ZERO;
-        let mut videos=Vec::with_capacity(self.videos.len());
-        for m in &self.videos{
-            let duration=m.source_end-m.source_start;
-            if !m.start.is_finite()||m.start<0.0||(m.start-film).abs()>TEMPLATE_EPS{
+    pub fn doc(&self, model: &Model) -> Result<doc::SingleMainPlan, String> {
+        let count = [
+            self.videos.len(),
+            self.music.len(),
+            self.voice.len(),
+            self.subtitles.len(),
+            self.overlays.len(),
+        ]
+        .into_iter()
+        .fold(0usize, usize::saturating_add);
+        if self.videos.is_empty() || count > doc::single_main::MAX_TEMPLATE_CLIPS {
+            return Err("Template requires a bounded nonempty video sequence".into());
+        }
+        let mut film = 0.0;
+        let mut exact_end = Tick::ZERO;
+        let mut videos = Vec::with_capacity(self.videos.len());
+        for m in &self.videos {
+            let duration = m.source_end - m.source_start;
+            if !m.start.is_finite() || m.start < 0.0 || (m.start - film).abs() > TEMPLATE_EPS {
                 return Err("Main video must be contiguous from zero".into());
             }
-            template_time(film,duration)?;
-            let from=place(m.source_start,"sourceStart")?;let to=place(m.source_end,"sourceEnd")?;
-            if m.source_start<0.0||m.source_end>360_000.0||!(0.0..=1.0).contains(&m.volume){return Err("Invalid template source or gain".into());}
-            let len=to.checked_since(from).and_then(|d|d.to_len()).ok_or("Empty quantized source")?;
-            videos.push(doc::TemplateMedia{media:id(&m.media_id)?,start:exact_end,source_start:from,source_end:to,volume:m.volume});
-            exact_end=exact_end.checked_add(len).ok_or("Template time overflows")?;
-            film+=duration;
+            template_time(film, duration)?;
+            let from = place(m.source_start, "sourceStart")?;
+            let to = place(m.source_end, "sourceEnd")?;
+            if m.source_start < 0.0 || m.source_end > 360_000.0 || !(0.0..=1.0).contains(&m.volume)
+            {
+                return Err("Invalid template source or gain".into());
+            }
+            let len = to
+                .checked_since(from)
+                .and_then(|d| d.to_len())
+                .ok_or("Empty quantized source")?;
+            videos.push(doc::TemplateMedia {
+                media: id(&m.media_id)?,
+                start: exact_end,
+                source_start: from,
+                source_end: to,
+                volume: m.volume,
+            });
+            exact_end = exact_end
+                .checked_add(len)
+                .ok_or("Template time overflows")?;
+            film += duration;
         }
-        template_time(self.start,film)?;
+        template_time(self.start, film)?;
         // Normalize only adjacent decimal boundaries and a rounding-sized tail.
         // Optional roles can have explicit gaps, but may never run past video.
-        let media_role=|list:&[TemplateMedia]|->Result<Vec<doc::TemplateMedia>,String>{
-            let mut previous=0.0;let mut previous_tick=Tick::ZERO;let mut out=Vec::new();
-            for m in list{
-                let mut at=m.start;
-                if (at-previous).abs()<=TEMPLATE_EPS{at=previous;}
-                let duration=m.source_end-m.source_start;
-                template_time(at,duration)?;
-                if m.start<0.0||m.source_start<0.0||m.source_end>360_000.0||
-                    !(0.0..=1.0).contains(&m.volume)||at<previous||at+duration>film+TEMPLATE_EPS{
+        let media_role = |list: &[TemplateMedia]| -> Result<Vec<doc::TemplateMedia>, String> {
+            let mut previous = 0.0;
+            let mut previous_tick = Tick::ZERO;
+            let mut out = Vec::new();
+            for m in list {
+                let mut at = m.start;
+                if (at - previous).abs() <= TEMPLATE_EPS {
+                    at = previous;
+                }
+                let duration = m.source_end - m.source_start;
+                template_time(at, duration)?;
+                if m.start < 0.0
+                    || m.source_start < 0.0
+                    || m.source_end > 360_000.0
+                    || !(0.0..=1.0).contains(&m.volume)
+                    || at < previous
+                    || at + duration > film + TEMPLATE_EPS
+                {
                     return Err("Invalid, overlapping or out-of-film media".into());
                 }
-                let start=if at==previous{previous_tick}else{place(at,"relative start")?};
-                let from=place(m.source_start,"sourceStart")?;
-                let mut to=place(m.source_end,"sourceEnd")?;
-                let len=to.checked_since(from).and_then(|d|d.to_len()).ok_or("Empty quantized source")?;
-                let mut end=start.checked_add(len).ok_or("Template time overflows")?;
-                if end>exact_end{
-                    let over=end.checked_since(exact_end).ok_or("Invalid tail")?;
+                let start = if at == previous {
+                    previous_tick
+                } else {
+                    place(at, "relative start")?
+                };
+                let from = place(m.source_start, "sourceStart")?;
+                let mut to = place(m.source_end, "sourceEnd")?;
+                let len = to
+                    .checked_since(from)
+                    .and_then(|d| d.to_len())
+                    .ok_or("Empty quantized source")?;
+                let mut end = start.checked_add(len).ok_or("Template time overflows")?;
+                if end > exact_end {
+                    let over = end.checked_since(exact_end).ok_or("Invalid tail")?;
                     // Native integer rounding can account for at most one
                     // tick here; refuse material discrepancies, never expand.
-                    if over.get()>1 || at+duration<film-TEMPLATE_EPS{return Err("Template source exceeds video span".into());}
-                    to=to.checked_sub(over).ok_or("Invalid source tail")?;end=exact_end;
+                    if over.get() > 1 || at + duration < film - TEMPLATE_EPS {
+                        return Err("Template source exceeds video span".into());
+                    }
+                    to = to.checked_sub(over).ok_or("Invalid source tail")?;
+                    end = exact_end;
                 }
-                out.push(doc::TemplateMedia{media:id(&m.media_id)?,start,source_start:from,source_end:to,volume:m.volume});
-                previous=at+duration;previous_tick=end;
+                out.push(doc::TemplateMedia {
+                    media: id(&m.media_id)?,
+                    start,
+                    source_start: from,
+                    source_end: to,
+                    volume: m.volume,
+                });
+                previous = at + duration;
+                previous_tick = end;
             }
             Ok(out)
         };
-        let text_role=|list:&[TemplateText]|->Result<Vec<doc::TemplateText>,String>{
-            let mut previous=0.0;let mut previous_tick=Tick::ZERO;let mut out=Vec::new();
-            for t in list{
-                let mut at=t.start;
-                if (at-previous).abs()<=TEMPLATE_EPS{at=previous;}
-                template_time(at,t.duration)?;
-                if t.start<0.0||at<previous||at+t.duration>film+TEMPLATE_EPS{return Err("Overlapping or out-of-film title".into());}
-                let start=if at==previous{previous_tick}else{place(at,"relative start")?};
-                let mut end=place((at+t.duration).min(film),"title end")?;
-                if end>exact_end{
-                    if end.checked_since(exact_end).ok_or("Invalid title tail")?.get()>1{return Err("Title exceeds video span".into());}
-                    end=exact_end;
+        let text_role = |list: &[TemplateText]| -> Result<Vec<doc::TemplateText>, String> {
+            let mut previous = 0.0;
+            let mut previous_tick = Tick::ZERO;
+            let mut out = Vec::new();
+            for t in list {
+                let mut at = t.start;
+                if (at - previous).abs() <= TEMPLATE_EPS {
+                    at = previous;
                 }
-                let len=end.checked_since(start).and_then(|d|d.to_len()).ok_or("Empty title")?;
-                out.push(doc::TemplateText{start,len,title:template_title(&t.style)?,offset_y:t.offset_y});
-                previous=at+t.duration;previous_tick=end;
+                template_time(at, t.duration)?;
+                if t.start < 0.0 || at < previous || at + t.duration > film + TEMPLATE_EPS {
+                    return Err("Overlapping or out-of-film title".into());
+                }
+                let start = if at == previous {
+                    previous_tick
+                } else {
+                    place(at, "relative start")?
+                };
+                let mut end = place((at + t.duration).min(film), "title end")?;
+                if end > exact_end {
+                    if end
+                        .checked_since(exact_end)
+                        .ok_or("Invalid title tail")?
+                        .get()
+                        > 1
+                    {
+                        return Err("Title exceeds video span".into());
+                    }
+                    end = exact_end;
+                }
+                let len = end
+                    .checked_since(start)
+                    .and_then(|d| d.to_len())
+                    .ok_or("Empty title")?;
+                out.push(doc::TemplateText {
+                    start,
+                    len,
+                    title: template_title(&t.style)?,
+                    offset_y: t.offset_y,
+                });
+                previous = at + t.duration;
+                previous_tick = end;
             }
             Ok(out)
         };
-        let result=doc::SingleMainPlan{start:place(self.start,"start")?,videos,
-            music:media_role(&self.music)?,voice:media_role(&self.voice)?,
-            subtitles:text_role(&self.subtitles)?,overlays:text_role(&self.overlays)?};
-        result.validate(model).map_err(|e|e.to_string())?;
+        let result = doc::SingleMainPlan {
+            start: place(self.start, "start")?,
+            videos,
+            music: media_role(&self.music)?,
+            voice: media_role(&self.voice)?,
+            subtitles: text_role(&self.subtitles)?,
+            overlays: text_role(&self.overlays)?,
+        };
+        result.validate(model).map_err(|e| e.to_string())?;
         Ok(result)
     }
 }
-
 
 /// How the captions on a caption lane look and sit.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -2924,49 +3044,72 @@ fn patch(item: &m::Item, model: &Model, patch: &ClipPatch) -> Result<doc::ItemPa
     })
 }
 
-
 /// Translate a reviewed plan against one captured native document.
 /// The ordinary manual converter deliberately floors several parameters.
 /// The guarded boundary instead refuses those fallbacks before converting.
 /// Batch leaves see prior staged leaves, not stale clip/effect indices.
-pub fn to_guarded_doc(document:&concat_doc::Document<Model>, command:&Command)
- -> Result<doc::Command,String>{
-    fn visit(draft:&mut concat_doc::Draft<Model>, command:&Command,depth:usize,budget:&mut usize)
-      ->Result<doc::Command,String>{
-        if depth>16||*budget==0{return Err("Guarded edit exceeds its batch limit.".into());}
-        *budget-=1;
-        if let Command::Batch{commands}=command{
-            let commands=commands.iter().map(|c|visit(draft,c,depth+1,budget)).collect::<Result<Vec<_>,_>>()?;
-            return Ok(doc::Command::Batch{commands});
+pub fn to_guarded_doc(
+    document: &concat_doc::Document<Model>,
+    command: &Command,
+) -> Result<doc::Command, String> {
+    fn visit(
+        draft: &mut concat_doc::Draft<Model>,
+        command: &Command,
+        depth: usize,
+        budget: &mut usize,
+    ) -> Result<doc::Command, String> {
+        if depth > 16 || *budget == 0 {
+            return Err("Guarded edit exceeds its batch limit.".into());
+        }
+        *budget -= 1;
+        if let Command::Batch { commands } = command {
+            let commands = commands
+                .iter()
+                .map(|c| visit(draft, c, depth + 1, budget))
+                .collect::<Result<Vec<_>, _>>()?;
+            return Ok(doc::Command::Batch { commands });
         }
         match command {
-            Command::ApplySingleMainTemplate{..} if depth==0=>{},
-            Command::AddMediaClipExact{..}=>{},
-            Command::AddTextClip{track_id:Some(_),duration:Some(duration),start,offset_y,..}=>{
-                template_time(*start,*duration)?;
-                if offset_y.is_some_and(|y|!(-3.0..=3.0).contains(&y)){
+            Command::ApplySingleMainTemplate { .. } if depth == 0 => {}
+            Command::AddMediaClipExact { .. } => {}
+            Command::AddTextClip {
+                track_id: Some(_),
+                duration: Some(duration),
+                start,
+                offset_y,
+                ..
+            } => {
+                template_time(*start, *duration)?;
+                if offset_y.is_some_and(|y| !(-3.0..=3.0).contains(&y)) {
                     return Err("Guarded text offset is out of range.".into());
                 }
-            },
-            Command::MoveClips{moves}=>{
-                for mv in moves{
-                    if mv.track_id.is_none()||!mv.start.is_finite()||mv.start<0.0||mv.start>360_000.0{
-                        return Err("Guarded moves need an exact nonnegative start and explicit lane.".into());
+            }
+            Command::MoveClips { moves } => {
+                for mv in moves {
+                    if mv.track_id.is_none()
+                        || !mv.start.is_finite()
+                        || mv.start < 0.0
+                        || mv.start > 360_000.0
+                    {
+                        return Err(
+                            "Guarded moves need an exact nonnegative start and explicit lane."
+                                .into(),
+                        );
                     }
                 }
-            },
-            Command::UpdateClip{..}|Command::RemoveClips{ripple:false,..}=>{},
-            _=>return Err("Operation is outside the reviewed guarded edit surface.".into()),
+            }
+            Command::UpdateClip { .. } | Command::RemoveClips { ripple: false, .. } => {}
+            _ => return Err("Operation is outside the reviewed guarded edit surface.".into()),
         }
-        let native=to_doc(draft.tables(),command)?;
+        let native = to_doc(draft.tables(), command)?;
         // Native conversion may depend on the preceding clip's effect chain.
         // This is only a temporary draft and never enters the live history.
-        doc::apply(draft,&native).map_err(|e|e.to_string())?;
+        doc::apply(draft, &native).map_err(|e| e.to_string())?;
         Ok(native)
     }
-    let mut draft=document.begin("Normalize reviewed edit",concat_doc::Origin(0));
-    let mut budget=1024;
-    visit(&mut draft,command,0,&mut budget)
+    let mut draft = document.begin("Normalize reviewed edit", concat_doc::Origin(0));
+    let mut budget = 1024;
+    visit(&mut draft, command, 0, &mut budget)
 }
 
 /// A wire command as the document's.
@@ -3012,13 +3155,23 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
             start: floored(start, "start")?,
             ripple: *ripple,
         },
-        W::AddMediaClipExact { media_id, track_id, kind, start, source_start, source_end } => {
+        W::AddMediaClipExact {
+            media_id,
+            track_id,
+            kind,
+            start,
+            source_start,
+            source_end,
+        } => {
             let from = finite(*source_start, "sourceStart")?;
             let to = finite(*source_end, "sourceEnd")?;
             let at = finite(*start, "start")?;
             let duration = to - from;
-            if at < 0.0 || from < 0.0 || to > 360_000.0 ||
-                duration < 1.0/60.0 || at + duration > 360_000.0
+            if at < 0.0
+                || from < 0.0
+                || to > 360_000.0
+                || duration < 1.0 / 60.0
+                || at + duration > 360_000.0
             {
                 return Err("Exact source or destination interval is out of range".to_owned());
             }
@@ -3034,7 +3187,9 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
                 source_end: place(to, "sourceEnd")?,
             }
         }
-        W::ApplySingleMainTemplate { plan } => D::ApplySingleMainTemplate { plan: plan.doc(model)? },
+        W::ApplySingleMainTemplate { plan } => D::ApplySingleMainTemplate {
+            plan: plan.doc(model)?,
+        },
         W::AddClipAtFirstFree { media_id, start } => D::AddClipAtFirstFree {
             media: id(media_id)?,
             start: floored(start, "start")?,
@@ -3101,12 +3256,23 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
             look: caption_look(look)?,
             lane: track_id.as_deref().map(id).transpose()?,
         },
-        W::SetCaptionLook { track_id, look, preserve_positions } => D::SetCaptionLook {
+        W::SetCaptionLook {
+            track_id,
+            look,
+            preserve_positions,
+        } => D::SetCaptionLook {
             lane: id(track_id)?,
             look: look.as_ref().map(caption_look).transpose()?,
             preserve_positions: *preserve_positions,
         },
-        W::SetCaptionPosition { timeline_id, track_id, clip_id, all, offset_x, offset_y } => D::SetCaptionPosition {
+        W::SetCaptionPosition {
+            timeline_id,
+            track_id,
+            clip_id,
+            all,
+            offset_x,
+            offset_y,
+        } => D::SetCaptionPosition {
             sequence: id(timeline_id)?,
             lane: id(track_id)?,
             item: id(clip_id)?,
@@ -3635,20 +3801,36 @@ mod tests {
 
     #[test]
     fn bkcut_old_caption_payloads_default_to_legacy_behavior() {
-        let look: CaptionLook = serde_json::from_value(serde_json::json!({"style":{"content":"old"}})).unwrap();
+        let look: CaptionLook =
+            serde_json::from_value(serde_json::json!({"style":{"content":"old"}})).unwrap();
         assert_eq!(look.offset_x, 0.0);
         assert!(look.style.caption_layout.is_none());
-        let cue: CaptionCue = serde_json::from_value(serde_json::json!({"start":0.0,"duration":1.0,"text":"old"})).unwrap();
+        let cue: CaptionCue =
+            serde_json::from_value(serde_json::json!({"start":0.0,"duration":1.0,"text":"old"}))
+                .unwrap();
         assert!(cue.original_text.is_none());
-        let restyle: Command = serde_json::from_value(serde_json::json!({"op":"setCaptionLook","trackId":"l1"})).unwrap();
-        let Command::SetCaptionLook { preserve_positions, .. } = restyle else { panic!("restyle"); };
+        let restyle: Command =
+            serde_json::from_value(serde_json::json!({"op":"setCaptionLook","trackId":"l1"}))
+                .unwrap();
+        let Command::SetCaptionLook {
+            preserve_positions, ..
+        } = restyle
+        else {
+            panic!("restyle");
+        };
         assert!(!preserve_positions);
     }
 
     #[test]
     fn bkcut_layout_profiles_roundtrip_without_erasing_future_values() {
-        for value in [serde_json::json!("bottom"),serde_json::json!("middle"),serde_json::json!("top"),serde_json::json!({"future":"layout"})] {
-            let style: TextStyle = serde_json::from_value(serde_json::json!({"captionLayout":value.clone()})).unwrap();
+        for value in [
+            serde_json::json!("bottom"),
+            serde_json::json!("middle"),
+            serde_json::json!("top"),
+            serde_json::json!({"future":"layout"}),
+        ] {
+            let style: TextStyle =
+                serde_json::from_value(serde_json::json!({"captionLayout":value.clone()})).unwrap();
             let title = style.doc().unwrap();
             assert!(title.caption_layout.is_some());
             let restored = serde_json::to_value(TextStyle::of(&title)).unwrap();
@@ -3667,151 +3849,234 @@ mod tests {
             "op":"placeCaptions",
             "look":{"offsetX":0.125,"offsetY":-0.25,"style":{"captionLayout":"top"}},
             "cues":[{"start":0.0,"duration":1.0,"text":"corrected","originalText":"original"}]
-        })).unwrap();
+        }))
+        .unwrap();
         let (document, placed) = doc::made(&document, &to_doc(&document, &place).unwrap()).unwrap();
         let lane: m::LaneId = placed.created.unwrap().typed().unwrap();
         let item = document.items.index().on_lane(lane).next().unwrap().0;
         let first = document.items.get(item).unwrap();
         assert_eq!(first.caption_source_text.as_deref(), Some("original"));
         assert_eq!(first.picture.offset_x.value, 0.125);
-        let m::Content::Title(title) = &first.content else { panic!("title"); };
+        let m::Content::Title(title) = &first.content else {
+            panic!("title");
+        };
         assert_eq!(title.caption_layout, Some(m::CaptionLayout::Top));
         let movement: Command = serde_json::from_value(serde_json::json!({
             "op":"setCaptionPosition","timelineId":sequence.to_string(),"trackId":lane.to_string(),
             "clipId":item.to_string(),"all":true,"offsetX":0.5,"offsetY":-0.5
-        })).unwrap();
+        }))
+        .unwrap();
         let (document, _) = doc::made(&document, &to_doc(&document, &movement).unwrap()).unwrap();
         let restyle: Command = serde_json::from_value(serde_json::json!({
             "op":"setCaptionLook","trackId":lane.to_string(),"preservePositions":true,
             "look":{"style":{"color":"#ff0000","captionLayout":"top"},"offsetX":0.0,"offsetY":0.0}
-        })).unwrap();
+        }))
+        .unwrap();
         let (document, _) = doc::made(&document, &to_doc(&document, &restyle).unwrap()).unwrap();
         let first = document.items.get(item).unwrap();
         assert_eq!(first.picture.offset_x.value, 0.5);
         assert_eq!(first.picture.offset_y.value, -0.5);
         assert_eq!(first.caption_source_text.as_deref(), Some("original"));
-        let m::Content::Title(title) = &first.content else { panic!("title"); };
-        assert_eq!(title.color, m::Color::rgb(255,0,0));
+        let m::Content::Title(title) = &first.content else {
+            panic!("title");
+        };
+        assert_eq!(title.color, m::Color::rgb(255, 0, 0));
         assert_eq!(title.content, "corrected");
         let mut invalid = movement.clone();
-        if let Command::SetCaptionPosition { offset_x, .. } = &mut invalid { *offset_x = f64::NAN; }
+        if let Command::SetCaptionPosition { offset_x, .. } = &mut invalid {
+            *offset_x = f64::NAN;
+        }
         assert!(to_doc(&document, &invalid).is_err());
     }
-
 
     #[test]
     fn bkcut_exact_media_wire_does_not_floor_or_invent_source_times() {
         let document = concat_doc::Document::<Model>::new();
         let (document, _) = doc::made(&document, &doc::Command::AddTimeline).unwrap();
-        let (document, result) = doc::made(&document, &doc::Command::AddMedia {
-            media: m::Media {
-                path: "source.mp4".into(), name: "source".into(),
-                kind: m::MediaKind::Video, length: TickLen::new(10 * concat_doc::TICKS_PER_SECOND),
-                size: m::Size::new(1920,1080), ..m::Media::default()
-            }
-        }).unwrap();
+        let (document, result) = doc::made(
+            &document,
+            &doc::Command::AddMedia {
+                media: m::Media {
+                    path: "source.mp4".into(),
+                    name: "source".into(),
+                    kind: m::MediaKind::Video,
+                    length: TickLen::new(10 * concat_doc::TICKS_PER_SECOND),
+                    size: m::Size::new(1920, 1080),
+                    ..m::Media::default()
+                },
+            },
+        )
+        .unwrap();
         let media: m::MediaId = result.created.unwrap().typed().unwrap();
-        let lane = document.lanes.index().of(document.view.showing.unwrap()).next().unwrap().0;
+        let lane = document
+            .lanes
+            .index()
+            .of(document.view.showing.unwrap())
+            .next()
+            .unwrap()
+            .0;
         let payload = serde_json::json!({"op":"addMediaClipExact","mediaId":media.to_string(),
             "trackId":lane.to_string(),"kind":"video","start":3.5,"sourceStart":1.25,"sourceEnd":4.0});
         let command: Command = serde_json::from_value(payload.clone()).unwrap();
-        let (document, result) = doc::made(&document, &to_doc(&document,&command).unwrap()).unwrap();
+        let (document, result) =
+            doc::made(&document, &to_doc(&document, &command).unwrap()).unwrap();
         let item: m::ItemId = result.created.unwrap().typed().unwrap();
         let clip = document.items.get(item).unwrap();
         assert_eq!(clip.start.display_seconds(), 3.5);
         assert_eq!(clip.len.dur().display_seconds(), 2.75);
-        let m::Content::Media(cut) = &clip.content else { panic!("media"); };
-        assert_eq!(cut.time.source_at(Tick::ZERO).unwrap().display_seconds(), 1.25);
-        for (field,value) in [("start",-0.00000000001),("sourceStart",-0.00000000001),("sourceEnd",360001.0)] {
+        let m::Content::Media(cut) = &clip.content else {
+            panic!("media");
+        };
+        assert_eq!(
+            cut.time.source_at(Tick::ZERO).unwrap().display_seconds(),
+            1.25
+        );
+        for (field, value) in [
+            ("start", -0.00000000001),
+            ("sourceStart", -0.00000000001),
+            ("sourceEnd", 360001.0),
+        ] {
             let mut invalid = payload.clone();
             invalid[field] = serde_json::json!(value);
             let bad: Command = serde_json::from_value(invalid).unwrap();
-            assert!(to_doc(&document,&bad).is_err(), "{field}");
+            assert!(to_doc(&document, &bad).is_err(), "{field}");
         }
     }
 
-    fn single_main_fixture()->(concat_doc::Document<Model>,serde_json::Value){
-        let doc=concat_doc::Document::<Model>::new();
-        let (doc,_)=doc::made(&doc,&doc::Command::AddTimeline).unwrap();
-        let mut ids=Vec::new();let mut document=doc;
-        for kind in [m::MediaKind::Video,m::MediaKind::Audio]{
-            let (next,result)=doc::made(&document,&doc::Command::AddMedia{media:m::Media{
-                path:format!("source-{}",ids.len()),name:"Source".into(),kind,
-                length:TickLen::new(12*concat_doc::TICKS_PER_SECOND),..m::Media::default()
-            }}).unwrap();
-            document=next;ids.push(result.created.unwrap().to_string());
+    fn single_main_fixture() -> (concat_doc::Document<Model>, serde_json::Value) {
+        let doc = concat_doc::Document::<Model>::new();
+        let (doc, _) = doc::made(&doc, &doc::Command::AddTimeline).unwrap();
+        let mut ids = Vec::new();
+        let mut document = doc;
+        for kind in [m::MediaKind::Video, m::MediaKind::Audio] {
+            let (next, result) = doc::made(
+                &document,
+                &doc::Command::AddMedia {
+                    media: m::Media {
+                        path: format!("source-{}", ids.len()),
+                        name: "Source".into(),
+                        kind,
+                        length: TickLen::new(12 * concat_doc::TICKS_PER_SECOND),
+                        ..m::Media::default()
+                    },
+                },
+            )
+            .unwrap();
+            document = next;
+            ids.push(result.created.unwrap().to_string());
         }
-        let media=|id:&str,start:f64,from:f64,to:f64|serde_json::json!({"mediaId":id,"start":start,
-            "sourceStart":from,"sourceEnd":to,"volume":0.5});
-        let value=serde_json::json!({"op":"applySingleMainTemplate","plan":{
+        let media = |id: &str, start: f64, from: f64, to: f64| {
+            serde_json::json!({"mediaId":id,"start":start,
+            "sourceStart":from,"sourceEnd":to,"volume":0.5})
+        };
+        let value = serde_json::json!({"op":"applySingleMainTemplate","plan":{
             "start":0.0,"videos":[media(&ids[0],0.0,1.0,1.1),media(&ids[0],0.1,0.0,0.2),media(&ids[0],0.3,0.0,0.1)],
             "subtitles":[{"start":0.0,"duration":0.4,"offsetY":0.3,"style":{"content":"subtitle"}}],
             "overlays":[],"music":[],"voice":[]
         }});
-        (document,value)
+        (document, value)
     }
     #[test]
-    fn single_main_wire_keeps_decimal_boundaries_and_refuses_real_gaps(){
-        let (document,value)=single_main_fixture();
-        let cmd:Command=serde_json::from_value(value.clone()).unwrap();
-        let native=to_doc(&document,&cmd).unwrap();
-        let (after,_)=doc::made(&document,&native).unwrap();
-        let video:Vec<_>=after.items.iter().filter(|(_,i)|matches!(i.content,m::Content::Media(_))).map(|(_,i)|i).collect();
-        assert_eq!(video[0].end(),Some(video[1].start));assert_eq!(video[1].end(),Some(video[2].start));
-        for start in [0.09,0.11]{
-            let mut bad=value.clone();bad["plan"]["videos"][1]["start"]=start.into();
-            assert!(to_doc(&document,&serde_json::from_value(bad).unwrap()).is_err());
+    fn single_main_wire_keeps_decimal_boundaries_and_refuses_real_gaps() {
+        let (document, value) = single_main_fixture();
+        let cmd: Command = serde_json::from_value(value.clone()).unwrap();
+        let native = to_doc(&document, &cmd).unwrap();
+        let (after, _) = doc::made(&document, &native).unwrap();
+        let video: Vec<_> = after
+            .items
+            .iter()
+            .filter(|(_, i)| matches!(i.content, m::Content::Media(_)))
+            .map(|(_, i)| i)
+            .collect();
+        assert_eq!(video[0].end(), Some(video[1].start));
+        assert_eq!(video[1].end(), Some(video[2].start));
+        for start in [0.09, 0.11] {
+            let mut bad = value.clone();
+            bad["plan"]["videos"][1]["start"] = start.into();
+            assert!(to_doc(&document, &serde_json::from_value(bad).unwrap()).is_err());
         }
     }
     #[test]
-    fn single_main_wire_rejects_invalid_style_paths_and_role_ids(){
-        let (document,value)=single_main_fixture();
-        for (field,bad) in [
-            ("align",serde_json::json!("sideways")),("textCase",serde_json::json!("unknown")),
-            ("runs",serde_json::json!(null)),("runs",serde_json::json!([{"start":0}])),
-            ("backgroundRadius",serde_json::json!("bad")),("fontSize",serde_json::json!(0.0)),
-            ("color",serde_json::json!("white")),("captionLayout",serde_json::json!("future")),
-        ]{
-            let mut input=value.clone();input["plan"]["subtitles"][0]["style"][field]=bad;
-            let result=serde_json::from_value::<Command>(input).map_err(|e|e.to_string()).and_then(|cmd|to_doc(&document,&cmd));
-            assert!(result.is_err(),"{field}");
+    fn single_main_wire_rejects_invalid_style_paths_and_role_ids() {
+        let (document, value) = single_main_fixture();
+        for (field, bad) in [
+            ("align", serde_json::json!("sideways")),
+            ("textCase", serde_json::json!("unknown")),
+            ("runs", serde_json::json!(null)),
+            ("runs", serde_json::json!([{"start":0}])),
+            ("backgroundRadius", serde_json::json!("bad")),
+            ("fontSize", serde_json::json!(0.0)),
+            ("color", serde_json::json!("white")),
+            ("captionLayout", serde_json::json!("future")),
+        ] {
+            let mut input = value.clone();
+            input["plan"]["subtitles"][0]["style"][field] = bad;
+            let result = serde_json::from_value::<Command>(input)
+                .map_err(|e| e.to_string())
+                .and_then(|cmd| to_doc(&document, &cmd));
+            assert!(result.is_err(), "{field}");
         }
-        let mut bad=value.clone();bad["plan"]["videos"][0]["path"]="private".into();assert!(serde_json::from_value::<Command>(bad).is_err());
-        let mut bad=value.clone();bad["plan"]["trackId"]="t1".into();assert!(serde_json::from_value::<Command>(bad).is_err());
+        let mut bad = value.clone();
+        bad["plan"]["videos"][0]["path"] = "private".into();
+        assert!(serde_json::from_value::<Command>(bad).is_err());
+        let mut bad = value.clone();
+        bad["plan"]["trackId"] = "t1".into();
+        assert!(serde_json::from_value::<Command>(bad).is_err());
     }
     #[test]
-    fn single_main_wire_accepts_rich_text_and_inward_rounded_audio_tail(){
-        let (document,mut value)=single_main_fixture();
-        value["plan"]["videos"]=serde_json::json!([{"mediaId":document.media.iter().next().unwrap().0.to_string(),
+    fn single_main_wire_accepts_rich_text_and_inward_rounded_audio_tail() {
+        let (document, mut value) = single_main_fixture();
+        value["plan"]["videos"] = serde_json::json!([{"mediaId":document.media.iter().next().unwrap().0.to_string(),
           "start":0.0,"sourceStart":0.0,"sourceEnd":0.3,"volume":0.5}]);
-        value["plan"]["music"]=serde_json::json!([{"mediaId":document.media.iter().nth(1).unwrap().0.to_string(),
+        value["plan"]["music"] = serde_json::json!([{"mediaId":document.media.iter().nth(1).unwrap().0.to_string(),
           "start":0.0,"sourceStart":1.0,"sourceEnd":1.3,"volume":0.5}]);
-        value["plan"]["subtitles"]=serde_json::json!([{"start":0.0,"duration":0.3,"offsetY":0.3,
+        value["plan"]["subtitles"] = serde_json::json!([{"start":0.0,"duration":0.3,"offsetY":0.3,
           "style":{"content":"rich text","color":" #ABCDEF80 ","runs":[{"start":0,"end":1,"fontWeight":700,"fontScale":1.5}]}}]);
-        let cmd:Command=serde_json::from_value(value.clone()).unwrap();
-        let (after,_)=doc::made(&document,&to_doc(&document,&cmd).unwrap()).unwrap();
-        assert_eq!(after.items.len(),3);
-        assert!(after.items.iter().all(|(_,i)|i.end().unwrap()<=place(0.3,"end").unwrap()));
-        value["plan"]["music"][0]["sourceEnd"]=1.300001.into();
-        assert!(to_doc(&document,&serde_json::from_value(value).unwrap()).is_err());
+        let cmd: Command = serde_json::from_value(value.clone()).unwrap();
+        let (after, _) = doc::made(&document, &to_doc(&document, &cmd).unwrap()).unwrap();
+        assert_eq!(after.items.len(), 3);
+        assert!(
+            after
+                .items
+                .iter()
+                .all(|(_, i)| i.end().unwrap() <= place(0.3, "end").unwrap())
+        );
+        value["plan"]["music"][0]["sourceEnd"] = 1.300001.into();
+        assert!(to_doc(&document, &serde_json::from_value(value).unwrap()).is_err());
     }
 
     #[test]
-    fn guarded_wire_refuses_manual_flooring_and_implicit_lanes(){
-        let (document,_)=doc::made(&concat_doc::Document::<Model>::new(),&doc::Command::AddTimeline).unwrap();
-        let lane=document.lanes.index().of(document.view.showing.unwrap()).next().unwrap().0;
-        let valid=serde_json::json!({"op":"addTextClip","trackId":lane.to_string(),"start":0.0,"duration":1.0,
+    fn guarded_wire_refuses_manual_flooring_and_implicit_lanes() {
+        let (document, _) = doc::made(
+            &concat_doc::Document::<Model>::new(),
+            &doc::Command::AddTimeline,
+        )
+        .unwrap();
+        let lane = document
+            .lanes
+            .index()
+            .of(document.view.showing.unwrap())
+            .next()
+            .unwrap()
+            .0;
+        let valid = serde_json::json!({"op":"addTextClip","trackId":lane.to_string(),"start":0.0,"duration":1.0,
             "style":{"content":"Text"}});
-        let command:Command=serde_json::from_value(valid.clone()).unwrap();
-        assert!(to_guarded_doc(&document,&command).is_ok());
-        for (field,value) in [("start",serde_json::json!(-0.1)),("duration",serde_json::json!(0.0)),
-            ("duration",serde_json::Value::Null),("trackId",serde_json::Value::Null),("offsetY",serde_json::json!(4.0))]{
-            let mut bad=valid.clone();bad[field]=value;
-            assert!(to_guarded_doc(&document,&serde_json::from_value(bad).unwrap()).is_err());
+        let command: Command = serde_json::from_value(valid.clone()).unwrap();
+        assert!(to_guarded_doc(&document, &command).is_ok());
+        for (field, value) in [
+            ("start", serde_json::json!(-0.1)),
+            ("duration", serde_json::json!(0.0)),
+            ("duration", serde_json::Value::Null),
+            ("trackId", serde_json::Value::Null),
+            ("offsetY", serde_json::json!(4.0)),
+        ] {
+            let mut bad = valid.clone();
+            bad[field] = value;
+            assert!(to_guarded_doc(&document, &serde_json::from_value(bad).unwrap()).is_err());
         }
-        let nested=serde_json::json!({"op":"batch","commands":[valid,{"op":"addTrack","bottom":false}]});
-        assert!(to_guarded_doc(&document,&serde_json::from_value(nested).unwrap()).is_err());
+        let nested =
+            serde_json::json!({"op":"batch","commands":[valid,{"op":"addTrack","bottom":false}]});
+        assert!(to_guarded_doc(&document, &serde_json::from_value(nested).unwrap()).is_err());
         assert!(document.items.is_empty());
     }
-
 }

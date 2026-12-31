@@ -473,7 +473,9 @@ impl Studio {
             if let Ok(Some(receipt)) = written {
                 if let Some(agent) = self.host.agent.as_deref() {
                     if let Err(error) = agent.record_native_saved(&receipt) {
-                        log::warn!("native agent close-save journal requires reconciliation: {error}");
+                        log::warn!(
+                            "native agent close-save journal requires reconciliation: {error}"
+                        );
                     }
                 }
             }

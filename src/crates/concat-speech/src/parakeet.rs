@@ -145,9 +145,11 @@ pub fn download(
     let mut before: u64 = 0;
     for file in FILES {
         let target = dir.join(file.local);
-        if cancel.load(Ordering::Relaxed){return Err(Halt::Cancelled);}
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Halt::Cancelled);
+        }
         if std::fs::metadata(&target).is_ok_and(|meta| meta.len() == file.bytes) {
-            concat_host::models::verify(&target,file.sha256)?;
+            concat_host::models::verify(&target, file.sha256)?;
             before += file.bytes;
             continue;
         }
@@ -191,21 +193,25 @@ pub fn download(
 /// Removes the model's files, closing it first where it is open.
 pub fn delete(dirs: &AppDirs) -> Result<(), String> {
     let dir = folder(dirs);
-    if let Ok(meta)=std::fs::symlink_metadata(&dir){
-        if !meta.is_dir()||meta.file_type().is_symlink(){return Err("Unsafe speech model folder.".into());}
+    if let Ok(meta) = std::fs::symlink_metadata(&dir) {
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            return Err("Unsafe speech model folder.".into());
+        }
         #[cfg(windows)]
         {
             use std::os::windows::fs::MetadataExt;
-            if meta.file_attributes()&0x400!=0{return Err("Speech model folder is redirected.".into());}
+            if meta.file_attributes() & 0x400 != 0 {
+                return Err("Speech model folder is redirected.".into());
+            }
         }
     }
     concat_infer::forget(&dir);
-    for file in FILES{
-        for name in [file.local.to_owned(),format!("{}.part",file.local)]{
-            match std::fs::remove_file(dir.join(name)){
-                Ok(())=>{},
-                Err(e)if e.kind()==std::io::ErrorKind::NotFound=>{},
-                Err(e)=>return Err(e.to_string()),
+    for file in FILES {
+        for name in [file.local.to_owned(), format!("{}.part", file.local)] {
+            match std::fs::remove_file(dir.join(name)) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
             }
         }
     }
@@ -721,8 +727,8 @@ impl Parakeet {
         if !installed(dirs) {
             return Err("the fast captions model is not downloaded - see Settings".into());
         }
-        for file in FILES{
-            concat_host::models::verify(&dir.join(file.local),file.sha256)?;
+        for file in FILES {
+            concat_host::models::verify(&dir.join(file.local), file.sha256)?;
         }
         let vocab = read_vocab(&dir.join("tokens.txt"))?;
         let mut told = false;
@@ -895,20 +901,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deleting_fast_model_preserves_unknown_files_and_only_removes_its_known_assets(){
-        let scratch=std::env::temp_dir().join(format!("bkcut-parakeet-delete-{}",std::process::id()));
-        let dirs=AppDirs::under(&scratch);
-        let root=folder(&dirs);
+    fn deleting_fast_model_preserves_unknown_files_and_only_removes_its_known_assets() {
+        let scratch =
+            std::env::temp_dir().join(format!("bkcut-parakeet-delete-{}", std::process::id()));
+        let dirs = AppDirs::under(&scratch);
+        let root = folder(&dirs);
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("user-notes.txt"),b"keep").unwrap();
-        for file in FILES{
-            std::fs::write(root.join(file.local),b"test").unwrap();
-            std::fs::write(root.join(format!("{}.part",file.local)),b"partial").unwrap();
+        std::fs::write(root.join("user-notes.txt"), b"keep").unwrap();
+        for file in FILES {
+            std::fs::write(root.join(file.local), b"test").unwrap();
+            std::fs::write(root.join(format!("{}.part", file.local)), b"partial").unwrap();
         }
         delete(&dirs).unwrap();
-        assert_eq!(std::fs::read(root.join("user-notes.txt")).unwrap(),b"keep");
-        assert_eq!(std::fs::read_dir(&root).unwrap().count(),1);
-        let _=std::fs::remove_dir_all(&scratch);
+        assert_eq!(std::fs::read(root.join("user-notes.txt")).unwrap(), b"keep");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     #[test]

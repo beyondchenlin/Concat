@@ -22,14 +22,14 @@
 pub mod apart;
 #[cfg(feature = "beats")]
 pub mod beats;
-#[cfg(feature = "chatterbox")]
-pub mod chatterbox;
-#[cfg(feature = "isolate")]
-pub mod isolate;
 #[cfg(any(target_os = "android", test))]
 mod caption_segmentation;
+#[cfg(feature = "chatterbox")]
+pub mod chatterbox;
 #[cfg(any(target_os = "android", test))]
 pub mod chinese_transcribe;
+#[cfg(feature = "isolate")]
+pub mod isolate;
 #[cfg(feature = "kokoro")]
 pub mod kokoro;
 #[cfg(feature = "parakeet")]

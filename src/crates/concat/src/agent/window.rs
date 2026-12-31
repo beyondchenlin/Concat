@@ -193,8 +193,7 @@ fn pause_transcript_follow_for_wheel(
         return;
     }
     let agent = app.global::<AgentUi>();
-    if app.get_on_start()
-        || agent.get_view() == ui::AgentView::Script || !agent.get_sidebar_open()
+    if app.get_on_start() || agent.get_view() == ui::AgentView::Script || !agent.get_sidebar_open()
     {
         target.item = None;
         agent.set_native_scroll_up_pending(false);
@@ -319,7 +318,10 @@ pub(crate) fn refresh_tool_permission() {
                             &name,
                             &clip.lane.to_string(),
                             &format!("{:.3}", crate::doc_view::start_s(clip)),
-                            &format!("{:.3}", crate::doc_view::start_s(clip) + crate::doc_view::len_s(clip)),
+                            &format!(
+                                "{:.3}",
+                                crate::doc_view::start_s(clip) + crate::doc_view::len_s(clip)
+                            ),
                         ],
                     ));
                 } else {
@@ -798,7 +800,6 @@ pub(crate) mod tests {
             }
         }
 
-
         #[cfg(not(target_os = "android"))]
         #[derive(Clone, Copy, Debug)]
         struct ControlGeometry {
@@ -1014,7 +1015,6 @@ pub(crate) mod tests {
             );
             [reject, approve, stop, input, details, history]
         }
-
 
         #[derive(Clone, Copy, Debug)]
         struct ScrollView {
@@ -1706,7 +1706,6 @@ pub(crate) mod tests {
                 .unwrap();
         }
 
-
         #[test]
         fn script_picker_opens_the_correct_native_workspace_and_preserves_the_draft() {
             let _language = crate::i18n::language_lock();
@@ -1731,7 +1730,6 @@ pub(crate) mod tests {
                 assert_eq!(agent.get_draft(), "保留尚未发送的剪辑要求");
             });
         }
-
 
         #[test]
         fn chat_follows_streamed_content_and_viewport_reflow() {
@@ -1908,8 +1906,6 @@ pub(crate) mod tests {
                 app.hide().unwrap();
             }).unwrap().join().unwrap();
         }
-
-
 
         #[cfg(not(target_os = "android"))]
         #[test]
@@ -2746,12 +2742,13 @@ pub(crate) mod tests {
                         chat.advance(10);
                         chat.render();
                         let (closing_item, header) = overlay_title(chat);
-                        assert!(closing_item == title_item, "the same title must animate closed");
-                        let transcript = chat.scroll_view().bounds;
-                        let position = slint::LogicalPosition::new(
-                            transcript.center().x,
-                            header.center().y,
+                        assert!(
+                            closing_item == title_item,
+                            "the same title must animate closed"
                         );
+                        let transcript = chat.scroll_view().bounds;
+                        let position =
+                            slint::LogicalPosition::new(transcript.center().x, header.center().y);
                         if header.y > 0. && transcript.contains(position) {
                             closing_point = Some(position);
                             break;
@@ -2814,16 +2811,18 @@ pub(crate) mod tests {
                 // ConfirmDialog has a 400px centered card. Select an
                 // actual transcript point outside that centered surface,
                 // in the current logical window rather than old phone coordinates.
-                let logical_width = chat.app.window().size().width as f32
-                    / chat.app.window().scale_factor();
+                let logical_width =
+                    chat.app.window().size().width as f32 / chat.app.window().scale_factor();
                 let scrim = slint::LogicalPosition::new(
                     view.bounds.x + view.bounds.width - 2.,
                     view.bounds.center().y,
                 );
-                assert!(scrim.x > logical_width / 2. + 200.
-                    && scrim.x < logical_width
-                    && view.bounds.contains(scrim),
-                    "the desktop scrim point must be outside the centered confirm card");
+                assert!(
+                    scrim.x > logical_width / 2. + 200.
+                        && scrim.x < logical_width
+                        && view.bounds.contains(scrim),
+                    "the desktop scrim point must be outside the centered confirm card"
+                );
                 wheel_on_overlay(chat, scrim, 120., "确认遮罩");
                 confirm.open = false;
                 chat.app.set_confirm(confirm);

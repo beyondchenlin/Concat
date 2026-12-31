@@ -12,8 +12,8 @@
 
 use concat_doc::commands::{Command, Cue};
 use concat_doc::model::{
-    CaptionLayout, Color, TextAlign, CaptionLook, Content, ItemId, LaneId, Model, SequenceId, TimedWord, Title, join_words,
-    realign_words, word_spans,
+    CaptionLayout, CaptionLook, Color, Content, ItemId, LaneId, Model, SequenceId, TextAlign,
+    TimedWord, Title, join_words, realign_words, word_spans,
 };
 use concat_doc::{Tick, TickLen};
 
@@ -198,26 +198,40 @@ pub fn auto_cues<'a>(
     duration: f64,
 ) -> Result<Vec<Cue>, String> {
     let window = duration * speed;
-    if !clip_start.is_finite() || clip_start < 0.0 || !speed.is_finite()
-        || speed <= 0.0 || !duration.is_finite() || duration <= 0.0
-        || !window.is_finite() || window <= 0.0
+    if !clip_start.is_finite()
+        || clip_start < 0.0
+        || !speed.is_finite()
+        || speed <= 0.0
+        || !duration.is_finite()
+        || duration <= 0.0
+        || !window.is_finite()
+        || window <= 0.0
     {
         return Err("Automatic captions require a valid forward audio interval".to_owned());
     }
     let clip_end = Tick::from_display_seconds(clip_start + duration)
         .ok_or("Caption clip end is out of range")?;
     let mut previous = 0.0;
-    let mut previous_tick = Tick::from_display_seconds(clip_start)
-        .ok_or("Caption clip start is out of range")?;
+    let mut previous_tick =
+        Tick::from_display_seconds(clip_start).ok_or("Caption clip start is out of range")?;
     let mut output = Vec::new();
     for (index, segment) in heard.into_iter().enumerate() {
-        if segment.text.trim().is_empty() { continue; }
+        if segment.text.trim().is_empty() {
+            continue;
+        }
         let a = segment.start;
         let b = segment.end;
-        if !a.is_finite() || !b.is_finite() || a < previous || b <= a
-            || a >= window || b > window + 1e-7
+        if !a.is_finite()
+            || !b.is_finite()
+            || a < previous
+            || b <= a
+            || a >= window
+            || b > window + 1e-7
         {
-            return Err(format!("Caption {} has an invalid or overlapping source interval", index + 1));
+            return Err(format!(
+                "Caption {} has an invalid or overlapping source interval",
+                index + 1
+            ));
         }
         let end = b.min(window);
         let at = Tick::from_display_seconds(clip_start + a / speed)
@@ -227,11 +241,14 @@ pub fn auto_cues<'a>(
         if at < previous_tick || until > clip_end {
             return Err(format!("Caption {} crosses a timeline boundary", index + 1));
         }
-        let len = (until - at).to_len().ok_or("Caption duration is too short")?;
+        let len = (until - at)
+            .to_len()
+            .ok_or("Caption duration is too short")?;
         output.push(Cue {
             times: Vec::new(),
             heard: None,
-            start: at, len,
+            start: at,
+            len,
             words: segment.text.trim().to_owned(),
             original_text: Some(segment.original_text.unwrap_or(segment.text).to_owned()),
         });
@@ -296,7 +313,11 @@ pub fn caption_look(look: (f64, f64), base: Option<&Title>) -> CaptionLook {
             ..Title::default()
         },
     };
-    CaptionLook { title, offset_x: 0.0, offset_y }
+    CaptionLook {
+        title,
+        offset_x: 0.0,
+        offset_y,
+    }
 }
 
 /// The spoken-caption preset uses the bundled Chinese face and the native
@@ -499,25 +520,65 @@ mod tests {
 
     #[test]
     fn auto_cues_preserve_recognition_and_exact_short_timing() {
-        let cues = auto_cues([
-            SpokenCaption { start: 0.0, end: 0.1, text: "3.14", original_text: Some("3.14!") },
-            SpokenCaption { start: 0.1, end: 4.0, text: "next", original_text: None },
-        ], 10.0, 2.0, 2.0).unwrap();
+        let cues = auto_cues(
+            [
+                SpokenCaption {
+                    start: 0.0,
+                    end: 0.1,
+                    text: "3.14",
+                    original_text: Some("3.14!"),
+                },
+                SpokenCaption {
+                    start: 0.1,
+                    end: 4.0,
+                    text: "next",
+                    original_text: None,
+                },
+            ],
+            10.0,
+            2.0,
+            2.0,
+        )
+        .unwrap();
         assert_eq!(cues.len(), 2);
         assert_eq!(cues[0].start.display_seconds(), 10.0);
         assert_eq!(secs(cues[0].len), 0.05);
         assert_eq!(cues[0].original_text.as_deref(), Some("3.14!"));
         assert_eq!(cues[1].original_text.as_deref(), Some("next"));
-        assert_eq!(cues[1].start + cues[1].len, Tick::from_display_seconds(12.0).unwrap());
+        assert_eq!(
+            cues[1].start + cues[1].len,
+            Tick::from_display_seconds(12.0).unwrap()
+        );
     }
 
     #[test]
     fn auto_cues_refuse_the_whole_invalid_batch() {
-        for (start, end) in [(0.5, 3.0), (2.0, 4.1), (f64::NAN, 3.0), (2.0, 2.0), (4.0, 4.00000001)] {
-            let result = auto_cues([
-                SpokenCaption { start: 0.0, end: 1.0, text: "one", original_text: None },
-                SpokenCaption { start, end, text: "two", original_text: None },
-            ], 0.0, 2.0, 2.0);
+        for (start, end) in [
+            (0.5, 3.0),
+            (2.0, 4.1),
+            (f64::NAN, 3.0),
+            (2.0, 2.0),
+            (4.0, 4.00000001),
+        ] {
+            let result = auto_cues(
+                [
+                    SpokenCaption {
+                        start: 0.0,
+                        end: 1.0,
+                        text: "one",
+                        original_text: None,
+                    },
+                    SpokenCaption {
+                        start,
+                        end,
+                        text: "two",
+                        original_text: None,
+                    },
+                ],
+                0.0,
+                2.0,
+                2.0,
+            );
             assert!(result.is_err(), "{start}..{end}");
         }
         for speed in [0.0, -1.0, f64::INFINITY, f64::NAN] {
@@ -607,7 +668,11 @@ mod tests {
 
     #[test]
     fn auto_caption_profile_is_opt_in_and_keeps_the_bundled_font() {
-        for (offset, expected) in [(0.35, CaptionLayout::Bottom), (0.0, CaptionLayout::Middle), (-0.35, CaptionLayout::Top)] {
+        for (offset, expected) in [
+            (0.35, CaptionLayout::Bottom),
+            (0.0, CaptionLayout::Middle),
+            (-0.35, CaptionLayout::Top),
+        ] {
             let look = auto_caption_look((offset, 0.05));
             assert_eq!(look.title.caption_layout, Some(expected));
             assert_eq!(look.title.font_family, "Noto Sans CJK SC");
@@ -618,8 +683,12 @@ mod tests {
             assert_eq!(look.title.line_height, 1.25);
             assert_eq!(look.offset_x, 0.0);
             assert_eq!(look.offset_y, offset);
-            assert!(caption_look((offset, 0.05), Some(&look.title)).title.caption_layout.is_none());
+            assert!(
+                caption_look((offset, 0.05), Some(&look.title))
+                    .title
+                    .caption_layout
+                    .is_none()
+            );
         }
     }
-
 }

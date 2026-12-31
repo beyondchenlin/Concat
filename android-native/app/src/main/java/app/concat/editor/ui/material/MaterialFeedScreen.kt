@@ -340,7 +340,7 @@ fun MaterialFeedScreen(
             // Compact mute toggle icon beside "工具" (Decision 3A)
             IconAction(
                 if (muted) ConcatIcons.VolumeOff else ConcatIcons.Volume,
-                if (muted) "取消静音" else "静音",
+                locale.text(if (muted) "bkcut.material.unmute" else "bkcut.material.mute"),
                 onClick = { muted = !muted },
                 tint = Color.White,
                 size = 19.dp,

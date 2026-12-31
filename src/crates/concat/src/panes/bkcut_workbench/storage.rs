@@ -31,7 +31,9 @@ pub(super) fn writer(data: &Path) -> io::Result<File> {
 
 pub(super) fn verify_revision(path: &Path, expected: [u8; 32]) -> io::Result<()> {
     if <[u8; 32]>::from(Sha256::digest(fs::read(path)?)) != expected {
-        return Err(invalid("工作台已被其他程序更改，请重新打开，未覆盖磁盘数据"));
+        return Err(invalid(
+            "工作台已被其他程序更改，请重新打开，未覆盖磁盘数据",
+        ));
     }
     Ok(())
 }
@@ -189,7 +191,10 @@ mod tests {
         fs::write(&page, b"active transfer").unwrap();
         let child = std::process::Command::new(std::env::current_exe().unwrap())
             .env(CHILD, &home)
-            .args(["second_process_cannot_start_recovery_or_cleanup", "--nocapture"])
+            .args([
+                "second_process_cannot_start_recovery_or_cleanup",
+                "--nocapture",
+            ])
             .output()
             .unwrap();
         assert!(child.status.success());

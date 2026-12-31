@@ -186,10 +186,17 @@ fn desktop_playback_preview_updates_frames_without_rebuilding_editor_models() {
 #[test]
 fn desktop_paused_preview_publishes_measured_title_handles() {
     with_window(|app, studio, models| {
-        let id = studio.apply(concat_doc::commands::Command::AddTextClip {
-            lane: None, above: true, start: concat_doc::Tick::ZERO,
-            title: None, len: Some(crate::doc_view::len(3.0)), offset_y: None,
-        }).unwrap().to_string();
+        let id = studio
+            .apply(concat_doc::commands::Command::AddTextClip {
+                lane: None,
+                above: true,
+                start: concat_doc::Tick::ZERO,
+                title: None,
+                len: Some(crate::doc_view::len(3.0)),
+                offset_y: None,
+            })
+            .unwrap()
+            .to_string();
         studio.selection = vec![id.clone()];
         studio.publish(app, models);
         assert_eq!(models.stage.row_count(), 1);
@@ -211,7 +218,10 @@ fn desktop_paused_preview_publishes_measured_title_handles() {
         assert!((measured.h - 0.25).abs() < 1e-5);
         assert!(estimated.w != measured.w || estimated.h != measured.h);
         assert!(measured.selected);
-        assert!(!marker_present(models), "paused desktop publishes the complete view");
+        assert!(
+            !marker_present(models),
+            "paused desktop publishes the complete view"
+        );
 
         studio.playhead = 4.;
         publish_completed_frame(studio, app, models, false);

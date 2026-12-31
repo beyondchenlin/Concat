@@ -108,7 +108,8 @@ fn project() -> (Hist, MediaId, ItemId) {
 fn cue(start: f64, end: f64, words: &str, clip: Option<ItemId>) -> Cue {
     let half = (end - start) / 2.0;
     let gap = words.find(' ').unwrap_or(words.len()) as u32;
-    Cue { original_text: None,
+    Cue {
+        original_text: None,
         start: secs(start),
         len: len(end - start),
         words: words.into(),
@@ -695,7 +696,8 @@ fn a_word_cut_from_the_middle_leaves_one_caption() {
     let lane = created(&exec(
         &mut h,
         Command::PlaceCaptions {
-            cues: vec![Cue { original_text: None,
+            cues: vec![Cue {
+                original_text: None,
                 start: secs(2.0),
                 len: len(5.0),
                 words: "so I, um\nthink, uh yes.".into(),

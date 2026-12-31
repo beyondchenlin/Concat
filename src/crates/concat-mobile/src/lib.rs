@@ -466,17 +466,30 @@ mod tests {
     /// intentionally refused by the native session authority.
     struct TestProject(std::path::PathBuf);
     impl Drop for TestProject {
-        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
     fn session() -> (TestProject, Session) {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!("concat-mobile-{}-{}",
-            std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let root = std::env::temp_dir().join(format!(
+            "concat-mobile-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir(&root).expect("create isolated fixture root");
         let project = TestProject(root);
-        let info = concat_host::projects::create(&project.0.to_string_lossy(), "Spike",
-            1920, 1080, 30, 1, [0,0,0,255]).expect("create real manifest");
+        let info = concat_host::projects::create(
+            &project.0.to_string_lossy(),
+            "Spike",
+            1920,
+            1080,
+            30,
+            1,
+            [0, 0, 0, 255],
+        )
+        .expect("create real manifest");
         let session = Session::open_info(&info).expect("opens");
         (project, session)
     }

@@ -479,7 +479,9 @@ impl Studio {
             }
             return;
         }
-        if why == For::Bulk && let Some(bulk) = &mut listed.bulk {
+        if why == For::Bulk
+            && let Some(bulk) = &mut listed.bulk
+        {
             bulk.of = items.len();
         }
         let round = if why == For::Stock {

@@ -24,11 +24,12 @@ fn target(scope: &CredentialScope) -> Vec<u16> {
     let name = if option_env!("BK_CUT_BUILD_IDENTITY") == Some("production") {
         format!("BKCAT:model-credential:v1:{}", scope.key_id())
     } else {
-        format!("com.beyondchenlin.bkcut.synctest:model-credential:v1:{}", scope.key_id())
+        format!(
+            "com.beyondchenlin.bkcut.synctest:model-credential:v1:{}",
+            scope.key_id()
+        )
     };
-    name.encode_utf16()
-        .chain(Some(0))
-        .collect()
+    name.encode_utf16().chain(Some(0)).collect()
 }
 
 /// CredReadW returns a single allocation owned by CredFree. Wipe its secret

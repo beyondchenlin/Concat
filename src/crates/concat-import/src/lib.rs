@@ -224,11 +224,15 @@ pub fn import(text: &str) -> Result<Imported, ImportError> {
     let format = value.get(format_field);
     let imported_format = format.is_some_and(|format| {
         concat_doc::commands::initial_format::import_legacy(
-            &mut build.model, format, |id| media.get(id).copied(),
+            &mut build.model,
+            format,
+            |id| media.get(id).copied(),
             |id| made.iter().find(|m| m.old == id).map(|m| m.sequence),
         )
     });
-    if imported_format { top.skip(&[format_field]); }
+    if imported_format {
+        top.skip(&[format_field]);
+    }
     let format_fields = std::mem::take(&mut build.model.residual.fields);
     let mut kept = Kept::default();
     kept.rest("", &top);

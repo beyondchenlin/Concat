@@ -417,7 +417,8 @@ fn a_line_that_is_not_text_is_answered_and_the_session_goes_on_to_a_clean_end() 
     let mut agent = Agent::spawn(scratch.path(), "headless", &[]);
     agent
         .input
-        .as_mut().expect("stdin open")
+        .as_mut()
+        .expect("stdin open")
         .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"caf\xe9\"}\n")
         .expect("writes");
     let refused = agent.line();
@@ -427,7 +428,12 @@ fn a_line_that_is_not_text_is_answered_and_the_session_goes_on_to_a_clean_end() 
     assert_eq!(pong["result"], json!({}));
     // A bad line last, then the end of the input: answered, and the
     // server still ends as a finished session does.
-    agent.input.as_mut().expect("stdin open").write_all(b"\xc3\n").expect("writes");
+    agent
+        .input
+        .as_mut()
+        .expect("stdin open")
+        .write_all(b"\xc3\n")
+        .expect("writes");
     assert_eq!(agent.line()["error"]["code"], -32700);
     agent.end();
 }

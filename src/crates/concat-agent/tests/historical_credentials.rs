@@ -171,7 +171,9 @@ mod windows_compat {
             let isolated = Secret::new(format!("synthetic-isolated-{namespace}")).unwrap();
             store.write(&scope, &isolated).unwrap();
             assert!(old_matches(&target, &old));
-            assert!(store.read(&scope).unwrap().unwrap().expose_secret() == isolated.expose_secret());
+            assert!(
+                store.read(&scope).unwrap().unwrap().expose_secret() == isolated.expose_secret()
+            );
             store.delete(&scope).unwrap();
             assert_eq!(store.status(&scope).unwrap(), CredentialStatus::Missing);
             assert!(old_matches(&target, &old));

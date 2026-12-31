@@ -483,8 +483,11 @@ pub fn import(folder: &Path, location: &str) -> Result<Import, String> {
                 .exists()
         })
         .expect("a free name");
-    let document=crate::project_identity::bind_native(imported.document.clone(),&crate::project_identity::new()?)?;
-    let project=projects::drafts::publish_pair(location,&name,&document,None,|_,_|Ok(()))?;
+    let document = crate::project_identity::bind_native(
+        imported.document.clone(),
+        &crate::project_identity::new()?,
+    )?;
+    let project = projects::drafts::publish_pair(location, &name, &document, None, |_, _| Ok(()))?;
     log::info!(
         "capcut: imported {} as {} ({} timeline(s), {} media)",
         folder.display(),
@@ -625,9 +628,21 @@ mod tests {
         assert!(imported.document.items.iter().any(|(_, item)| matches!(
             &item.content, Content::Title(title) if title.content == "Imported title"
         )));
-        assert_eq!(imported.notes.iter().filter(|note|
-            note.as_str() == "clips using material types not yet supported by BK CUT").count(), 1);
-        assert!(!imported.notes.iter().any(|note| note.contains("Concat does not import")));
+        assert_eq!(
+            imported
+                .notes
+                .iter()
+                .filter(|note| note.as_str()
+                    == "clips using material types not yet supported by BK CUT")
+                .count(),
+            1
+        );
+        assert!(
+            !imported
+                .notes
+                .iter()
+                .any(|note| note.contains("Concat does not import"))
+        );
     }
 
     #[test]
@@ -660,8 +675,15 @@ mod tests {
                 .expect("identity is durable before a session opens");
         assert!(crate::project_identity::valid(&first_identity));
         assert_ne!(first_identity, source_identity);
-        let stored=crate::session::read_document(Path::new(&first.project.path)).unwrap().unwrap();
-        assert_eq!(crate::project_identity::from_native(stored.tables()).unwrap().as_deref(),Some(first_identity.as_str()));
+        let stored = crate::session::read_document(Path::new(&first.project.path))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            crate::project_identity::from_native(stored.tables())
+                .unwrap()
+                .as_deref(),
+            Some(first_identity.as_str())
+        );
 
         let second = import(&draft, &location).expect("imports a separate project");
         let second_identity =
@@ -673,12 +695,14 @@ mod tests {
         assert_ne!(second_identity, first_identity);
         assert_ne!(second_identity, source_identity);
 
-        let mut session = crate::session::Session::open_info(&first.project).expect("opens the import");
+        let mut session =
+            crate::session::Session::open_info(&first.project).expect("opens the import");
         assert_eq!(session.project_identity(), first_identity);
         assert_eq!(session.document().items.len(), 1);
         session.save(None).expect("saves the imported edit");
         drop(session);
-        let reopened = crate::session::Session::open_info(&first.project).expect("reopens the import");
+        let reopened =
+            crate::session::Session::open_info(&first.project).expect("reopens the import");
         assert_eq!(reopened.project_identity(), first_identity);
         assert_eq!(reopened.document().items.len(), 1);
 

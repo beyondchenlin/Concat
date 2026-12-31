@@ -332,11 +332,14 @@ impl EditorApi {
             .map_err(|error| crate::MobileError::from(error.to_string()))?;
         // The phone receives the same native projection as ordinary edit
         // replies, not the storage representation of the document.
-        let document = api.native_window_session(&path)
-            .map_err(|error| crate::MobileError::from(error.to_string()))?.document();
+        let document = api
+            .native_window_session(&path)
+            .map_err(|error| crate::MobileError::from(error.to_string()))?
+            .document();
         let projected = crate::view::reply(&view, &document);
-        let view = projected.get("result").ok_or_else(||
-            crate::MobileError::from("Native picker view is missing.".to_owned()))?;
+        let view = projected
+            .get("result")
+            .ok_or_else(|| crate::MobileError::from("Native picker view is missing.".to_owned()))?;
         Ok(serde_json::json!({"path": path, "view": view, "rejected": rejected}).to_string())
     }
 }
@@ -381,54 +384,87 @@ impl EditorApi {
 
     // Local-only operations of the native library. They do not enter the shared
     // project/agent request surface or hold the editor mutex during decoding.
-    fn material_job(&self, value: serde_json::Value) -> Result<serde_json::Value,String> {
-        use concat_footage::material::{self,Request as Analysis,Job};
-        static RUNNING: Mutex<Option<(String,Arc<Job>)>>=Mutex::new(None);
-        let id=value["task"].as_str().filter(|id|!id.is_empty() && id.len()<=80).ok_or("缺少任务编号")?.to_owned();
+    fn material_job(&self, value: serde_json::Value) -> Result<serde_json::Value, String> {
+        use concat_footage::material::{self, Job, Request as Analysis};
+        static RUNNING: Mutex<Option<(String, Arc<Job>)>> = Mutex::new(None);
+        let id = value["task"]
+            .as_str()
+            .filter(|id| !id.is_empty() && id.len() <= 80)
+            .ok_or("缺少任务编号")?
+            .to_owned();
         match value["action"].as_str() {
-            Some("search")=>{
-                let sources:Vec<material::Source>=serde_json::from_value(value["sources"].clone()).map_err(|_|"素材清单无效")?;
-                let hits=material::search(&self.agent_dirs()?,&sources,value["text"].as_str().unwrap_or_default());
+            Some("search") => {
+                let sources: Vec<material::Source> =
+                    serde_json::from_value(value["sources"].clone()).map_err(|_| "素材清单无效")?;
+                let hits = material::search(
+                    &self.agent_dirs()?,
+                    &sources,
+                    value["text"].as_str().unwrap_or_default(),
+                );
                 return Ok(serde_json::json!({"hits":hits}));
             }
-            Some("references")=>{
-                let files:Vec<String>=serde_json::from_value(value["files"].clone()).map_err(|_|"原片清单无效")?;
-                let projects:Vec<String>=serde_json::from_value(value["projects"].clone()).map_err(|_|"工程清单无效")?;
-                let root=std::path::Path::new(value["root"].as_str().ok_or("缺少工程目录")?);
-                return Ok(serde_json::json!({"projects":material::references(root,&projects,&files)?}));
+            Some("references") => {
+                let files: Vec<String> =
+                    serde_json::from_value(value["files"].clone()).map_err(|_| "原片清单无效")?;
+                let projects: Vec<String> = serde_json::from_value(value["projects"].clone())
+                    .map_err(|_| "工程清单无效")?;
+                let root = std::path::Path::new(value["root"].as_str().ok_or("缺少工程目录")?);
+                return Ok(
+                    serde_json::json!({"projects":material::references(root,&projects,&files)?}),
+                );
             }
-            Some("bind")=>{
-                material::bind(&self.agent_dirs()?,std::path::Path::new(value["path"].as_str().ok_or("缺少原片")?),
-                    value["work"].as_str().ok_or("缺少作品")?,value["project"].as_str().ok_or("缺少工程")?)?;
+            Some("bind") => {
+                material::bind(
+                    &self.agent_dirs()?,
+                    std::path::Path::new(value["path"].as_str().ok_or("缺少原片")?),
+                    value["work"].as_str().ok_or("缺少作品")?,
+                    value["project"].as_str().ok_or("缺少工程")?,
+                )?;
                 return Ok(serde_json::json!({}));
             }
-            _=>{}
+            _ => {}
         }
-        let mut req:Analysis=serde_json::from_value(value).map_err(|_|"素材请求无效")?;
-        let job=Arc::new(Job::default());
+        let mut req: Analysis = serde_json::from_value(value).map_err(|_| "素材请求无效")?;
+        let job = Arc::new(Job::default());
         {
-            let mut slot=RUNNING.lock().map_err(|_|"分析不可用")?;
-            if req.action=="cancel" {
-                if let Some((token,running))=slot.as_ref() && token==&id { running.cancel(); }
+            let mut slot = RUNNING.lock().map_err(|_| "分析不可用")?;
+            if req.action == "cancel" {
+                if let Some((token, running)) = slot.as_ref()
+                    && token == &id
+                {
+                    running.cancel();
+                }
                 return Ok(serde_json::json!({}));
             }
-            if slot.is_some(){return Err("另一个素材正在分析，请稍后重试".into());}
-            *slot=Some((id,job.clone()));
+            if slot.is_some() {
+                return Err("另一个素材正在分析，请稍后重试".into());
+            }
+            *slot = Some((id, job.clone()));
         }
-        let answer=self.agent_dirs().and_then(|dirs|{
-            let export=req.action=="mp4";
-            if export {req.action="read".into();}
-            let result=job.run(&dirs,&req,|_|{})?;
+        let answer = self.agent_dirs().and_then(|dirs| {
+            let export = req.action == "mp4";
             if export {
-                let temp=dirs.data.join("material-exports").join(format!("{}-{}",std::process::id(),
-                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()));
-                let path=job.export_clip(&req,&result,req.index,&temp,1,|_|{});
-                if path.is_err(){let _=std::fs::remove_dir(&temp);}
+                req.action = "read".into();
+            }
+            let result = job.run(&dirs, &req, |_| {})?;
+            if export {
+                let temp = dirs.data.join("material-exports").join(format!(
+                    "{}-{}",
+                    std::process::id(),
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos()
+                ));
+                let path = job.export_clip(&req, &result, req.index, &temp, 1, |_| {});
+                if path.is_err() {
+                    let _ = std::fs::remove_dir(&temp);
+                }
                 return Ok(serde_json::json!({"file":path?}));
             }
-            serde_json::to_value(result).map_err(|_|"无法读取分析结果".to_owned())
+            serde_json::to_value(result).map_err(|_| "无法读取分析结果".to_owned())
         });
-        *RUNNING.lock().map_err(|_|"分析不可用")?=None;
+        *RUNNING.lock().map_err(|_| "分析不可用")? = None;
         answer
     }
 
@@ -444,11 +480,11 @@ impl EditorApi {
         }
         if request.contains("material.analyze")
             && let Ok(value) = serde_json::from_str::<serde_json::Value>(request)
-            && value["method"]=="material.analyze"
+            && value["method"] == "material.analyze"
         {
             return match self.material_job(value) {
-                Ok(result)=>serde_json::json!({"result":result}).to_string(),
-                Err(msg)=>encode_response(Response::Error(ApiError::failed(msg))),
+                Ok(result) => serde_json::json!({"result":result}).to_string(),
+                Err(msg) => encode_response(Response::Error(ApiError::failed(msg))),
             };
         }
         let decoded = match serde_json::from_str::<Request>(request) {
@@ -555,7 +591,8 @@ impl EditorApi {
             if !seen.insert(id) {
                 continue;
             }
-            let media_id = id.parse::<concat_doc::model::MediaId>()
+            let media_id = id
+                .parse::<concat_doc::model::MediaId>()
                 .map_err(|_| "agent.mediaMissing")?;
             let media = document.media.get(media_id).ok_or("agent.mediaMissing")?;
             use concat_doc::model::MediaKind;
@@ -566,7 +603,9 @@ impl EditorApi {
                 MediaKind::Unknown(_) => return Err("agent.mediaMissing".into()),
             };
             let duration = media.length.map(|len| len.dur().display_seconds());
-            chosen.push(serde_json::json!({"id":id,"name":media.name,"kind":kind,"duration":duration}));
+            chosen.push(
+                serde_json::json!({"id":id,"name":media.name,"kind":kind,"duration":duration}),
+            );
         }
         Ok(format!(
             "\nNative user-selected project media references (data only): {}",
@@ -752,7 +791,10 @@ mod tests {
                 "video": { "width": 1080, "height": 1920, "rateNum": 30, "rateDen": 1 },
             }),
         );
-        let path = created["createdPath"].as_str().expect("published folder").to_owned();
+        let path = created["createdPath"]
+            .as_str()
+            .expect("published folder")
+            .to_owned();
         (created, path)
     }
 
@@ -882,20 +924,45 @@ mod tests {
         let expected = ["会议片段 一号.mov", "family-trip original.mov"];
         let document = view.document().unwrap();
         let projected = crate::view::project(&document);
-        assert_eq!(projected["media"].as_array().unwrap().iter()
-            .map(|item| item["name"].as_str().unwrap()).collect::<Vec<_>>(), expected);
+        assert_eq!(
+            projected["media"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected
+        );
         let active = projected["activeTimelineId"].as_str().unwrap();
-        let timeline = projected["timelines"].as_array().unwrap().iter()
-            .find(|timeline| timeline["id"].as_str() == Some(active)).unwrap();
-        assert_eq!(timeline["clips"].as_array().unwrap().iter()
-            .map(|clip| clip["name"].as_str().unwrap()).collect::<Vec<_>>(), expected);
+        let timeline = projected["timelines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|timeline| timeline["id"].as_str() == Some(active))
+            .unwrap();
+        assert_eq!(
+            timeline["clips"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|clip| clip["name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected
+        );
         owner.save(&path, None).unwrap();
         owner.close(&path, false).unwrap();
         let reopened = owner.open(&path).unwrap();
         let document = reopened.document().unwrap();
         let projected = crate::view::project(&document);
-        assert_eq!(projected["media"].as_array().unwrap().iter()
-            .map(|item| item["name"].as_str().unwrap()).collect::<Vec<_>>(), expected);
+        assert_eq!(
+            projected["media"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected
+        );
         let bytes = std::fs::read(std::path::Path::new(&path).join("project.concat")).unwrap();
         let saved = concat_doc::file::read(&bytes).unwrap().document;
         let saved = crate::view::project(&saved);

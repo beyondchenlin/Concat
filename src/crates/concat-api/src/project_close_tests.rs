@@ -190,12 +190,17 @@ fn a_close_without_saving_drops_the_edit_and_lets_the_folder_go() {
         save: false,
     }));
     assert_eq!(api.open.holder(&path), None);
-    assert!(Path::new(&path).join(lock::FILE).is_file(),
-        "keep the persistent lock rendezvous file");
+    assert!(
+        Path::new(&path).join(lock::FILE).is_file(),
+        "keep the persistent lock rendezvous file"
+    );
     lock::ProjectLock::ensure_unheld(Path::new(&path))
         .expect("the session released its kernel lock");
-    assert_eq!(on_disk(&path), saved,
-        "neither the manifest nor the native document was written");
+    assert_eq!(
+        on_disk(&path),
+        saved,
+        "neither the manifest nor the native document was written"
+    );
 
     answered(api.dispatch(Request::ProjectOpen { path: path.clone() }));
     assert_eq!(tracks_open(&mut api, &path), before);

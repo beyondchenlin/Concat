@@ -198,14 +198,22 @@ fn first_import_ready(
 ) -> Result<bool, &'static str> {
     let media = doc_view::bin(doc).collect::<Vec<_>>();
     let clips = doc_view::items(doc);
-    if media.is_empty() && clips.is_empty() { return Ok(false); }
+    if media.is_empty() && clips.is_empty() {
+        return Ok(false);
+    }
     let ([(id, item)], [(_, clip)]) = (media.as_slice(), clips.as_slice()) else {
         return Err("first import did not atomically create exactly one media item and one clip");
     };
     let actual = Path::new(&item.path);
-    let same_path = actual == expected || actual.canonicalize().ok()
-        .zip(expected.canonicalize().ok()).is_some_and(|(a,b)| a == b);
-    if !same_path || !matches!(&clip.content, concat_doc::model::Content::Media(cut) if cut.media == *id) {
+    let same_path = actual == expected
+        || actual
+            .canonicalize()
+            .ok()
+            .zip(expected.canonicalize().ok())
+            .is_some_and(|(a, b)| a == b);
+    if !same_path
+        || !matches!(&clip.content, concat_doc::model::Content::Media(cut) if cut.media == *id)
+    {
         return Err("the first timeline clip does not reference the smoke fixture");
     }
     if clip.start != concat_doc::Tick::ZERO || doc_view::len_s(clip) <= 0.0 {
@@ -240,8 +248,8 @@ mod tests {
     #[test]
     fn first_import_must_land_once_without_manual_placement() {
         use crate::doc_view::bench::Bench;
-        use concat_doc::model::MediaKind;
         use concat_doc::commands::Command;
+        use concat_doc::model::MediaKind;
         let fixture = Path::new("/media/fixture.mov");
         let mut bench = Bench::new();
         assert_eq!(first_import_ready(bench.doc(), fixture), Ok(false));
@@ -256,8 +264,12 @@ mod tests {
         let mut wrong = Bench::new();
         wrong.add_media("fixture.mov", MediaKind::Video, 2.0);
         wrong.apply(&Command::AddTextClip {
-            lane: None, above: true, start: concat_doc::Tick::ZERO,
-            title: None, len: Some(doc_view::len(2.0)), offset_y: None,
+            lane: None,
+            above: true,
+            start: concat_doc::Tick::ZERO,
+            title: None,
+            len: Some(doc_view::len(2.0)),
+            offset_y: None,
         });
         assert!(first_import_ready(wrong.doc(), fixture).is_err());
 

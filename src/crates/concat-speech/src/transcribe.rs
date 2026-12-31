@@ -260,9 +260,10 @@ fn models_dir(dirs: &AppDirs) -> Result<PathBuf, String> {
 }
 
 /// A process-wide and cross-process lease for the speech model directory.
-fn model_lease(dirs:&AppDirs,role:&str)->Result<concat_host::lock::ProjectLock,String>{
-    let dir=models_dir(dirs)?;
-    concat_host::lock::ProjectLock::acquire(&dir,role).map_err(|e|format!("Speech models are busy or unavailable: {e}"))
+fn model_lease(dirs: &AppDirs, role: &str) -> Result<concat_host::lock::ProjectLock, String> {
+    let dir = models_dir(dirs)?;
+    concat_host::lock::ProjectLock::acquire(&dir, role)
+        .map_err(|e| format!("Speech models are busy or unavailable: {e}"))
 }
 
 /// whisper's abort callback: `user_data` is the run's cancel flag, and a
@@ -490,7 +491,11 @@ const VAD_MODEL: &[u8] = include_bytes!("../assets/ggml-silero-v6.2.0.bin");
 /// contexts are made without a built-in state, which `whisper_vad` writes
 /// through regardless - a null pointer. Cutting the speech out here works
 /// on every path, and keeps the spans for timing the captions as well.
-pub(crate) fn speech_spans(dirs: &AppDirs, samples: &[f32], threads: usize) -> Option<Vec<(f64, f64)>> {
+pub(crate) fn speech_spans(
+    dirs: &AppDirs,
+    samples: &[f32],
+    threads: usize,
+) -> Option<Vec<(f64, f64)>> {
     let spans = vad_model(dirs).and_then(|path| {
         let path = path
             .to_str()
@@ -1015,22 +1020,25 @@ impl Transcriber {
         let dir = models_dir(dirs)?;
         #[allow(unused_mut)]
         let mut models: Vec<ModelStatus> = KNOWN_MODELS
-                .iter()
-                .map(|model| ModelStatus {
-                    id: model.id.to_owned(),
-                    label: model.label.to_owned(),
-                    blurb: model.blurb.to_owned(),
-                    english_only: model.english_only,
-                    size_bytes: model.approx_bytes,
-                    downloaded: dir.join(format!("ggml-{}.bin", model.id)).is_file(),
-                })
-                .chain(fast_model_status(dirs))
-                .collect();
+            .iter()
+            .map(|model| ModelStatus {
+                id: model.id.to_owned(),
+                label: model.label.to_owned(),
+                blurb: model.blurb.to_owned(),
+                english_only: model.english_only,
+                size_bytes: model.approx_bytes,
+                downloaded: dir.join(format!("ggml-{}.bin", model.id)).is_file(),
+            })
+            .chain(fast_model_status(dirs))
+            .collect();
         #[cfg(target_os = "android")]
         if crate::chinese_transcribe::available() {
             models.insert(0, crate::chinese_transcribe::status(&dir));
         }
-        Ok(TranscriberStatus {models_dir: dir.to_string_lossy().into_owned(),models})
+        Ok(TranscriberStatus {
+            models_dir: dir.to_string_lossy().into_owned(),
+            models,
+        })
     }
 
     /// Streams one model from Concat's mirror into the models folder. Blocks
@@ -1046,11 +1054,18 @@ impl Transcriber {
         mut progress: impl FnMut(DownloadProgress),
     ) -> Result<(), Halt> {
         let job = self.downloads.begin("model download")?;
-        let _lease=model_lease(dirs,"speech-download")?;
+        let _lease = model_lease(dirs, "speech-download")?;
         #[cfg(target_os = "android")]
         if id == crate::chinese_transcribe::ID {
-            let _held = self.model.try_lock().map_err(|_| "a transcription is running".to_owned())?;
-            return crate::chinese_transcribe::download(&models_dir(dirs)?, job.cancel_flag(), &mut progress);
+            let _held = self
+                .model
+                .try_lock()
+                .map_err(|_| "a transcription is running".to_owned())?;
+            return crate::chinese_transcribe::download(
+                &models_dir(dirs)?,
+                job.cancel_flag(),
+                &mut progress,
+            );
         }
         #[cfg(feature = "parakeet")]
         if id == crate::parakeet::ID {
@@ -1107,10 +1122,13 @@ impl Transcriber {
 
     /// Removes a downloaded model file, unless a transcription is using it.
     pub fn delete_model(&self, dirs: &AppDirs, id: &str) -> Result<(), String> {
-        let _lease=model_lease(dirs,"speech-delete")?;
+        let _lease = model_lease(dirs, "speech-delete")?;
         #[cfg(target_os = "android")]
         if id == crate::chinese_transcribe::ID {
-            let _held = self.model.try_lock().map_err(|_| "a transcription or model download is running".to_owned())?;
+            let _held = self
+                .model
+                .try_lock()
+                .map_err(|_| "a transcription or model download is running".to_owned())?;
             return crate::chinese_transcribe::delete(&models_dir(dirs)?);
         }
         #[cfg(feature = "parakeet")]
@@ -1165,7 +1183,15 @@ impl Transcriber {
         if original_segments && is_fast(&request.model_id) {
             return Err("Original segments require Whisper".into());
         }
-        self.run(dirs, request, Recipe { original_segments, ..Recipe::SHIPPED }, progress)
+        self.run(
+            dirs,
+            request,
+            Recipe {
+                original_segments,
+                ..Recipe::SHIPPED
+            },
+            progress,
+        )
     }
 
     fn run(
@@ -1176,33 +1202,49 @@ impl Transcriber {
         mut progress: impl FnMut(JobStage) + Send + 'static,
     ) -> Result<Vec<Segment>, Halt> {
         let job = self.gate.begin("transcription")?;
-        let _lease=model_lease(dirs,"speech-transcribe")?;
+        let _lease = model_lease(dirs, "speech-transcribe")?;
         let cancel = job.cancel_handle();
-        if !request.window.is_finite() || request.window<=0.0 || !request.source_start.is_finite() || request.source_start<0.0{
+        if !request.window.is_finite()
+            || request.window <= 0.0
+            || !request.source_start.is_finite()
+            || request.source_start < 0.0
+        {
             return Err("Invalid audio window.".into());
         }
-        let asked=asked_language(request.language.as_deref())?;
+        let asked = asked_language(request.language.as_deref())?;
         #[cfg(target_os = "android")]
-        let chinese_dir=models_dir(dirs)?;
+        let chinese_dir = models_dir(dirs)?;
         #[cfg(target_os = "android")]
         let chinese_ready = asked == Some("zh")
             && crate::chinese_transcribe::status(&chinese_dir).downloaded
             && crate::chinese_transcribe::available();
 
         #[cfg(target_os = "android")]
-        if chinese_selected(&request.model_id,asked,chinese_ready) {
-            let mut held = self.model.try_lock().map_err(|_| "a model operation is running".to_owned())?;
+        if chinese_selected(&request.model_id, asked, chinese_ready) {
+            let mut held = self
+                .model
+                .try_lock()
+                .map_err(|_| "a model operation is running".to_owned())?;
             *held = None; // Release cached Whisper weights before Paraformer.
-            let mut request=request.clone();
-            request.model_id=crate::chinese_transcribe::ID.into();
-            request.language=asked.map(str::to_owned);
-            return crate::chinese_transcribe::run(dirs,&chinese_dir,&request,&cancel,&mut progress);
+            let mut request = request.clone();
+            request.model_id = crate::chinese_transcribe::ID.into();
+            request.language = asked.map(str::to_owned);
+            return crate::chinese_transcribe::run(
+                dirs,
+                &chinese_dir,
+                &request,
+                &cancel,
+                &mut progress,
+            );
         }
 
         // The fast model chosen hears its own languages and hands the rest
         // to whisper; see `fast_hears`.
         let fast_chosen = is_fast(&request.model_id);
-        if !fast_chosen && english_only(&request.model_id) && asked.is_some_and(|language|language!="en"){
+        if !fast_chosen
+            && english_only(&request.model_id)
+            && asked.is_some_and(|language| language != "en")
+        {
             return Err("Select a model that supports the requested language.".into());
         }
         if fast_chosen {
@@ -1313,20 +1355,26 @@ impl Transcriber {
         }
 
         #[cfg(target_os = "android")]
-        if chinese_selected(&request.model_id,language,chinese_ready){
+        if chinese_selected(&request.model_id, language, chinese_ready) {
             // Detection used Whisper; release its context and decoded samples
             // before the streaming Chinese recognizer opens its weights.
-            *loaded=None;
+            *loaded = None;
             drop(loaded);
             drop(reel);
             drop(samples);
-            let mut request=request.clone();
-            request.model_id=crate::chinese_transcribe::ID.into();
-            request.language=language.map(str::to_owned);
-            return crate::chinese_transcribe::run(dirs,&chinese_dir,&request,&cancel,&mut progress);
+            let mut request = request.clone();
+            request.model_id = crate::chinese_transcribe::ID.into();
+            request.language = language.map(str::to_owned);
+            return crate::chinese_transcribe::run(
+                dirs,
+                &chinese_dir,
+                &request,
+                &cancel,
+                &mut progress,
+            );
         }
         if !recipe.original_segments && fast_hears(dirs, fast_chosen, language) {
-            *loaded=None;
+            *loaded = None;
             drop(loaded);
             return run_fast(dirs, &reel, &speech, language, &cancel, &mut progress);
         }
@@ -1562,8 +1610,8 @@ fn load_whisper<'a>(
         progress(JobStage::Loading);
         cpu_backend()?;
         let path = model_file(dirs, id)?;
-        let expected=known(id).ok_or("Unknown Whisper model.")?.sha256;
-        concat_host::models::verify(&path,expected)?;
+        let expected = known(id).ok_or("Unknown Whisper model.")?.sha256;
+        concat_host::models::verify(&path, expected)?;
         let mut context_params = WhisperContextParameters::default();
         context_params.use_gpu(gpu);
         let context = WhisperContext::new_with_params(&path, context_params)
@@ -1610,9 +1658,9 @@ fn language_name(code: Option<&str>) -> &'static str {
 
 /// An explicit local-model selection is honored; explicit/detected Chinese
 /// takes priority whenever the verified local Android model is installed.
-#[cfg(any(target_os = "android",test))]
-fn chinese_selected(model:&str,language:Option<&str>,ready:bool)->bool{
-    model==crate::chinese_transcribe::ID || (ready && language==Some("zh"))
+#[cfg(any(target_os = "android", test))]
+fn chinese_selected(model: &str, language: Option<&str>, ready: bool) -> bool {
+    model == crate::chinese_transcribe::ID || (ready && language == Some("zh"))
 }
 
 /// Whether model `id` is the fast model.
@@ -2114,7 +2162,11 @@ fn drop_repeats(lines: Vec<Segment>) -> Vec<Segment> {
 // distinct times can be intentional. Keep the normal editor's loop filter,
 // and continue to reject hallucinations inside a segment on both routes.
 fn finish_segments(lines: Vec<Segment>, recipe: Recipe) -> Vec<Segment> {
-    if recipe.prune && !recipe.original_segments { drop_repeats(lines) } else { lines }
+    if recipe.prune && !recipe.original_segments {
+        drop_repeats(lines)
+    } else {
+        lines
+    }
 }
 
 #[cfg(test)]
@@ -2122,32 +2174,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chinese_model_has_priority_only_for_supported_selected_or_detected_language(){
-        let local=crate::chinese_transcribe::ID;
-        assert!(chinese_selected(local,Some("zh"),false));
-        assert!(chinese_selected("small",Some("zh"),true));
-        assert!(!chinese_selected("small",Some("zh"),false));
-        assert!(!chinese_selected("small",None,true));
-        assert!(!chinese_selected("small",Some("en"),true));
-        assert!(!chinese_selected("small",Some("ja"),true));
+    fn chinese_model_has_priority_only_for_supported_selected_or_detected_language() {
+        let local = crate::chinese_transcribe::ID;
+        assert!(chinese_selected(local, Some("zh"), false));
+        assert!(chinese_selected("small", Some("zh"), true));
+        assert!(!chinese_selected("small", Some("zh"), false));
+        assert!(!chinese_selected("small", None, true));
+        assert!(!chinese_selected("small", Some("en"), true));
+        assert!(!chinese_selected("small", Some("ja"), true));
     }
 
     #[test]
-    fn two_transcribers_cannot_delete_or_download_while_an_engine_holds_the_model_directory(){
-        let scratch=std::env::temp_dir().join(format!("bkcut-speech-lease-{}",std::process::id()));
+    fn two_transcribers_cannot_delete_or_download_while_an_engine_holds_the_model_directory() {
+        let scratch =
+            std::env::temp_dir().join(format!("bkcut-speech-lease-{}", std::process::id()));
         std::fs::create_dir_all(&scratch).unwrap();
-        let dirs=AppDirs::under(&scratch);
-        let path=model_file(&dirs,KNOWN_MODELS[0].id).unwrap();
-        std::fs::write(&path,b"test weights").unwrap();
-        let lease=model_lease(&dirs,"test-running").unwrap();
-        let other=Transcriber::new();
-        assert!(other.delete_model(&dirs,KNOWN_MODELS[0].id).is_err());
-        assert!(other.download_model(&dirs,KNOWN_MODELS[0].id,|_|{}).is_err());
-        assert_eq!(std::fs::read(&path).unwrap(),b"test weights");
+        let dirs = AppDirs::under(&scratch);
+        let path = model_file(&dirs, KNOWN_MODELS[0].id).unwrap();
+        std::fs::write(&path, b"test weights").unwrap();
+        let lease = model_lease(&dirs, "test-running").unwrap();
+        let other = Transcriber::new();
+        assert!(other.delete_model(&dirs, KNOWN_MODELS[0].id).is_err());
+        assert!(
+            other
+                .download_model(&dirs, KNOWN_MODELS[0].id, |_| {})
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"test weights");
         drop(lease);
-        other.delete_model(&dirs,KNOWN_MODELS[0].id).unwrap();
+        other.delete_model(&dirs, KNOWN_MODELS[0].id).unwrap();
         assert!(!path.exists());
-        let _=std::fs::remove_dir_all(&scratch);
+        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     fn token(text: &[u8], t0: i64, t1: i64) -> HeardToken {
@@ -2674,11 +2731,21 @@ mod tests {
 
     #[test]
     fn network_keeps_repeated_speech_at_distinct_times() {
-        let lines: Vec<_> = (0..10).map(|i| Segment {
-            start: 6.0 * i as f64, end: 6.0 * i as f64 + 3.5,
-            text: "第一班列车".into(), words: Vec::new(),
-        }).collect();
-        let original = finish_segments(lines, Recipe { original_segments: true, ..Recipe::SHIPPED });
+        let lines: Vec<_> = (0..10)
+            .map(|i| Segment {
+                start: 6.0 * i as f64,
+                end: 6.0 * i as f64 + 3.5,
+                text: "第一班列车".into(),
+                words: Vec::new(),
+            })
+            .collect();
+        let original = finish_segments(
+            lines,
+            Recipe {
+                original_segments: true,
+                ..Recipe::SHIPPED
+            },
+        );
         assert_eq!(original.len(), 10);
         assert_eq!(original[9].start, 54.0);
         assert_eq!(finish_segments(original, Recipe::SHIPPED).len(), 1);

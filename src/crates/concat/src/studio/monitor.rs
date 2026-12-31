@@ -244,7 +244,8 @@ impl Studio {
                         if let Some((low, high)) = studio.lanes.published_span() {
                             let screen = (high - low) / 3.0;
                             let left = studio.lanes.scroll_left;
-                            if !studio.lanes.overview && screen > 0.0
+                            if !studio.lanes.overview
+                                && screen > 0.0
                                 && (studio.playhead > left + screen * 0.95
                                     || studio.playhead < left)
                             {

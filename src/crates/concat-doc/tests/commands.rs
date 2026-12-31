@@ -671,7 +671,8 @@ fn shapes_layers_and_transitions() {
 #[test]
 fn captions_take_an_empty_top_lane_before_making_one() {
     let mut h = project();
-    let cue = |words: &str| Cue { original_text: None,
+    let cue = |words: &str| Cue {
+        original_text: None,
         start: secs(0.0),
         len: len(1.0),
         words: words.into(),
@@ -779,7 +780,14 @@ fn captions_go_on_a_caption_lane_in_its_look() {
     assert_eq!(t.content, "first");
     assert_eq!(t.color, Color::rgb(255, 0, 0));
     assert_eq!(first.picture.offset_y.value, -0.2);
-    exec(&mut h, Command::SetCaptionLook { lane, look: None, preserve_positions: false });
+    exec(
+        &mut h,
+        Command::SetCaptionLook {
+            lane,
+            look: None,
+            preserve_positions: false,
+        },
+    );
     assert!(m(&h).lanes.get(lane).unwrap().captions.is_none());
 }
 
@@ -799,7 +807,8 @@ fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
     let lane: LaneId = created(&exec(
         &mut h,
         Command::PlaceCaptions {
-            cues: vec![Cue { original_text: None,
+            cues: vec![Cue {
+                original_text: None,
                 start: secs(1.0),
                 len: len(2.0),
                 words: "we went home".into(),
@@ -850,7 +859,8 @@ fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
     }));
     exec(
         &mut h,
-        Command::SetCaptionLook { preserve_positions: false,
+        Command::SetCaptionLook {
+            preserve_positions: false,
             lane,
             look: Some(look),
         },
@@ -874,7 +884,8 @@ fn a_restyle_moves_no_caption_and_a_look_is_told_by_the_look_alone() {
         offset_y: 0.35,
         ..CaptionLook::default()
     };
-    let cue = |start: f64, words: &str| Cue { original_text: None,
+    let cue = |start: f64, words: &str| Cue {
+        original_text: None,
         start: secs(start),
         len: len(1.0),
         words: words.into(),
@@ -928,7 +939,8 @@ fn a_restyle_moves_no_caption_and_a_look_is_told_by_the_look_alone() {
     bold.title.color = Color::rgb(255, 0, 0);
     exec(
         &mut h,
-        Command::SetCaptionLook { preserve_positions: false,
+        Command::SetCaptionLook {
+            preserve_positions: false,
             lane,
             look: Some(bold.clone()),
         },
@@ -942,7 +954,8 @@ fn a_restyle_moves_no_caption_and_a_look_is_told_by_the_look_alone() {
     bold.offset_y = -0.2;
     exec(
         &mut h,
-        Command::SetCaptionLook { preserve_positions: false,
+        Command::SetCaptionLook {
+            preserve_positions: false,
             lane,
             look: Some(bold),
         },
@@ -1028,7 +1041,10 @@ fn a_title_of_its_own_on_a_caption_lane_is_no_caption() {
 
     let sequence = showing(&h);
     let before = item(&h, title);
-    exec(&mut h, bkcut_move(sequence, lane, caption, true, 0.25, -0.125));
+    exec(
+        &mut h,
+        bkcut_move(sequence, lane, caption, true, 0.25, -0.125),
+    );
     assert_eq!(item(&h, caption).picture.offset_x.value, 0.25);
     assert_eq!(item(&h, title), before);
     assert!(try_exec(&mut h, bkcut_move(sequence, lane, title, true, 0.0, 0.0)).is_err());
@@ -1606,17 +1622,33 @@ fn replacing_either_half_of_a_detached_clip_keeps_the_other_source() {
         let original = add_media(&mut h, video("original", 5.0));
         let picture = clip_at(&mut h, original, 0.0);
         let sound: ItemId = created(&exec(&mut h, Command::DetachAudio { item: picture }));
-        let (target, other) = if replace_sound { (sound, picture) } else { (picture, sound) };
+        let (target, other) = if replace_sound {
+            (sound, picture)
+        } else {
+            (picture, sound)
+        };
         let mut file = video("new", 6.0);
-        if replace_sound { file.kind = MediaKind::Audio; }
-        exec(&mut h, Command::ReplaceClipMedia {
-            item: target, file, enhanced: false, copy_start: TickDur::ZERO,
-            source_start: Some(Tick::ZERO),
-        });
+        if replace_sound {
+            file.kind = MediaKind::Audio;
+        }
+        exec(
+            &mut h,
+            Command::ReplaceClipMedia {
+                item: target,
+                file,
+                enhanced: false,
+                copy_start: TickDur::ZERO,
+                source_start: Some(Tick::ZERO),
+            },
+        );
         assert!(item(&h, picture).sound.muted);
         assert!(item(&h, sound).link.is_none());
-        let Content::Media(kept) = item(&h, other).content else { panic!() };
-        let Content::Media(changed) = item(&h, target).content else { panic!() };
+        let Content::Media(kept) = item(&h, other).content else {
+            panic!()
+        };
+        let Content::Media(changed) = item(&h, target).content else {
+            panic!()
+        };
         assert_eq!(kept.media, original);
         assert_ne!(changed.media, original);
     }
@@ -2910,11 +2942,23 @@ fn empty_speech_captions_do_not_create_or_restyle_a_lane() {
     let h = project();
     let before = h.current().clone();
     for lane in [None, Some(lanes(&h)[0])] {
-        let out = run(h.current(), &Command::PlaceCaptions {
-            cues: vec![Cue { heard: None, times: Vec::new(),  start: secs(0.0), len: len(1.0), words: "  ".into(),
-                original_text: Some(" ".into()) }],
-            look: CaptionLook::default(), lane,
-        }, Origin(0)).unwrap();
+        let out = run(
+            h.current(),
+            &Command::PlaceCaptions {
+                cues: vec![Cue {
+                    heard: None,
+                    times: Vec::new(),
+                    start: secs(0.0),
+                    len: len(1.0),
+                    words: "  ".into(),
+                    original_text: Some(" ".into()),
+                }],
+                look: CaptionLook::default(),
+                lane,
+            },
+            Origin(0),
+        )
+        .unwrap();
         assert!(out.commit.is_none());
         assert!(out.applied.created.is_none());
     }
@@ -2931,26 +2975,55 @@ fn caption_source_and_native_layout_survive_file_roundtrip_and_restyle() {
     look.offset_x = 0.15;
     look.offset_y = -0.25;
     look.title.caption_layout = Some(CaptionLayout::Top);
-    let lane: LaneId = created(&exec(&mut h, Command::PlaceCaptions {
-        cues: vec![Cue { heard: None, times: Vec::new(),  start: secs(0.0), len: len(1.0), words: "123 corrected".into(),
-            original_text: Some("123, original.".into()) }],
-        look: look.clone(), lane: None,
-    }));
+    let lane: LaneId = created(&exec(
+        &mut h,
+        Command::PlaceCaptions {
+            cues: vec![Cue {
+                heard: None,
+                times: Vec::new(),
+                start: secs(0.0),
+                len: len(1.0),
+                words: "123 corrected".into(),
+                original_text: Some("123, original.".into()),
+            }],
+            look: look.clone(),
+            lane: None,
+        },
+    ));
     let id = m(&h).items.index().on_lane(lane).next().unwrap().0;
     let first = item(&h, id);
     assert_eq!(first.picture.offset_x.value, 0.15);
     assert_eq!(first.picture.offset_y.value, -0.25);
     assert_eq!(first.caption_source_text.as_deref(), Some("123, original."));
-    let Content::Title(title) = &first.content else { panic!() };
+    let Content::Title(title) = &first.content else {
+        panic!()
+    };
     assert_eq!(title.caption_layout, Some(CaptionLayout::Top));
     let mut restyled = look.clone();
     restyled.offset_x = 0.0;
     restyled.title.color = Color::rgb(255, 0, 0);
-    exec(&mut h, Command::SetCaptionLook { lane, look: Some(restyled), preserve_positions: false });
+    exec(
+        &mut h,
+        Command::SetCaptionLook {
+            lane,
+            look: Some(restyled),
+            preserve_positions: false,
+        },
+    );
     let after = item(&h, id);
     assert_eq!(after.caption_source_text, first.caption_source_text);
     assert_eq!(after.picture.offset_x, first.picture.offset_x);
-    assert_eq!(m(&h).lanes.get(lane).unwrap().captions.as_ref().unwrap().offset_x, 0.15);
+    assert_eq!(
+        m(&h)
+            .lanes
+            .get(lane)
+            .unwrap()
+            .captions
+            .as_ref()
+            .unwrap()
+            .offset_x,
+        0.15
+    );
     let data = concat_doc::file::write(h.current());
     let opened = concat_doc::file::read(data.as_bytes()).unwrap();
     assert!(opened.notes.is_empty());
@@ -2959,20 +3032,56 @@ fn caption_source_and_native_layout_survive_file_roundtrip_and_restyle() {
 }
 
 fn bkcut_caption_pair(h: &mut Hist) -> (LaneId, Vec<ItemId>) {
-    let lane: LaneId = created(&exec(h, Command::PlaceCaptions {
-        lane: None,
-        look: CaptionLook::default(),
-        cues: vec![
-            Cue { heard: None, times: Vec::new(),  start: secs(0.0), len: len(1.0), words: "first".into(), original_text: Some("first".into()) },
-            Cue { heard: None, times: Vec::new(),  start: secs(2.0), len: len(1.0), words: "second".into(), original_text: Some("second".into()) },
-        ],
-    }));
-    let ids = m(h).items.index().on_lane(lane).map(|(id, _, _)| id).collect();
+    let lane: LaneId = created(&exec(
+        h,
+        Command::PlaceCaptions {
+            lane: None,
+            look: CaptionLook::default(),
+            cues: vec![
+                Cue {
+                    heard: None,
+                    times: Vec::new(),
+                    start: secs(0.0),
+                    len: len(1.0),
+                    words: "first".into(),
+                    original_text: Some("first".into()),
+                },
+                Cue {
+                    heard: None,
+                    times: Vec::new(),
+                    start: secs(2.0),
+                    len: len(1.0),
+                    words: "second".into(),
+                    original_text: Some("second".into()),
+                },
+            ],
+        },
+    ));
+    let ids = m(h)
+        .items
+        .index()
+        .on_lane(lane)
+        .map(|(id, _, _)| id)
+        .collect();
     (lane, ids)
 }
 
-fn bkcut_move(sequence: SequenceId, lane: LaneId, item: ItemId, all: bool, x: f64, y: f64) -> Command {
-    Command::SetCaptionPosition { sequence, lane, item, all, offset_x: x, offset_y: y }
+fn bkcut_move(
+    sequence: SequenceId,
+    lane: LaneId,
+    item: ItemId,
+    all: bool,
+    x: f64,
+    y: f64,
+) -> Command {
+    Command::SetCaptionPosition {
+        sequence,
+        lane,
+        item,
+        all,
+        offset_x: x,
+        offset_y: y,
+    }
 }
 
 #[test]
@@ -2982,17 +3091,61 @@ fn bkcut_caption_position_moves_one_or_all_and_preserves_animated_keys() {
     let (lane, ids) = bkcut_caption_pair(&mut h);
     let (other_lane, other_ids) = bkcut_caption_pair(&mut h);
     let ordinary = item(&h, other_ids[0]);
-    exec(&mut h, bkcut_move(sequence, lane, ids[0], false, 0.25, -0.125));
+    exec(
+        &mut h,
+        bkcut_move(sequence, lane, ids[0], false, 0.25, -0.125),
+    );
     assert_eq!(item(&h, ids[0]).picture.offset_x.value, 0.25);
     assert_eq!(item(&h, ids[1]).picture.offset_x.value, 0.0);
-    assert_eq!(m(&h).lanes.get(lane).unwrap().captions.as_ref().unwrap().offset_x, 0.0);
-    exec(&mut h, Command::SetClipKey { item: ids[0], property: KeyProperty::OffsetX, at: secs(0.5), value: 0.5, ease: Ease::LINEAR });
-    exec(&mut h, Command::SetClipKey { item: ids[1], property: KeyProperty::OffsetY, at: secs(0.5), value: 0.25, ease: Ease::LINEAR });
-    exec(&mut h, Command::SetClipKey { item: ids[0], property: KeyProperty::Scale, at: secs(0.5), value: 1.5, ease: Ease::LINEAR });
+    assert_eq!(
+        m(&h)
+            .lanes
+            .get(lane)
+            .unwrap()
+            .captions
+            .as_ref()
+            .unwrap()
+            .offset_x,
+        0.0
+    );
+    exec(
+        &mut h,
+        Command::SetClipKey {
+            item: ids[0],
+            property: KeyProperty::OffsetX,
+            at: secs(0.5),
+            value: 0.5,
+            ease: Ease::LINEAR,
+        },
+    );
+    exec(
+        &mut h,
+        Command::SetClipKey {
+            item: ids[1],
+            property: KeyProperty::OffsetY,
+            at: secs(0.5),
+            value: 0.25,
+            ease: Ease::LINEAR,
+        },
+    );
+    exec(
+        &mut h,
+        Command::SetClipKey {
+            item: ids[0],
+            property: KeyProperty::Scale,
+            at: secs(0.5),
+            value: 1.5,
+            ease: Ease::LINEAR,
+        },
+    );
     let before = item(&h, ids[0]);
     let steps = h.undo_len();
     exec(&mut h, bkcut_move(sequence, lane, ids[0], true, 0.5, -0.25));
-    assert_eq!(h.undo_len(), steps + 1, "one native undo step for the entire lane");
+    assert_eq!(
+        h.undo_len(),
+        steps + 1,
+        "one native undo step for the entire lane"
+    );
     let first = item(&h, ids[0]);
     let second = item(&h, ids[1]);
     assert_eq!(first.picture.offset_x.value, 0.5);
@@ -3000,13 +3153,29 @@ fn bkcut_caption_position_moves_one_or_all_and_preserves_animated_keys() {
     assert_eq!(first.picture.offset_y.value, -0.25);
     assert_eq!(second.picture.offset_y.value, -0.25);
     assert_eq!(first.picture.offset_x.keys[0].value, 0.75);
-    assert_eq!(first.picture.offset_x.keys[0].at, before.picture.offset_x.keys[0].at);
-    assert_eq!(first.picture.offset_x.keys[0].ease, before.picture.offset_x.keys[0].ease);
+    assert_eq!(
+        first.picture.offset_x.keys[0].at,
+        before.picture.offset_x.keys[0].at
+    );
+    assert_eq!(
+        first.picture.offset_x.keys[0].ease,
+        before.picture.offset_x.keys[0].ease
+    );
     assert_eq!(second.picture.offset_y.keys[0].value, 0.0);
     assert_eq!(first.picture.scale, before.picture.scale);
     assert_eq!(first.caption_source_text, before.caption_source_text);
     assert_eq!(item(&h, other_ids[0]), ordinary);
-    assert_eq!(m(&h).lanes.get(other_lane).unwrap().captions.as_ref().unwrap().offset_x, 0.0);
+    assert_eq!(
+        m(&h)
+            .lanes
+            .get(other_lane)
+            .unwrap()
+            .captions
+            .as_ref()
+            .unwrap()
+            .offset_x,
+        0.0
+    );
     let look = m(&h).lanes.get(lane).unwrap().captions.as_ref().unwrap();
     assert_eq!((look.offset_x, look.offset_y), (0.5, -0.25));
     let steps = h.undo_len();
@@ -3020,7 +3189,16 @@ fn bkcut_caption_position_overflow_and_stale_target_are_atomic() {
     let sequence = showing(&h);
     let (lane, ids) = bkcut_caption_pair(&mut h);
     let (other_lane, other_ids) = bkcut_caption_pair(&mut h);
-    exec(&mut h, Command::SetClipKey { item: ids[1], property: KeyProperty::OffsetX, at: secs(0.5), value: 2.75, ease: Ease::LINEAR });
+    exec(
+        &mut h,
+        Command::SetClipKey {
+            item: ids[1],
+            property: KeyProperty::OffsetX,
+            at: secs(0.5),
+            value: 2.75,
+            ease: Ease::LINEAR,
+        },
+    );
     let baseline = h.current().clone();
     let undo = h.undo_len();
     for cmd in [
@@ -3048,27 +3226,55 @@ fn bkcut_style_only_restyle_keeps_individual_and_lane_positions_and_new_caption_
     let mut h = project();
     let sequence = showing(&h);
     let (lane, ids) = bkcut_caption_pair(&mut h);
-    exec(&mut h, bkcut_move(sequence, lane, ids[0], true, 2.75, -2.75));
-    exec(&mut h, bkcut_move(sequence, lane, ids[0], false, 0.125, -0.25));
+    exec(
+        &mut h,
+        bkcut_move(sequence, lane, ids[0], true, 2.75, -2.75),
+    );
+    exec(
+        &mut h,
+        bkcut_move(sequence, lane, ids[0], false, 0.125, -0.25),
+    );
     let first = item(&h, ids[0]);
     let second = item(&h, ids[1]);
     let mut look = CaptionLook::default();
     look.title.color = Color::rgb(0xff, 0xd6, 0x0a);
-    exec(&mut h, Command::SetCaptionLook { lane, look: Some(look.clone()), preserve_positions: true });
+    exec(
+        &mut h,
+        Command::SetCaptionLook {
+            lane,
+            look: Some(look.clone()),
+            preserve_positions: true,
+        },
+    );
     for (id, before) in [(ids[0], first), (ids[1], second)] {
         let after = item(&h, id);
         assert_eq!(after.picture, before.picture);
-        let Content::Title(title) = &after.content else { panic!("title") };
+        let Content::Title(title) = &after.content else {
+            panic!("title")
+        };
         assert_eq!(title.color, look.title.color);
         assert_eq!(after.caption_source_text, before.caption_source_text);
     }
     let current_look = m(&h).lanes.get(lane).unwrap().captions.as_ref().unwrap();
-    assert_eq!((current_look.offset_x, current_look.offset_y), (2.75, -2.75));
-    exec(&mut h, Command::PlaceCaptions {
-        lane: Some(lane), look, cues: vec![Cue { heard: None, times: Vec::new(),
-            start: secs(4.0), len: len(1.0), words: "third".into(), original_text: None,
-        }],
-    });
+    assert_eq!(
+        (current_look.offset_x, current_look.offset_y),
+        (2.75, -2.75)
+    );
+    exec(
+        &mut h,
+        Command::PlaceCaptions {
+            lane: Some(lane),
+            look,
+            cues: vec![Cue {
+                heard: None,
+                times: Vec::new(),
+                start: secs(4.0),
+                len: len(1.0),
+                words: "third".into(),
+                original_text: None,
+            }],
+        },
+    );
     let last = m(&h).items.index().on_lane(lane).last().unwrap().0;
     assert_eq!(item(&h, last).picture.offset_x.value, 2.75);
     assert_eq!(item(&h, last).picture.offset_y.value, -2.75);
@@ -3120,7 +3326,8 @@ fn a_stretch_becomes_a_timeline_of_its_own_and_the_first_is_not_touched() {
             )),
             captions: Some((
                 [(4.5, 1.0), (6.0, 1.0), (9.0, 1.0)]
-                    .map(|(start, long)| Cue { original_text: None,
+                    .map(|(start, long)| Cue {
+                        original_text: None,
                         start: secs(start),
                         len: len(long),
                         words: "said".into(),
@@ -3128,7 +3335,8 @@ fn a_stretch_becomes_a_timeline_of_its_own_and_the_first_is_not_touched() {
                         heard: Some(talk),
                     })
                     .into(),
-                CaptionLook { offset_x: 0.0,
+                CaptionLook {
+                    offset_x: 0.0,
                     title: Title::default(),
                     offset_y: 0.2,
                 },

@@ -124,7 +124,9 @@ pub fn request_for(
 /// without opening media on the caller's thread. The blocking render
 /// worker adds strong fingerprints of its actual inputs, and verifies them
 /// again before publication. Size and mtime never authorize a retained part.
-fn resume_for(project: &concat_doc::Document<concat_doc::model::Model>) -> Option<concat_export::parts::Resume> {
+fn resume_for(
+    project: &concat_doc::Document<concat_doc::model::Model>,
+) -> Option<concat_export::parts::Resume> {
     let text = concat_doc::file::write(project);
     Some(concat_export::parts::Resume {
         key: concat_export::parts::digest(&text),
@@ -259,32 +261,66 @@ impl Exporter {
 #[cfg(test)]
 mod native_export_tests {
     use super::*;
-    use concat_doc::{Document,Tick};
-    use concat_doc::commands::{self,Command};
-    use concat_doc::model::{Frame,Model};
+    use concat_doc::commands::{self, Command};
+    use concat_doc::model::{Frame, Model};
+    use concat_doc::{Document, Tick};
     #[test]
     fn native_export_request_uses_the_captured_frame_and_edit_not_later_changes() {
-        let doc=Document::<Model>::new();
-        let (doc,_)=commands::made(&doc,&Command::AddTimeline).unwrap();
-        let seq=doc.view.showing.unwrap();
-        let mut frame=Frame::hd();
-        frame.width=720.try_into().unwrap();frame.height=1280.try_into().unwrap();
-        frame.rate=concat_doc::Rate::FPS_29_97;
-        frame.canvas=concat_doc::model::Color{r:1,g:2,b:3,a:255};
-        let (doc,_)=commands::made(&doc,&Command::SetTimelineVideo{sequence:seq,frame}).unwrap();
-        let root=tempfile::tempdir().unwrap();
-        let spec=ExportSpec{output:root.path().join("out.mp4").to_string_lossy().into_owned(),..ExportSpec::default()};
-        let captured=request_for(&doc,root.path(),&spec,vec![]);
-        assert_eq!((captured.width,captured.height,captured.rate_num,captured.rate_den),(720,1280,30000,1001));
-        assert_eq!(captured.canvas,[1,2,3,255]);
-        let seed=captured.resume.unwrap().key;
-        let (edited,_)=commands::made(&doc,&Command::AddTextClip{
-            start:Tick::ZERO,len:concat_doc::TickLen::new(concat_doc::TICKS_PER_SECOND),
-            lane:None,above:true,offset_y:None,
-            title:Some(concat_doc::model::Title{content:"new".into(),..Default::default()}),
-        }).unwrap();
-        assert_ne!(resume_for(&edited).unwrap().key,seed);
-        assert_eq!(resume_for(&doc).unwrap().key,seed);
+        let doc = Document::<Model>::new();
+        let (doc, _) = commands::made(&doc, &Command::AddTimeline).unwrap();
+        let seq = doc.view.showing.unwrap();
+        let mut frame = Frame::hd();
+        frame.width = 720.try_into().unwrap();
+        frame.height = 1280.try_into().unwrap();
+        frame.rate = concat_doc::Rate::FPS_29_97;
+        frame.canvas = concat_doc::model::Color {
+            r: 1,
+            g: 2,
+            b: 3,
+            a: 255,
+        };
+        let (doc, _) = commands::made(
+            &doc,
+            &Command::SetTimelineVideo {
+                sequence: seq,
+                frame,
+            },
+        )
+        .unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let spec = ExportSpec {
+            output: root.path().join("out.mp4").to_string_lossy().into_owned(),
+            ..ExportSpec::default()
+        };
+        let captured = request_for(&doc, root.path(), &spec, vec![]);
+        assert_eq!(
+            (
+                captured.width,
+                captured.height,
+                captured.rate_num,
+                captured.rate_den
+            ),
+            (720, 1280, 30000, 1001)
+        );
+        assert_eq!(captured.canvas, [1, 2, 3, 255]);
+        let seed = captured.resume.unwrap().key;
+        let (edited, _) = commands::made(
+            &doc,
+            &Command::AddTextClip {
+                start: Tick::ZERO,
+                len: concat_doc::TickLen::new(concat_doc::TICKS_PER_SECOND),
+                lane: None,
+                above: true,
+                offset_y: None,
+                title: Some(concat_doc::model::Title {
+                    content: "new".into(),
+                    ..Default::default()
+                }),
+            },
+        )
+        .unwrap();
+        assert_ne!(resume_for(&edited).unwrap().key, seed);
+        assert_eq!(resume_for(&doc).unwrap().key, seed);
     }
 }
 

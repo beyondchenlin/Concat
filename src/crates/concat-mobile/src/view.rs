@@ -241,15 +241,24 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
             (source_start, speed) = span(item, &cut.time);
             let (low, high) = concat_doc::commands::window_limits(document, item);
             if let Some(low) = low {
-                put("headRoom", json!((item.offset - low).display_seconds().max(0.0)));
+                put(
+                    "headRoom",
+                    json!((item.offset - low).display_seconds().max(0.0)),
+                );
             }
             if let Some(high) = high {
-                put("tailRoom", json!((high - (item.offset + item.len)).display_seconds().max(0.0)));
+                put(
+                    "tailRoom",
+                    json!((high - (item.offset + item.len)).display_seconds().max(0.0)),
+                );
             }
         }
         Content::Nest(nest) => (source_start, speed) = span(item, &nest.time),
         Content::Title(title) => {
-            put("text", serde_json::to_value(wire::TextStyle::of(title)).unwrap_or_default());
+            put(
+                "text",
+                serde_json::to_value(wire::TextStyle::of(title)).unwrap_or_default(),
+            );
             if let Some(original) = &item.caption_source_text {
                 put("captionSourceText", json!(original));
             }

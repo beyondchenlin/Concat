@@ -5,9 +5,8 @@
 
 use crate::id::TypedId;
 use crate::model::{
-    Animated,
-    Background, CaptionLook, Content, Cover, Folder, FolderId, Frame, Item, ItemId, LaneId, Media,
-    MediaId, Sequence, SequenceId,
+    Animated, Background, CaptionLook, Content, Cover, Folder, FolderId, Frame, Item, ItemId,
+    LaneId, Media, MediaId, Sequence, SequenceId,
 };
 use crate::time::Tick;
 
@@ -20,10 +19,11 @@ const CAPTION_POSITION_LIMIT: f64 = 3.0;
 
 fn checked_caption_shift(animated: &Animated<f64>, target: f64) -> bool {
     let delta = target - animated.value;
-    animated.value.is_finite() && animated.keys.iter().all(|key| {
-        let moved = key.value + delta;
-        moved.is_finite() && (-CAPTION_POSITION_LIMIT..=CAPTION_POSITION_LIMIT).contains(&moved)
-    })
+    animated.value.is_finite()
+        && animated.keys.iter().all(|key| {
+            let moved = key.value + delta;
+            moved.is_finite() && (-CAPTION_POSITION_LIMIT..=CAPTION_POSITION_LIMIT).contains(&moved)
+        })
 }
 
 fn shift_caption_axis(animated: &mut Animated<f64>, target: f64) {
@@ -43,11 +43,15 @@ fn tidy_look(look: &CaptionLook) -> CaptionLook {
     if !look.offset_x.is_finite() {
         look.offset_x = 0.0;
     }
-    look.offset_x = look.offset_x.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
+    look.offset_x = look
+        .offset_x
+        .clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
     if !look.offset_y.is_finite() {
         look.offset_y = 0.0;
     }
-    look.offset_y = look.offset_y.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
+    look.offset_y = look
+        .offset_y
+        .clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
     look
 }
 
@@ -456,12 +460,16 @@ impl Ed<'_> {
         offset_y: f64,
     ) -> Result<(), CommandError> {
         if self.showing()? != sequence
-            || !self.d.lanes.get(lane).is_some_and(|track| {
-                track.sequence == sequence && track.captions.is_some()
-            })
-            || !self.d.items.get(selected).is_some_and(|item| {
-                item.lane == lane && self.d.is_caption(item)
-            })
+            || !self
+                .d
+                .lanes
+                .get(lane)
+                .is_some_and(|track| track.sequence == sequence && track.captions.is_some())
+            || !self
+                .d
+                .items
+                .get(selected)
+                .is_some_and(|item| item.lane == lane && self.d.is_caption(item))
         {
             return refuse("The caption target has changed.");
         }
@@ -471,9 +479,14 @@ impl Ed<'_> {
         let x = offset_x.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
         let y = offset_y.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
         let targets: Vec<ItemId> = if all {
-            self.d.items.index().on_lane(lane)
+            self.d
+                .items
+                .index()
+                .on_lane(lane)
                 .filter_map(|(id, _, _)| {
-                    self.d.items.get(id)
+                    self.d
+                        .items
+                        .get(id)
                         .filter(|item| self.d.is_caption(item))
                         .map(|_| id)
                 })

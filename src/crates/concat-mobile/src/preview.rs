@@ -91,8 +91,11 @@ impl Preview {
             .map_err(|error| MobileError::Failed {
                 reason: error.message,
             })?;
-        let picture = api.effect_preview(&self.path)
-            .map_err(|error| MobileError::Failed { reason: error.message })?;
+        let picture = api
+            .effect_preview(&self.path)
+            .map_err(|error| MobileError::Failed {
+                reason: error.message,
+            })?;
         let clips = picture.clips();
         *lock(&self.effects) = Some(picture);
         let specs = audio_specs(&clips);
@@ -111,8 +114,12 @@ impl Preview {
     /// Shared draft endpoint (original text ABI). Passing None restores the
     /// picture. Slider commits and cancellations restore both via refresh.
     pub fn preview_text(&self, command: Option<String>) -> Result<String, MobileError> {
-        let failed = |error: concat_api::ApiError| MobileError::Failed { reason: error.message };
-        let json_error = |error: serde_json::Error| MobileError::Failed { reason: error.to_string() };
+        let failed = |error: concat_api::ApiError| MobileError::Failed {
+            reason: error.message,
+        };
+        let json_error = |error: serde_json::Error| MobileError::Failed {
+            reason: error.to_string(),
+        };
         let api = lock(&self.api);
         let session = api.open_session(&self.path).map_err(failed)?;
         let (titles, bounds) = match command {
@@ -236,5 +243,7 @@ impl Preview {
 
 /// Recover the shared preview state even after a poisoned lock.
 fn lock<T>(state: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

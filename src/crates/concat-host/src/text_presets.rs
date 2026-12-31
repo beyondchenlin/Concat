@@ -625,7 +625,10 @@ pub fn all(dirs: &AppDirs) -> Vec<TextPreset> {
         ("白底黑字", "#000000", "", "#ffffff"),
         ("黄色标签", "#000000", "", "#ffd60a"),
         ("红色标签", "#ffffff", "", "#ed3042"),
-    ].into_iter().enumerate() {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         presets.push(TextPreset {
             id: format!("bkcut-cn-{index}"),
             name: name.into(),
@@ -714,9 +717,12 @@ pub fn installed_fonts(dirs: &AppDirs) -> Vec<(String, String)> {
         .flatten()
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.is_file() && path.extension().is_none_or(|end| {
-            !end.eq_ignore_ascii_case("part") && !end.eq_ignore_ascii_case("txt")
-        }))
+        .filter(|path| {
+            path.is_file()
+                && path.extension().is_none_or(|end| {
+                    !end.eq_ignore_ascii_case("part") && !end.eq_ignore_ascii_case("txt")
+                })
+        })
         .collect();
     paths.sort();
     let mut out = Vec::new();

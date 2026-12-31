@@ -44,17 +44,17 @@
 mod captions;
 mod clips;
 pub mod consolidation;
-mod guarded;
-pub mod initial_format;
 mod cut_out;
 mod excerpt;
+mod guarded;
 mod heard;
+pub mod initial_format;
 mod look;
 mod pieces;
 mod place;
 mod project;
-mod speed;
 pub mod single_main;
+mod speed;
 
 pub use clips::SHORTFALL;
 pub use heard::{plays, shows};
@@ -74,10 +74,10 @@ use crate::model::{
 use crate::table::TableError;
 use crate::time::{Tick, TickDur, TickLen};
 
-pub use guarded::{GuardError, GuardScope, run_guarded};
-pub use single_main::{SingleMainPlan,TemplateMedia,TemplateText};
 pub use captions::{CaptionEdit, caption_matches};
+pub use guarded::{GuardError, GuardScope, run_guarded};
 pub use pieces::Piece;
+pub use single_main::{SingleMainPlan, TemplateMedia, TemplateText};
 pub use speed::{speed_from_decimal, speed_graph, window_limits};
 
 /// A source-backed clip kind allowed by an exact edit plan.
@@ -1120,7 +1120,9 @@ impl Command {
                 }
                 [] => "Edit",
             },
-            Command::AddClip { .. } | Command::AddMediaClipExact { .. } | Command::AddClipAtFirstFree { .. } => "Add clip",
+            Command::AddClip { .. }
+            | Command::AddMediaClipExact { .. }
+            | Command::AddClipAtFirstFree { .. } => "Add clip",
             Command::ApplySingleMainTemplate { .. } => "Apply film template",
             Command::AddClipsInSequence { .. } => "Add clips",
             Command::AddTextClip { .. } => "Add title",
@@ -1343,7 +1345,10 @@ pub fn apply(draft: &mut Draft<Model>, command: &Command) -> Result<Applied, Com
 
 fn apply_without_hdr(draft: &mut Draft<Model>, command: &Command) -> Result<Applied, CommandError> {
     let before = draft.tables().clone();
-    let mut ed = Ed { d: draft, out: Applied::default() };
+    let mut ed = Ed {
+        d: draft,
+        out: Applied::default(),
+    };
     ed.apply(command)?;
     ed.follow_heard()?;
     let applied = ed.out;
@@ -1422,8 +1427,22 @@ impl Ed<'_> {
                 self.created_item(id);
                 Ok(())
             }
-            C::AddMediaClipExact { media, lane, kind, start, source_start, source_end } => {
-                let id = self.add_media_clip_exact(*media, *lane, *kind, *start, *source_start, *source_end)?;
+            C::AddMediaClipExact {
+                media,
+                lane,
+                kind,
+                start,
+                source_start,
+                source_end,
+            } => {
+                let id = self.add_media_clip_exact(
+                    *media,
+                    *lane,
+                    *kind,
+                    *start,
+                    *source_start,
+                    *source_end,
+                )?;
                 self.created_item(id);
                 Ok(())
             }
@@ -1488,12 +1507,19 @@ impl Ed<'_> {
             }
             C::PlaceCaptions { cues, look, lane } => self.place_captions(cues, look, *lane),
             C::EditCaptions { edits } => self.edit_captions(edits),
-            C::SetCaptionLook { lane, look, preserve_positions } => {
-                self.set_caption_look(*lane, look.as_ref(), *preserve_positions)
-            }
-            C::SetCaptionPosition { sequence, lane, item, all, offset_x, offset_y } => {
-                self.set_caption_position(*sequence, *lane, *item, *all, *offset_x, *offset_y)
-            }
+            C::SetCaptionLook {
+                lane,
+                look,
+                preserve_positions,
+            } => self.set_caption_look(*lane, look.as_ref(), *preserve_positions),
+            C::SetCaptionPosition {
+                sequence,
+                lane,
+                item,
+                all,
+                offset_x,
+                offset_y,
+            } => self.set_caption_position(*sequence, *lane, *item, *all, *offset_x, *offset_y),
             C::SetClipKey {
                 item,
                 property,
@@ -1634,10 +1660,15 @@ impl Ed<'_> {
             } => self.excerpt(*sequence, *span, name, *size, captions.as_ref()),
             C::RemoveTimeline { sequence } => self.remove_timeline(*sequence),
             C::SetTimelineVideo { sequence, frame } => {
-                let changed = self.d.sequences.get(*sequence).is_some_and(|old|
-                    old.frame.width != frame.width || old.frame.height != frame.height || old.frame.rate != frame.rate);
+                let changed = self.d.sequences.get(*sequence).is_some_and(|old| {
+                    old.frame.width != frame.width
+                        || old.frame.height != frame.height
+                        || old.frame.rate != frame.rate
+                });
                 self.sequence_mut(*sequence, |s| s.frame = frame.clone())?;
-                if changed { initial_format::user_set(self.d.tables_mut())?; }
+                if changed {
+                    initial_format::user_set(self.d.tables_mut())?;
+                }
                 Ok(())
             }
             C::SetTimelineBackground {

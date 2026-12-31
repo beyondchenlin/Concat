@@ -14,10 +14,10 @@
 //! The panes move here one at a time from the window's controller; the
 //! export sheet is the first, and the shape the rest follow.
 
+pub mod account;
 pub mod agent;
 /// Native model-channel metadata and secure credential settings.
 pub mod agent_settings;
-pub mod account;
 /// BK CUT desktop workbench (Quick Cut + Material Library, Option A).
 pub mod bkcut_workbench;
 pub mod captions;

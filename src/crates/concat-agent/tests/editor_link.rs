@@ -5,8 +5,8 @@ use concat_agent::{
     Reconciliation, RecoveryDecision, SessionOwner, editor_link::NativeProjectLink,
 };
 use concat_api::{Api, AppDirs, ErrorCode, Holder, Reply, Request, Response, WindowLink};
+use concat_api::{Command, EditorView};
 use concat_host::Session;
-use concat_api::{EditorView, Command};
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
@@ -52,7 +52,15 @@ impl Fixture {
         let (id, revision, track) = (
             session.session_id(),
             session.revision(),
-            session.document().lanes.index().of(session.showing().unwrap()).next().unwrap().0.to_string(),
+            session
+                .document()
+                .lanes
+                .index()
+                .of(session.showing().unwrap())
+                .next()
+                .unwrap()
+                .0
+                .to_string(),
         );
         let storage = temp.path().join("owner");
         std::fs::create_dir_all(&storage).unwrap();
@@ -282,7 +290,14 @@ fn ordinary_api_cannot_use_the_native_owned_guarded_route() {
         video: None,
     }));
     let doc = created.document().unwrap();
-    let track = doc.lanes.index().of(doc.view.showing.unwrap()).next().unwrap().0.to_string();
+    let track = doc
+        .lanes
+        .index()
+        .of(doc.view.showing.unwrap())
+        .next()
+        .unwrap()
+        .0
+        .to_string();
     let command = Command::AddTextClip {
         track_id: Some(track),
         above: false,
@@ -292,7 +307,8 @@ fn ordinary_api_cannot_use_the_native_owned_guarded_route() {
         offset_y: None,
     };
     let command = concat_api::wire::to_guarded_doc(&doc, &command).unwrap();
-    let media = concat_host::agent_media::ExactMediaChecks::probe(&doc, &command, || Ok(())).unwrap();
+    let media =
+        concat_host::agent_media::ExactMediaChecks::probe(&doc, &command, || Ok(())).unwrap();
     assert!(api.native_window_session(&path).is_err());
     assert!(
         api.apply_native_window_guarded(
@@ -413,7 +429,10 @@ fn native_approval_journal_and_actual_editor_are_one_chain() {
             );
             thread::yield_now();
         };
-        assert!(f.read(Session::document).same_content(&original), "waiting for consent cannot edit");
+        assert!(
+            f.read(Session::document).same_content(&original),
+            "waiting for consent cannot edit"
+        );
         gate.decide_from_ui(&id, approved).unwrap();
         let result = worker.join().unwrap();
         if approved {
@@ -591,14 +610,22 @@ fn actual_close_write_carries_the_saved_revision_but_headless_and_failed_calls_d
     assert!(link.owns_written_save(&proof));
     assert_eq!(proof.session(), f.session);
     assert_eq!(proof.revision(), f.revision);
-    assert!(concat_host::session::read_document(std::path::Path::new(&f.path))
-            .unwrap().unwrap().same_content(proof.document()));
+    assert!(
+        concat_host::session::read_document(std::path::Path::new(&f.path))
+            .unwrap()
+            .unwrap()
+            .same_content(proof.document())
+    );
     assert!(proof.verify_current_pair().is_ok());
     let manifest = concat_host::projects::manifest_path(std::path::Path::new(&f.path));
     let bytes = std::fs::read(&manifest).unwrap();
-    let mut altered = bytes.clone(); altered.push(b' ');
+    let mut altered = bytes.clone();
+    altered.push(b' ');
     std::fs::write(&manifest, altered).unwrap();
-    assert!(proof.verify_current_pair().is_err(), "same edit with altered manifest cannot credit a stale pair");
+    assert!(
+        proof.verify_current_pair().is_err(),
+        "same edit with altered manifest cannot credit a stale pair"
+    );
     std::fs::write(&manifest, bytes).unwrap();
     assert!(proof.verify_current_pair().is_ok());
     let (reply, failed) = editor.dispatch_with_native_save(Request::ProjectSave {

@@ -1161,7 +1161,7 @@ internal fun BgmLibrarySheet(
                                 }
                             }
                             Text(
-                                if (track.pinned) "顶" else "置顶",
+                                locale.text(if (track.pinned) "bkcut.quickcut.bgmUnpin" else "bkcut.quickcut.bgmPin"),
                                 style = ConcatType.badge,
                                 color = if (track.pinned) ConcatColors.accent else ConcatColors.fgDim,
                                 modifier = Modifier
@@ -1379,7 +1379,7 @@ private fun CopyLibrarySheet(
                             )
                         }
                         Text(
-                            if (pack.pinned) "顶" else "置顶",
+                            locale.text(if (pack.pinned) "bkcut.quickcut.bgmUnpin" else "bkcut.quickcut.bgmPin"),
                             style = ConcatType.badge,
                             color = if (pack.pinned) ConcatColors.accent else ConcatColors.fgDim,
                             modifier = Modifier
@@ -1538,7 +1538,7 @@ private fun QuickCutProfilesSheet(
                             )
                         }
                         Text(
-                            if (prof.pinned) "顶" else "置顶",
+                            locale.text(if (prof.pinned) "bkcut.quickcut.bgmUnpin" else "bkcut.quickcut.bgmPin"),
                             style = ConcatType.badge,
                             color = if (prof.pinned) ConcatColors.accent else ConcatColors.fgDim,
                             modifier = Modifier

@@ -277,12 +277,25 @@ impl MediaBin {
                     self.cancel_import();
                     self.import_epoch = epoch;
                 }
-                self.imports.push_back((paths, failures, self.here(studio.committed())));
+                self.imports
+                    .push_back((paths, failures, self.here(studio.committed())));
                 self.next_import();
             }
-            MediaMsg::Imported { request, into, files } => {
-                if self.import_job.as_ref().is_none_or(|j| j.id()!=request || j.cancelled()) { return; }
-                if let Some(job) = self.import_job.take() { job.finish(); }
+            MediaMsg::Imported {
+                request,
+                into,
+                files,
+            } => {
+                if self
+                    .import_job
+                    .as_ref()
+                    .is_none_or(|j| j.id() != request || j.cancelled())
+                {
+                    return;
+                }
+                if let Some(job) = self.import_job.take() {
+                    job.finish();
+                }
                 self.importing = 0;
                 let mut good = Vec::new();
                 let mut failures = Vec::new();
@@ -298,7 +311,9 @@ impl MediaBin {
                 } else if failures.is_empty() {
                     studio.notify(&t("mediaBin.nothingInFolder"), true);
                 }
-                if !failures.is_empty() { studio.notify(&failures.join("\n"), true); }
+                if !failures.is_empty() {
+                    studio.notify(&failures.join("\n"), true);
+                }
                 self.next_import();
             }
             MediaMsg::CancelImport => {
@@ -446,25 +461,41 @@ impl MediaBin {
         crate::host::spawn_long(
             move || {
                 let folders = into.is_some() || paths.iter().any(|path| path.is_dir());
-                let paths = if folders { files_under(&paths) } else {
+                let paths = if folders {
+                    files_under(&paths)
+                } else {
                     paths.into_iter().map(|p| (Vec::new(), p)).collect()
                 };
                 let mut files = Vec::with_capacity(paths.len() + failures.len());
                 for chunk in paths.chunks(4) {
-                    if job.cancelled() { return None; }
+                    if job.cancelled() {
+                        return None;
+                    }
                     files.extend(probe_all(chunk.to_vec()));
                     job.progress(files.len(), paths.len());
                 }
-                files.extend(failures.into_iter().map(|error| Found { under: vec![], file: Err(error) }));
+                files.extend(failures.into_iter().map(|error| Found {
+                    under: vec![],
+                    file: Err(error),
+                }));
                 Some((folders, files))
             },
             move |studio, _, _, result| {
-                if epoch != crate::host::project_epoch() { return; }
+                if epoch != crate::host::project_epoch() {
+                    return;
+                }
                 if let Some((folders, files)) = result {
                     let msg = if folders {
-                        MediaMsg::Imported { request, into, files }
+                        MediaMsg::Imported {
+                            request,
+                            into,
+                            files,
+                        }
                     } else {
-                        MediaMsg::ImportCompleted { request, results: files.into_iter().map(|item| item.file).collect() }
+                        MediaMsg::ImportCompleted {
+                            request,
+                            results: files.into_iter().map(|item| item.file).collect(),
+                        }
                     };
                     studio.handle(Msg::Media(msg));
                 }

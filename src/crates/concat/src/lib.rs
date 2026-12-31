@@ -217,19 +217,32 @@ pub fn run_with_project(project: Option<std::path::PathBuf>) -> Result<(), slint
 }
 
 fn phone_binary() -> Option<std::path::PathBuf> {
-    let path = std::env::current_exe().ok()?.parent()?.join("phone/BKCut.Phone.exe");
+    let path = std::env::current_exe()
+        .ok()?
+        .parent()?
+        .join("phone/BKCut.Phone.exe");
     (cfg!(windows) && path.is_file()).then_some(path)
 }
 
 #[cfg(windows)]
 fn phone_service(show: bool) {
     let (Some(binary), Ok(dirs), Ok(exe)) = (
-        phone_binary(), concat_host::AppDirs::locate(), std::env::current_exe()
-    ) else { return };
-    if !show && !dirs.config.join("phone/enabled").is_file() { return; }
+        phone_binary(),
+        concat_host::AppDirs::locate(),
+        std::env::current_exe(),
+    ) else {
+        return;
+    };
+    if !show && !dirs.config.join("phone/enabled").is_file() {
+        return;
+    }
     if let Err(e) = std::process::Command::new(binary)
-        .arg(std::process::id().to_string()).arg(exe).arg(dirs.config).arg(dirs.data)
-        .arg(if show { "settings" } else { "start" }).spawn()
+        .arg(std::process::id().to_string())
+        .arg(exe)
+        .arg(dirs.config)
+        .arg(dirs.data)
+        .arg(if show { "settings" } else { "start" })
+        .spawn()
     {
         log::warn!("Could not open phone service: {e}");
     }
@@ -2011,7 +2024,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_play_toggled(on_window!(|state| {
         state.play_toggle();
     }));
-    app.global::<FontSearch>().on_display_name(|family| studio::font_label(&family).into());
+    app.global::<FontSearch>()
+        .on_display_name(|family| studio::font_label(&family).into());
     app.global::<FontSearch>()
         .on_query_changed(on_window!(|state, text: SharedString| {
             state.font_query = text.to_string();
@@ -2487,24 +2501,34 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         let cover = use_frame.then(|| concat_doc::model::Cover::Frame {
             into: doc_view::dur(f64::from(state.playhead)),
         });
-        state.apply(concat_doc::commands::Command::SetCover { cover: cover.clone() });
+        state.apply(concat_doc::commands::Command::SetCover {
+            cover: cover.clone(),
+        });
         if state.doc().cover == cover {
-            state.notify(if use_frame { "已将当前帧设为封面" } else { "已恢复默认封面" }, false);
+            state.notify(
+                if use_frame {
+                    "已将当前帧设为封面"
+                } else {
+                    "已恢复默认封面"
+                },
+                false,
+            );
         }
     }));
-    app.global::<ui::BkCutWorkbench>().on_replace_apply(on_window!(|state, id: SharedString, file: SharedString| {
-        if let Some((epoch, clip)) = id.split_once(':') {
-            if epoch.parse::<u64>() == Ok(crate::host::project_epoch()) {
-                if !file.is_empty() && !panes::bkcut_workbench::picker_file_available(&file) {
-                    state.notify("素材已变化或不完整，请重新选择", true);
-                } else if clip == "append" {
-                    state.append_from_library(&file);
-                } else {
-                    state.replace_from_library(clip, &file);
+    app.global::<ui::BkCutWorkbench>()
+        .on_replace_apply(on_window!(|state, id: SharedString, file: SharedString| {
+            if let Some((epoch, clip)) = id.split_once(':') {
+                if epoch.parse::<u64>() == Ok(crate::host::project_epoch()) {
+                    if !file.is_empty() && !panes::bkcut_workbench::picker_file_available(&file) {
+                        state.notify("素材已变化或不完整，请重新选择", true);
+                    } else if clip == "append" {
+                        state.append_from_library(&file);
+                    } else {
+                        state.replace_from_library(clip, &file);
+                    }
                 }
             }
-        }
-    }));
+        }));
     editor.on_modify_project(on_window!(|state| {
         state.handle(Msg::Project(ProjectMsg::Open));
     }));
@@ -3134,7 +3158,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                                     state.notify(&error, true);
                                     return;
                                 }
-                                app.global::<ui::BkCutWorkbench>().invoke_quick_action(session.path().into(), "save".into());
+                                app.global::<ui::BkCutWorkbench>()
+                                    .invoke_quick_action(session.path().into(), "save".into());
                                 let msg = app.global::<ui::BkCutWorkbench>().get_status_notice();
                                 state.notify(&msg, msg != "已保存为快剪");
                             }
@@ -3734,10 +3759,7 @@ pub(crate) fn editor_key_chord(
         // Ctrl+B in a title split the clip and Backspace in a path field
         // deleted it; and Delete or Q with Export or Settings open cut
         // the timeline nobody could see.
-        if action != "save"
-            && (typing(&app)
-                || shell.studio.borrow().sheet_open())
-        {
+        if action != "save" && (typing(&app) || shell.studio.borrow().sheet_open()) {
             // Forward the upstream text-field copy/paste/select-all fix
             // without dispatching any timeline action behind the assistant.
             if typing(&app) && text_edit_shortcut(&app, action) {
@@ -4241,8 +4263,13 @@ mod tests {
     /// Writes a captured save as the session's own save does, and says
     /// whether it was written or passed over for a newer one.
     fn write(pending: &PendingSave) -> Result<projects::Saved, String> {
-        concat_host::session::write_save_with_receipt(pending)
-            .map(|proof| if proof.is_some() { projects::Saved::Written } else { projects::Saved::Superseded })
+        concat_host::session::write_save_with_receipt(pending).map(|proof| {
+            if proof.is_some() {
+                projects::Saved::Written
+            } else {
+                projects::Saved::Superseded
+            }
+        })
     }
 
     /// Saves the session in `slot` and lets it go only once that landed,
@@ -4293,7 +4320,10 @@ mod tests {
             .expect_err("a missing original must not be overwritten");
         assert!(!left.get());
         assert!(!manifest.exists());
-        assert_eq!(lanes(slot.borrow().as_ref().expect("session retained")), edited);
+        assert_eq!(
+            lanes(slot.borrow().as_ref().expect("session retained")),
+            edited
+        );
         std::fs::rename(&original, &manifest).expect("restore the original manifest");
         assert_eq!(
             close_window(|| save_then_let_go(&slot), || left.set(true)),

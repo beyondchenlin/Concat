@@ -3,8 +3,8 @@
 
 use super::directory_identity::Directory;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -22,8 +22,8 @@ struct Authority {
     manifest: PathBuf,
     initial: Mutex<Option<Initial>>,
     directory: Option<Arc<Directory>>,
-    native_hash: Mutex<Option<[u8;32]>>,
-    manifest_hash: Mutex<Option<[u8;32]>>,
+    native_hash: Mutex<Option<[u8; 32]>>,
+    manifest_hash: Mutex<Option<[u8; 32]>>,
     revoked: AtomicBool,
 }
 
@@ -45,7 +45,9 @@ pub(crate) struct Source {
 }
 
 impl Source {
-    pub(super) fn manifest(&self) -> &Path { &self.manifest }
+    pub(super) fn manifest(&self) -> &Path {
+        &self.manifest
+    }
     /// Exact bytes from the same guarded read that established this source.
     pub(crate) fn stored_bytes(&self) -> Option<&[u8]> {
         self.stored.as_deref()
@@ -64,8 +66,18 @@ impl SaveAuthority {
             key: source.key,
             manifest: source.manifest,
             directory: source.directory.clone(),
-            native_hash: Mutex::new(source.native.as_deref().map(|bytes| Sha256::digest(bytes).into())),
-            manifest_hash: Mutex::new(source.stored.as_deref().map(|bytes| Sha256::digest(bytes).into())),
+            native_hash: Mutex::new(
+                source
+                    .native
+                    .as_deref()
+                    .map(|bytes| Sha256::digest(bytes).into()),
+            ),
+            manifest_hash: Mutex::new(
+                source
+                    .stored
+                    .as_deref()
+                    .map(|bytes| Sha256::digest(bytes).into()),
+            ),
             revoked: AtomicBool::new(false),
             initial: Mutex::new((!already_identified).then_some(Initial {
                 directory: source.directory,
@@ -82,7 +94,10 @@ impl SaveAuthority {
     }
 
     fn check_target(&self, key: &Path, identity: Option<&str>) -> Result<(), String> {
-        if self.0.revoked.load(Ordering::Acquire) || key != self.0.key || identity != Some(self.0.identity.as_str()) {
+        if self.0.revoked.load(Ordering::Acquire)
+            || key != self.0.key
+            || identity != Some(self.0.identity.as_str())
+        {
             return Err("保存快照与原生会话的工程归属不一致，未写入工程。".into());
         }
         Ok(())
@@ -95,13 +110,16 @@ impl SaveAuthority {
 
     /// Verify the original directory object and actual native bytes under
     /// the same ordered write mutex that will publish the pair.
-    pub(super) fn key(&self) -> &Path { &self.0.key }
+    pub(super) fn key(&self) -> &Path {
+        &self.0.key
+    }
 
     /// A proof may be inspected after the session has closed; it cannot
     /// authorize another write or follow a byte-identical replacement folder.
     pub(super) fn check_receipt_source(&self, source: &Source) -> Result<(), String> {
-        if self.0.key != source.key || self.0.manifest != source.manifest ||
-            !matches!((&self.0.directory, &source.directory), (Some(a), Some(b)) if a.same_object(b))
+        if self.0.key != source.key
+            || self.0.manifest != source.manifest
+            || !matches!((&self.0.directory, &source.directory), (Some(a), Some(b)) if a.same_object(b))
         {
             return Err("The original native project directory or manifest was replaced.".into());
         }
@@ -115,29 +133,52 @@ impl SaveAuthority {
         Ok(())
     }
 
-    pub(super) fn check_native(&self, root: &Path, identity: &str, actual: Option<&[u8]>, manifest: &[u8]) -> Result<(), String> {
+    pub(super) fn check_native(
+        &self,
+        root: &Path,
+        identity: &str,
+        actual: Option<&[u8]>,
+        manifest: &[u8],
+    ) -> Result<(), String> {
         self.check_target(root, Some(identity))?;
-        let directory = self.0.directory.as_ref().ok_or("Native save has no captured directory object.")?;
+        let directory = self
+            .0
+            .directory
+            .as_ref()
+            .ok_or("Native save has no captured directory object.")?;
         if !directory.matches(root)? {
             return Err("The original native project directory was replaced.".into());
         }
-        let expected = self.0.native_hash.lock().unwrap_or_else(|p|p.into_inner());
-        let found = actual.map(|bytes| -> [u8;32] { Sha256::digest(bytes).into() });
+        let expected = self.0.native_hash.lock().unwrap_or_else(|p| p.into_inner());
+        let found = actual.map(|bytes| -> [u8; 32] { Sha256::digest(bytes).into() });
         if *expected != found {
-            return Err("Native document changed outside its owning session; reopen before saving.".into());
+            return Err(
+                "Native document changed outside its owning session; reopen before saving.".into(),
+            );
         }
-        let expected_manifest = self.0.manifest_hash.lock().unwrap_or_else(|p|p.into_inner());
-        let actual_manifest: [u8;32] = Sha256::digest(manifest).into();
+        let expected_manifest = self
+            .0
+            .manifest_hash
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let actual_manifest: [u8; 32] = Sha256::digest(manifest).into();
         if *expected_manifest != Some(actual_manifest) {
-            return Err("Project manifest changed outside its owning session; reopen before saving.".into());
+            return Err(
+                "Project manifest changed outside its owning session; reopen before saving.".into(),
+            );
         }
         Ok(())
     }
 
     /// Advance the authority only after both actual files were verified.
     pub(super) fn native_written(&self, bytes: &[u8], manifest: &[u8]) {
-        *self.0.native_hash.lock().unwrap_or_else(|p|p.into_inner()) = Some(Sha256::digest(bytes).into());
-        *self.0.manifest_hash.lock().unwrap_or_else(|p|p.into_inner()) = Some(Sha256::digest(manifest).into());
+        *self.0.native_hash.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(Sha256::digest(bytes).into());
+        *self
+            .0
+            .manifest_hash
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(Sha256::digest(manifest).into());
         self.persisted();
     }
 
@@ -217,12 +258,13 @@ pub(super) fn target_key(root: &Path) -> Result<PathBuf, String> {
 pub(crate) fn read_for_session(path: &str) -> Result<(Option<Value>, Source), String> {
     let root = Path::new(path);
     if let Ok(metadata) = std::fs::symlink_metadata(root)
-        && crate::project_identity::redirected(&metadata) {
+        && crate::project_identity::redirected(&metadata)
+    {
         return Err("Project folder is redirected.".into());
     }
     let key = target_key(root)?;
-    let state=super::write_state(&key);
-    let _reading=state.writing.lock().unwrap_or_else(|p|p.into_inner());
+    let state = super::write_state(&key);
+    let _reading = state.writing.lock().unwrap_or_else(|p| p.into_inner());
     if super::paired_save::pending(&key)? {
         return Err("A prepared paired save must be recovered on the owning thread first.".into());
     }
@@ -238,7 +280,7 @@ pub(crate) fn read_for_session(path: &str) -> Result<(Option<Value>, Source), St
         Some((document, bytes)) => (Some(document), Some(bytes)),
         None => (None, None),
     };
-    super::validate_native_presence(&key,document.as_ref(),native.is_some())?;
+    super::validate_native_presence(&key, document.as_ref(), native.is_some())?;
     // A paired writer publishes two names. A read must not accept a mixed
     // capture just because both happen to carry the same project identity.
     // The mutex excludes our own writers; the journal and exact repeat
@@ -247,15 +289,19 @@ pub(crate) fn read_for_session(path: &str) -> Result<(Option<Value>, Source), St
     if super::paired_save::pending(&key)?
         || super::paired_save::read_native(&key)? != native
         || confirmed_manifest != manifest
-        || confirmed_stored.as_ref().map(|(_,bytes)|bytes) != stored.as_ref()
-        || super::paired_save::pending(&key)? {
+        || confirmed_stored.as_ref().map(|(_, bytes)| bytes) != stored.as_ref()
+        || super::paired_save::pending(&key)?
+    {
         return Err("Project files changed during capture; reopen after saving completes.".into());
     }
     if target_key(Path::new(path))? != key {
         return Err("读取期间工程目录已被替换，请重新打开工程。".into());
     }
     // Invalid manifest identity is an error even before a new session exists.
-    document.as_ref().map(crate::project_identity::from_document).transpose()?;
+    document
+        .as_ref()
+        .map(crate::project_identity::from_document)
+        .transpose()?;
     let directory = directory?;
     let unchanged = match &directory {
         Some(directory) => directory.matches(&key)?,
@@ -302,8 +348,8 @@ pub(super) fn validate(
     }
     let (manifest, stored) = read_manifest_as_stored(root)?;
     let (current, stored_bytes) = match stored {
-        Some((value,bytes)) => (Some(value),Some(bytes)),
-        None => (None,None),
+        Some((value, bytes)) => (Some(value), Some(bytes)),
+        None => (None, None),
     };
     let existing = current
         .as_ref()
@@ -347,26 +393,37 @@ fn require_readable(document: &Value, manifest: &Path) -> Result<(), String> {
         None => true,
         Some(value) => matches!(value.as_u64(), Some(1 | 2)),
     };
-    let settings = serde_json::from_value::<super::Manifest>(document.clone())
-        .is_ok_and(|m| m.video.width > 0 && m.video.height > 0 &&
-            m.video.rate_num > 0 && m.video.rate_den > 0);
-    let readable = known_version && settings && if super::is_settings_only(document) {
-        true
+    let settings = serde_json::from_value::<super::Manifest>(document.clone()).is_ok_and(|m| {
+        m.video.width > 0 && m.video.height > 0 && m.video.rate_num > 0 && m.video.rate_den > 0
+    });
+    let readable = known_version
+        && settings
+        && if super::is_settings_only(document) {
+            true
+        } else {
+            let mut earlier = document.clone();
+            if earlier.get("version").is_none() {
+                earlier["version"] = Value::from(1);
+            }
+            // The importer is read-only. Original bytes are retained before
+            // conversion, including fields it cannot interpret.
+            concat_import::import(&earlier.to_string()).is_ok()
+        };
+    if readable {
+        Ok(())
     } else {
-        let mut earlier = document.clone();
-        if earlier.get("version").is_none() { earlier["version"] = Value::from(1); }
-        // The importer is read-only. Original bytes are retained before
-        // conversion, including fields it cannot interpret.
-        concat_import::import(&earlier.to_string()).is_ok()
-    };
-    if readable { Ok(()) } else {
-        Err(format!("{} is not a safely readable project; nothing was overwritten.", manifest.display()))
+        Err(format!(
+            "{} is not a safely readable project; nothing was overwritten.",
+            manifest.display()
+        ))
     }
 }
 
 type StoredManifest = (Value, Vec<u8>);
 
-pub(super) fn read_manifest_as_stored(root: &Path) -> Result<(PathBuf, Option<StoredManifest>), String> {
+pub(super) fn read_manifest_as_stored(
+    root: &Path,
+) -> Result<(PathBuf, Option<StoredManifest>), String> {
     let mut found = None;
     for name in std::iter::once(super::MANIFEST).chain(super::LEGACY_MANIFESTS.iter().copied()) {
         let manifest = root.join(name);
@@ -386,7 +443,9 @@ pub(super) fn read_manifest_as_stored(root: &Path) -> Result<(PathBuf, Option<St
             .map_err(|error| format!("无法读取工程清单 {}：{error}", manifest.display()))?;
         let document = serde_json::from_slice(&bytes)
             .map_err(|error| format!("工程清单 {} 已损坏，未覆盖：{error}", manifest.display()))?;
-        if found.is_some() { return Err("More than one project manifest exists.".into()); }
+        if found.is_some() {
+            return Err("More than one project manifest exists.".into());
+        }
         found = Some((manifest, Some((document, bytes))));
     }
     Ok(found.unwrap_or_else(|| (root.join(super::MANIFEST), None)))

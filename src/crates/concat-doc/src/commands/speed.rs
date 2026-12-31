@@ -151,9 +151,11 @@ pub fn window_limits(m: &Model, item: &Item) -> (Option<Tick>, Option<Tick>) {
             // A replacement can be shorter than the original curve. Search
             // towards each end from the already visible, valid window.
             let limit = |inside: Tick, edge: Tick| {
-                let fits = |at| map.source_of(at).is_some_and(|t| {
-                    t >= Tick::ZERO && length.is_none_or(|len| t <= Tick::ZERO + len)
-                });
+                let fits = |at| {
+                    map.source_of(at).is_some_and(|t| {
+                        t >= Tick::ZERO && length.is_none_or(|len| t <= Tick::ZERO + len)
+                    })
+                };
                 if fits(edge) {
                     return edge;
                 }
@@ -168,7 +170,10 @@ pub fn window_limits(m: &Model, item: &Item) -> (Option<Tick>, Option<Tick>) {
                 }
                 good
             };
-            (Some(limit(item.offset, first.at)), Some(limit(item.offset + item.len, last)))
+            (
+                Some(limit(item.offset, first.at)),
+                Some(limit(item.offset + item.len, last)),
+            )
         }
         TimeMap::Unknown(_) => (Some(item.offset), Some(item.offset + item.len)),
     }

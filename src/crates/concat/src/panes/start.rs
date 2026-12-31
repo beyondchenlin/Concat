@@ -261,7 +261,13 @@ fn default_location() -> String {
 /// Merely choosing a default never moves any existing project.
 fn location_on(documents: Option<PathBuf>, home: impl Fn(&str) -> String) -> String {
     documents
-        .map(|folder| folder.join("BK CUT").join("Projects").to_string_lossy().into_owned())
+        .map(|folder| {
+            folder
+                .join("BK CUT")
+                .join("Projects")
+                .to_string_lossy()
+                .into_owned()
+        })
         .unwrap_or_else(|| home("Documents/BK CUT/Projects"))
 }
 
@@ -943,8 +949,10 @@ mod tests {
     #[test]
     fn new_projects_use_the_system_documents_directory_or_product_default() {
         let home = |name: &str| format!("/home/{name}");
-        assert_eq!(PathBuf::from(location_on(Some(PathBuf::from("/documents")), home)),
-                   Path::new("/documents").join("BK CUT").join("Projects"));
+        assert_eq!(
+            PathBuf::from(location_on(Some(PathBuf::from("/documents")), home)),
+            Path::new("/documents").join("BK CUT").join("Projects")
+        );
         assert_eq!(location_on(None, home), "/home/Documents/BK CUT/Projects");
     }
 

@@ -25,9 +25,9 @@ use std::time::Duration;
 
 use concat_agent::{OwnerToken, SessionOwner};
 use concat_api::{ApiError, ErrorCode, WindowLink};
+use concat_api::{Command, EditorView, VideoSettings};
 use concat_host::Session;
 use concat_host::agent_media::ExactMediaChecks;
-use concat_api::{Command, VideoSettings, EditorView};
 
 use crate::host::Shell;
 use crate::studio::{Studio, same_folder};
@@ -298,7 +298,9 @@ impl WindowLink for Live {
     }
 
     fn view(&self, path: &str) -> Result<EditorView, ApiError> {
-        self.read(path, |studio| Ok(concat_api::view_of(session(studio)?,None)))
+        self.read(path, |studio| {
+            Ok(concat_api::view_of(session(studio)?, None))
+        })
     }
 
     fn snapshot(&self, path: &str) -> Result<concat_host::session::SessionSnapshot, ApiError> {
@@ -325,7 +327,8 @@ impl WindowLink for Live {
                 .map_err(|message| ApiError::new(ErrorCode::Refused, message))?;
             Ok(session.document())
         })?;
-        let command=concat_api::wire::to_guarded_doc(&captured,&command).map_err(|message|ApiError::new(ErrorCode::Refused,message))?;
+        let command = concat_api::wire::to_guarded_doc(&captured, &command)
+            .map_err(|message| ApiError::new(ErrorCode::Refused, message))?;
         let media = ExactMediaChecks::probe(&captured, &command, || {
             probe_permit
                 .with_valid(|| ())
@@ -338,7 +341,7 @@ impl WindowLink for Live {
             let current = session(studio)?;
             current
                 .check_revision(expected_session, expected_revision)
-                .and_then(|()| media.recheck(&current.document(),&command))
+                .and_then(|()| media.recheck(&current.document(), &command))
                 .map_err(|message| ApiError::new(ErrorCode::Refused, message))?;
             studio
                 .apply_agent(command, expected_session, expected_revision)

@@ -487,41 +487,46 @@ fn review() -> Result<RecoveryReview, String> {
 }
 
 fn disk_document(configuration: &Configuration) -> Result<(Vec<u8>, Value), String> {
-    let root=Path::new(&configuration.case.project);
-    let manifest_path=projects::manifest_path(root);
-    let manifest=ordinary_file(&manifest_path)?;
-    let mut framed=b"BK CUT native pair evidence v1\0".to_vec();
+    let root = Path::new(&configuration.case.project);
+    let manifest_path = projects::manifest_path(root);
+    let manifest = ordinary_file(&manifest_path)?;
+    let mut framed = b"BK CUT native pair evidence v1\0".to_vec();
     framed.extend_from_slice(&(manifest.len() as u64).to_le_bytes());
     framed.extend_from_slice(&manifest);
     match projects::read_native_pair_evidence(root)? {
-        Some((pair, document))=>{
-            let native=ordinary_file(&root.join("project.concat"))?;
-            ensure(pair.manifest_sha256==digest(&manifest)
-                &&pair.document_sha256==digest(&native)
-                &&pair.manifest_bytes==manifest.len() as u64
-                &&pair.document_bytes==native.len() as u64,
-                "Independent disk bytes differ from the captured complete pair")?;
+        Some((pair, document)) => {
+            let native = ordinary_file(&root.join("project.concat"))?;
+            ensure(
+                pair.manifest_sha256 == digest(&manifest)
+                    && pair.document_sha256 == digest(&native)
+                    && pair.manifest_bytes == manifest.len() as u64
+                    && pair.document_bytes == native.len() as u64,
+                "Independent disk bytes differ from the captured complete pair",
+            )?;
             framed.extend_from_slice(&(native.len() as u64).to_le_bytes());
             framed.extend_from_slice(&native);
-            Ok((framed,document))
+            Ok((framed, document))
         }
-        None=>{
-            let document:Value=serde_json::from_slice(&manifest).map_err(|e|e.to_string())?;
-            ensure(projects::is_settings_only(&document)
-                &&ordinary_file(&manifest_path)?==manifest,
-                "Expected unchanged settings-only manifest before first native save")?;
+        None => {
+            let document: Value = serde_json::from_slice(&manifest).map_err(|e| e.to_string())?;
+            ensure(
+                projects::is_settings_only(&document) && ordinary_file(&manifest_path)? == manifest,
+                "Expected unchanged settings-only manifest before first native save",
+            )?;
             framed.extend_from_slice(&0u64.to_le_bytes());
-            Ok((framed,document))
+            Ok((framed, document))
         }
     }
 }
 
 fn document_clips(document: &Value) -> Result<usize, String> {
     let project = document.get("project").unwrap_or(document);
-    if project.get("concat-project").is_some(){
+    if project.get("concat-project").is_some() {
         return Ok(super::read_probe_doc(project)?.items.len());
     }
-    if projects::is_settings_only(project) { return Ok(0); }
+    if projects::is_settings_only(project) {
+        return Ok(0);
+    }
     Err("Whole-process probe did not find the expected native file".into())
 }
 

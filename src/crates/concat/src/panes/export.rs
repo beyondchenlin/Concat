@@ -330,7 +330,9 @@ impl ExportPane {
     }
 
     fn source_document<'a>(&'a self, studio: &'a Studio) -> &'a concat_doc::model::Model {
-        self.snapshot.as_ref().map(|snapshot| &*snapshot.project)
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| &*snapshot.project)
             .unwrap_or_else(|| studio.committed())
     }
 
@@ -554,15 +556,20 @@ impl ExportPane {
     /// [`ExportPane::start`], with `overwrite` saying the person has
     /// answered the sheet that asked about the file already there.
     fn begin(&mut self, studio: &mut Studio, overwrite: Option<&str>) {
-        if self.phase == ExportPhase::Running { return; }
+        if self.phase == ExportPhase::Running {
+            return;
+        }
         studio.flush_commit();
-        let Some(session) = studio.session.as_ref() else { return; };
+        let Some(session) = studio.session.as_ref() else {
+            return;
+        };
         if let Some(snapshot) = &self.snapshot {
             if snapshot.session_id != session.session_id()
                 || snapshot.project_dir != std::path::Path::new(session.path())
             {
                 self.phase = ExportPhase::Failed;
-                self.message = "The captured export belongs to a different project session".to_owned();
+                self.message =
+                    "The captured export belongs to a different project session".to_owned();
                 return;
             }
         } else {

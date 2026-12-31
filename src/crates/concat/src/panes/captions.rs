@@ -82,9 +82,15 @@ pub enum CaptionsMsg {
     Begin,
     Cancel,
     /// The transcriber's worker reporting the stage it is in.
-    Progress { request: u64, stage: JobStage },
+    Progress {
+        request: u64,
+        stage: JobStage,
+    },
     /// The transcriber's worker is done: what was said, or why not.
-    Finished { request: u64, result: Result<Vec<Segment>, Halt> },
+    Finished {
+        request: u64,
+        result: Result<Vec<Segment>, Halt>,
+    },
     /// "Import SRT...": subtitle files are asked for.
     SubtitlesIn,
     /// The subtitle files chosen, to read and place, each on a lane of its
@@ -335,7 +341,9 @@ impl CaptionsPane {
             CaptionsMsg::SizeChanged(index) => self.size = Some(index.clamp(0, 2) as usize),
             CaptionsMsg::SplitChanged(index) => self.split = (index.max(0) as usize).min(3),
             CaptionsMsg::Begin => {
-                if self.running { return; }
+                if self.running {
+                    return;
+                }
                 if self.from_voice {
                     self.run_sound(studio);
                 } else {
@@ -358,40 +366,65 @@ impl CaptionsPane {
                 }
             }
             CaptionsMsg::Finished { request, result } => {
-                if self.active_request != Some(request) { return; }
+                if self.active_request != Some(request) {
+                    return;
+                }
                 self.active_request = None;
                 self.running = false;
                 let subject = self.subject.take();
-                if std::mem::take(&mut self.cancel_requested) { return; }
+                if std::mem::take(&mut self.cancel_requested) {
+                    return;
+                }
                 if let (Ok(_), Some(subject)) = (&result, &subject) {
-                    self.timings.keep(&subject.model, self.pace.learned(subject.windows));
+                    self.timings
+                        .keep(&subject.model, self.pace.learned(subject.windows));
                 }
                 let windows = subject.as_ref().map_or(0.0, |subject| subject.windows);
                 match result {
                     Ok(segments) => {
-                        let Some(subject) = subject else { return; };
+                        let Some(subject) = subject else {
+                            return;
+                        };
                         // Finish pending inspector edits before checking the
                         // exact source revision. A stale result is not retimed.
                         studio.flush_commit();
-                        let Some(session) = studio.session.as_ref() else { return; };
-                        if let Err(error) = session.check_revision(subject.session, subject.revision) {
+                        let Some(session) = studio.session.as_ref() else {
+                            return;
+                        };
+                        if let Err(error) =
+                            session.check_revision(subject.session, subject.revision)
+                        {
                             self.message = error.clone();
                             studio.notify(&error, true);
-                            self.running = false; self.queue.clear(); self.cues.clear();
+                            self.running = false;
+                            self.queue.clear();
+                            self.cues.clear();
                             return;
                         }
                         // Keep exact source intervals for BK CUT's responsive captions.
                         // Explicit styles use the selected word grouping instead.
                         let automatic = self.split == 0 && caption_style_id(studio) == FIRST_STYLE;
-                        let lines: Vec<Heard> = if automatic { segments } else {
+                        let lines: Vec<Heard> = if automatic {
+                            segments
+                        } else {
                             in_split(segments, caption_layout(studio, self.split))
-                        }.into_iter().map(heard).collect();
-                        let mut cues = heard_cues(&lines, subject.clip, subject.start, subject.speed);
+                        }
+                        .into_iter()
+                        .map(heard)
+                        .collect();
+                        let mut cues =
+                            heard_cues(&lines, subject.clip, subject.start, subject.speed);
                         if automatic {
                             let exact = concat_host::captions::auto_cues(
                                 lines.iter().map(|s| concat_host::captions::SpokenCaption {
-                                    start: s.start, end: s.end, text: &s.text, original_text: None,
-                                }), subject.start, subject.speed, subject.duration,
+                                    start: s.start,
+                                    end: s.end,
+                                    text: &s.text,
+                                    original_text: None,
+                                }),
+                                subject.start,
+                                subject.speed,
+                                subject.duration,
                             );
                             match exact {
                                 Ok(mut precise) => {
@@ -415,7 +448,12 @@ impl CaptionsPane {
                             cues.len(),
                             subject.start
                         );
-                        for (cue, line) in cues.iter_mut().zip(lines.iter().filter(|l| !l.text.trim().is_empty())) { cue.original_text = Some(line.text.clone()); }
+                        for (cue, line) in cues
+                            .iter_mut()
+                            .zip(lines.iter().filter(|l| !l.text.trim().is_empty()))
+                        {
+                            cue.original_text = Some(line.text.clone());
+                        }
                         self.cues.extend(cues);
                     }
                     // Asked for: the sheet is already on its way down, and
@@ -858,7 +896,10 @@ impl CaptionsPane {
 
     /// Placement and size before the style's scale. Default to low and medium.
     fn look(&self) -> (f64, f64) {
-        (CAPTION_OFFSETS[self.placement], CAPTION_SIZES[self.size.unwrap_or(1)])
+        (
+            CAPTION_OFFSETS[self.placement],
+            CAPTION_SIZES[self.size.unwrap_or(1)],
+        )
     }
 
     /// The script as titles, one after another from the playhead.
@@ -976,14 +1017,23 @@ impl CaptionsPane {
             }
             return;
         };
-        if self.split == 0 && caption_style_id(studio) == FIRST_STYLE
-            && let Command::PlaceCaptions { look: target, cues, .. } = &mut command
+        if self.split == 0
+            && caption_style_id(studio) == FIRST_STYLE
+            && let Command::PlaceCaptions {
+                look: target, cues, ..
+            } = &mut command
         {
             *target = concat_host::captions::auto_caption_look(self.look());
-            let Some(session) = studio.session.as_ref() else { return };
+            let Some(session) = studio.session.as_ref() else {
+                return;
+            };
             let frame = session.frame();
             if let Err(error) = studio.host.titles.validate_auto_captions(
-                &session.document(), target, cues, frame.width.get(), frame.height.get(),
+                &session.document(),
+                target,
+                cues,
+                frame.width.get(),
+                frame.height.get(),
             ) {
                 self.message = error.clone();
                 studio.notify(&error, true);
@@ -1027,16 +1077,26 @@ impl CaptionsPane {
             return Err(t("captions.clipHasNoFile"));
         };
         let window = doc_view::dur_secs(span);
-        if doc_view::constant_speed(&clip).is_none() || !speed.is_finite() || speed <= 0.0
-            || !window.is_finite() || window <= 0.0 || !duration.is_finite() || duration <= 0.0
+        if doc_view::constant_speed(&clip).is_none()
+            || !speed.is_finite()
+            || speed <= 0.0
+            || !window.is_finite()
+            || window <= 0.0
+            || !duration.is_finite()
+            || duration <= 0.0
             || source < concat_doc::Tick::ZERO
         {
             return Err("Automatic captions require a forward linear audio interval".to_owned());
         }
-        let Some(session) = studio.session.as_ref() else { return Err(t("captions.clipNoLongerTimeline")); };
+        let Some(session) = studio.session.as_ref() else {
+            return Err(t("captions.clipNoLongerTimeline"));
+        };
         let (session_id, revision) = (session.session_id(), session.revision());
-        let project_path=session.path().to_owned();
-        let path = Path::new(session.path()).join(&media.path).to_string_lossy().into_owned();
+        let project_path = session.path().to_owned();
+        let path = Path::new(session.path())
+            .join(&media.path)
+            .to_string_lossy()
+            .into_owned();
         let Some((model, megabytes)) = installed(&studio.settings.transcribers)
             .get(self.model)
             .map(|model| (model.id.clone(), model.megabytes))
@@ -1087,7 +1147,9 @@ impl CaptionsPane {
         self.active_request = Some(request_id);
         self.cancel_requested = false;
         self.subject = Some(Subject {
-            session: session_id, revision, duration,
+            session: session_id,
+            revision,
+            duration,
             clip: id.parse().ok(),
             start: doc_view::start_s(&clip),
             speed,
@@ -1101,10 +1163,15 @@ impl CaptionsPane {
             move || {
                 let report = move |stage: JobStage| {
                     on_ui_in_project(epoch, move |studio, _, _| {
-                        studio.handle(Msg::Captions(CaptionsMsg::Progress { request: request_id, stage }));
+                        studio.handle(Msg::Captions(CaptionsMsg::Progress {
+                            request: request_id,
+                            stage,
+                        }));
                     });
                 };
-                if let Some(segments)=concat_footage::material::cached_window(&dirs,&request,&project_path){
+                if let Some(segments) =
+                    concat_footage::material::cached_window(&dirs, &request, &project_path)
+                {
                     return Ok(segments);
                 }
                 // In a process of its own where the machine can start one:
@@ -1120,7 +1187,12 @@ impl CaptionsPane {
                 }
                 transcriber.transcribe(&dirs, &request, report)
             },
-            move |studio, _, _, result| studio.handle(Msg::Captions(CaptionsMsg::Finished { request: request_id, result })),
+            move |studio, _, _, result| {
+                studio.handle(Msg::Captions(CaptionsMsg::Finished {
+                    request: request_id,
+                    result,
+                }))
+            },
         );
         Ok(())
     }

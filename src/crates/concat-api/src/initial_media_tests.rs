@@ -40,9 +40,10 @@ fn real_initial_media_saved_with_single_undo_record() {
     let item = media::probe(fixture.to_str().unwrap())
         .unwrap()
         .to_new_media();
-    let size=item.size.unwrap();
-    let width=size.width.get();let height=size.height.get();
-    let rate=item.rate.unwrap();
+    let size = item.size.unwrap();
+    let width = size.width.get();
+    let height = size.height.get();
+    let rate = item.rate.unwrap();
     let root = scratch.path().join("projects");
     let (path, view) = api
         .create_native_from_media(
@@ -57,17 +58,17 @@ fn real_initial_media_saved_with_single_undo_record() {
     assert_eq!((view.settings.width, view.settings.height), (width, height));
     assert_eq!(
         (view.settings.rate_num, view.settings.rate_den),
-        (i64::from(rate.num()),i64::from(rate.den()))
+        (i64::from(rate.num()), i64::from(rate.den()))
     );
     assert!(view.can_undo);
     assert_eq!(view.revision, 1);
     let manifest = std::fs::read(projects::manifest_path(Path::new(&path))).unwrap();
     let document: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
-    assert_eq!(document["bkCutNativeDocument"],1);
+    assert_eq!(document["bkCutNativeDocument"], 1);
     assert!(document.get("clips").is_none());
-    let native=std::fs::read(Path::new(&path).join("project.concat")).unwrap();
-    let saved=concat_doc::file::read(&native).unwrap();
-    assert_eq!(saved.document.items.len(),1);
+    let native = std::fs::read(Path::new(&path).join("project.concat")).unwrap();
+    let saved = concat_doc::file::read(&native).unwrap();
+    assert_eq!(saved.document.items.len(), 1);
     assert!(saved.notes.is_empty());
     assert_eq!(document["bkCutDraft"]["retained"], true);
     let undone = api.undo(&path).unwrap();

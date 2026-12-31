@@ -29,18 +29,17 @@ use std::num::NonZeroU32;
 
 use crate::id::TypedId;
 use crate::model::{
-    CaptionLayout,
-    Animated, Background, BeatMarks, Blend, BlendStop, BrushTool, CaptionLook, Color, ColorRange,
-    ColorSpace, Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease, Effect, EffectId,
-    Enhanced, Entry, Finish, Folder, FolderId, Font, Frame, Gradient, GraphFault, Heard, HeldId,
-    Item, ItemId, Key, Lane, LaneId, LineHead, Link, LinkKind, Loop, Marker, MarkerId, Mask,
-    MaskId, MaskMode, MaskShape, MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin,
-    Motion, Move, Nest, OrderKey, Param, Picture, PlateCut, Raw, Residual, Sequence, SequenceId,
-    ShapeKind, ShapeShadow, ShapeStyle, Size, Sound, SoundStream, Speed, SpeedGraph, SpeedPoint,
-    Stabilize, Stroke, StrokeAlign, StrokeDash, Subject, Take, TextAlign, TextBlend, TextCase,
-    TextDepth, TextOutline, TextRun, TextShadow, TimeCurve, TimeMap, TimePoint, TimedWord, Title,
-    VarietyOrder, VoiceKind, VoiceMix, WordLook, WordLooks, WordMotion, WordMotionKind,
-    WordVariety,
+    Animated, Background, BeatMarks, Blend, BlendStop, BrushTool, CaptionLayout, CaptionLook,
+    Color, ColorRange, ColorSpace, Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease,
+    Effect, EffectId, Enhanced, Entry, Finish, Folder, FolderId, Font, Frame, Gradient, GraphFault,
+    Heard, HeldId, Item, ItemId, Key, Lane, LaneId, LineHead, Link, LinkKind, Loop, Marker,
+    MarkerId, Mask, MaskId, MaskMode, MaskShape, MaskSource, Media, MediaCut, MediaId, MediaKind,
+    MediaOrigin, Motion, Move, Nest, OrderKey, Param, Picture, PlateCut, Raw, Residual, Sequence,
+    SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size, Sound, SoundStream, Speed, SpeedGraph,
+    SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash, Subject, Take, TextAlign, TextBlend,
+    TextCase, TextDepth, TextOutline, TextRun, TextShadow, TimeCurve, TimeMap, TimePoint,
+    TimedWord, Title, VarietyOrder, VoiceKind, VoiceMix, WordLook, WordLooks, WordMotion,
+    WordMotionKind, WordVariety,
 };
 use crate::time::{Rate, Tick, TickDur, TickLen};
 
@@ -1659,7 +1658,13 @@ impl Form for Item {
         always(out, obj, "len", &self.len);
         field(out, obj, "offset", &self.offset, &Tick::ZERO);
         always(out, obj, "content", &self.content);
-        field(out, obj, "caption_source_text", &self.caption_source_text, &None);
+        field(
+            out,
+            obj,
+            "caption_source_text",
+            &self.caption_source_text,
+            &None,
+        );
         field(out, obj, "name", &self.name, &String::new());
         if self.picture != Picture::default() || out.holds_under("picture") {
             out.part(obj, "picture", |out| self.picture.put(out));

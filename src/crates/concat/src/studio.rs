@@ -79,12 +79,12 @@ mod inspector;
 mod keyboard;
 mod keyframes;
 mod listed;
+#[cfg(all(test, windows))]
+mod windows_art_tests;
 #[cfg(windows)]
 mod windows_cards;
 #[cfg(windows)]
 pub(crate) mod windows_open;
-#[cfg(all(test, windows))]
-mod windows_art_tests;
 #[cfg(windows)]
 use windows_cards::CardArt;
 #[cfg(not(windows))]
@@ -130,10 +130,10 @@ use crate::grading;
 #[cfg(not(windows))]
 use crate::host::{CachedStrip, cached_media_art, cached_window_art};
 use crate::host::{
-    Host, MediaArt, MediaPoster, WindowArt,
-    image_at, image_of, media_peaks, media_poster, media_strip, on_ui_in_project, spawn, spawn_art,
-    spawn_in_project, spawn_long, spawn_long_in_project, spawn_poster, spawn_strip, spawn_wave,
-    strip_window, window_art, window_span, window_start,
+    Host, MediaArt, MediaPoster, WindowArt, image_at, image_of, media_peaks, media_poster,
+    media_strip, on_ui_in_project, spawn, spawn_art, spawn_in_project, spawn_long,
+    spawn_long_in_project, spawn_poster, spawn_strip, spawn_wave, strip_window, window_art,
+    window_span, window_start,
 };
 use crate::i18n::{self, t, tf};
 use crate::keymap;
@@ -178,10 +178,22 @@ const LANE_SMALL: f32 = 44.0;
 /// sizes win; very tall stacks retain the timeline's ordinary scrollbar.
 fn fit_tracks(heights: &mut [f32], auto: impl Iterator<Item = bool>, available: f32) {
     let total: f32 = heights.iter().sum();
-    if total <= available { return; }
-    let floors: Vec<_> = heights.iter().zip(auto).map(|(&height, auto)| {
-        if !auto { height } else if height == LANE_LARGE { 42.0 } else { 30.0 }
-    }).collect();
+    if total <= available {
+        return;
+    }
+    let floors: Vec<_> = heights
+        .iter()
+        .zip(auto)
+        .map(|(&height, auto)| {
+            if !auto {
+                height
+            } else if height == LANE_LARGE {
+                42.0
+            } else {
+                30.0
+            }
+        })
+        .collect();
     let min: f32 = floors.iter().sum();
     let share = ((available - min) / (total - min).max(1.0)).clamp(0.0, 1.0);
     for (h, floor) in heights.iter_mut().zip(floors) {
@@ -192,7 +204,11 @@ fn fit_tracks(heights: &mut [f32], auto: impl Iterator<Item = bool>, available: 
 #[test]
 fn fit_tracks_preserves_fixed_heights_and_scrolls_if_needed() {
     let mut heights = [44., 44., 108., 80., 80.];
-    fit_tracks(&mut heights, [false, true, true, true, true].into_iter(), 230.);
+    fit_tracks(
+        &mut heights,
+        [false, true, true, true, true].into_iter(),
+        230.,
+    );
     assert!(heights.iter().sum::<f32>() <= 230.);
     assert_eq!(heights[0], 44.);
     assert!(heights[2] > heights[1]);

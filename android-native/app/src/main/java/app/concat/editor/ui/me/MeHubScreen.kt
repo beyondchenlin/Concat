@@ -171,6 +171,8 @@ fun MeHubScreen(
         val favPresets by app.copyLibrary.favoritePresets.collectAsStateWithLifecycle()
         val bgmTracks by app.bgmLibrary.tracks.collectAsStateWithLifecycle()
         val studyDrafts = remember(materialUi.allWorks) { app.materials.allStudyDrafts() }
+        val materialCount = locale.text("bkcut.me.countItems", materialUi.downloadedWorks.size.toString())
+        val materialSummary = "$materialCount · ${Formatter.formatShortFileSize(context, materialUi.totalBytes)}"
         val totalCopyCount = copyPacks.sumOf { it.lines.size } + studyDrafts.size
         val favBgms = remember(bgmTracks) { bgmTracks.filter { it.favorite || it.pinned } }
         val favPacks = remember(copyPacks) { copyPacks.filter { it.favorite || it.pinned } }
@@ -311,7 +313,7 @@ fun MeHubScreen(
                         MeRow(
                             icon = ConcatIcons.Import,
                             title = locale.text("bkcut.me.materials"),
-                            value = "${materialUi.downloadedWorks.size} 项 · ${Formatter.formatShortFileSize(context, materialUi.totalBytes)}",
+                            value = materialSummary,
                             onClick = onJumpToMaterials,
                         )
                         HorizontalDivider(Modifier.padding(start = 48.dp), color = ConcatColors.line)
@@ -422,7 +424,7 @@ fun MeHubScreen(
                         MeRow(
                             ConcatIcons.Import,
                             locale.text("bkcut.material.title"),
-                            "${materialUi.downloadedWorks.size} 项 · ${Formatter.formatShortFileSize(context, materialUi.totalBytes)}",
+                            materialSummary,
                             onClick = onJumpToMaterials,
                         )
                     }

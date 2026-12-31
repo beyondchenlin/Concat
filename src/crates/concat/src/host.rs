@@ -732,7 +732,9 @@ pub fn pick_files_then(
             crate::platform::pick_files(&title, filter)
         },
         move |studio, app, models, paths| {
-            if project_epoch() == epoch { then(studio, app, models, paths); }
+            if project_epoch() == epoch {
+                then(studio, app, models, paths);
+            }
         },
     );
 }

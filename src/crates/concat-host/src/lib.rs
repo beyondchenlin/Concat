@@ -55,7 +55,6 @@ pub mod logs;
 pub mod look_parts;
 pub mod machine;
 pub mod media;
-pub mod replacement;
 pub mod memory;
 /// Explicit Windows selected-payload copy with source preservation.
 #[cfg(windows)]
@@ -73,6 +72,7 @@ pub mod profile_activation;
 mod project_save_tests;
 pub mod projects;
 pub mod record;
+pub mod replacement;
 pub mod reverse;
 mod route;
 pub mod session;

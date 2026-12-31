@@ -166,12 +166,20 @@ impl Handle {
 
     /// A new edit to draw.
     pub fn edit(&self, clips: Arc<Vec<ExportClip>>, frame: Frame) {
-        self.send(Msg::Edit { clips, frame, filter_drag: false });
+        self.send(Msg::Edit {
+            clips,
+            frame,
+            filter_drag: false,
+        });
     }
 
     /// Draw immediately, then refine this same edit if the finger rests.
     pub fn filter_drag(&self, clips: Arc<Vec<ExportClip>>, frame: Frame) {
-        self.send(Msg::Edit { clips, frame, filter_drag: true });
+        self.send(Msg::Edit {
+            clips,
+            frame,
+            filter_drag: true,
+        });
     }
 
     /// Playback started or stopped.
@@ -215,7 +223,11 @@ fn filter_size(full: (u32, u32)) -> (u32, u32) {
         return full;
     }
     let edge = (short * 5 / 8).clamp(216, 480);
-    let limit = if full.0 < full.1 { (edge, full.1) } else { (full.0, edge) };
+    let limit = if full.0 < full.1 {
+        (edge, full.1)
+    } else {
+        (full.0, edge)
+    };
     fit(full, limit)
 }
 
@@ -304,16 +316,27 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                     let since = pending.map_or(sent, |(_, first)| first);
                     pending = Some((at, since));
                 }
-                Msg::Edit { clips, frame, filter_drag } => {
+                Msg::Edit {
+                    clips,
+                    frame,
+                    filter_drag,
+                } => {
                     duration = clips
                         .iter()
                         .map(|clip| clip.start + clip.duration)
                         .fold(0.0, f64::max);
-                    let refine_at = filter_drag.then(|| Instant::now() + Duration::from_millis(140));
-                    let slow_frames = doc.as_ref()
+                    let refine_at =
+                        filter_drag.then(|| Instant::now() + Duration::from_millis(140));
+                    let slow_frames = doc
+                        .as_ref()
                         .filter(|old| filter_drag && old.refine_at.is_some())
                         .map_or(0, |old| old.slow_frames);
-                    doc = Some(Doc { clips, frame, refine_at, slow_frames });
+                    doc = Some(Doc {
+                        clips,
+                        frame,
+                        refine_at,
+                        slow_frames,
+                    });
                     if pending.is_none() {
                         pending = Some((playback.position_now(), Instant::now()));
                     }
@@ -348,7 +371,9 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
         // Process queued edits first. A commit, undo, or cancellation replaces
         // the entire Doc, so a timer can never bring an old draft back.
         if let Some(edit) = doc.as_mut()
-            && edit.refine_at.is_some_and(|deadline| Instant::now() >= deadline)
+            && edit
+                .refine_at
+                .is_some_and(|deadline| Instant::now() >= deadline)
         {
             edit.refine_at = None;
             if !playing && pending.is_none() {

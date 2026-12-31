@@ -237,11 +237,11 @@ impl Order {
 
     /// The edit, read back.
     fn document(&self) -> Result<concat_doc::Document<concat_doc::model::Model>, String> {
-        let opened=concat_doc::file::read(self.project.as_bytes())
+        let opened = concat_doc::file::read(self.project.as_bytes())
             .map_err(|error| format!("the edit did not read back: {error}"))?;
         // The parent writes a canonical native snapshot. The worker must
         // not silently repair, discard or reinterpret a captured edit.
-        if concat_doc::file::write(&opened.document)!=self.project {
+        if concat_doc::file::write(&opened.document) != self.project {
             return Err("The captured export document did not round-trip exactly.".into());
         }
         Ok(opened.document)
@@ -814,22 +814,27 @@ mod tests {
     }
     #[test]
     fn native_worker_payload_is_an_exact_immutable_snapshot() {
-        let root=tempfile::tempdir().unwrap();
-        let dirs=crate::dirs::AppDirs::under(root.path());
-        let mut order=profile_order(&dirs);
-        let doc=concat_doc::Document::<concat_doc::model::Model>::new();
-        let (doc,_)=concat_doc::commands::made(&doc,&concat_doc::commands::Command::AddTimeline).unwrap();
-        order.project=concat_doc::file::write(&doc);
-        let wire=serde_json::to_value(&order).unwrap();
-        let restored:Order=serde_json::from_value(wire.clone()).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let dirs = crate::dirs::AppDirs::under(root.path());
+        let mut order = profile_order(&dirs);
+        let doc = concat_doc::Document::<concat_doc::model::Model>::new();
+        let (doc, _) =
+            concat_doc::commands::made(&doc, &concat_doc::commands::Command::AddTimeline).unwrap();
+        order.project = concat_doc::file::write(&doc);
+        let wire = serde_json::to_value(&order).unwrap();
+        let restored: Order = serde_json::from_value(wire.clone()).unwrap();
         assert!(restored.document().unwrap().same_content(&doc));
-        let (edited,_)=concat_doc::commands::made(&doc,&concat_doc::commands::Command::AddTrack{bottom:false}).unwrap();
+        let (edited, _) = concat_doc::commands::made(
+            &doc,
+            &concat_doc::commands::Command::AddTrack { bottom: false },
+        )
+        .unwrap();
         assert!(!restored.document().unwrap().same_content(&edited));
-        let mut broken=restored.clone();
-        broken.project.truncate(broken.project.len()/2);
+        let mut broken = restored.clone();
+        broken.project.truncate(broken.project.len() / 2);
         assert!(broken.document().is_err());
-        let mut old=wire;old["project"]=serde_json::json!({"timelines":[]});
+        let mut old = wire;
+        old["project"] = serde_json::json!({"timelines":[]});
         assert!(serde_json::from_value::<Order>(old).is_err());
     }
-
 }

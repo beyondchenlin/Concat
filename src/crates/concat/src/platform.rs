@@ -422,7 +422,9 @@ impl CustomApplicationHandler for DropHandler {
             WindowEvent::RedrawRequested => {
                 crate::window_drew();
                 #[cfg(windows)]
-                if !self.first_redraw && let Some(window) = slint_window {
+                if !self.first_redraw
+                    && let Some(window) = slint_window
+                {
                     crate::studio::windows_open::redraw(window);
                 }
             }
@@ -944,7 +946,9 @@ fn fit_to_screen(window: &WinitWindow) {
     let (screen, size) = (monitor.size(), window.outer_size());
     #[cfg(windows)]
     {
-        use slint::winit_030::winit::{dpi::PhysicalPosition, platform::windows::MonitorHandleExtWindows};
+        use slint::winit_030::winit::{
+            dpi::PhysicalPosition, platform::windows::MonitorHandleExtWindows,
+        };
         use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
 
         // Windows cascades new windows. Even when the size fits, the bottom
@@ -961,7 +965,9 @@ fn fit_to_screen(window: &WinitWindow) {
             let h = size.height as i32;
             if w > area.right - area.left || h > area.bottom - area.top {
                 window.set_maximized(true);
-            } else if !window.is_maximized() && let Ok(pos) = window.outer_position() {
+            } else if !window.is_maximized()
+                && let Ok(pos) = window.outer_position()
+            {
                 let visible = PhysicalPosition::new(
                     pos.x.clamp(area.left, area.right - w),
                     pos.y.clamp(area.top, area.bottom - h),

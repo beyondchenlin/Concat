@@ -245,11 +245,10 @@ pub use item::{
     VoiceKind, VoiceMix,
 };
 pub use look::{
-    CaptionLayout,
-    BlendStop, CaptionLook, Finish, Gradient, LineHead, PlateCut, ShapeKind, ShapeShadow,
-    ShapeStyle, StrokeAlign, StrokeDash, TextAlign, TextBlend, TextCase, TextDepth, TextOutline,
-    TextRun, TextShadow, TimedWord, Title, VarietyOrder, WordLook, WordLooks, WordMotion,
-    WordMotionKind, WordTime, WordVariety, realign_words, tidy_words,
+    BlendStop, CaptionLayout, CaptionLook, Finish, Gradient, LineHead, PlateCut, ShapeKind,
+    ShapeShadow, ShapeStyle, StrokeAlign, StrokeDash, TextAlign, TextBlend, TextCase, TextDepth,
+    TextOutline, TextRun, TextShadow, TimedWord, Title, VarietyOrder, WordLook, WordLooks,
+    WordMotion, WordMotionKind, WordTime, WordVariety, realign_words, tidy_words,
 };
 pub use media::{
     BeatMarks, ColorRange, ColorSpace, Folder, Media, MediaKind, MediaOrigin, Size, SoundStream,

@@ -1033,12 +1033,22 @@ pub(super) fn wire(app: &App, dirs: AppDirs, state: Rc<RefCell<DesktopWorkbenchS
                     }
                 }
                 let added = st.downloads.pending.len() - before;
-                let keys=st.downloads.pending.iter().skip(before).cloned().collect::<Vec<_>>();
-                let prior=st.persisted.tasks.clone();
+                let keys = st
+                    .downloads
+                    .pending
+                    .iter()
+                    .skip(before)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                let prior = st.persisted.tasks.clone();
                 st.persisted.tasks.queue(&keys);
-                if st.downloads.paused{for key in &keys{st.persisted.tasks.change(key,"已暂停","队列已暂停");}}
+                if st.downloads.paused {
+                    for key in &keys {
+                        st.persisted.tasks.change(key, "已暂停", "队列已暂停");
+                    }
+                }
                 if let Err(e) = st.save() {
-                    st.persisted.tasks=prior;
+                    st.persisted.tasks = prior;
                     st.downloads.pending.truncate(before);
                     notice(&e.to_string());
                     return;

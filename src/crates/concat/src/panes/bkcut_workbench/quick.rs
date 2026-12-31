@@ -273,10 +273,8 @@ fn build_demo(
             )?;
         }
         if !big {
-            apply(
-                json!({"op":"placeCaptions","trackId":track,"cues":cues,
-                "look":{"style":style,"offsetY":0.28}}),
-            )?;
+            apply(json!({"op":"placeCaptions","trackId":track,"cues":cues,
+                "look":{"style":style,"offsetY":0.28}}))?;
         }
     }
     dispatch_json(
@@ -343,7 +341,8 @@ pub(super) fn usable_audio(file: &Path) -> bool {
 }
 
 fn usable_material(file: &Path, audio: bool) -> bool {
-    file.metadata().is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+    file.metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
         && matches_format(file, audio)
 }
 
@@ -378,10 +377,14 @@ fn picker_paths(record: &MaterialRecord, audio: bool) -> impl Iterator<Item = St
 pub(crate) fn picker_file_available(path: &str) -> bool {
     DESKTOP_WB_STATE.with(|slot| {
         let slot = slot.borrow();
-        let Some(state) = slot.as_ref() else { return false };
+        let Some(state) = slot.as_ref() else {
+            return false;
+        };
         let state = state.borrow();
         let wb = &state.persisted;
-        wb.bgm_tracks.iter().any(|t| t.path == path && usable_audio(Path::new(path)))
+        wb.bgm_tracks
+            .iter()
+            .any(|t| t.path == path && usable_audio(Path::new(path)))
             || wb.materials.iter().any(|m| {
                 (m.local_path == path || m.album_tail.iter().any(|p| p == path)) && m.available()
             })
@@ -590,7 +593,9 @@ mod tests {
     fn picker_skips_incomplete_and_truncated_albums_but_keeps_page_order() {
         let root = std::env::temp_dir().join(short_id("picker-album"));
         fs::create_dir_all(&root).unwrap();
-        let mut record = parse_worktable_csv("平台,作品编号\nIns,abc123").unwrap().remove(0);
+        let mut record = parse_worktable_csv("平台,作品编号\nIns,abc123")
+            .unwrap()
+            .remove(0);
         let first = root.join("first.jpg");
         let second = root.join("second.png");
         record.local_path = first.to_string_lossy().into_owned();
@@ -602,7 +607,10 @@ mod tests {
         assert_eq!(picker_paths(&record, false).count(), 0);
         fs::write(&second, b"ab").unwrap();
         assert_eq!(picker_paths(&record, true).count(), 0);
-        assert_eq!(picker_paths(&record, false).collect::<Vec<_>>(), record.paths());
+        assert_eq!(
+            picker_paths(&record, false).collect::<Vec<_>>(),
+            record.paths()
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -689,7 +697,12 @@ mod tests {
         }
         assert_eq!(doc.media.len(), 9);
         assert!(doc.lanes.get(tracks[4]).unwrap().captions.is_some());
-        assert_eq!(on_lane(&doc, tracks[4]).filter(|(_, item)| doc.is_caption(item)).count(), 3);
+        assert_eq!(
+            on_lane(&doc, tracks[4])
+                .filter(|(_, item)| doc.is_caption(item))
+                .count(),
+            3
+        );
         assert!(on_lane(&doc, tracks[3]).all(|(_, item)| !doc.is_caption(item)));
         assert_eq!(crate::srt::title_cues(&doc, Some(tracks[4])).len(), 3);
         assert!(doc.lanes.get(tracks[3]).unwrap().captions.is_none());

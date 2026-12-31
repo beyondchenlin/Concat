@@ -16,8 +16,8 @@ use crate::time::{TICKS_PER_SECOND, Tick, TickDur, TickLen};
 use super::place::{Stack, is_free, lanes};
 use super::speed::{window_limits, with_in_point};
 use super::{
-    ClipMove, CommandError, Ed, Edge, ExactMediaKind, FREEZE_LEN, MIN_LEN, MIN_TRANSITION, STILL_LEN, TITLE_LEN,
-    TRANSITION_LEN, first_line, refuse,
+    ClipMove, CommandError, Ed, Edge, ExactMediaKind, FREEZE_LEN, MIN_LEN, MIN_TRANSITION,
+    STILL_LEN, TITLE_LEN, TRANSITION_LEN, first_line, refuse,
 };
 
 fn floor_zero(t: Tick) -> Tick {
@@ -60,8 +60,9 @@ fn exact_item_kind(m: &Model, item: &Item) -> Option<ExactLaneKind> {
             let file = m.media.get(cut.media)?;
             match (&file.kind, &cut.take) {
                 (MediaKind::Video, Take::Whole) => Some(ExactLaneKind::Video),
-                (MediaKind::Video, Take::Sound)
-                | (MediaKind::Audio, Take::Whole | Take::Sound) => Some(ExactLaneKind::Audio),
+                (MediaKind::Video, Take::Sound) | (MediaKind::Audio, Take::Whole | Take::Sound) => {
+                    Some(ExactLaneKind::Audio)
+                }
                 _ => None,
             }
         }
@@ -85,7 +86,11 @@ pub(super) fn exact_destination(
         return refuse("Exact edit must target the showing timeline.");
     }
     if model.items.index().on_lane(lane).any(|(id, _, _)| {
-        model.items.get(id).and_then(|item| exact_item_kind(model, item)) != Some(kind)
+        model
+            .items
+            .get(id)
+            .and_then(|item| exact_item_kind(model, item))
+            != Some(kind)
     }) {
         return refuse("Exact edit has a different clip kind on its destination lane.");
     }
@@ -95,29 +100,40 @@ pub(super) fn exact_destination(
     Ok(())
 }
 
-pub(super) fn exact_source(model:&Model,media:MediaId,kind:ExactMediaKind,source_start:Tick,source_end:Tick)
- -> Result<(std::sync::Arc<Media>,TickLen),CommandError>{
-        if source_start < Tick::ZERO || source_end > EXACT_MAX {
-            return refuse("Exact source interval is out of range.");
-        }
-        let len = source_end.checked_since(source_start)
-            .and_then(|duration| duration.to_len())
-            .ok_or_else(|| CommandError::Refused("Exact source interval is out of range.".to_owned()))?;
-        let file = model.media.get(media).cloned().ok_or(CommandError::Gone { what: "file", id: media.any() })?;
-        let Some(source_length) = file.length else {
-            return refuse("Exact source duration is unknown.");
-        };
-        if file.placeholder || file.path.trim().is_empty() {
-            return refuse("Exact edit requires an imported source, not a placeholder.");
-        }
-        if source_end.get() > source_length.get() {
-            return refuse("Exact source interval exceeds the source duration.");
-        }
-        match (kind, &file.kind) {
-            (ExactMediaKind::Video, MediaKind::Video) | (ExactMediaKind::Audio, MediaKind::Audio) => {},
-            _ => return refuse("Exact source kind differs from the imported source."),
-        }
-        Ok((file,len))
+pub(super) fn exact_source(
+    model: &Model,
+    media: MediaId,
+    kind: ExactMediaKind,
+    source_start: Tick,
+    source_end: Tick,
+) -> Result<(std::sync::Arc<Media>, TickLen), CommandError> {
+    if source_start < Tick::ZERO || source_end > EXACT_MAX {
+        return refuse("Exact source interval is out of range.");
+    }
+    let len = source_end
+        .checked_since(source_start)
+        .and_then(|duration| duration.to_len())
+        .ok_or_else(|| {
+            CommandError::Refused("Exact source interval is out of range.".to_owned())
+        })?;
+    let file = model.media.get(media).cloned().ok_or(CommandError::Gone {
+        what: "file",
+        id: media.any(),
+    })?;
+    let Some(source_length) = file.length else {
+        return refuse("Exact source duration is unknown.");
+    };
+    if file.placeholder || file.path.trim().is_empty() {
+        return refuse("Exact edit requires an imported source, not a placeholder.");
+    }
+    if source_end.get() > source_length.get() {
+        return refuse("Exact source interval exceeds the source duration.");
+    }
+    match (kind, &file.kind) {
+        (ExactMediaKind::Video, MediaKind::Video) | (ExactMediaKind::Audio, MediaKind::Audio) => {}
+        _ => return refuse("Exact source kind differs from the imported source."),
+    }
+    Ok((file, len))
 }
 
 /// How far a file may fall short of the clip it is put under and still be
@@ -180,8 +196,11 @@ impl Ed<'_> {
         source_start: Tick,
         source_end: Tick,
     ) -> Result<ItemId, CommandError> {
-        let (file,len)=exact_source(self.d,media,kind,source_start,source_end)?;
-        let lane_kind=match kind{ExactMediaKind::Video=>ExactLaneKind::Video,ExactMediaKind::Audio=>ExactLaneKind::Audio};
+        let (file, len) = exact_source(self.d, media, kind, source_start, source_end)?;
+        let lane_kind = match kind {
+            ExactMediaKind::Video => ExactLaneKind::Video,
+            ExactMediaKind::Audio => ExactLaneKind::Audio,
+        };
         exact_destination(self.d, lane, lane_kind, start, len)?;
         let mut cut = MediaCut::whole(media);
         cut.time = TimeMap::from_in(source_start);
@@ -824,7 +843,12 @@ impl Ed<'_> {
                 // refer to the same media. Keep both clips, timing and mute.
                 let tied: Vec<_> = self.d.items.index().tied_to(id).collect();
                 for other in tied.into_iter().chain(std::iter::once(id)) {
-                    if self.item(other)?.link.as_ref().is_some_and(|l| l.kind == LinkKind::SoundOf) {
+                    if self
+                        .item(other)?
+                        .link
+                        .as_ref()
+                        .is_some_and(|l| l.kind == LinkKind::SoundOf)
+                    {
                         self.update(other, |s| s.link = None)?;
                     }
                 }
@@ -832,8 +856,10 @@ impl Ed<'_> {
             cut.media = media;
             cut.enhanced = None;
             cut.stream = None;
-            if file.kind == MediaKind::Image && (matches!(cut.time, TimeMap::Keyed { .. })
-                || matches!(cut.time, TimeMap::Linear { speed, .. } if speed.is_reverse())) {
+            if file.kind == MediaKind::Image
+                && (matches!(cut.time, TimeMap::Keyed { .. })
+                    || matches!(cut.time, TimeMap::Linear { speed, .. } if speed.is_reverse()))
+            {
                 // A still must not inherit a video-only upper bound on its end.
                 cut.time = TimeMap::from_in(Tick::ZERO);
             } else if let Some(start) = source_start {

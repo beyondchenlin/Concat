@@ -196,10 +196,20 @@ fn a_manifest_that_cannot_be_imported_fails_and_the_folder_is_untouched() {
         serde_json::json!({"timelines":"damaged","tracks":[]}),
         serde_json::json!({"timelines":[{"tracks":"damaged"}]}),
         serde_json::json!({"tracks":[],"clips":"damaged"}),
-    ].into_iter().enumerate() {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let mut manifest = serde_json::json!({"concat":"0.2.12","name":"Old","video":{"width":1920,"height":1080,"rateNum":30,"rateDen":1}});
-        manifest.as_object_mut().unwrap().extend(edit.as_object().unwrap().clone());
-        let root = folder(scratch.path(), &format!("Old-{index}"), &serde_json::to_vec(&manifest).unwrap());
+        manifest
+            .as_object_mut()
+            .unwrap()
+            .extend(edit.as_object().unwrap().clone());
+        let root = folder(
+            scratch.path(),
+            &format!("Old-{index}"),
+            &serde_json::to_vec(&manifest).unwrap(),
+        );
         let before = contents(&root);
         let error = open(&root).err().expect("refused");
         assert!(error.contains("earlier Concat"), "{error}");

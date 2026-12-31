@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use concat_doc::{Document, Origin, Tick, TICKS_PER_SECOND};
 use concat_doc::commands::{self, Command, ExactMediaKind, GuardScope};
 use concat_doc::model::{Media, MediaId, Model};
+use concat_doc::{Document, Origin, TICKS_PER_SECOND, Tick};
 
 /// Native-only evidence. No default/empty constructor, serialization or clone:
 /// every instance must have passed the actual reviewed command preflight.
@@ -63,9 +63,17 @@ impl ExactMediaChecks {
     ) -> Result<Self, String> {
         check_active()?;
         let sequence = document.view.showing.ok_or("No current native timeline.")?;
-        commands::run_guarded(document, command, &GuardScope {
-            revision: document.revision(), sequence, locked_lanes: &HashSet::new(),
-        }, Origin(0)).map_err(|error| error.to_string())?;
+        commands::run_guarded(
+            document,
+            command,
+            &GuardScope {
+                revision: document.revision(),
+                sequence,
+                locked_lanes: &HashSet::new(),
+            },
+            Origin(0),
+        )
+        .map_err(|error| error.to_string())?;
         let mut requests = BTreeMap::new();
         collect(document.tables(), command, &mut requests)?;
         let mut files = Vec::with_capacity(requests.len());
@@ -77,18 +85,24 @@ impl ExactMediaChecks {
             check_active()?;
             file.recheck_file()?;
             use crate::media::FileKind;
-            if !matches!((request.kind, probed.kind),
-                (ExactMediaKind::Video, FileKind::Video) | (ExactMediaKind::Audio, FileKind::Audio))
-                || (request.kind == ExactMediaKind::Video && probed.video.is_none())
+            if !matches!(
+                (request.kind, probed.kind),
+                (ExactMediaKind::Video, FileKind::Video) | (ExactMediaKind::Audio, FileKind::Audio)
+            ) || (request.kind == ExactMediaKind::Video && probed.video.is_none())
                 || (request.kind == ExactMediaKind::Audio && probed.audio.is_none())
             {
                 return Err("实际素材类型与剪辑计划不一致，请重新导入后生成计划。".into());
             }
             // The very same native mapper as import: do not invent duration
             // from decoder cadence or use a display-rounded rate.
-            let length = probed.to_new_media().length
+            let length = probed
+                .to_new_media()
+                .length
                 .ok_or("实际素材时长无法确认，未使用默认时长执行剪辑。")?;
-            let imported = file.item.length.ok_or("已导入素材没有有效时长，请重新导入。")?;
+            let imported = file
+                .item
+                .length
+                .ok_or("已导入素材没有有效时长，请重新导入。")?;
             if request.source_end.get() > length.get() {
                 return Err("剪辑计划的源结束时间超出实际素材时长，未修改工程。".into());
             }
@@ -100,7 +114,11 @@ impl ExactMediaChecks {
             files.push(file);
         }
         check_active()?;
-        Ok(Self { document: document.clone(), command: command.clone(), files })
+        Ok(Self {
+            document: document.clone(),
+            command: command.clone(),
+            files,
+        })
     }
 
     /// Recheck the exact native snapshot, command and real file objects.
@@ -110,7 +128,8 @@ impl ExactMediaChecks {
         if self.command != *command
             || self.document.revision() != document.revision()
             || self.document.mint() != document.mint()
-            || !self.document.same_content(document) {
+            || !self.document.same_content(document)
+        {
             return Err("剪辑计划或工程版本已变化，请重新核验。".into());
         }
         for file in &self.files {
@@ -127,36 +146,77 @@ impl ExactMediaChecks {
 // bounds first. This exhaustive walk is only the actual source evidence
 // extraction; never collect caller-supplied paths or invent a source.
 fn collect(
-    model: &Model, command: &Command, requests: &mut BTreeMap<MediaId, Request>,
+    model: &Model,
+    command: &Command,
+    requests: &mut BTreeMap<MediaId, Request>,
 ) -> Result<(), String> {
-    fn source(model:&Model, requests:&mut BTreeMap<MediaId,Request>,
-        media:MediaId, kind:ExactMediaKind, source_end:Tick) -> Result<(),String> {
-        let item = model.media.get(media).cloned().ok_or("计划引用的素材已不存在。")?;
-        if let Some(previous)=requests.get_mut(&media) {
-            if previous.kind!=kind {return Err("计划引用的素材类型不一致。".into());}
-            previous.source_end=previous.source_end.max(source_end);
+    fn source(
+        model: &Model,
+        requests: &mut BTreeMap<MediaId, Request>,
+        media: MediaId,
+        kind: ExactMediaKind,
+        source_end: Tick,
+    ) -> Result<(), String> {
+        let item = model
+            .media
+            .get(media)
+            .cloned()
+            .ok_or("计划引用的素材已不存在。")?;
+        if let Some(previous) = requests.get_mut(&media) {
+            if previous.kind != kind {
+                return Err("计划引用的素材类型不一致。".into());
+            }
+            previous.source_end = previous.source_end.max(source_end);
         } else {
-            requests.insert(media,Request{media,item,kind,source_end});
+            requests.insert(
+                media,
+                Request {
+                    media,
+                    item,
+                    kind,
+                    source_end,
+                },
+            );
         }
         Ok(())
     }
     match command {
-        Command::ApplySingleMainTemplate {plan} => {
+        Command::ApplySingleMainTemplate { plan } => {
             for m in &plan.videos {
-                source(model,requests,m.media,ExactMediaKind::Video,m.source_end)?;
+                source(
+                    model,
+                    requests,
+                    m.media,
+                    ExactMediaKind::Video,
+                    m.source_end,
+                )?;
             }
             for m in plan.music.iter().chain(&plan.voice) {
-                source(model,requests,m.media,ExactMediaKind::Audio,m.source_end)?;
+                source(
+                    model,
+                    requests,
+                    m.media,
+                    ExactMediaKind::Audio,
+                    m.source_end,
+                )?;
             }
         }
-        Command::Batch {commands} => {
-            for command in commands { collect(model,command,requests)?; }
+        Command::Batch { commands } => {
+            for command in commands {
+                collect(model, command, requests)?;
+            }
         }
-        Command::AddMediaClipExact {media,kind,source_end,..} =>
-            source(model,requests,*media,*kind,*source_end)?,
-        Command::AddTextClip {..} | Command::MoveClips {..}
-        | Command::UpdateClip {..} | Command::RemoveClips {ripple:false,..} => {}
-        _=>return Err("未审核的剪辑操作不能读取素材。".into()),
+        Command::AddMediaClipExact {
+            media,
+            kind,
+            source_end,
+            ..
+        } => source(model, requests, *media, *kind, *source_end)?,
+        Command::AddTextClip { .. }
+        | Command::MoveClips { .. }
+        | Command::UpdateClip { .. }
+        | Command::RemoveClips { ripple: false, .. } => {}
+        _ => return Err("未审核的剪辑操作不能读取素材。".into()),
     }
     Ok(())
 }

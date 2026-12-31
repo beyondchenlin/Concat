@@ -6,8 +6,8 @@
 
 use crate::{OwnerToken, SessionOwner};
 use concat_api::{Api, ApiError, ErrorCode, OpenProjects, WindowLink};
+use concat_api::{Command, EditorView, VideoSettings};
 use concat_host::{Session, agent_media::ExactMediaChecks, export::Exporter};
-use concat_api::{Command, VideoSettings, EditorView};
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
@@ -62,15 +62,27 @@ fn unavailable() -> ApiError {
         "the selected native project is no longer open",
     )
 }
-fn timeline(session: &Session) -> Result<String,ApiError> {
-    session.showing().map(|id|id.to_string()).ok_or_else(||refused("No current native timeline."))
+fn timeline(session: &Session) -> Result<String, ApiError> {
+    session
+        .showing()
+        .map(|id| id.to_string())
+        .ok_or_else(|| refused("No current native timeline."))
 }
 fn validate_locks(session: &Session, ids: &HashSet<String>) -> Result<(), ApiError> {
-    let doc=session.document();
-    let seq=session.showing().ok_or_else(||refused("No current native timeline."))?;
-    let lanes:HashSet<_>=doc.lanes.index().of(seq).map(|(id,_)|id.to_string()).collect();
-    if ids.iter().any(|id|!lanes.contains(id)){
-        return Err(refused("native track-lock snapshot does not match the active timeline"));
+    let doc = session.document();
+    let seq = session
+        .showing()
+        .ok_or_else(|| refused("No current native timeline."))?;
+    let lanes: HashSet<_> = doc
+        .lanes
+        .index()
+        .of(seq)
+        .map(|(id, _)| id.to_string())
+        .collect();
+    if ids.iter().any(|id| !lanes.contains(id)) {
+        return Err(refused(
+            "native track-lock snapshot does not match the active timeline",
+        ));
     }
     Ok(())
 }
@@ -275,7 +287,7 @@ impl WindowLink for NativeProjectLink {
         self.owner.with_owned(&self.token, || ()).is_ok()
     }
     fn view(&self, path: &str) -> Result<EditorView, ApiError> {
-        self.read(path, |session| Ok(concat_api::view_of(session,None)))
+        self.read(path, |session| Ok(concat_api::view_of(session, None)))
     }
     fn snapshot(&self, path: &str) -> Result<concat_host::session::SessionSnapshot, ApiError> {
         self.read(path, |session| Ok(session.snapshot()))
@@ -307,7 +319,7 @@ impl WindowLink for NativeProjectLink {
                 })
                 .map_err(owner_error)??
         };
-        let command = concat_api::wire::to_guarded_doc(&captured,&command).map_err(refused)?;
+        let command = concat_api::wire::to_guarded_doc(&captured, &command).map_err(refused)?;
         let media = ExactMediaChecks::probe(&captured, &command, || {
             permit.with_valid(|| ()).map_err(|e| e.to_string())
         })

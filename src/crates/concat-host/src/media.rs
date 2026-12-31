@@ -1200,11 +1200,24 @@ mod tests {
 
     #[test]
     fn an_audio_tail_does_not_extend_the_editable_picture() {
-        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/quickcut");
+        let assets =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/quickcut");
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("long-audio.mp4");
-        concat_media::audio::mux(&assets.join("shot-1.mp4"), &assets.join("voice-35.m4a"), &out).unwrap();
-        assert!(concat_media::probe(&out).unwrap().duration.unwrap().as_f64() > 5.0);
+        concat_media::audio::mux(
+            &assets.join("shot-1.mp4"),
+            &assets.join("voice-35.m4a"),
+            &out,
+        )
+        .unwrap();
+        assert!(
+            concat_media::probe(&out)
+                .unwrap()
+                .duration
+                .unwrap()
+                .as_f64()
+                > 5.0
+        );
         let edited = probe(out.to_str().unwrap()).unwrap().to_new_media();
         assert_eq!(edited.length.unwrap().dur().display_seconds(), 5.0);
     }
@@ -1239,21 +1252,32 @@ mod tests {
         assert_eq!(item.rate, None);
         let scratch = tempfile::tempdir().unwrap();
         let mut frame = concat_doc::model::Frame::hd();
-        frame.rate = concat_doc::Rate::new(24000,1001).unwrap();
+        frame.rate = concat_doc::Rate::new(24000, 1001).unwrap();
         let info = crate::projects::drafts::create_draft(
-            scratch.path().to_str().unwrap(), "Unknown rate", frame, true,
-        ).unwrap();
+            scratch.path().to_str().unwrap(),
+            "Unknown rate",
+            frame,
+            true,
+        )
+        .unwrap();
         let _lock = crate::lock::ProjectLock::acquire(Path::new(&info.path), "test").unwrap();
         let mut session = crate::session::Session::open_info(&info).unwrap();
-        session.import_media(vec![item], &Default::default()).unwrap();
+        session
+            .import_media(vec![item], &Default::default())
+            .unwrap();
         let frame = session.frame();
-        assert_eq!((frame.width.get(), frame.height.get()), (1440,1080));
-        assert_eq!((frame.rate.num(),frame.rate.den()), (24000,1001));
-        let document=session.document();
-        let raw=&document.residual.fields.iter()
-            .find(|(key,_)|key==concat_doc::commands::initial_format::FIELD).unwrap().1;
-        let metadata:serde_json::Value=serde_json::from_str(&raw.0).unwrap();
-        assert_eq!(metadata["usedDefaultRate"],true);
+        assert_eq!((frame.width.get(), frame.height.get()), (1440, 1080));
+        assert_eq!((frame.rate.num(), frame.rate.den()), (24000, 1001));
+        let document = session.document();
+        let raw = &document
+            .residual
+            .fields
+            .iter()
+            .find(|(key, _)| key == concat_doc::commands::initial_format::FIELD)
+            .unwrap()
+            .1;
+        let metadata: serde_json::Value = serde_json::from_str(&raw.0).unwrap();
+        assert_eq!(metadata["usedDefaultRate"], true);
     }
 
     #[test]
@@ -1261,57 +1285,88 @@ mod tests {
         let mut info = probed("/missing-rate.mp4", Some(Rational::from_int(2)));
         info.video.as_mut().unwrap().frame_rate_known = false;
         let summary = MediaSummary::from(info);
-        assert_eq!(summary.video.as_ref().unwrap().frame_rate,0.0);
-        assert!(summary.video.as_ref().unwrap().frame_rate_fraction.is_empty());
+        assert_eq!(summary.video.as_ref().unwrap().frame_rate, 0.0);
+        assert!(
+            summary
+                .video
+                .as_ref()
+                .unwrap()
+                .frame_rate_fraction
+                .is_empty()
+        );
         assert_unknown_rate_native_match(summary.to_new_media());
     }
 
     fn mapping_summary() -> MediaSummary {
-        let track=AudioStreamInfo{index:1,codec:"aac".into(),sample_rate:48000,
-            channels:2,title:"Original sound".into(),language:"zho".into()};
-        MediaSummary{path:"/picked/original.mov".into(),duration:Some(2.5),kind:FileKind::Video,
-            video:Some(VideoStreamInfo{index:0,codec:"h264".into(),width:1440,height:1080,
-                frame_rate:29.97,frame_rate_fraction:"30000/1001".into(),color_range:None,color_space:ColorSpace::Pq}),
-            audio:Some(track.clone()),audio_tracks:vec![track.clone(),track]}
+        let track = AudioStreamInfo {
+            index: 1,
+            codec: "aac".into(),
+            sample_rate: 48000,
+            channels: 2,
+            title: "Original sound".into(),
+            language: "zho".into(),
+        };
+        MediaSummary {
+            path: "/picked/original.mov".into(),
+            duration: Some(2.5),
+            kind: FileKind::Video,
+            video: Some(VideoStreamInfo {
+                index: 0,
+                codec: "h264".into(),
+                width: 1440,
+                height: 1080,
+                frame_rate: 29.97,
+                frame_rate_fraction: "30000/1001".into(),
+                color_range: None,
+                color_space: ColorSpace::Pq,
+            }),
+            audio: Some(track.clone()),
+            audio_tracks: vec![track.clone(), track],
+        }
     }
 
     #[test]
     fn mapping_preserves_exact_fraction_display_geometry_and_distinct_sound_streams() {
-        let item=mapping_summary().to_new_media();
-        assert_eq!(item.path,"/picked/original.mov");
-        assert_eq!(item.name,"original.mov");
-        assert_eq!(item.rate,Some(concat_doc::Rate::FPS_29_97));
-        assert_eq!(item.size,concat_doc::model::Size::new(1440,1080));
-        assert_eq!(item.length.unwrap().get(),concat_doc::Tick::from_display_seconds(2.5).unwrap().get());
-        assert_eq!(item.color,concat_doc::model::ColorSpace::Pq);
+        let item = mapping_summary().to_new_media();
+        assert_eq!(item.path, "/picked/original.mov");
+        assert_eq!(item.name, "original.mov");
+        assert_eq!(item.rate, Some(concat_doc::Rate::FPS_29_97));
+        assert_eq!(item.size, concat_doc::model::Size::new(1440, 1080));
+        assert_eq!(
+            item.length.unwrap().get(),
+            concat_doc::Tick::from_display_seconds(2.5).unwrap().get()
+        );
+        assert_eq!(item.color, concat_doc::model::ColorSpace::Pq);
         assert!(item.has_sound);
-        assert_eq!(item.streams.len(),1);
-        assert_eq!(item.streams[0].title,"Original sound");
-        assert_eq!(item.streams[0].language,"zho");
+        assert_eq!(item.streams.len(), 1);
+        assert_eq!(item.streams[0].title, "Original sound");
+        assert_eq!(item.streams[0].language, "zho");
     }
 
     #[test]
     fn mapping_missing_exact_rate_does_not_use_decoder_cadence_or_rounded_display_fps() {
-        let mut summary=mapping_summary();
+        let mut summary = mapping_summary();
         summary.video.as_mut().unwrap().frame_rate_fraction.clear();
-        summary.video.as_mut().unwrap().frame_rate=25.0;
+        summary.video.as_mut().unwrap().frame_rate = 25.0;
         assert_unknown_rate_native_match(summary.to_new_media());
-        for fraction in ["0/1","25/0","broken","-25/1"] {
-            summary.video.as_mut().unwrap().frame_rate_fraction=fraction.into();
-            assert_eq!(summary.to_new_media().rate,None);
+        for fraction in ["0/1", "25/0", "broken", "-25/1"] {
+            summary.video.as_mut().unwrap().frame_rate_fraction = fraction.into();
+            assert_eq!(summary.to_new_media().rate, None);
         }
     }
 
     #[test]
     fn mapping_still_does_not_carry_container_duration_or_audio_and_invalid_times_are_absent() {
-        let mut summary=mapping_summary();
-        summary.kind=FileKind::Image;
-        let item=summary.to_new_media();
-        assert_eq!(item.kind,concat_doc::model::MediaKind::Image);
-        assert!(item.length.is_none());assert!(!item.has_sound);assert!(item.streams.is_empty());
-        summary.kind=FileKind::Video;
-        for duration in [None,Some(-1.0),Some(0.0),Some(f64::NAN)] {
-            summary.duration=duration;
+        let mut summary = mapping_summary();
+        summary.kind = FileKind::Image;
+        let item = summary.to_new_media();
+        assert_eq!(item.kind, concat_doc::model::MediaKind::Image);
+        assert!(item.length.is_none());
+        assert!(!item.has_sound);
+        assert!(item.streams.is_empty());
+        summary.kind = FileKind::Video;
+        for duration in [None, Some(-1.0), Some(0.0), Some(f64::NAN)] {
+            summary.duration = duration;
             assert!(summary.to_new_media().length.is_none());
         }
     }
@@ -1661,8 +1716,20 @@ mod tests {
                 media,
                 start: at(0.0),
             });
-            let document=crate::project_identity::bind_native(doc.0,&crate::project_identity::new().unwrap()).unwrap();
-            projects::drafts::publish_pair(&scratch.to_string_lossy(),name,&document,None,|_,_|Ok(())).unwrap().path
+            let document = crate::project_identity::bind_native(
+                doc.0,
+                &crate::project_identity::new().unwrap(),
+            )
+            .unwrap();
+            projects::drafts::publish_pair(
+                &scratch.to_string_lossy(),
+                name,
+                &document,
+                None,
+                |_, _| Ok(()),
+            )
+            .unwrap()
+            .path
         };
 
         let lit = project_with("lit", &leader);

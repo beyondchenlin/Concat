@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use concat_host::{projects, session::{PendingSave, WrittenProjectSave, write_save_with_receipt}};
+use concat_host::{
+    projects,
+    session::{PendingSave, WrittenProjectSave, write_save_with_receipt},
+};
 
 /// Capture once, before dispatch. The native authority, immutable document
 /// and write order live together in the host capture, not in the GUI.
@@ -62,7 +65,8 @@ impl NativeSnapshot {
     ) -> Result<IdentityOpened<T>, String> {
         if self.pending.verify_current_storage()?.as_deref() == Some(&self.project_id) {
             return Ok(IdentityOpened {
-                saved: None, journal_error: None,
+                saved: None,
+                journal_error: None,
                 loaded: load(self.path, self.project_id),
             });
         }
@@ -74,6 +78,10 @@ impl NativeSnapshot {
             },
             Err(error) => Err(format!("script.identitySaveFailed\n{error}")),
         };
-        Ok(IdentityOpened { saved: Some(saved), journal_error, loaded })
+        Ok(IdentityOpened {
+            saved: Some(saved),
+            journal_error,
+            loaded,
+        })
     }
 }

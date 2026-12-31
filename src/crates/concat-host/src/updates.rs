@@ -401,7 +401,9 @@ pub enum Fixed {
 /// How this build was installed, or why it cannot be switched from here.
 /// Worked out once: on Linux it reads the package databases.
 pub fn installed_as() -> Result<PackageKind, Fixed> {
-    if AppDirs::is_isolated_build() { return Err(Fixed::NotFromPackage); }
+    if AppDirs::is_isolated_build() {
+        return Err(Fixed::NotFromPackage);
+    }
     static KNOWN: OnceLock<Result<PackageKind, Fixed>> = OnceLock::new();
     *KNOWN.get_or_init(|| {
         if cfg!(target_os = "macos") {
@@ -417,7 +419,8 @@ pub fn installed_as() -> Result<PackageKind, Fixed> {
                 dir.as_deref().is_some_and(in_program_files),
             )
         } else if cfg!(target_os = "linux") {
-            let managed = std::env::current_exe().ok()
+            let managed = std::env::current_exe()
+                .ok()
                 .and_then(|path| path.canonicalize().ok())
                 .is_some_and(|path| linux_managed_binary(&path));
             linux_kind(
@@ -1187,8 +1190,13 @@ mod tests {
     #[test]
     fn managed_linux_binary_does_not_claim_an_upstream_or_portable_executable() {
         assert!(linux_managed_binary(Path::new("/opt/bk-cut/concat")));
-        for path in ["/opt/concat/concat", "/usr/bin/concat", "/tmp/bk-cut/concat",
-                     "/opt/bk-cut/concat-other", "/opt/bk-cut-other/concat"] {
+        for path in [
+            "/opt/concat/concat",
+            "/usr/bin/concat",
+            "/tmp/bk-cut/concat",
+            "/opt/bk-cut/concat-other",
+            "/opt/bk-cut-other/concat",
+        ] {
             assert!(!linux_managed_binary(Path::new(path)), "{path}");
         }
         assert!(require_update_permission().is_err());

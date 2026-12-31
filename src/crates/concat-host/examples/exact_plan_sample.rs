@@ -18,6 +18,8 @@ use std::sync::atomic::AtomicBool;
 
 use concat_core::frame::Frame;
 use concat_core::time::FrameRate;
+use concat_doc::commands::{Command, ExactMediaKind};
+use concat_doc::model::MediaKind;
 use concat_host::agent_media::ExactMediaChecks;
 use concat_host::dirs::AppDirs;
 use concat_host::export::{self, ExportSpec};
@@ -27,11 +29,9 @@ use concat_media::{
     AudioDecoder, AudioOptions, DecodeOptions, Decoder, EncodeOptions, Encoder, FrameSink,
     FrameSource, SampleFormat, VideoCodec,
 };
-use concat_doc::commands::{Command, ExactMediaKind};
-use concat_doc::model::MediaKind;
 #[path = "support/native_sample.rs"]
 mod native_sample;
-use native_sample::{Expected, lanes, verify_lane, import};
+use native_sample::{Expected, import, lanes, verify_lane};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -123,32 +123,83 @@ fn sample(root: &Path) -> Result<Value> {
     let audio_id = import(&mut session, audio_probe.to_new_media())?;
     // The fixture explicitly creates its own lanes. The production new
     // project remains a single native lane until an edit needs more.
-    while lanes(&session.document()).len()<3 {session.apply(&Command::AddTrack{bottom:false})?;}
+    while lanes(&session.document()).len() < 3 {
+        session.apply(&Command::AddTrack { bottom: false })?;
+    }
     let tracks = lanes(&session.document());
-    let plan = Command::Batch { commands: vec![
-        native_sample::exact(video_id,tracks[0],ExactMediaKind::Video,0.0,0.5,2.0),
-        native_sample::exact(video_id,tracks[0],ExactMediaKind::Video,1.5,3.0,4.5),
-        native_sample::exact(audio_id,tracks[2],ExactMediaKind::Audio,0.0,1.0,4.0),
-        native_sample::caption(tracks[1],0.0,"PLAN A"),native_sample::caption(tracks[1],1.5,"PLAN B"),
-    ]};
-    write_json(&root.join("plan.json"), &native_sample::plan_evidence(&plan))?;
+    let plan = Command::Batch {
+        commands: vec![
+            native_sample::exact(video_id, tracks[0], ExactMediaKind::Video, 0.0, 0.5, 2.0),
+            native_sample::exact(video_id, tracks[0], ExactMediaKind::Video, 1.5, 3.0, 4.5),
+            native_sample::exact(audio_id, tracks[2], ExactMediaKind::Audio, 0.0, 1.0, 4.0),
+            native_sample::caption(tracks[1], 0.0, "PLAN A"),
+            native_sample::caption(tracks[1], 1.5, "PLAN B"),
+        ],
+    };
+    write_json(
+        &root.join("plan.json"),
+        &native_sample::plan_evidence(&plan),
+    )?;
     let before = session.document();
     let opening_session = session.session_id();
     let opening_revision = session.revision();
     let proof = ExactMediaChecks::probe(&before, &plan, || Ok(()))?;
     proof.recheck(&session.document(), &plan)?;
     session.apply_guarded(&plan, &HashSet::new(), opening_session, opening_revision)?;
-    ensure(session.revision() == opening_revision + 1, "批次不是一次工程版本变化。")?;
+    ensure(
+        session.revision() == opening_revision + 1,
+        "批次不是一次工程版本变化。",
+    )?;
     let after = session.document();
-    ensure(lanes(&after)==tracks && after.items.len()==5,"Exact batch must preserve existing lanes and add five clips")?;
-    verify_lane(&after,tracks[0],&[Expected::Media(video_id,MediaKind::Video,0.0,0.5,1.5,1.0),Expected::Media(video_id,MediaKind::Video,1.5,3.0,1.5,1.0)])?;
-    verify_lane(&after,tracks[1],&[Expected::Text("PLAN A",0.0,1.5,None),Expected::Text("PLAN B",1.5,1.5,None)])?;
-    verify_lane(&after,tracks[2],&[Expected::Media(audio_id,MediaKind::Audio,0.0,1.0,3.0,1.0)])?;
-    session.undo().ok_or("The full guarded edit must be undoable")?;
-    ensure(session.document().same_content(&before), "一次撤销没有撤回整批计划。")?;
-    session.redo().ok_or("The full guarded edit must be redoable")?;
-    ensure(session.document().same_content(&after), "一次重做没有恢复整批计划。")?;
-    let receipt = session.save_with_receipt(None)?.ok_or("Native fixture save was superseded")?;
+    ensure(
+        lanes(&after) == tracks && after.items.len() == 5,
+        "Exact batch must preserve existing lanes and add five clips",
+    )?;
+    verify_lane(
+        &after,
+        tracks[0],
+        &[
+            Expected::Media(video_id, MediaKind::Video, 0.0, 0.5, 1.5, 1.0),
+            Expected::Media(video_id, MediaKind::Video, 1.5, 3.0, 1.5, 1.0),
+        ],
+    )?;
+    verify_lane(
+        &after,
+        tracks[1],
+        &[
+            Expected::Text("PLAN A", 0.0, 1.5, None),
+            Expected::Text("PLAN B", 1.5, 1.5, None),
+        ],
+    )?;
+    verify_lane(
+        &after,
+        tracks[2],
+        &[Expected::Media(
+            audio_id,
+            MediaKind::Audio,
+            0.0,
+            1.0,
+            3.0,
+            1.0,
+        )],
+    )?;
+    session
+        .undo()
+        .ok_or("The full guarded edit must be undoable")?;
+    ensure(
+        session.document().same_content(&before),
+        "一次撤销没有撤回整批计划。",
+    )?;
+    session
+        .redo()
+        .ok_or("The full guarded edit must be redoable")?;
+    ensure(
+        session.document().same_content(&after),
+        "一次重做没有恢复整批计划。",
+    )?;
+    let receipt = session
+        .save_with_receipt(None)?
+        .ok_or("Native fixture save was superseded")?;
     receipt.verify_current_pair()?;
     let identity = session.project_identity().to_owned();
     let path = session.path().to_owned();
@@ -156,16 +207,33 @@ fn sample(root: &Path) -> Result<Value> {
     drop(receipt);
     drop(session);
     let mut reopened = Session::open_info(&projects::open(&path)?)?;
-    ensure(reopened.document().same_content(&after), "保存重开后的工程内容不一致。")?;
-    ensure(reopened.project_identity() == identity, "保存重开后的持久工程身份变化。")?;
-    ensure(reopened.session_id() != opening_session, "重新打开没有生成新的会话身份。")?;
-    let stale_error = reopened.apply_guarded(&plan, &HashSet::new(), opening_session, opening_revision)
-        .err().ok_or("重新打开后仍接受旧会话计划。")?;
-    ensure(reopened.document().same_content(&after), "拒绝旧会话后工程被修改。")?;
-    let titles = Titles::new(&AppDirs::under(&root.join("app-state"))).clips_for_export(
-        &reopened.document(), WIDTH, HEIGHT, &AtomicBool::new(false),
+    ensure(
+        reopened.document().same_content(&after),
+        "保存重开后的工程内容不一致。",
     )?;
-    ensure(titles.len()==2,"Both editable titles must be rendered")?;
+    ensure(
+        reopened.project_identity() == identity,
+        "保存重开后的持久工程身份变化。",
+    )?;
+    ensure(
+        reopened.session_id() != opening_session,
+        "重新打开没有生成新的会话身份。",
+    )?;
+    let stale_error = reopened
+        .apply_guarded(&plan, &HashSet::new(), opening_session, opening_revision)
+        .err()
+        .ok_or("重新打开后仍接受旧会话计划。")?;
+    ensure(
+        reopened.document().same_content(&after),
+        "拒绝旧会话后工程被修改。",
+    )?;
+    let titles = Titles::new(&AppDirs::under(&root.join("app-state"))).clips_for_export(
+        &reopened.document(),
+        WIDTH,
+        HEIGHT,
+        &AtomicBool::new(false),
+    )?;
+    ensure(titles.len() == 2, "Both editable titles must be rendered")?;
     let output = root.join("exact-plan-sample.mp4");
     let spec = ExportSpec {
         output: utf8(&output)?.to_owned(),
@@ -185,7 +253,7 @@ fn sample(root: &Path) -> Result<Value> {
     let decoded = inspect_output(root, &output)?;
     let mut files = Vec::new();
     let manifest = projects::manifest_path(Path::new(&path));
-    let native_document=Path::new(&path).join("project.concat");
+    let native_document = Path::new(&path).join("project.concat");
     for file in [&picture, &sound, &output, &manifest, &native_document] {
         let bytes = fs::read(file)?;
         files.push(json!({"path":file,"bytes":bytes.len(),"sha256":format!("{:x}",Sha256::digest(&bytes))}));

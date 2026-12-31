@@ -125,16 +125,25 @@ pub fn save_with_slots(
     name: &str,
     slots: Option<&[String]>,
 ) -> Result<TemplateInfo, String> {
-    if name.trim().is_empty(){return Err("Template name is empty.".into());}
-    if !document.held.is_empty(){return Err("A template cannot safely package unreadable records.".into());}
-    let selected=slots.map(|ids|{
-        let parsed:HashSet<MediaId>=ids.iter().map(|id|id.parse::<MediaId>().map_err(|e|e.to_string())).collect::<Result<_,_>>()?;
-        if parsed.len()!=ids.len()||parsed.iter().any(|id|!document.media.contains(*id)){
-            return Err("Template slots must name distinct existing media.".into());
-        }
-        Ok::<_,String>(parsed)
-    }).transpose()?;
-    let document=crate::project_identity::without_native_identity(document.clone())?;
+    if name.trim().is_empty() {
+        return Err("Template name is empty.".into());
+    }
+    if !document.held.is_empty() {
+        return Err("A template cannot safely package unreadable records.".into());
+    }
+    let selected = slots
+        .map(|ids| {
+            let parsed: HashSet<MediaId> = ids
+                .iter()
+                .map(|id| id.parse::<MediaId>().map_err(|e| e.to_string()))
+                .collect::<Result<_, _>>()?;
+            if parsed.len() != ids.len() || parsed.iter().any(|id| !document.media.contains(*id)) {
+                return Err("Template slots must name distinct existing media.".into());
+            }
+            Ok::<_, String>(parsed)
+        })
+        .transpose()?;
+    let document = crate::project_identity::without_native_identity(document.clone())?;
     let library = templates_dir(config);
     let destination = library.join(projects::folder_name(name));
     std::fs::create_dir_all(&library)
@@ -159,23 +168,36 @@ pub fn save_with_slots(
         let Some(item) = draft.media.get(id).cloned() else {
             continue;
         };
-        let placeholder=selected.as_ref().map_or(item.placeholder,|ids|ids.contains(&id));
-        if matches!(item.kind,concat_doc::model::MediaKind::Unknown(_)){
+        let placeholder = selected
+            .as_ref()
+            .map_or(item.placeholder, |ids| ids.contains(&id));
+        if matches!(item.kind, concat_doc::model::MediaKind::Unknown(_)) {
             return Err("A template cannot package an unknown media type.".into());
         }
         let path = if placeholder {
             String::new()
         } else {
-            bundle_file(&assets, &id.to_string(), &resolve_asset(project_path,&item.path)?)?
+            bundle_file(
+                &assets,
+                &id.to_string(),
+                &resolve_asset(project_path, &item.path)?,
+            )?
         };
         draft
             .media
-            .update(id, |item| {item.path=path;item.placeholder=placeholder;})
+            .update(id, |item| {
+                item.path = path;
+                item.placeholder = placeholder;
+            })
             .map_err(|error| error.to_string())?;
     }
     let mut fonts = draft.fonts.clone();
     for (index, font) in fonts.iter_mut().enumerate() {
-        font.path = bundle_file(&assets, &format!("font{index}"), &resolve_asset(project_path,&font.path)?)?;
+        font.path = bundle_file(
+            &assets,
+            &format!("font{index}"),
+            &resolve_asset(project_path, &font.path)?,
+        )?;
     }
     draft.fonts = fonts;
     let packed = draft
@@ -234,29 +256,43 @@ fn bundle_file(assets: &Path, id: &str, source: &str) -> Result<String, String> 
         .unwrap_or_else(|| "file".to_owned());
     let name = format!("{}-{base}", projects::folder_name(id));
     let destination = assets.join(&name);
-    copy_asset(Path::new(source),&destination)?;
+    copy_asset(Path::new(source), &destination)?;
     Ok(format!("{ASSETS}/{name}"))
 }
 
-fn resolve_asset(project_path:&str,path:&str)->Result<String,String>{
-    if path.is_empty(){return Err("Template asset has no file.".into());}
-    let path=Path::new(path);
-    let path=if path.is_absolute(){path.to_path_buf()}else{Path::new(project_path).join(path)};
+fn resolve_asset(project_path: &str, path: &str) -> Result<String, String> {
+    if path.is_empty() {
+        return Err("Template asset has no file.".into());
+    }
+    let path = Path::new(path);
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        Path::new(project_path).join(path)
+    };
     regular_file(&path)?;
     Ok(path.to_string_lossy().into_owned())
 }
 
-fn copy_asset(source:&Path,destination:&Path)->Result<(),String>{
+fn copy_asset(source: &Path, destination: &Path) -> Result<(), String> {
     regular_file(source)?;
-    let mut input=std::fs::File::open(source).map_err(|e|e.to_string())?;
-    let before=input.metadata().map_err(|e|e.to_string())?;
-    if !before.is_file()||is_link(&before){return Err("Unsafe template source.".into());}
-    let mut output=std::fs::OpenOptions::new().write(true).create_new(true).open(destination)
-        .map_err(|e|e.to_string())?;
-    let count=std::io::copy(&mut input,&mut output).map_err(|e|e.to_string())?;
-    output.sync_all().map_err(|e|e.to_string())?;
-    let after=input.metadata().map_err(|e|e.to_string())?;
-    if count!=before.len()||after.len()!=before.len()||after.modified().ok()!=before.modified().ok(){
+    let mut input = std::fs::File::open(source).map_err(|e| e.to_string())?;
+    let before = input.metadata().map_err(|e| e.to_string())?;
+    if !before.is_file() || is_link(&before) {
+        return Err("Unsafe template source.".into());
+    }
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map_err(|e| e.to_string())?;
+    let count = std::io::copy(&mut input, &mut output).map_err(|e| e.to_string())?;
+    output.sync_all().map_err(|e| e.to_string())?;
+    let after = input.metadata().map_err(|e| e.to_string())?;
+    if count != before.len()
+        || after.len() != before.len()
+        || after.modified().ok() != before.modified().ok()
+    {
         return Err("Template asset changed while being copied.".into());
     }
     Ok(())
@@ -286,48 +322,83 @@ pub fn list(config: &Path) -> Vec<TemplateInfo> {
 
 /// Read a bundle once. Older bundles are converted read-only by the actual
 /// earlier-document importer, not by a second mutable editor.
-fn read_bundle(root:&Path)->Result<(Manifest,Document<Model>),String>{
-    let m=root.join(MANIFEST);regular_file(&m)?;
-    let bytes=std::fs::read(&m).map_err(|e|e.to_string())?;
-    let file=root.join(DOCUMENT);
-    let (manifest,document)=match std::fs::symlink_metadata(&file){
-        Ok(_)=>{
+fn read_bundle(root: &Path) -> Result<(Manifest, Document<Model>), String> {
+    let m = root.join(MANIFEST);
+    regular_file(&m)?;
+    let bytes = std::fs::read(&m).map_err(|e| e.to_string())?;
+    let file = root.join(DOCUMENT);
+    let (manifest, document) = match std::fs::symlink_metadata(&file) {
+        Ok(_) => {
             regular_file(&file)?;
-            let manifest:Manifest=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
-            let opened=concat_doc::file::read(&std::fs::read(&file).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
-            if !opened.notes.is_empty(){return Err("Template requires explicit document recovery.".into());}
-            (manifest,opened.document)
-        },
-        Err(e)if e.kind()==std::io::ErrorKind::NotFound=>{
-            let mut value:serde_json::Value=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
-            let info=projects::describe_manifest(&root.to_string_lossy(),&value)?;
-            if value.get("version").is_none(){value["version"]=1.into();}
-            if !matches!(value.get("version").and_then(serde_json::Value::as_u64),Some(1|2)){
+            let manifest: Manifest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            let opened = concat_doc::file::read(&std::fs::read(&file).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+            if !opened.notes.is_empty() {
+                return Err("Template requires explicit document recovery.".into());
+            }
+            (manifest, opened.document)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let mut value: serde_json::Value =
+                serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            let info = projects::describe_manifest(&root.to_string_lossy(), &value)?;
+            if value.get("version").is_none() {
+                value["version"] = 1.into();
+            }
+            if !matches!(
+                value.get("version").and_then(serde_json::Value::as_u64),
+                Some(1 | 2)
+            ) {
                 return Err("Unsupported earlier template edition.".into());
             }
             crate::project_identity::from_document(&value)?;
-            value.as_object_mut().ok_or("Invalid template.")?.remove(crate::project_identity::FIELD);
-            let opened=concat_import::import(&value.to_string()).map_err(|e|e.to_string())?;
-            let manifest=Manifest{name:info.name,width:info.width,height:info.height,rate_num:info.rate_num,rate_den:info.rate_den};
-            (manifest,opened.document)
-        },
-        Err(e)=>return Err(e.to_string()),
+            value
+                .as_object_mut()
+                .ok_or("Invalid template.")?
+                .remove(crate::project_identity::FIELD);
+            let opened = concat_import::import(&value.to_string()).map_err(|e| e.to_string())?;
+            let manifest = Manifest {
+                name: info.name,
+                width: info.width,
+                height: info.height,
+                rate_num: info.rate_num,
+                rate_den: info.rate_den,
+            };
+            (manifest, opened.document)
+        }
+        Err(e) => return Err(e.to_string()),
     };
-    if manifest.width==0||manifest.height==0||manifest.rate_num<=0||manifest.rate_den<=0||!document.held.is_empty()
-        ||document.view.showing.is_none(){
+    if manifest.width == 0
+        || manifest.height == 0
+        || manifest.rate_num <= 0
+        || manifest.rate_den <= 0
+        || !document.held.is_empty()
+        || document.view.showing.is_none()
+    {
         return Err("Template has invalid settings or unreadable records.".into());
     }
-    Ok((manifest,document))
+    Ok((manifest, document))
 }
 
 #[cfg(test)]
-fn read_document(root:&Path)->Result<Document<Model>,String>{read_bundle(root).map(|(_,doc)|doc)}
-fn info_of(root:&Path,manifest:Manifest,document:&Model)->TemplateInfo{
-    TemplateInfo{path:root.to_string_lossy().into_owned(),name:manifest.name,width:manifest.width,height:manifest.height,
-        rate_num:manifest.rate_num,rate_den:manifest.rate_den,slots:slots_of(document),has_poster:regular_file(&root.join(POSTER)).is_ok()}
+fn read_document(root: &Path) -> Result<Document<Model>, String> {
+    read_bundle(root).map(|(_, doc)| doc)
 }
-fn read_info(root:&Path)->Result<TemplateInfo,String>{
-    let (manifest,document)=read_bundle(root)?;Ok(info_of(root,manifest,&document))
+fn info_of(root: &Path, manifest: Manifest, document: &Model) -> TemplateInfo {
+    TemplateInfo {
+        path: root.to_string_lossy().into_owned(),
+        name: manifest.name,
+        width: manifest.width,
+        height: manifest.height,
+        rate_num: manifest.rate_num,
+        rate_den: manifest.rate_den,
+        slots: slots_of(document),
+        has_poster: regular_file(&root.join(POSTER)).is_ok(),
+    }
+}
+fn read_info(root: &Path) -> Result<TemplateInfo, String> {
+    let (manifest, document) = read_bundle(root)?;
+    Ok(info_of(root, manifest, &document))
 }
 
 /// The placeholder media of a document, ordered by when each first appears
@@ -385,61 +456,98 @@ pub fn instantiate(
     name: &str,
     fills: Vec<SlotFill>,
 ) -> Result<projects::ProjectInfo, String> {
-    let bundle=PathBuf::from(template);
-    let (manifest,document)=read_bundle(&bundle)?;
-    let info=info_of(&bundle,manifest,&document);
-    let requested:HashSet<MediaId>=fills.iter().map(|fill|fill.media_id).collect();
-    if requested.len()!=fills.len()||requested.len()!=info.slots.len()
-        ||info.slots.iter().any(|slot|!requested.iter().any(|id|id.to_string()==slot.media_id)){
+    let bundle = PathBuf::from(template);
+    let (manifest, document) = read_bundle(&bundle)?;
+    let info = info_of(&bundle, manifest, &document);
+    let requested: HashSet<MediaId> = fills.iter().map(|fill| fill.media_id).collect();
+    if requested.len() != fills.len()
+        || requested.len() != info.slots.len()
+        || info
+            .slots
+            .iter()
+            .any(|slot| !requested.iter().any(|id| id.to_string() == slot.media_id))
+    {
         return Err("Every template slot must be filled exactly once.".into());
     }
-    for fill in &fills{
-        let slot=document.media.get(fill.media_id).ok_or("Unknown template slot.")?;
-        if !slot.placeholder||slot.kind!=fill.item.kind||fill.item.placeholder||fill.item.path.trim().is_empty(){
+    for fill in &fills {
+        let slot = document
+            .media
+            .get(fill.media_id)
+            .ok_or("Unknown template slot.")?;
+        if !slot.placeholder
+            || slot.kind != fill.item.kind
+            || fill.item.placeholder
+            || fill.item.path.trim().is_empty()
+        {
             return Err("Selected media does not match template slot.".into());
         }
     }
-    let document=crate::project_identity::without_native_identity(document)?;
-    let mut document=crate::session::upgrade_links(document).0;
-    if !fills.is_empty(){
-        let fill=Command::Batch{commands:fills.into_iter().map(|f|Command::FillSlot{media:f.media_id,file:f.item}).collect()};
-        document=commands::made(&document,&fill).map_err(|e|e.to_string())?.0;
+    let document = crate::project_identity::without_native_identity(document)?;
+    let mut document = crate::session::upgrade_links(document).0;
+    if !fills.is_empty() {
+        let fill = Command::Batch {
+            commands: fills
+                .into_iter()
+                .map(|f| Command::FillSlot {
+                    media: f.media_id,
+                    file: f.item,
+                })
+                .collect(),
+        };
+        document = commands::made(&document, &fill)
+            .map_err(|e| e.to_string())?
+            .0;
     }
     // The final paths are bound before publication. Only referenced design
     // assets are copied; caller-selected media remain external.
-    let destination=std::path::absolute(location).map_err(|e|e.to_string())?.join(projects::folder_name(name));
-    let mut draft=document.begin("Unpack template",Origin(0));
-    let ids:Vec<_>=draft.media.ids().collect();
-    let mut assets=std::collections::BTreeSet::<PathBuf>::new();
-    for id in ids{
-        let item=draft.media.get(id).ok_or("Missing media row.")?;
-        if requested.contains(&id){continue;}
-        if item.placeholder{return Err("Unfilled template slot.".into());}
-        let relative=checked_bundle_asset(&bundle,&item.path)?;
-        let path=destination.join(&relative).to_string_lossy().into_owned();
-        assets.insert(relative);draft.media.update(id,|item|item.path=path).map_err(|e|e.to_string())?;
-    }
-    let mut fonts=draft.fonts.clone();
-    for font in &mut fonts{
-        let relative=checked_bundle_asset(&bundle,&font.path)?;
-        font.path=destination.join(&relative).to_string_lossy().into_owned();assets.insert(relative);
-    }
-    draft.fonts=fonts;
-    let document=draft.commit().map_err(|e|e.to_string())?.into_document();
-    let identity=crate::project_identity::new()?;
-    let document=crate::project_identity::bind_native(document,&identity)?;
-    projects::drafts::publish_pair(location,name,&document,None,|root,final_path|{
-        if final_path!=destination{return Err("Template destination changed.".into());}
-        for relative in assets{
-            // Recheck the source at use, and create only the owned output.
-            checked_bundle_asset(&bundle,&relative.to_string_lossy())?;
-            let target=root.join(&relative);
-            std::fs::create_dir_all(target.parent().ok_or("Template asset has no parent.")?).map_err(|e|e.to_string())?;
-            copy_asset(&bundle.join(&relative),&target)?;
+    let destination = std::path::absolute(location)
+        .map_err(|e| e.to_string())?
+        .join(projects::folder_name(name));
+    let mut draft = document.begin("Unpack template", Origin(0));
+    let ids: Vec<_> = draft.media.ids().collect();
+    let mut assets = std::collections::BTreeSet::<PathBuf>::new();
+    for id in ids {
+        let item = draft.media.get(id).ok_or("Missing media row.")?;
+        if requested.contains(&id) {
+            continue;
         }
-        if regular_file(&bundle.join(POSTER)).is_ok(){
-            let cache=root.join("cache");std::fs::create_dir(&cache).map_err(|e|e.to_string())?;
-            copy_asset(&bundle.join(POSTER),&cache.join("preview.jpg"))?;
+        if item.placeholder {
+            return Err("Unfilled template slot.".into());
+        }
+        let relative = checked_bundle_asset(&bundle, &item.path)?;
+        let path = destination.join(&relative).to_string_lossy().into_owned();
+        assets.insert(relative);
+        draft
+            .media
+            .update(id, |item| item.path = path)
+            .map_err(|e| e.to_string())?;
+    }
+    let mut fonts = draft.fonts.clone();
+    for font in &mut fonts {
+        let relative = checked_bundle_asset(&bundle, &font.path)?;
+        font.path = destination.join(&relative).to_string_lossy().into_owned();
+        assets.insert(relative);
+    }
+    draft.fonts = fonts;
+    let document = draft.commit().map_err(|e| e.to_string())?.into_document();
+    let identity = crate::project_identity::new()?;
+    let document = crate::project_identity::bind_native(document, &identity)?;
+    projects::drafts::publish_pair(location, name, &document, None, |root, final_path| {
+        if final_path != destination {
+            return Err("Template destination changed.".into());
+        }
+        for relative in assets {
+            // Recheck the source at use, and create only the owned output.
+            checked_bundle_asset(&bundle, &relative.to_string_lossy())?;
+            let target = root.join(&relative);
+            std::fs::create_dir_all(target.parent().ok_or("Template asset has no parent.")?)
+                .map_err(|e| e.to_string())?;
+            copy_asset(&bundle.join(&relative), &target)?;
+        }
+        if regular_file(&bundle.join(POSTER)).is_ok() {
+            let cache = root.join("cache");
+            std::fs::create_dir(&cache).map_err(|e| e.to_string())?;
+            copy_asset(&bundle.join(POSTER), &cache.join("preview.jpg"))?;
         }
         Ok(())
     })
@@ -673,8 +781,8 @@ mod tests {
             media: b,
             path: music.to_string_lossy().into_owned(),
         });
-        let original_identity=crate::project_identity::new().unwrap();
-        doc.0=crate::project_identity::bind_native(doc.0,&original_identity).unwrap();
+        let original_identity = crate::project_identity::new().unwrap();
+        doc.0 = crate::project_identity::bind_native(doc.0, &original_identity).unwrap();
 
         let info = save(
             &config,
@@ -705,10 +813,14 @@ mod tests {
         assert!(bundled.starts_with("assets/") && bundle.join(&bundled).is_file());
         assert_eq!(list(&config).len(), 1, "the library sees it");
 
-        assert!(crate::project_identity::from_native(packed.tables()).unwrap().is_none());
+        assert!(
+            crate::project_identity::from_native(packed.tables())
+                .unwrap()
+                .is_none()
+        );
         // An older native bundle that carried an identity cannot share it.
-        let old=crate::project_identity::bind_native(packed,&original_identity).unwrap();
-        std::fs::write(bundle.join(DOCUMENT),concat_doc::file::write(&old)).unwrap();
+        let old = crate::project_identity::bind_native(packed, &original_identity).unwrap();
+        std::fs::write(bundle.join(DOCUMENT), concat_doc::file::write(&old)).unwrap();
         let location = scratch.path().join("projects");
         std::fs::create_dir_all(&location).expect("scratch dir");
         let refused = instantiate(&info.path, &location.to_string_lossy(), "None", Vec::new());
@@ -723,8 +835,10 @@ mod tests {
         let opened = crate::session::read_document(Path::new(&made.path))
             .expect("reads back")
             .expect("a document");
-        let new_identity=crate::project_identity::from_native(opened.tables()).unwrap().unwrap();
-        assert_ne!(new_identity,original_identity);
+        let new_identity = crate::project_identity::from_native(opened.tables())
+            .unwrap()
+            .unwrap();
+        assert_ne!(new_identity, original_identity);
         let sound = &opened.media.get(b).expect("b").path;
         assert!(
             Path::new(sound).is_absolute() && Path::new(sound).is_file(),
@@ -739,76 +853,177 @@ mod tests {
         assert_eq!(clip.start, at(0.0));
     }
 
-    fn test_bundle(root:&Path,document:&Document<Model>)->PathBuf{
-        let bundle=root.join("bundle");std::fs::create_dir_all(&bundle).unwrap();
-        let frame=&document.sequences.get(document.view.showing.unwrap()).unwrap().frame;
-        write_manifest(&bundle,&Manifest{name:"Original".into(),width:frame.width.get(),height:frame.height.get(),
-            rate_num:frame.rate.num().into(),rate_den:frame.rate.den().into()}).unwrap();
-        std::fs::write(bundle.join(DOCUMENT),concat_doc::file::write(document)).unwrap();
+    fn test_bundle(root: &Path, document: &Document<Model>) -> PathBuf {
+        let bundle = root.join("bundle");
+        std::fs::create_dir_all(&bundle).unwrap();
+        let frame = &document
+            .sequences
+            .get(document.view.showing.unwrap())
+            .unwrap()
+            .frame;
+        write_manifest(
+            &bundle,
+            &Manifest {
+                name: "Original".into(),
+                width: frame.width.get(),
+                height: frame.height.get(),
+                rate_num: frame.rate.num().into(),
+                rate_den: frame.rate.den().into(),
+            },
+        )
+        .unwrap();
+        std::fs::write(bundle.join(DOCUMENT), concat_doc::file::write(document)).unwrap();
         bundle
     }
     #[test]
-    fn slot_selection_only_changes_the_saved_template_copy(){
-        let scratch=tempfile::tempdir().unwrap();let source=scratch.path().join("original");
+    fn slot_selection_only_changes_the_saved_template_copy() {
+        let scratch = tempfile::tempdir().unwrap();
+        let source = scratch.path().join("original");
         std::fs::create_dir(&source).unwrap();
-        let file=source.join("media.mp4");std::fs::write(&file,b"original media remains").unwrap();
-        let (mut doc,a,b)=template_document();
-        for id in [a,b]{
-            doc.apply(Command::SetMediaPlaceholder{media:id,placeholder:false});
-            doc.apply(Command::UpdateMediaPath{media:id,path:file.to_string_lossy().into_owned()});
+        let file = source.join("media.mp4");
+        std::fs::write(&file, b"original media remains").unwrap();
+        let (mut doc, a, b) = template_document();
+        for id in [a, b] {
+            doc.apply(Command::SetMediaPlaceholder {
+                media: id,
+                placeholder: false,
+            });
+            doc.apply(Command::UpdateMediaPath {
+                media: id,
+                path: file.to_string_lossy().into_owned(),
+            });
         }
-        let original=doc.0.clone();
-        let info=save_with_slots(&scratch.path().join("config"),&doc.0,&hd(),&source.to_string_lossy(),"Reusable",Some(&[a.to_string()])).unwrap();
-        assert_eq!(info.slots.len(),1);assert_eq!(info.slots[0].media_id,a.to_string());
+        let original = doc.0.clone();
+        let info = save_with_slots(
+            &scratch.path().join("config"),
+            &doc.0,
+            &hd(),
+            &source.to_string_lossy(),
+            "Reusable",
+            Some(&[a.to_string()]),
+        )
+        .unwrap();
+        assert_eq!(info.slots.len(), 1);
+        assert_eq!(info.slots[0].media_id, a.to_string());
         assert!(doc.0.same_content(&original));
-        let packed=read_document(Path::new(&info.path)).unwrap();
-        assert_eq!(packed.media.get(a).unwrap().path,"");
+        let packed = read_document(Path::new(&info.path)).unwrap();
+        assert_eq!(packed.media.get(a).unwrap().path, "");
         assert!(packed.media.get(b).unwrap().path.starts_with("assets/"));
-        assert_eq!(std::fs::read(file).unwrap(),b"original media remains");
+        assert_eq!(std::fs::read(file).unwrap(), b"original media remains");
     }
     #[test]
-    fn invalid_slot_selection_cannot_publish_a_template(){
-        let scratch=tempfile::tempdir().unwrap();let config=scratch.path().join("config");
-        let (doc,a,_)=template_document();
-        for slots in [vec![a.to_string(),a.to_string()],vec!["missing".into()]]{
-            assert!(save_with_slots(&config,&doc.0,&hd(),&scratch.path().to_string_lossy(),"Invalid",Some(&slots)).is_err());
+    fn invalid_slot_selection_cannot_publish_a_template() {
+        let scratch = tempfile::tempdir().unwrap();
+        let config = scratch.path().join("config");
+        let (doc, a, _) = template_document();
+        for slots in [vec![a.to_string(), a.to_string()], vec!["missing".into()]] {
+            assert!(
+                save_with_slots(
+                    &config,
+                    &doc.0,
+                    &hd(),
+                    &scratch.path().to_string_lossy(),
+                    "Invalid",
+                    Some(&slots)
+                )
+                .is_err()
+            );
             assert!(list(&config).is_empty());
         }
     }
     #[test]
-    fn failed_asset_copy_leaves_no_partial_template(){
-        let scratch=tempfile::tempdir().unwrap();let config=scratch.path().join("config");
-        let (mut doc,a,_)=template_document();
-        doc.apply(Command::SetMediaPlaceholder{media:a,placeholder:false});
-        doc.apply(Command::UpdateMediaPath{media:a,path:scratch.path().join("missing.mp4").to_string_lossy().into_owned()});
-        assert!(save(&config,&doc.0,&hd(),&scratch.path().to_string_lossy(),"Broken").is_err());
-        assert_eq!(std::fs::read_dir(templates_dir(&config)).unwrap().count(),0);
+    fn failed_asset_copy_leaves_no_partial_template() {
+        let scratch = tempfile::tempdir().unwrap();
+        let config = scratch.path().join("config");
+        let (mut doc, a, _) = template_document();
+        doc.apply(Command::SetMediaPlaceholder {
+            media: a,
+            placeholder: false,
+        });
+        doc.apply(Command::UpdateMediaPath {
+            media: a,
+            path: scratch
+                .path()
+                .join("missing.mp4")
+                .to_string_lossy()
+                .into_owned(),
+        });
+        assert!(
+            save(
+                &config,
+                &doc.0,
+                &hd(),
+                &scratch.path().to_string_lossy(),
+                "Broken"
+            )
+            .is_err()
+        );
+        assert_eq!(
+            std::fs::read_dir(templates_dir(&config)).unwrap().count(),
+            0
+        );
     }
     #[test]
-    fn duplicate_unknown_missing_or_wrong_kind_fills_make_no_project(){
-        let scratch=tempfile::tempdir().unwrap();let (mut doc,a,b)=template_document();
-        let bundle=test_bundle(scratch.path(),&doc.0);let location=scratch.path().join("projects");
+    fn duplicate_unknown_missing_or_wrong_kind_fills_make_no_project() {
+        let scratch = tempfile::tempdir().unwrap();
+        let (mut doc, a, b) = template_document();
+        let bundle = test_bundle(scratch.path(), &doc.0);
+        let location = scratch.path().join("projects");
         std::fs::create_dir(&location).unwrap();
-        let mut wrong=fill(a,"/media/a.wav",9.0);wrong.item.kind=MediaKind::Audio;
-        let unknown=doc.media(video("other.mp4",9.0));
-        for fills in [vec![fill(a,"/media/a.mp4",9.0)],
-            vec![fill(a,"/media/a.mp4",9.0),fill(a,"/media/b.mp4",9.0)],
-            vec![fill(a,"/media/a.mp4",9.0),fill(unknown,"/media/b.mp4",9.0)],
-            vec![wrong,fill(b,"/media/b.mp4",9.0)]]{
-            assert!(instantiate(&bundle.to_string_lossy(),&location.to_string_lossy(),"Failed",fills).is_err());
-            assert_eq!(std::fs::read_dir(&location).unwrap().count(),0);
+        let mut wrong = fill(a, "/media/a.wav", 9.0);
+        wrong.item.kind = MediaKind::Audio;
+        let unknown = doc.media(video("other.mp4", 9.0));
+        for fills in [
+            vec![fill(a, "/media/a.mp4", 9.0)],
+            vec![fill(a, "/media/a.mp4", 9.0), fill(a, "/media/b.mp4", 9.0)],
+            vec![
+                fill(a, "/media/a.mp4", 9.0),
+                fill(unknown, "/media/b.mp4", 9.0),
+            ],
+            vec![wrong, fill(b, "/media/b.mp4", 9.0)],
+        ] {
+            assert!(
+                instantiate(
+                    &bundle.to_string_lossy(),
+                    &location.to_string_lossy(),
+                    "Failed",
+                    fills
+                )
+                .is_err()
+            );
+            assert_eq!(std::fs::read_dir(&location).unwrap().count(), 0);
         }
     }
     #[test]
-    fn missing_or_escaping_bundled_assets_leave_no_project(){
-        let scratch=tempfile::tempdir().unwrap();let (mut doc,a,b)=template_document();
-        doc.apply(Command::SetMediaPlaceholder{media:b,placeholder:false});
-        let location=scratch.path().join("projects");std::fs::create_dir(&location).unwrap();
-        for path in ["assets/missing.mp4","assets/../outside.mp4","/outside.mp4"]{
-            doc.apply(Command::UpdateMediaPath{media:b,path:path.into()});
-            let bundle=test_bundle(scratch.path(),&doc.0);
-            assert!(instantiate(&bundle.to_string_lossy(),&location.to_string_lossy(),"Failed",vec![fill(a,"/media/a.mp4",9.0)]).is_err());
-            assert_eq!(std::fs::read_dir(&location).unwrap().count(),0);
+    fn missing_or_escaping_bundled_assets_leave_no_project() {
+        let scratch = tempfile::tempdir().unwrap();
+        let (mut doc, a, b) = template_document();
+        doc.apply(Command::SetMediaPlaceholder {
+            media: b,
+            placeholder: false,
+        });
+        let location = scratch.path().join("projects");
+        std::fs::create_dir(&location).unwrap();
+        for path in [
+            "assets/missing.mp4",
+            "assets/../outside.mp4",
+            "/outside.mp4",
+        ] {
+            doc.apply(Command::UpdateMediaPath {
+                media: b,
+                path: path.into(),
+            });
+            let bundle = test_bundle(scratch.path(), &doc.0);
+            assert!(
+                instantiate(
+                    &bundle.to_string_lossy(),
+                    &location.to_string_lossy(),
+                    "Failed",
+                    vec![fill(a, "/media/a.mp4", 9.0)]
+                )
+                .is_err()
+            );
+            assert_eq!(std::fs::read_dir(&location).unwrap().count(), 0);
         }
     }
 
@@ -828,7 +1043,7 @@ mod tests {
     #[test]
     fn colliding_project_keeps_its_contents_and_discards_only_staging() {
         let scratch = tempfile::tempdir().unwrap();
-        let (doc,a,b)=template_document();
+        let (doc, a, b) = template_document();
         let bundle = test_bundle(scratch.path(), &doc.0);
         let location = scratch.path().join("projects");
         let target = location.join("Existing");
@@ -839,10 +1054,7 @@ mod tests {
                 &bundle.to_string_lossy(),
                 &location.to_string_lossy(),
                 "Existing",
-                vec![
-                    fill(a, "/media/a.mp4", 9.0),
-                    fill(b, "/media/b.mp4", 9.0)
-                ]
+                vec![fill(a, "/media/a.mp4", 9.0), fill(b, "/media/b.mp4", 9.0)]
             )
             .is_err()
         );

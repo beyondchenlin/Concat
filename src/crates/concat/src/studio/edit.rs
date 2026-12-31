@@ -319,8 +319,15 @@ impl Studio {
         let mut lanes = doc_view::lanes(self.doc());
         lanes.reverse();
         let mut heights: Vec<_> = lanes.iter().map(|id| self.lane_height(*id)).collect();
-        if let Some(seat) = self.dock_layout().seats.iter().find(|s| s.kind == crate::ui::PaneKind::Timeline) {
-            let auto = lanes.iter().map(|id| self.lane_size(&id.to_string()) == TrackSize::Auto);
+        if let Some(seat) = self
+            .dock_layout()
+            .seats
+            .iter()
+            .find(|s| s.kind == crate::ui::PaneKind::Timeline)
+        {
+            let auto = lanes
+                .iter()
+                .map(|id| self.lane_size(&id.to_string()) == TrackSize::Auto);
             super::fit_tracks(&mut heights, auto, seat.height - 102.0);
         }
         heights
@@ -565,26 +572,27 @@ impl Studio {
             .filter(|(_, view)| view.locked)
             .map(|(id, _)| id.clone())
             .collect();
-        let selection=self.selected_ids();
+        let selection = self.selected_ids();
         let session = self
             .session
             .as_mut()
             .ok_or_else(|| "no project is open".to_owned())?;
-        session.check_revision(expected_session,expected_revision)?;
+        session.check_revision(expected_session, expected_revision)?;
         session.set_selection(selection);
-        let before_color=session.frame().color;
-        let change=session.apply_guarded(&command,&locked,expected_session,expected_revision)?;
-        let after_color=session.frame().color;
-        let result=concat_api::view_of(session,change.applied.created);
+        let before_color = session.frame().color;
+        let change =
+            session.apply_guarded(&command, &locked, expected_session, expected_revision)?;
+        let after_color = session.frame().color;
+        let result = concat_api::view_of(session, change.applied.created);
         if change.changes.is_some() {
             self.end_burst();
-            self.last_commit=None;
+            self.last_commit = None;
             self.refresh_document();
-            if let Some(selection)=change.applied.selection{
-                self.selection=selection.iter().map(ToString::to_string).collect();
+            if let Some(selection) = change.applied.selection {
+                self.selection = selection.iter().map(ToString::to_string).collect();
             }
             self.after_change();
-            self.tell_of_hdr(&before_color,&after_color);
+            self.tell_of_hdr(&before_color, &after_color);
         }
         Ok(result)
     }
@@ -800,7 +808,13 @@ impl Studio {
         crate::host::spawn_save(
             snapshot.path.clone(),
             announce,
-            move || snapshot.save(|saved| agent.as_deref().and_then(|agent| agent.record_native_saved(saved).err())),
+            move || {
+                snapshot.save(|saved| {
+                    agent
+                        .as_deref()
+                        .and_then(|agent| agent.record_native_saved(saved).err())
+                })
+            },
             move |studio, _, _, (result, journal_error), announce| {
                 match &result {
                     Ok(projects::Saved::Written) if announce => log::info!(

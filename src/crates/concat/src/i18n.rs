@@ -420,7 +420,10 @@ pub(crate) fn studio_language_scope() -> impl Drop {
             *active().write().unwrap() = self.previous.take();
         }
     }
-    Scope { _lock: language_lock(), previous: active().read().unwrap().clone() }
+    Scope {
+        _lock: language_lock(),
+        previous: active().read().unwrap().clone(),
+    }
 }
 
 #[cfg(test)]

@@ -954,7 +954,9 @@ impl Studio {
             move || {
                 with_local_io(&gate, || {
                     open_with_identity(root, native, |native| {
-                        agent.as_deref().and_then(|agent| agent.record_native_saved(native).err())
+                        agent
+                            .as_deref()
+                            .and_then(|agent| agent.record_native_saved(native).err())
                     })
                 })
             },
@@ -2373,7 +2375,9 @@ mod tests {
         // A write with the earlier ticket must still be admitted. Equal file
         // bytes alone would not detect an unwanted save of an equal snapshot.
         assert_eq!(
-            concat_host::session::write_save_with_receipt(&earlier).unwrap().is_some(),
+            concat_host::session::write_save_with_receipt(&earlier)
+                .unwrap()
+                .is_some(),
             true
         );
     }
@@ -2405,8 +2409,12 @@ mod tests {
             assert_eq!(saved.session(), saved_session);
             assert_eq!(saved.revision(), saved_revision);
             assert!(saved.document().same_content(&expected));
-            assert!(concat_host::session::read_document(std::path::Path::new(saved.path()))
-                .unwrap().unwrap().same_content(&expected));
+            assert!(
+                concat_host::session::read_document(std::path::Path::new(saved.path()))
+                    .unwrap()
+                    .unwrap()
+                    .same_content(&expected)
+            );
             assert_eq!(
                 project_identity::read_persisted(std::path::Path::new(saved.path())).unwrap(),
                 Some(identity.clone())
@@ -2452,9 +2460,13 @@ mod tests {
         projects::save_ordered(&info.path, &legacy, projects::ticket()).unwrap();
         let root = fixture.0.join("scripts");
         let receipts = Cell::new(0);
-        assert!(open_with_identity(root.clone(), native, |_| {
-            receipts.set(receipts.get() + 1); None
-        }).is_err());
+        assert!(
+            open_with_identity(root.clone(), native, |_| {
+                receipts.set(receipts.get() + 1);
+                None
+            })
+            .is_err()
+        );
         assert_eq!(receipts.get(), 0);
         assert_eq!(projects::read_document(&info.path).unwrap(), Some(legacy));
         assert!(!root.join("project-locations").exists());
@@ -2504,10 +2516,13 @@ mod tests {
         let manifest = projects::manifest_path(std::path::Path::new(&info.path));
         std::fs::write(&manifest, &bytes).unwrap();
         let receipts = Cell::new(0);
-        assert!(open_with_identity(root.clone(), native, |_| {
-            receipts.set(receipts.get() + 1);
-            None
-        }).is_err());
+        assert!(
+            open_with_identity(root.clone(), native, |_| {
+                receipts.set(receipts.get() + 1);
+                None
+            })
+            .is_err()
+        );
         assert_eq!(receipts.get(), 0);
         assert_eq!(std::fs::read(&manifest).unwrap(), bytes);
         assert!(!root.exists());
@@ -2536,7 +2551,10 @@ mod tests {
         let before = std::fs::read(actual_path.join("concat.json")).unwrap();
         info.path = alias.to_str().unwrap().to_owned();
         assert!(concat_host::Session::open_info(&info).is_err());
-        assert_eq!(std::fs::read(actual_path.join("concat.json")).unwrap(), before);
+        assert_eq!(
+            std::fs::read(actual_path.join("concat.json")).unwrap(),
+            before
+        );
         assert!(!actual_path.join("project.concat").exists());
         #[cfg(windows)]
         std::fs::remove_dir(alias).unwrap();

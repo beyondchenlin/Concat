@@ -557,7 +557,9 @@ impl Studio {
         let mut top = 0.0;
         let picture = doc_view::picture_lane(doc);
         editor.set_picture_row(picture.map_or(-1, |lane| self.row_of_lane(lane)));
-        editor.set_picture_end(picture.map_or(0.0, |lane| doc_view::secs(doc_view::picture_end(doc, lane)) as f32));
+        editor.set_picture_end(picture.map_or(0.0, |lane| {
+            doc_view::secs(doc_view::picture_end(doc, lane)) as f32
+        }));
         let at = match &doc.cover {
             Some(concat_doc::model::Cover::Frame { into }) => Tick::ZERO + *into,
             _ => Tick::ZERO,
@@ -570,7 +572,8 @@ impl Studio {
                 .min_by_key(|(_, c)| (!(c.start <= at && at < c.start + c.len), c.start))
         {
             strip = self.strip_of(clip);
-            let progress = (doc_view::dur_secs(at - clip.start) / doc_view::len_secs(clip.len)).clamp(0.0, 1.0);
+            let progress = (doc_view::dur_secs(at - clip.start) / doc_view::len_secs(clip.len))
+                .clamp(0.0, 1.0);
             frame = (((strip.start + strip.span * progress as f32) * strip.frames as f32) as i32)
                 .clamp(0, (strip.frames - 1).max(0));
         }
@@ -794,8 +797,11 @@ impl Studio {
                 &models.font_matches,
                 families
                     .iter()
-                    .filter(|family| query.is_empty() || family.to_lowercase().contains(&query)
-                        || super::font_label(family).contains(&query))
+                    .filter(|family| {
+                        query.is_empty()
+                            || family.to_lowercase().contains(&query)
+                            || super::font_label(family).contains(&query)
+                    })
                     .map(SharedString::from)
                     .collect(),
             );

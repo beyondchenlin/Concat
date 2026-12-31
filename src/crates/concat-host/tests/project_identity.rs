@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use concat_host::{ProjectInfo, Session, project_identity, projects};
 use concat_doc::commands::Command;
 use concat_host::session::{ProjectSettings, write_save_with_receipt};
+use concat_host::{ProjectInfo, Session, project_identity, projects};
 use serde_json::Value;
 
 fn create(location: &Path, name: &str) -> ProjectInfo {
@@ -22,7 +22,10 @@ fn create(location: &Path, name: &str) -> ProjectInfo {
 }
 
 fn settings() -> ProjectSettings {
-    ProjectSettings { name: "First save".into(), frame: concat_doc::model::Frame::hd() }
+    ProjectSettings {
+        name: "First save".into(),
+        frame: concat_doc::model::Frame::hd(),
+    }
 }
 
 fn legacy(info: &ProjectInfo) -> Vec<u8> {
@@ -67,8 +70,8 @@ fn identity_replacement_refuses_pending_autosave_and_manual_save() {
     drop(replacement_open);
     let protected = bytes(&first);
     let saved = std::thread::spawn(move || write_save_with_receipt(&pending))
-    .join()
-    .unwrap();
+        .join()
+        .unwrap();
     assert!(
         saved.is_err(),
         "a foreign project is not a superseded successful save"
@@ -77,14 +80,28 @@ fn identity_replacement_refuses_pending_autosave_and_manual_save() {
         session.save(None).is_err(),
         "manual/close save must refuse too"
     );
-    assert!(projects::save(&first.path, &serde_json::from_str(&concat_doc::file::write(&unsaved)).unwrap()).is_err());
-    assert!(concat_host::session::read_document(Path::new(&first.path)).unwrap().unwrap().same_content(&other_document));
+    assert!(
+        projects::save(
+            &first.path,
+            &serde_json::from_str(&concat_doc::file::write(&unsaved)).unwrap()
+        )
+        .is_err()
+    );
+    assert!(
+        concat_host::session::read_document(Path::new(&first.path))
+            .unwrap()
+            .unwrap()
+            .same_content(&other_document)
+    );
     assert_eq!(bytes(&first), protected);
     assert_eq!(
         std::fs::read(archived.join("concat.json")).unwrap(),
         original
     );
-    assert!(session.document().same_content(&unsaved), "the unsaved native edit is kept");
+    assert!(
+        session.document().same_content(&unsaved),
+        "the unsaved native edit is kept"
+    );
 }
 
 #[test]
@@ -163,7 +180,13 @@ fn generic_saves_keep_legacy_support_without_minting_or_erasing_identity() {
     );
     let mut session = Session::open_info(&info).unwrap();
     let before = bytes(&info);
-    assert!(projects::save(&info.path, &serde_json::from_str(&concat_doc::file::write(&session.document())).unwrap()).is_err());
+    assert!(
+        projects::save(
+            &info.path,
+            &serde_json::from_str(&concat_doc::file::write(&session.document())).unwrap()
+        )
+        .is_err()
+    );
     assert_eq!(
         bytes(&info),
         before,
@@ -242,11 +265,14 @@ fn first_binding_authority_cannot_follow_a_different_legacy_directory() {
     let mut first_session = Session::open_info(&first).unwrap();
     let pending = first_session.prepare_save(None).unwrap();
     let moved = scratch.path().join("Moved");
-    std::fs::rename(&first.path,&moved).unwrap();
-    std::fs::rename(&second.path,&first.path).unwrap();
+    std::fs::rename(&first.path, &moved).unwrap();
+    std::fs::rename(&second.path, &first.path).unwrap();
     assert!(write_save_with_receipt(&pending).is_err());
     assert_eq!(bytes(&first), second_bytes);
-    assert_eq!(std::fs::read(moved.join("concat.json")).unwrap(), first_bytes);
+    assert_eq!(
+        std::fs::read(moved.join("concat.json")).unwrap(),
+        first_bytes
+    );
     assert!(!Path::new(&first.path).join("project.concat").exists());
 }
 

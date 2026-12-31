@@ -3448,8 +3448,9 @@ mod tests {
                     // Recovery buttons require actual interrupted evidence,
                     // not the replacement owner's initial transport phase.
                     pane.apply_runtime(&RuntimeView {
-                        loaded:true, phase:"recovery".into(),
-                        snapshot:Some(json!({"snapshotId":"recovery-evidence",
+                        loaded: true,
+                        phase: "recovery".into(),
+                        snapshot: Some(json!({"snapshotId":"recovery-evidence",
                             "projectPath":"isolated-review-project",
                             "hasInterruptedWork":true,
                             "blockedReason":"agent.errorRecoverySnapshotMissing"})),
@@ -4037,70 +4038,82 @@ mod tests {
 
     #[test]
     fn recovery_presentation_distinguishes_transport_phase_from_complete_evidence() {
-        let clean=json!({"snapshotId":"s1","projectPath":"p1",
+        let clean = json!({"snapshotId":"s1","projectPath":"p1",
             "hasInterruptedWork":false,"blockedReason":null});
-        let interrupted=json!({"snapshotId":"s2","projectPath":"p1",
+        let interrupted = json!({"snapshotId":"s2","projectPath":"p1",
             "hasInterruptedWork":true,"blockedReason":null});
-        let blocked=json!({"snapshotId":"s3","projectPath":"p1",
+        let blocked = json!({"snapshotId":"s3","projectPath":"p1",
             "hasInterruptedWork":false,"blockedReason":"agent.errorRecoveryChanged"});
-        let mut v=RuntimeView{loaded:true,phase:"recovery".into(),..Default::default()};
-        assert_eq!(v.recovery_presentation(),"checking");
+        let mut v = RuntimeView {
+            loaded: true,
+            phase: "recovery".into(),
+            ..Default::default()
+        };
+        assert_eq!(v.recovery_presentation(), "checking");
         assert!(!v.may_wait_for_readiness());
-        v.snapshot=Some(clean.clone());
-        assert_eq!(v.recovery_presentation(),"checking");
+        v.snapshot = Some(clean.clone());
+        assert_eq!(v.recovery_presentation(), "checking");
         assert!(v.may_wait_for_readiness());
-        v.snapshot=Some(interrupted.clone());
-        assert_eq!(v.recovery_presentation(),"review");
+        v.snapshot = Some(interrupted.clone());
+        assert_eq!(v.recovery_presentation(), "review");
         assert!(!v.may_wait_for_readiness());
-        v.snapshot=Some(blocked);
-        assert_eq!(v.recovery_presentation(),"review");
-        v.error="agent.errorRecoveryChanged".into();
-        assert_eq!(v.recovery_presentation(),"review");
-        v.snapshot=Some(clean.clone());
-        assert_eq!(v.recovery_presentation(),"failed");
+        v.snapshot = Some(blocked);
+        assert_eq!(v.recovery_presentation(), "review");
+        v.error = "agent.errorRecoveryChanged".into();
+        assert_eq!(v.recovery_presentation(), "review");
+        v.snapshot = Some(clean.clone());
+        assert_eq!(v.recovery_presentation(), "failed");
         v.error.clear();
         for bad in [
             json!({"snapshotId":"s","projectPath":"p","blockedReason":null}),
             json!({"snapshotId":"","projectPath":"p","hasInterruptedWork":false,"blockedReason":null}),
             json!({"snapshotId":"s","projectPath":"p","hasInterruptedWork":true,"blockedReason":false}),
         ] {
-            v.snapshot=Some(bad);
-            assert_eq!(v.recovery_presentation(),"failed");
+            v.snapshot = Some(bad);
+            assert_eq!(v.recovery_presentation(), "failed");
         }
-        v.snapshot=Some(interrupted);
-        for phase in ["loading","new","acquiring","activating"] {
-            v.phase=phase.into();
-            assert_eq!(v.recovery_presentation(),"checking");
+        v.snapshot = Some(interrupted);
+        for phase in ["loading", "new", "acquiring", "activating"] {
+            v.phase = phase.into();
+            assert_eq!(v.recovery_presentation(), "checking");
         }
-        for phase in ["ready","stopping","closed"] {
-            v.phase=phase.into();
-            assert_eq!(v.recovery_presentation(),"none");
+        for phase in ["ready", "stopping", "closed"] {
+            v.phase = phase.into();
+            assert_eq!(v.recovery_presentation(), "none");
         }
-        v.phase="recovery".into();v.closed=true;
-        assert_eq!(v.recovery_presentation(),"none");
+        v.phase = "recovery".into();
+        v.closed = true;
+        assert_eq!(v.recovery_presentation(), "none");
     }
 
     #[test]
     fn automatic_confirmation_refusal_retires_without_exposing_a_manual_continue() {
-        let fixture=StartupFixture::new(Duration::from_secs(30));
+        let fixture = StartupFixture::new(Duration::from_secs(30));
         {
-            let mut v=fixture.runtime.view.lock().unwrap();
-            v.loaded=true;v.phase="recovery".into();
-            v.snapshot=Some(ready_waiting_snapshot(&waiting_intent("auto-refusal")));
+            let mut v = fixture.runtime.view.lock().unwrap();
+            v.loaded = true;
+            v.phase = "recovery".into();
+            v.snapshot = Some(ready_waiting_snapshot(&waiting_intent("auto-refusal")));
         }
-        assert_eq!(fixture.runtime.view().recovery_presentation(),"checking");
-        fixture.runtime.command(json!({"method":"runtime.confirmRecovery"}),CommandKind::AutoConfirm).unwrap();
-        let frame:Value=serde_json::from_str(&fixture.posted.lock().unwrap()[0]).unwrap();
+        assert_eq!(fixture.runtime.view().recovery_presentation(), "checking");
+        fixture
+            .runtime
+            .command(
+                json!({"method":"runtime.confirmRecovery"}),
+                CommandKind::AutoConfirm,
+            )
+            .unwrap();
+        let frame: Value = serde_json::from_str(&fixture.posted.lock().unwrap()[0]).unwrap();
         fixture.message(json!({"id":frame["id"],"error":{"message":"agent.errorRecoveryChanged"}}));
-        fixture.wait_for(|v| v.phase=="stopping"&&!v.error.is_empty());
-        let view=fixture.runtime.view();
-        assert_ne!(view.recovery_presentation(),"review");
+        fixture.wait_for(|v| v.phase == "stopping" && !v.error.is_empty());
+        let view = fixture.runtime.view();
+        assert_ne!(view.recovery_presentation(), "review");
         assert!(fixture.runtime.revoked.load(Ordering::Acquire));
         assert!(fixture.runtime.submission.lock().unwrap().is_none());
-        assert_eq!(view.error,"agent.errorRecoveryChanged");
+        assert_eq!(view.error, "agent.errorRecoveryChanged");
         (fixture.callbacks.closed)("lifecycle.windowsClosed".into());
-        fixture.wait_for(|v|v.closed);
-        assert_eq!(fixture.runtime.view().error,"agent.errorRecoveryChanged");
+        fixture.wait_for(|v| v.closed);
+        assert_eq!(fixture.runtime.view().error, "agent.errorRecoveryChanged");
         fixture.finish();
     }
 

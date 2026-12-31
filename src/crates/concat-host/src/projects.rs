@@ -26,7 +26,7 @@ pub use duplicate::duplicate;
 mod directory_identity;
 mod publication;
 /// A native edit exists; losing its companion must never mean a fresh project.
-pub(crate) const NATIVE_FIELD:&str="bkCutNativeDocument";
+pub(crate) const NATIVE_FIELD: &str = "bkCutNativeDocument";
 mod paired_save;
 mod save_identity;
 pub use save_identity::SaveAuthority;
@@ -156,7 +156,7 @@ pub fn create(
     rate_den: i64,
     canvas: [u8; 4],
 ) -> Result<ProjectInfo, String> {
-    if width==0||height==0||rate_num<=0||rate_den<=0{
+    if width == 0 || height == 0 || rate_num <= 0 || rate_den <= 0 {
         return Err("Invalid project frame.".into());
     }
     // Settings only: a fresh project has no edit yet. The full document -
@@ -180,17 +180,19 @@ pub fn create(
 
     let encoded = serde_json::to_vec_pretty(&document)
         .map_err(|error| format!("could not encode the manifest: {error}"))?;
-    publication::publish(location,name,|root,_|{
-        publication::write_new(&root.join(MANIFEST),&encoded)?;
-        let value:serde_json::Value=serde_json::from_slice(&encoded).map_err(|e|e.to_string())?;
-        describe_manifest(&root.to_string_lossy(),&value)
+    publication::publish(location, name, |root, _| {
+        publication::write_new(&root.join(MANIFEST), &encoded)?;
+        let value: serde_json::Value =
+            serde_json::from_slice(&encoded).map_err(|e| e.to_string())?;
+        describe_manifest(&root.to_string_lossy(), &value)
     })
 }
 
 /// Publish a generated native example only after both files are complete.
 /// Its media and fonts must already live outside the temporary workspace.
 pub fn publish_example(
-    location: &Path, name: &str,
+    location: &Path,
+    name: &str,
     build: impl FnOnce(&Path, &Path) -> Result<String, String>,
 ) -> Result<ProjectInfo, String> {
     publication::publish(&location.to_string_lossy(), name, |root, destination| {
@@ -353,11 +355,22 @@ fn save_ordered_inner(
     // Validate before even reporting Superseded: a delayed snapshot for a
     // replaced project is a refusal, never a successful save receipt.
     if paired_save::pending(&root)? || paired_save::read_native(&root)?.is_some() {
-        return Err("The native project must use its paired document save, not the legacy writer.".into());
+        return Err(
+            "The native project must use its paired document save, not the legacy writer.".into(),
+        );
     }
     // A missing native companion is not permission for the legacy writer.
-    validate_native_presence(&root,save_identity::read_manifest_as_stored(&root)?.1.as_ref().map(|(v,_)|v),false)?;
-    if document.get(NATIVE_FIELD).is_some(){return Err("Only paired native saves may declare a native edit.".into());}
+    validate_native_presence(
+        &root,
+        save_identity::read_manifest_as_stored(&root)?
+            .1
+            .as_ref()
+            .map(|(v, _)| v),
+        false,
+    )?;
+    if document.get(NATIVE_FIELD).is_some() {
+        return Err("Only paired native saves may declare a native edit.".into());
+    }
     let (manifest, _) = save_identity::validate(&root, document, authority)?;
     if ticket.0 < state.written.load(Ordering::Acquire) {
         return Ok(Saved::Superseded);
@@ -504,17 +517,28 @@ pub fn is_settings_only(document: &serde_json::Value) -> bool {
 /// Refuse damaged legacy containers before either ordinary open or the
 /// read-only import protocol can interpret them as an empty edit.
 pub(crate) fn validate_legacy_edit_structure(document: &serde_json::Value) -> Result<(), String> {
-    let bad = || "The earlier Concat project's edit structure is damaged; its folder was left as it was.".to_owned();
+    let bad = || {
+        "The earlier Concat project's edit structure is damaged; its folder was left as it was."
+            .to_owned()
+    };
     for field in ["timelines", "tracks", "clips", "media", "fonts"] {
-        if document.get(field).is_some_and(|v| !v.is_array()) { return Err(bad()); }
+        if document.get(field).is_some_and(|v| !v.is_array()) {
+            return Err(bad());
+        }
     }
-    let timelines = document.get("timelines").and_then(serde_json::Value::as_array);
+    let timelines = document
+        .get("timelines")
+        .and_then(serde_json::Value::as_array);
     if timelines.is_none_or(|v| v.is_empty()) && document.get("tracks").is_none() {
         return Err(bad());
     }
     if let Some(timelines) = timelines {
         for timeline in timelines {
-            if !timeline.is_object() || ["tracks", "clips"].iter().any(|field| timeline.get(field).is_some_and(|v| !v.is_array())) {
+            if !timeline.is_object()
+                || ["tracks", "clips"]
+                    .iter()
+                    .any(|field| timeline.get(field).is_some_and(|v| !v.is_array()))
+            {
                 return Err(bad());
             }
         }
@@ -615,41 +639,66 @@ pub fn keep_earlier_copy(path: &str, bytes: &[u8]) -> Result<PathBuf, String> {
 /// Reads an existing project's settings.
 pub fn open(path: &str) -> Result<ProjectInfo, String> {
     let (_, bytes) = read_document_as_stored(path)?.ok_or("Project manifest is missing.")?;
-    let value = serde_json::from_slice(&bytes).map_err(|error|error.to_string())?;
+    let value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     describe_manifest(path, &value)
 }
 
 /// Describe the exact manifest captured with the native file.
-pub(crate) fn describe_manifest(path: &str, value: &serde_json::Value) -> Result<ProjectInfo,String> {
+pub(crate) fn describe_manifest(
+    path: &str,
+    value: &serde_json::Value,
+) -> Result<ProjectInfo, String> {
     let document: Manifest = serde_json::from_value(value.clone())
         .map_err(|error| format!("{path} is not a supported project: {error}"))?;
-    if document.video.width==0 || document.video.height==0 ||
-        document.video.rate_num<=0 || document.video.rate_den<=0 {
+    if document.video.width == 0
+        || document.video.height == 0
+        || document.video.rate_num <= 0
+        || document.video.rate_den <= 0
+    {
         return Err(format!("{path} has invalid frame settings"));
     }
     Ok(ProjectInfo {
-        path: path.to_owned(), name: document.name,
-        width: document.video.width,height:document.video.height,canvas:document.video.canvas,
-        rate_num:document.video.rate_num,rate_den:document.video.rate_den,opened_at:now_millis(),
+        path: path.to_owned(),
+        name: document.name,
+        width: document.video.width,
+        height: document.video.height,
+        canvas: document.video.canvas,
+        rate_num: document.video.rate_num,
+        rate_den: document.video.rate_den,
+        opened_at: now_millis(),
     })
 }
 
 /// Refuse missing native companions and malformed declarations. Old
 /// unmarked settings-only projects remain readable unless a native backup
 /// proves that an edit already existed there.
-fn validate_native_presence(root:&Path,manifest:Option<&serde_json::Value>,native:bool)->Result<(),String>{
-    let marker=manifest.and_then(|m|m.get(NATIVE_FIELD));
-    if marker.is_some_and(|v|v.as_u64()!=Some(1)){
+fn validate_native_presence(
+    root: &Path,
+    manifest: Option<&serde_json::Value>,
+    native: bool,
+) -> Result<(), String> {
+    let marker = manifest.and_then(|m| m.get(NATIVE_FIELD));
+    if marker.is_some_and(|v| v.as_u64() != Some(1)) {
         return Err("Unknown native project companion format.".into());
     }
-    if native&&manifest.is_none(){return Err("Native project manifest is missing.".into());}
-    if !native{
-        if marker.is_some(){return Err("Native project document is missing; restore the saved edit before opening.".into());}
-        for name in ["project.concat.prev","project.opened.concat"]{
-            match std::fs::symlink_metadata(root.join(name)){
-                Ok(_)=>return Err("A native edit backup exists but the primary document is missing.".into()),
-                Err(e)if e.kind()==std::io::ErrorKind::NotFound=>{},
-                Err(e)=>return Err(e.to_string()),
+    if native && manifest.is_none() {
+        return Err("Native project manifest is missing.".into());
+    }
+    if !native {
+        if marker.is_some() {
+            return Err(
+                "Native project document is missing; restore the saved edit before opening.".into(),
+            );
+        }
+        for name in ["project.concat.prev", "project.opened.concat"] {
+            match std::fs::symlink_metadata(root.join(name)) {
+                Ok(_) => {
+                    return Err(
+                        "A native edit backup exists but the primary document is missing.".into(),
+                    );
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
             }
         }
     }
@@ -657,27 +706,30 @@ fn validate_native_presence(root:&Path,manifest:Option<&serde_json::Value>,nativ
 }
 
 /// Preserve the exact native file as opened, without following a redirection.
-pub(crate) fn keep_native_opened_copy(root:&Path, bytes:&[u8])->Result<(),String>{
-    paired_save::keep_opened(root,bytes)
+pub(crate) fn keep_native_opened_copy(root: &Path, bytes: &[u8]) -> Result<(), String> {
+    paired_save::keep_opened(root, bytes)
 }
 
 /// The writer identity differentiates recovery of a current-process ticket
 /// from a ticket left by a previous process (whose counter is unrelated).
 fn save_writer() -> Result<&'static str, String> {
-    static WRITER: OnceLock<Result<String,String>> = OnceLock::new();
-    WRITER.get_or_init(crate::project_identity::new).as_deref().map_err(Clone::clone)
+    static WRITER: OnceLock<Result<String, String>> = OnceLock::new();
+    WRITER
+        .get_or_init(crate::project_identity::new)
+        .as_deref()
+        .map_err(Clone::clone)
 }
 
 /// Replay an interrupted paired save under the current project lock and
 /// ordered-save mutex. Call on the owning open path before reading either
 /// manifest or native document into a new session.
 pub(crate) fn recover_native_save(root: &Path) -> Result<(), String> {
-    if std::fs::symlink_metadata(root).is_ok_and(|m|crate::project_identity::redirected(&m)){
+    if std::fs::symlink_metadata(root).is_ok_and(|m| crate::project_identity::redirected(&m)) {
         return Err("Project folder is redirected.".into());
     }
     let root = project_key(root)?;
     let state = write_state(&root);
-    let _writing = state.writing.lock().unwrap_or_else(|p|p.into_inner());
+    let _writing = state.writing.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(done) = paired_save::recover(&root)? {
         if done.writer == save_writer()? {
             state.written.fetch_max(done.ticket, Ordering::Release);
@@ -690,7 +742,7 @@ pub(crate) fn recover_native_save(root: &Path) -> Result<(), String> {
 /// The caller still holds the native project lock until this returns.
 pub(crate) fn revoke_native_authority(authority: &SaveAuthority) {
     let state = write_state(authority.key());
-    let _writing = state.writing.lock().unwrap_or_else(|p|p.into_inner());
+    let _writing = state.writing.lock().unwrap_or_else(|p| p.into_inner());
     authority.revoke();
 }
 
@@ -709,8 +761,23 @@ pub fn save_document_ordered(
     authority: &SaveAuthority,
     draft_retained: Option<bool>,
 ) -> Result<Saved, String> {
-    save_document_ordered_evidence(root, document_file, name, frame, document, ticket, authority, draft_retained)
-        .map(|evidence| if evidence.is_some() { Saved::Written } else { Saved::Superseded })
+    save_document_ordered_evidence(
+        root,
+        document_file,
+        name,
+        frame,
+        document,
+        ticket,
+        authority,
+        draft_retained,
+    )
+    .map(|evidence| {
+        if evidence.is_some() {
+            Saved::Written
+        } else {
+            Saved::Superseded
+        }
+    })
 }
 
 /// Digests of the exact bytes of a completed native pair.
@@ -727,7 +794,7 @@ pub struct NativePairEvidence {
 }
 impl NativePairEvidence {
     fn from_bytes(document: &[u8], manifest: &[u8]) -> Self {
-        use sha2::{Sha256, Digest};
+        use sha2::{Digest, Sha256};
         Self {
             document_bytes: document.len() as u64,
             document_sha256: format!("{:x}", Sha256::digest(document)),
@@ -739,19 +806,27 @@ impl NativePairEvidence {
 
 /// Read-only evidence of the current complete native project pair. This
 /// never recovers a pending save, repairs data, or opens an editing session.
-pub fn read_native_pair_evidence(root: &Path) -> Result<Option<(NativePairEvidence, serde_json::Value)>, String> {
+pub fn read_native_pair_evidence(
+    root: &Path,
+) -> Result<Option<(NativePairEvidence, serde_json::Value)>, String> {
     read_native_pair_evidence_for(root, None)
 }
 
-pub(crate) fn read_native_pair_evidence_for(root: &Path, authority: Option<&SaveAuthority>)
-    -> Result<Option<(NativePairEvidence, serde_json::Value)>, String> {
+pub(crate) fn read_native_pair_evidence_for(
+    root: &Path,
+    authority: Option<&SaveAuthority>,
+) -> Result<Option<(NativePairEvidence, serde_json::Value)>, String> {
     let (manifest, source) = read_for_session(&root.to_string_lossy())?;
     if let Some(authority) = authority {
         authority.check_receipt_source(&source)?;
     }
-    let Some(native) = source.native_bytes() else { return Ok(None); };
+    let Some(native) = source.native_bytes() else {
+        return Ok(None);
+    };
     let manifest = manifest.ok_or("Native manifest is missing.")?;
-    let stored = source.stored_bytes().ok_or("Native manifest bytes are missing.")?;
+    let stored = source
+        .stored_bytes()
+        .ok_or("Native manifest bytes are missing.")?;
     let opened = concat_doc::file::read(native).map_err(|e| e.to_string())?;
     let identity = crate::project_identity::from_native(opened.document.tables())?
         .ok_or("Native project identity is missing.")?;
@@ -759,22 +834,30 @@ pub(crate) fn read_native_pair_evidence_for(root: &Path, authority: Option<&Save
         return Err("Native pair identity mismatch.".into());
     }
     let value = serde_json::from_slice(native).map_err(|e| e.to_string())?;
-    Ok(Some((NativePairEvidence::from_bytes(native, stored), value)))
+    Ok(Some((
+        NativePairEvidence::from_bytes(native, stored),
+        value,
+    )))
 }
 
-pub(crate) fn verify_save_target(root: &Path, authority: &SaveAuthority, identity: &str)
-    -> Result<Option<String>, String> {
+pub(crate) fn verify_save_target(
+    root: &Path,
+    authority: &SaveAuthority,
+    identity: &str,
+) -> Result<Option<String>, String> {
     let (manifest, source) = read_for_session(&root.to_string_lossy())?;
     authority.check_receipt_source(&source)?;
     let manifest = manifest.ok_or("Native project manifest is missing.")?;
-    let stored = source.stored_bytes().ok_or("Native project manifest bytes are missing.")?;
+    let stored = source
+        .stored_bytes()
+        .ok_or("Native project manifest bytes are missing.")?;
     authority.check_native(authority.key(), identity, source.native_bytes(), stored)?;
     let persisted = crate::project_identity::from_document(&manifest)?;
     if persisted.as_deref().is_some_and(|id| id != identity) {
         return Err("Native project identity changed.".into());
     }
     if let Some(native) = source.native_bytes() {
-        let opened = concat_doc::file::read(native).map_err(|e|e.to_string())?;
+        let opened = concat_doc::file::read(native).map_err(|e| e.to_string())?;
         if crate::project_identity::from_native(opened.document.tables())? != persisted {
             return Err("Native project companion identity changed.".into());
         }
@@ -797,7 +880,7 @@ pub(crate) fn save_document_ordered_evidence(
     }
     let root = project_key(root)?;
     let state = write_state(&root);
-    let _writing = state.writing.lock().unwrap_or_else(|p|p.into_inner());
+    let _writing = state.writing.lock().unwrap_or_else(|p| p.into_inner());
     if paired_save::pending(&root)? {
         return Err("Previous native save must be reconciled before a new save.".into());
     }
@@ -807,13 +890,18 @@ pub(crate) fn save_document_ordered_evidence(
     // Retain the known host-owned metadata. Legacy editing fields have
     // already been carried by the native document importer and original
     // manifest backup; never keep a second writable timeline in the manifest.
-    let old = read_document_as_stored(&root.to_string_lossy())?
-        .ok_or_else(|| format!("Native project's original manifest is missing: {}", root.display()))?;
+    let old = read_document_as_stored(&root.to_string_lossy())?.ok_or_else(|| {
+        format!(
+            "Native project's original manifest is missing: {}",
+            root.display()
+        )
+    })?;
     authority.check_native(&root, &id, native.as_deref(), &old.1)?;
     let old_value = old.0;
     let mut rest = if is_settings_only(&old_value) {
         serde_json::from_value::<Manifest>(old_value.clone())
-            .map_err(|error| error.to_string())?.rest
+            .map_err(|error| error.to_string())?
+            .rest
     } else {
         let mut rest = serde_json::Map::new();
         if let Some(draft) = old_value.get("bkCutDraft") {
@@ -822,10 +910,12 @@ pub(crate) fn save_document_ordered_evidence(
         rest
     };
     rest.insert(crate::project_identity::FIELD.to_owned(), id.clone().into());
-    rest.insert(NATIVE_FIELD.into(),1.into());
+    rest.insert(NATIVE_FIELD.into(), 1.into());
     if let Some(retained) = draft_retained {
         if let Some(draft) = rest.get_mut("bkCutDraft") {
-            let object = draft.as_object_mut().ok_or("Native draft metadata is malformed.")?;
+            let object = draft
+                .as_object_mut()
+                .ok_or("Native draft metadata is malformed.")?;
             object.insert("retained".into(), retained.into());
         }
     }
@@ -834,30 +924,53 @@ pub(crate) fn save_document_ordered_evidence(
         concat: env!("CARGO_PKG_VERSION").to_owned(),
         name: name.to_owned(),
         video: Video {
-            width: frame.width.get(), height: frame.height.get(),
-            rate_num: i64::from(frame.rate.num()), rate_den: i64::from(frame.rate.den()),
+            width: frame.width.get(),
+            height: frame.height.get(),
+            rate_num: i64::from(frame.rate.num()),
+            rate_den: i64::from(frame.rate.den()),
             canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
         },
         rest,
     };
     let incoming = serde_json::to_value(&manifest).map_err(|error| error.to_string())?;
-    let (manifest_path, checked_bytes) = save_identity::validate(&root,&incoming,Some(authority))?;
+    let (manifest_path, checked_bytes) =
+        save_identity::validate(&root, &incoming, Some(authority))?;
     authority.check_manifest(&manifest_path)?;
     let checked_bytes = checked_bytes.ok_or("Native save cannot create an unrelated manifest.")?;
-    if checked_bytes != old.1 { return Err("Manifest changed during save preflight.".into()); }
-    if ticket.0 < state.written.load(Ordering::Acquire) { return Ok(None); }
+    if checked_bytes != old.1 {
+        return Err("Manifest changed during save preflight.".into());
+    }
+    if ticket.0 < state.written.load(Ordering::Acquire) {
+        return Ok(None);
+    }
     let encoded = serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
     let doc_bytes = concat_doc::file::write(document);
-    let old_manifest = std::str::from_utf8(&checked_bytes).map_err(|error|error.to_string())?;
-    let old_doc = native.as_deref().map(std::str::from_utf8).transpose().map_err(|error|error.to_string())?;
-    let done = paired_save::write(&root,&manifest_path,old_manifest,old_doc,
-        encoded.clone(),doc_bytes.clone(),&id,save_writer()?,ticket.0)?;
+    let old_manifest = std::str::from_utf8(&checked_bytes).map_err(|error| error.to_string())?;
+    let old_doc = native
+        .as_deref()
+        .map(std::str::from_utf8)
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let done = paired_save::write(
+        &root,
+        &manifest_path,
+        old_manifest,
+        old_doc,
+        encoded.clone(),
+        doc_bytes.clone(),
+        &id,
+        save_writer()?,
+        ticket.0,
+    )?;
     if done.ticket != ticket.0 || done.writer != save_writer()? {
         return Err("Paired save receipt does not match its captured ticket.".into());
     }
-    authority.native_written(doc_bytes.as_bytes(),encoded.as_bytes());
+    authority.native_written(doc_bytes.as_bytes(), encoded.as_bytes());
     state.written.store(ticket.0, Ordering::Release);
-    Ok(Some(NativePairEvidence::from_bytes(doc_bytes.as_bytes(), encoded.as_bytes())))
+    Ok(Some(NativePairEvidence::from_bytes(
+        doc_bytes.as_bytes(),
+        encoded.as_bytes(),
+    )))
 }
 
 /// Moves a project to the front of the recents list.
@@ -878,12 +991,19 @@ pub fn refresh_recent(config: &Path, path: &str) -> Result<(), String> {
         return Ok(());
     };
     let saved = open(path)?;
-    if entry.name == saved.name && entry.width == saved.width && entry.height == saved.height
-        && entry.rate_num == saved.rate_num && entry.rate_den == saved.rate_den && entry.canvas == saved.canvas
+    if entry.name == saved.name
+        && entry.width == saved.width
+        && entry.height == saved.height
+        && entry.rate_num == saved.rate_num
+        && entry.rate_den == saved.rate_den
+        && entry.canvas == saved.canvas
     {
         return Ok(());
     }
-    *entry = ProjectInfo { opened_at: entry.opened_at, ..saved };
+    *entry = ProjectInfo {
+        opened_at: entry.opened_at,
+        ..saved
+    };
     write_recents(config, &entries)
 }
 
@@ -1203,7 +1323,16 @@ mod tests {
     fn refreshing_a_saved_card_does_not_reorder_or_restore_removed_entries() {
         let temp = tempfile::tempdir().unwrap();
         let config = temp.path().join("config");
-        let saved = create(temp.path().to_str().unwrap(), "new", 1920, 1080, 30, 1, opaque_black()).unwrap();
+        let saved = create(
+            temp.path().to_str().unwrap(),
+            "new",
+            1920,
+            1080,
+            30,
+            1,
+            opaque_black(),
+        )
+        .unwrap();
         let mut old = saved.clone();
         old.name = "old".into();
         old.width = 1080;
@@ -1214,7 +1343,10 @@ mod tests {
         refresh_recent(&config, &saved.path).unwrap();
         let rows = read_recents(&config);
         assert_eq!(rows[1].name, "new");
-        assert_eq!((rows[1].width, rows[1].height, rows[1].opened_at), (1920, 1080, 42));
+        assert_eq!(
+            (rows[1].width, rows[1].height, rows[1].opened_at),
+            (1920, 1080, 42)
+        );
         forget(&config, &saved.path).unwrap();
         refresh_recent(&config, &saved.path).unwrap();
         assert_eq!(read_recents(&config).len(), 1);
@@ -1429,23 +1561,41 @@ mod tests {
     }
 
     #[test]
-    fn new_project_publication_never_adopts_existing_folders(){
-        let temp=tempfile::tempdir().unwrap();let location=temp.path().to_str().unwrap();
+    fn new_project_publication_never_adopts_existing_folders() {
+        let temp = tempfile::tempdir().unwrap();
+        let location = temp.path().to_str().unwrap();
         std::fs::create_dir(temp.path().join("Occupied")).unwrap();
-        std::fs::write(temp.path().join("Occupied/keep.txt"),b"other owner").unwrap();
-        assert!(create(location,"Occupied",640,360,30,1,[0,0,0,255]).is_err());
-        assert_eq!(std::fs::read(temp.path().join("Occupied/keep.txt")).unwrap(),b"other owner");
-        let barrier=std::sync::Barrier::new(2);
-        let results=std::thread::scope(|scope|{
-            let a=scope.spawn(||{barrier.wait();create(location,"One",640,360,30,1,[0,0,0,255])});
-            let b=scope.spawn(||{barrier.wait();create(location,"One",800,600,25,1,[0,0,0,255])});
-            [a.join().unwrap(),b.join().unwrap()]
+        std::fs::write(temp.path().join("Occupied/keep.txt"), b"other owner").unwrap();
+        assert!(create(location, "Occupied", 640, 360, 30, 1, [0, 0, 0, 255]).is_err());
+        assert_eq!(
+            std::fs::read(temp.path().join("Occupied/keep.txt")).unwrap(),
+            b"other owner"
+        );
+        let barrier = std::sync::Barrier::new(2);
+        let results = std::thread::scope(|scope| {
+            let a = scope.spawn(|| {
+                barrier.wait();
+                create(location, "One", 640, 360, 30, 1, [0, 0, 0, 255])
+            });
+            let b = scope.spawn(|| {
+                barrier.wait();
+                create(location, "One", 800, 600, 25, 1, [0, 0, 0, 255])
+            });
+            [a.join().unwrap(), b.join().unwrap()]
         });
-        assert_eq!(results.iter().filter(|x|x.is_ok()).count(),1);
-        let winner=results.into_iter().find_map(Result::ok).unwrap();
-        let disk=open(&winner.path).unwrap();
-        assert_eq!((disk.width,disk.height,disk.rate_num),(winner.width,winner.height,winner.rate_num));
-        assert!(std::fs::read_dir(temp.path()).unwrap().all(|e|!e.unwrap().file_name().to_string_lossy().starts_with(".bkcut-new-project-")));
+        assert_eq!(results.iter().filter(|x| x.is_ok()).count(), 1);
+        let winner = results.into_iter().find_map(Result::ok).unwrap();
+        let disk = open(&winner.path).unwrap();
+        assert_eq!(
+            (disk.width, disk.height, disk.rate_num),
+            (winner.width, winner.height, winner.rate_num)
+        );
+        assert!(std::fs::read_dir(temp.path()).unwrap().all(|e| {
+            !e.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".bkcut-new-project-")
+        }));
     }
     #[test]
     fn a_fresh_manifest_is_settings_only_and_a_saved_edit_is_not() {
@@ -1718,99 +1868,163 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod native_pair_tests {
     use super::*;
+    use concat_doc::commands::{self, Command};
+    use concat_doc::model::{Frame, Model};
     use concat_doc::{Document, Origin};
-    use concat_doc::commands::{self,Command};
-    use concat_doc::model::{Model,Frame};
 
-    fn fixture() -> (tempfile::TempDir, ProjectInfo, SaveAuthority, Document<Model>, String) {
-        let scratch=tempfile::tempdir().unwrap();
-        let info=create(scratch.path().to_str().unwrap(),"Native",1920,1080,30,1,[0,0,0,255]).unwrap();
-        let (stored,source)=read_for_session(&info.path).unwrap();
-        let id=crate::project_identity::from_document(&stored.unwrap()).unwrap().unwrap();
+    fn fixture() -> (
+        tempfile::TempDir,
+        ProjectInfo,
+        SaveAuthority,
+        Document<Model>,
+        String,
+    ) {
+        let scratch = tempfile::tempdir().unwrap();
+        let info = create(
+            scratch.path().to_str().unwrap(),
+            "Native",
+            1920,
+            1080,
+            30,
+            1,
+            [0, 0, 0, 255],
+        )
+        .unwrap();
+        let (stored, source) = read_for_session(&info.path).unwrap();
+        let id = crate::project_identity::from_document(&stored.unwrap())
+            .unwrap()
+            .unwrap();
         assert!(source.native_bytes().is_none());
-        let authority=SaveAuthority::opened(id.clone(),source,true);
-        let (doc,_)=commands::made(&Document::<Model>::new(),&Command::AddTimeline).unwrap();
-        let doc=crate::project_identity::bind_native(doc,&id).unwrap();
-        (scratch,info,authority,doc,id)
+        let authority = SaveAuthority::opened(id.clone(), source, true);
+        let (doc, _) = commands::made(&Document::<Model>::new(), &Command::AddTimeline).unwrap();
+        let doc = crate::project_identity::bind_native(doc, &id).unwrap();
+        (scratch, info, authority, doc, id)
     }
 
-    fn save(info:&ProjectInfo,authority:&SaveAuthority,doc:&Document<Model>,name:&str,ticket:Ticket)->Result<Saved,String>{
-        let root=Path::new(&info.path);
-        save_document_ordered(root,&root.join("project.concat"),name,&Frame::hd(),doc,ticket,authority,None)
+    fn save(
+        info: &ProjectInfo,
+        authority: &SaveAuthority,
+        doc: &Document<Model>,
+        name: &str,
+        ticket: Ticket,
+    ) -> Result<Saved, String> {
+        let root = Path::new(&info.path);
+        save_document_ordered(
+            root,
+            &root.join("project.concat"),
+            name,
+            &Frame::hd(),
+            doc,
+            ticket,
+            authority,
+            None,
+        )
     }
 
-    fn disk(info:&ProjectInfo)->(Vec<u8>,Vec<u8>){
-        let root=Path::new(&info.path);
-        (std::fs::read(manifest_path(root)).unwrap(),std::fs::read(root.join("project.concat")).unwrap())
+    fn disk(info: &ProjectInfo) -> (Vec<u8>, Vec<u8>) {
+        let root = Path::new(&info.path);
+        (
+            std::fs::read(manifest_path(root)).unwrap(),
+            std::fs::read(root.join("project.concat")).unwrap(),
+        )
     }
 
     #[test]
-    fn native_ordered_save_keeps_identity_and_rejects_late_snapshots(){
-        let (_scratch,info,authority,doc,id)=fixture();
-        let older=ticket();
-        let (newer,_)=commands::made(&doc,&Command::AddTrack{bottom:false}).unwrap();
-        let latest=ticket();
-        assert_eq!(save(&info,&authority,&newer,"New name",latest).unwrap(),Saved::Written);
-        let before=disk(&info);
-        assert_eq!(save(&info,&authority,&doc,"Old name",older).unwrap(),Saved::Superseded);
-        assert_eq!(disk(&info),before);
-        let manifest:serde_json::Value=serde_json::from_slice(&before.0).unwrap();
-        assert_eq!(crate::project_identity::from_document(&manifest).unwrap().as_deref(),Some(id.as_str()));
-        assert_eq!(manifest["name"],"New name");
+    fn native_ordered_save_keeps_identity_and_rejects_late_snapshots() {
+        let (_scratch, info, authority, doc, id) = fixture();
+        let older = ticket();
+        let (newer, _) = commands::made(&doc, &Command::AddTrack { bottom: false }).unwrap();
+        let latest = ticket();
+        assert_eq!(
+            save(&info, &authority, &newer, "New name", latest).unwrap(),
+            Saved::Written
+        );
+        let before = disk(&info);
+        assert_eq!(
+            save(&info, &authority, &doc, "Old name", older).unwrap(),
+            Saved::Superseded
+        );
+        assert_eq!(disk(&info), before);
+        let manifest: serde_json::Value = serde_json::from_slice(&before.0).unwrap();
+        assert_eq!(
+            crate::project_identity::from_document(&manifest)
+                .unwrap()
+                .as_deref(),
+            Some(id.as_str())
+        );
+        assert_eq!(manifest["name"], "New name");
         assert!(is_settings_only(&manifest));
-        let opened=concat_doc::file::read(&before.1).unwrap().document;
+        let opened = concat_doc::file::read(&before.1).unwrap().document;
         assert!(opened.same_content(&newer));
         // The retired manifest writer cannot overwrite a native document.
-        assert!(save_ordered(&info.path,&manifest,ticket()).is_err());
-        assert_eq!(disk(&info),before);
+        assert!(save_ordered(&info.path, &manifest, ticket()).is_err());
+        assert_eq!(disk(&info), before);
     }
 
     #[test]
-    fn native_save_refuses_replaced_document_even_when_identity_is_the_same(){
-        let (_scratch,info,authority,doc,_id)=fixture();
-        save(&info,&authority,&doc,"First",ticket()).unwrap();
-        let (external,_)=commands::made(&doc,&Command::AddTrack{bottom:false}).unwrap();
-        let root=Path::new(&info.path);
-        std::fs::write(root.join("project.concat"),concat_doc::file::write(&external)).unwrap();
-        let before=disk(&info);
-        assert!(save(&info,&authority,&doc,"Old",ticket()).is_err());
-        assert_eq!(disk(&info),before);
+    fn native_save_refuses_replaced_document_even_when_identity_is_the_same() {
+        let (_scratch, info, authority, doc, _id) = fixture();
+        save(&info, &authority, &doc, "First", ticket()).unwrap();
+        let (external, _) = commands::made(&doc, &Command::AddTrack { bottom: false }).unwrap();
+        let root = Path::new(&info.path);
+        std::fs::write(
+            root.join("project.concat"),
+            concat_doc::file::write(&external),
+        )
+        .unwrap();
+        let before = disk(&info);
+        assert!(save(&info, &authority, &doc, "Old", ticket()).is_err());
+        assert_eq!(disk(&info), before);
     }
 
     #[test]
-    fn native_save_refuses_revoked_session_and_different_project(){
-        let (_scratch,info,authority,doc,_id)=fixture();
-        save(&info,&authority,&doc,"First",ticket()).unwrap();
-        let before=disk(&info);
+    fn native_save_refuses_revoked_session_and_different_project() {
+        let (_scratch, info, authority, doc, _id) = fixture();
+        save(&info, &authority, &doc, "First", ticket()).unwrap();
+        let before = disk(&info);
         authority.revoke();
-        assert!(save(&info,&authority,&doc,"Late",ticket()).is_err());
-        assert_eq!(disk(&info),before);
-        let (_other,other_info,other_authority,other_doc,_)=fixture();
-        assert!(save(&info,&other_authority,&other_doc,"Wrong",ticket()).is_err());
-        assert_eq!(disk(&info),before);
+        assert!(save(&info, &authority, &doc, "Late", ticket()).is_err());
+        assert_eq!(disk(&info), before);
+        let (_other, other_info, other_authority, other_doc, _) = fixture();
+        assert!(save(&info, &other_authority, &other_doc, "Wrong", ticket()).is_err());
+        assert_eq!(disk(&info), before);
         assert!(!Path::new(&other_info.path).join("project.concat").exists());
     }
 
     #[test]
-    fn native_open_source_captures_same_bytes_and_reopened_authority_can_save(){
-        let (_scratch,info,authority,doc,id)=fixture();
-        save(&info,&authority,&doc,"First",ticket()).unwrap();
-        let before=disk(&info);
-        let (manifest,source)=read_for_session(&info.path).unwrap();
-        assert_eq!(source.native_bytes(),Some(before.1.as_slice()));
-        assert_eq!(source.stored_bytes(),Some(before.0.as_slice()));
-        assert_eq!(crate::project_identity::from_document(&manifest.unwrap()).unwrap().as_deref(),Some(id.as_str()));
-        let opened=concat_doc::file::read(source.native_bytes().unwrap()).unwrap().document;
-        let new_authority=SaveAuthority::opened(id,source,true);
+    fn native_open_source_captures_same_bytes_and_reopened_authority_can_save() {
+        let (_scratch, info, authority, doc, id) = fixture();
+        save(&info, &authority, &doc, "First", ticket()).unwrap();
+        let before = disk(&info);
+        let (manifest, source) = read_for_session(&info.path).unwrap();
+        assert_eq!(source.native_bytes(), Some(before.1.as_slice()));
+        assert_eq!(source.stored_bytes(), Some(before.0.as_slice()));
+        assert_eq!(
+            crate::project_identity::from_document(&manifest.unwrap())
+                .unwrap()
+                .as_deref(),
+            Some(id.as_str())
+        );
+        let opened = concat_doc::file::read(source.native_bytes().unwrap())
+            .unwrap()
+            .document;
+        let new_authority = SaveAuthority::opened(id, source, true);
         authority.revoke();
-        let (after,_)=commands::made(&opened,&Command::AddTrack{bottom:false}).unwrap();
-        assert_eq!(save(&info,&new_authority,&after,"Reopened",ticket()).unwrap(),Saved::Written);
-        assert!(concat_doc::file::read(&disk(&info).1).unwrap().document.same_content(&after));
-        assert!(save(&info,&authority,&doc,"Late",ticket()).is_err());
+        let (after, _) = commands::made(&opened, &Command::AddTrack { bottom: false }).unwrap();
+        assert_eq!(
+            save(&info, &new_authority, &after, "Reopened", ticket()).unwrap(),
+            Saved::Written
+        );
+        assert!(
+            concat_doc::file::read(&disk(&info).1)
+                .unwrap()
+                .document
+                .same_content(&after)
+        );
+        assert!(save(&info, &authority, &doc, "Late", ticket()).is_err());
     }
 }
 

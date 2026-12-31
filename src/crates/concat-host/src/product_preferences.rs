@@ -60,7 +60,8 @@ impl NewProjectDefaults {
                 concat_doc::Rate::new(
                     u32::try_from(fps.numerator()).ok()?,
                     u32::try_from(fps.denominator()).ok()?,
-                ).ok()
+                )
+                .ok()
             })
         {
             frame.rate = rate;

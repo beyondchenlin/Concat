@@ -107,7 +107,10 @@ impl ProjectPane {
                 };
             }
             ProjectMsg::Close => self.open = false,
-            ProjectMsg::NameEdited(name) => { self.name_edited = true; self.name = name; },
+            ProjectMsg::NameEdited(name) => {
+                self.name_edited = true;
+                self.name = name;
+            }
             ProjectMsg::SizeChanged(index) => {
                 let index = (index.max(0) as usize).min(OUTPUTS.len());
                 if index == OUTPUTS.len() && self.size < OUTPUTS.len() {
@@ -159,10 +162,17 @@ impl ProjectPane {
         let name = sheet.name.trim().to_owned();
         let (width, height) = sheet.frame();
         let (num, den) = sheet.rate();
-        let Some(sequence) = crate::doc_view::showing(studio.doc()) else { return; };
-        let Some(session) = studio.session.as_mut() else { return; };
+        let Some(sequence) = crate::doc_view::showing(studio.doc()) else {
+            return;
+        };
+        let Some(session) = studio.session.as_mut() else {
+            return;
+        };
         if sheet.session_id != Some(session.session_id()) || sheet.sequence_id != Some(sequence) {
-            studio.notify("The project settings sheet belongs to a different timeline", true);
+            studio.notify(
+                "The project settings sheet belongs to a different timeline",
+                true,
+            );
             return;
         }
         let mut frame = session.frame();
@@ -173,24 +183,30 @@ impl ProjectPane {
             frame.height = NonZeroU32::new(height).unwrap_or(NonZeroU32::MIN);
         }
         if sheet.rate_edited {
-            let rate = u32::try_from(num).ok().zip(u32::try_from(den).ok())
+            let rate = u32::try_from(num)
+                .ok()
+                .zip(u32::try_from(den).ok())
                 .and_then(|(n, d)| Rate::new(n, d).ok());
             let Some(rate) = rate else {
-                *self = sheet; self.open = true;
+                *self = sheet;
+                self.open = true;
                 studio.notify("Invalid project frame rate", true);
                 return;
             };
             frame.rate = rate;
         }
-        if sheet.color_edited { frame.color = sheet.color_space.clone(); }
+        if sheet.color_edited {
+            frame.color = sheet.color_space.clone();
+        }
         if sheet.canvas_edited {
-            let [r,g,b,a] = sheet.canvas;
-            frame.canvas = Color { r,g,b,a };
+            let [r, g, b, a] = sheet.canvas;
+            frame.canvas = Color { r, g, b, a };
         }
         let renamed = sheet.name_edited && !name.is_empty() && name != studio.project_name;
         if renamed {
             if let Err(error) = session.prepare_save(Some(&name)) {
-                *self = sheet; self.open = true;
+                *self = sheet;
+                self.open = true;
                 studio.notify(&error, true);
                 return;
             }
@@ -200,7 +216,9 @@ impl ProjectPane {
             studio.apply(Command::SetTimelineVideo { sequence, frame });
             studio.request_preview();
         }
-        if renamed { studio.save(false); }
+        if renamed {
+            studio.save(false);
+        }
     }
 
     /// The frame the sheet describes: the row picked, or the typed one.

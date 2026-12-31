@@ -661,7 +661,10 @@ mod tests {
     fn a_phone_keeps_rebuildable_files_out_of_its_settings_directory() {
         let home = Path::new("/home");
         let phone = apple(home, true);
-        assert_eq!(phone.config, home.join("Library/Application Support").join(IDENTIFIER));
+        assert_eq!(
+            phone.config,
+            home.join("Library/Application Support").join(IDENTIFIER)
+        );
         assert_eq!(phone.data, home.join("Library/Caches").join(IDENTIFIER));
     }
 
@@ -679,11 +682,25 @@ mod tests {
         for _ in 0..2 {
             let dirs = product_dirs_under(root.path(), root.path()).unwrap();
             assert_eq!(dirs.config, target);
-            assert_eq!(std::fs::read(dirs.config.join("settings.json")).unwrap(), b"product settings");
-            assert_eq!(std::fs::read(former.join("settings.json")).unwrap(), b"old settings");
-            assert_eq!(std::fs::read(former.join("voices/me.wav")).unwrap(), b"old voice");
+            assert_eq!(
+                std::fs::read(dirs.config.join("settings.json")).unwrap(),
+                b"product settings"
+            );
+            assert_eq!(
+                std::fs::read(former.join("settings.json")).unwrap(),
+                b"old settings"
+            );
+            assert_eq!(
+                std::fs::read(former.join("voices/me.wav")).unwrap(),
+                b"old voice"
+            );
             assert!(!target.join("voices").exists());
-            assert!(!std::fs::symlink_metadata(&former).unwrap().file_type().is_symlink());
+            assert!(
+                !std::fs::symlink_metadata(&former)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
         }
     }
 
@@ -702,10 +719,15 @@ mod tests {
             let selected = product_dirs_under(&roaming, &local).unwrap();
             assert_eq!(selected.config, roaming.join(PRODUCT_IDENTIFIER));
             assert_eq!(selected.data, local.join(PRODUCT_IDENTIFIER));
-            assert_eq!(std::fs::read(old.join("whisper-models/base.bin")).unwrap(), b"model");
-            assert_eq!(std::fs::read(old.join("settings.json")).unwrap(), b"old settings");
+            assert_eq!(
+                std::fs::read(old.join("whisper-models/base.bin")).unwrap(),
+                b"model"
+            );
+            assert_eq!(
+                std::fs::read(old.join("settings.json")).unwrap(),
+                b"old settings"
+            );
             assert!(!selected.config.exists() && !selected.data.exists());
         }
     }
-
 }

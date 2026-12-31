@@ -17,8 +17,8 @@ use concat_agent::credentials::{CredentialScope, CredentialStatus, Secret, platf
 use concat_agent::operations::inspect_operations;
 use concat_agent::sqlite::inspect_storage;
 use concat_api::AppDirs;
-use concat_host::projects;
 use concat_api::Command;
+use concat_host::projects;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use slint::{ComponentHandle, Model};
@@ -342,7 +342,13 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
                     == 1,
                 "imported attachment was not referenced",
             )?;
-            Ok(Some(media.ids().next().ok_or("No imported native media id")?.to_string()))
+            Ok(Some(
+                media
+                    .ids()
+                    .next()
+                    .ok_or("No imported native media id")?
+                    .to_string(),
+            ))
         })
     })?;
     step(
@@ -541,8 +547,12 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
         Ok(document)
     })?;
     wait_for("actual project save", || {
-        let saved = concat_host::session::read_document(std::path::Path::new(&configuration.project))?;
-        Ok(saved.as_ref().is_some_and(|saved| saved.same_content(&document)).then_some(()))
+        let saved =
+            concat_host::session::read_document(std::path::Path::new(&configuration.project))?;
+        Ok(saved
+            .as_ref()
+            .is_some_and(|saved| saved.same_content(&document))
+            .then_some(()))
     })?;
     let project_path = configuration.project.clone();
     on_ui(move |shell, app| {
@@ -550,7 +560,8 @@ fn media_mode(configuration: &Configuration, steps: &mut Vec<Value>) -> Result<(
         studio.close_project()?;
         studio.open_project(projects::open(&project_path)?)?;
         ensure(
-            studio.committed().media.len() == 1 && crate::doc_view::items(studio.committed()).len() == 1,
+            studio.committed().media.len() == 1
+                && crate::doc_view::items(studio.committed()).len() == 1,
             "reopened project did not preserve media and clip",
         )?;
         studio.publish(app, &shell.models);
@@ -841,21 +852,35 @@ fn current_view(
 // These opt-in probes parse the same native file carried by the real
 // protocol view. Only diagnostic id/name rows are projected here; no legacy
 // writable project model is reconstructed.
-fn read_probe_doc(project:&Value)->Result<concat_doc::Document<concat_doc::model::Model>,String>{
-    let opened=concat_doc::file::read(project.to_string().as_bytes()).map_err(|e|e.to_string())?;
-    if !opened.notes.is_empty(){return Err("Probe view unexpectedly requires native recovery".into());}
+fn read_probe_doc(
+    project: &Value,
+) -> Result<concat_doc::Document<concat_doc::model::Model>, String> {
+    let opened =
+        concat_doc::file::read(project.to_string().as_bytes()).map_err(|e| e.to_string())?;
+    if !opened.notes.is_empty() {
+        return Err("Probe view unexpectedly requires native recovery".into());
+    }
     Ok(opened.document)
 }
-fn view_document(view:&Value)->Result<concat_doc::Document<concat_doc::model::Model>,String>{
-    read_probe_doc(view.get("project").ok_or("Probe view has no native document")?)
+fn view_document(view: &Value) -> Result<concat_doc::Document<concat_doc::model::Model>, String> {
+    read_probe_doc(
+        view.get("project")
+            .ok_or("Probe view has no native document")?,
+    )
 }
-fn first_track(view:&Value)->Result<String,String>{
-    let doc=view_document(view)?;
-    crate::doc_view::lanes(&doc).first().map(|id|id.to_string()).ok_or("No current native lane".into())
+fn first_track(view: &Value) -> Result<String, String> {
+    let doc = view_document(view)?;
+    crate::doc_view::lanes(&doc)
+        .first()
+        .map(|id| id.to_string())
+        .ok_or("No current native lane".into())
 }
 fn clips(view: &Value) -> Result<Vec<Value>, String> {
-    let doc=view_document(view)?;
-    Ok(crate::doc_view::items(&doc).iter().map(|(id,item)|json!({"id":id.to_string(),"name":item.name})).collect())
+    let doc = view_document(view)?;
+    Ok(crate::doc_view::items(&doc)
+        .iter()
+        .map(|(id, item)| json!({"id":id.to_string(),"name":item.name}))
+        .collect())
 }
 
 fn ui_view() -> Result<Value, String> {
@@ -865,7 +890,8 @@ fn ui_view() -> Result<Value, String> {
             .session
             .as_ref()
             .ok_or("native window has no project")?;
-        let mut view = serde_json::to_value(concat_api::view_of(session,None)).map_err(|e| e.to_string())?;
+        let mut view =
+            serde_json::to_value(concat_api::view_of(session, None)).map_err(|e| e.to_string())?;
         view["publishedClipRows"] = json!(shell.models.clips.row_count());
         Ok(view)
     })
@@ -919,11 +945,15 @@ fn save_and_ack(
     )?;
     let (pair, stored) = projects::read_native_pair_evidence(std::path::Path::new(path))?
         .ok_or("Verified native save is missing its complete pair")?;
-    ensure(read_probe_doc(&stored)?.same_content(&expected),
-        "saved document differs from the captured native session")?;
-    ensure(notification["saved"]["sha256"] == pair.document_sha256
-        && notification["saved"]["manifestSha256"] == pair.manifest_sha256,
-        "saved receipt did not hash both actual native disk files")?;
+    ensure(
+        read_probe_doc(&stored)?.same_content(&expected),
+        "saved document differs from the captured native session",
+    )?;
+    ensure(
+        notification["saved"]["sha256"] == pair.document_sha256
+            && notification["saved"]["manifestSha256"] == pair.manifest_sha256,
+        "saved receipt did not hash both actual native disk files",
+    )?;
     let journal = inspect_operations(&bridge.owner, &bridge.token).map_err(|e| e.to_string())?;
     ensure(
         journal.saved_not_notified == 1,

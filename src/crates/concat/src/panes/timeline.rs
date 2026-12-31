@@ -226,7 +226,9 @@ impl TimelinePane {
     /// The lanes scrolled to `seconds` at their left edge. See `Scrolled`.
     fn scrolled(&mut self, seconds: f32) {
         self.scroll_left = seconds.max(0.0);
-        if self.scroll_left > 0.0 { self.overview = false; }
+        if self.scroll_left > 0.0 {
+            self.overview = false;
+        }
     }
 
     /// The anchor point for a zoom that has no pointer position (e.g. keyboard

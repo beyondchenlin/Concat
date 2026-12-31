@@ -532,7 +532,9 @@ impl MobileAssistant {
         {
             Some(b) => b,
             None => {
-                return encode(json!({"phase":"disconnected","recoveryPresentation":"none","taskRunning":false,"closed":true}));
+                return encode(
+                    json!({"phase":"disconnected","recoveryPresentation":"none","taskRunning":false,"closed":true}),
+                );
             }
         };
         let view = binding.runtime.view();

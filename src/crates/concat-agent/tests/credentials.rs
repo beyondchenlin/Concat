@@ -211,11 +211,12 @@ mod actual_windows {
         let name = if option_env!("BK_CUT_BUILD_IDENTITY") == Some("production") {
             format!("BKCAT:model-credential:v1:{}", scope.key_id())
         } else {
-            format!("com.beyondchenlin.bkcut.synctest:model-credential:v1:{}", scope.key_id())
+            format!(
+                "com.beyondchenlin.bkcut.synctest:model-credential:v1:{}",
+                scope.key_id()
+            )
         };
-        let mut target: Vec<u16> = name.encode_utf16()
-            .chain(Some(0))
-            .collect();
+        let mut target: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
         let mut invalid = [0xffu8, 0xfeu8];
         let malformed = CREDENTIALW {
             Type: CRED_TYPE_GENERIC,

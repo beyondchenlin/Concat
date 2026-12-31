@@ -244,10 +244,7 @@ pub struct Upscaler {
 /// `values` as the shader stores them: little-endian f32, or f16.
 fn stored(values: &[f32], half: bool) -> Vec<u8> {
     if half {
-        values
-            .iter()
-            .flat_map(|v| crate::half_bytes(*v))
-            .collect()
+        values.iter().flat_map(|v| crate::half_bytes(*v)).collect()
     } else {
         values.iter().flat_map(|v| v.to_le_bytes()).collect()
     }

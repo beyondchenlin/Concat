@@ -122,8 +122,8 @@ impl Fixture {
     fn assert_no_outputs(&self) {
         crate::lock::ProjectLock::ensure_unheld(&self.projects).unwrap();
         for entry in fs::read_dir(&self.projects).unwrap() {
-            let entry=entry.unwrap();
-            assert_eq!(entry.file_name(),crate::lock::FILE);
+            let entry = entry.unwrap();
+            assert_eq!(entry.file_name(), crate::lock::FILE);
             assert!(entry.file_type().unwrap().is_file());
         }
     }
@@ -348,9 +348,9 @@ fn identity_conflict_checks_target_root_and_registered_locations() {
             ImportErrorCode::IdentityConflict,
         );
         crate::lock::ProjectLock::ensure_unheld(&fixture.projects).unwrap();
-        let mut after=files(fixture.directory.path());
+        let mut after = files(fixture.directory.path());
         after.remove(&Path::new("projects").join(crate::lock::FILE));
-        assert_eq!(after,before);
+        assert_eq!(after, before);
     }
 }
 
@@ -440,7 +440,15 @@ fn unknown_and_unread_records_are_not_rewritten_as_dependencies() {
         .unwrap()
         .push(unread_font.clone());
     let actual = concat_import::import(&source.to_string()).unwrap();
-    assert_eq!(actual.document.media.iter().filter(|(_,m)|matches!(m.kind, MediaKind::Unknown(_))).count(),1);
+    assert_eq!(
+        actual
+            .document
+            .media
+            .iter()
+            .filter(|(_, m)| matches!(m.kind, MediaKind::Unknown(_)))
+            .count(),
+        1
+    );
     assert!(!actual.notes.is_empty());
     let fixture = Fixture::new(source);
     assert_eq!(fixture.request.bindings.len(), 3);
@@ -688,9 +696,9 @@ fn a_foreign_existing_destination_is_preserved() {
         ImportErrorCode::ReceiptMismatch,
     );
     crate::lock::ProjectLock::ensure_unheld(&other_root).unwrap();
-    let mut after=files(&other_root);
+    let mut after = files(&other_root);
     after.remove(Path::new(crate::lock::FILE));
-    assert_eq!(after,before);
+    assert_eq!(after, before);
 }
 
 #[test]
@@ -1262,23 +1270,47 @@ fn recovery_returns_published_or_absent_without_deleting_complete_projects() {
 
 #[test]
 fn native_pair_cannot_be_imported_as_a_settings_only_legacy_transfer() {
-    let fixture=Fixture::new(document());
-    let mut source=json!({"concat":"0.2.13","name":"Native","video":{"width":640,"height":360,"rateNum":30,"rateDen":1},"bkCutNativeDocument":1});
-    fs::write(fixture.staging.join("concat.json"),serde_json::to_vec(&source).unwrap()).unwrap();
-    code(inspect(&fixture.context()),ImportErrorCode::UnsupportedDocument);
-    source.as_object_mut().unwrap().remove("bkCutNativeDocument");
-    fs::write(fixture.staging.join("concat.json"),serde_json::to_vec(&source).unwrap()).unwrap();
-    fs::write(fixture.staging.join("project.concat"),b"native companion").unwrap();
-    code(inspect(&fixture.context()),ImportErrorCode::UnsupportedDocument);
+    let fixture = Fixture::new(document());
+    let mut source = json!({"concat":"0.2.13","name":"Native","video":{"width":640,"height":360,"rateNum":30,"rateDen":1},"bkCutNativeDocument":1});
+    fs::write(
+        fixture.staging.join("concat.json"),
+        serde_json::to_vec(&source).unwrap(),
+    )
+    .unwrap();
+    code(
+        inspect(&fixture.context()),
+        ImportErrorCode::UnsupportedDocument,
+    );
+    source
+        .as_object_mut()
+        .unwrap()
+        .remove("bkCutNativeDocument");
+    fs::write(
+        fixture.staging.join("concat.json"),
+        serde_json::to_vec(&source).unwrap(),
+    )
+    .unwrap();
+    fs::write(fixture.staging.join("project.concat"), b"native companion").unwrap();
+    code(
+        inspect(&fixture.context()),
+        ImportErrorCode::UnsupportedDocument,
+    );
     fixture.assert_no_outputs();
 }
 
 #[test]
 fn malformed_media_kind_cannot_authorize_a_default_native_video_binding() {
-    let fixture=Fixture::new(document());
-    let mut source=document();
-    source["media"][0]["kind"]=json!({"unknown":true});
-    fs::write(fixture.staging.join("concat.json"),serde_json::to_vec(&source).unwrap()).unwrap();
-    code(inspect(&fixture.context()),ImportErrorCode::UnsupportedDocument);
+    let fixture = Fixture::new(document());
+    let mut source = document();
+    source["media"][0]["kind"] = json!({"unknown":true});
+    fs::write(
+        fixture.staging.join("concat.json"),
+        serde_json::to_vec(&source).unwrap(),
+    )
+    .unwrap();
+    code(
+        inspect(&fixture.context()),
+        ImportErrorCode::UnsupportedDocument,
+    );
     fixture.assert_no_outputs();
 }

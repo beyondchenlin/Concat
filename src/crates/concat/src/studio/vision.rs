@@ -1149,7 +1149,12 @@ fn pending_append(doc: &Doc, lane: LaneId, start: Tick, path: &str) -> Option<Co
         return None;
     }
     let (media, _) = doc_view::media_at_path(doc, path)?;
-    Some(Command::AddClip { media, lane, start, ripple: false })
+    Some(Command::AddClip {
+        media,
+        lane,
+        start,
+        ripple: false,
+    })
 }
 
 #[test]
@@ -1166,7 +1171,10 @@ fn append_after_removing_the_last_picture_keeps_both_audio_lanes() {
     let start = doc_view::picture_end(bench.doc(), lane);
     let command = pending_append(bench.doc(), lane, start, &path).unwrap();
     bench.apply(&command);
-    assert_eq!(doc_view::lane_end(bench.doc(), lanes[2]), doc_view::tick(3.0));
+    assert_eq!(
+        doc_view::lane_end(bench.doc(), lanes[2]),
+        doc_view::tick(3.0)
+    );
     for lane in &lanes[..2] {
         assert_eq!(doc_view::lane_end(bench.doc(), *lane), doc_view::tick(8.0));
         assert_eq!(doc_view::on_lane(bench.doc(), *lane).count(), 1);
@@ -1190,7 +1198,10 @@ fn append_with_no_vacant_lane_starts_at_zero_without_moving_sound() {
     bench.apply(&command);
     let picture = doc_view::picture_lane(bench.doc()).unwrap();
     assert!(!lanes.contains(&picture));
-    assert_eq!(doc_view::picture_end(bench.doc(), picture), doc_view::tick(3.0));
+    assert_eq!(
+        doc_view::picture_end(bench.doc(), picture),
+        doc_view::tick(3.0)
+    );
     for lane in lanes {
         assert_eq!(doc_view::lane_end(bench.doc(), lane), doc_view::tick(8.0));
     }
@@ -1214,7 +1225,9 @@ fn first_picture_is_placed_once_and_the_same_file_can_be_appended_again() {
 
 impl Studio {
     pub fn append_from_library(&mut self, path: &str) {
-        let Some(lane) = doc_view::picture_lane(self.doc()) else { return };
+        let Some(lane) = doc_view::picture_lane(self.doc()) else {
+            return;
+        };
         if self.lane_locked(lane) {
             self.notify("请先解锁主视频轨道", true);
             return;
@@ -1223,11 +1236,18 @@ impl Studio {
         if path.is_empty() {
             let epoch = crate::host::project_epoch();
             crate::host::after_dialog(
-                || rfd::FileDialog::new()
-                    .add_filter("视频与图片", &["mp4", "mov", "mkv", "webm", "png", "jpg", "jpeg", "webp"])
-                    .pick_file(),
+                || {
+                    rfd::FileDialog::new()
+                        .add_filter(
+                            "视频与图片",
+                            &["mp4", "mov", "mkv", "webm", "png", "jpg", "jpeg", "webp"],
+                        )
+                        .pick_file()
+                },
                 move |studio, _, _, chosen| {
-                    if epoch == crate::host::project_epoch() && doc_view::picture_lane(studio.doc()) == Some(lane) {
+                    if epoch == crate::host::project_epoch()
+                        && doc_view::picture_lane(studio.doc()) == Some(lane)
+                    {
                         studio.append_from_library(&chosen.to_string_lossy());
                     }
                 },
@@ -1238,22 +1258,39 @@ impl Studio {
         spawn_long_in_project(
             move || media::probe(&path).map(|summary| summary.to_new_media()),
             move |studio, _, _, result| {
-                if studio.lane_locked(lane) || doc_view::picture_lane(studio.doc()) != Some(lane)
-                    || doc_view::picture_end(studio.doc(), lane) != start {
+                if studio.lane_locked(lane)
+                    || doc_view::picture_lane(studio.doc()) != Some(lane)
+                    || doc_view::picture_end(studio.doc(), lane) != start
+                {
                     studio.notify("主视频轨道已更改，请重新添加", false);
                     return;
                 }
                 let file = match result {
-                    Ok(file) if matches!(file.kind, model::MediaKind::Image | model::MediaKind::Video) => file,
-                    Ok(_) => { studio.notify("请选择视频或图片", true); return; }
-                    Err(e) => { studio.notify(&e, true); return; }
+                    Ok(file)
+                        if matches!(
+                            file.kind,
+                            model::MediaKind::Image | model::MediaKind::Video
+                        ) =>
+                    {
+                        file
+                    }
+                    Ok(_) => {
+                        studio.notify("请选择视频或图片", true);
+                        return;
+                    }
+                    Err(e) => {
+                        studio.notify(&e, true);
+                        return;
+                    }
                 };
                 let path = file.path.clone();
                 if let Err(e) = studio.import_media(vec![file]) {
                     studio.notify(&e, true);
                     return;
                 }
-                let Some(command) = pending_append(studio.doc(), lane, start, &path) else { return };
+                let Some(command) = pending_append(studio.doc(), lane, start, &path) else {
+                    return;
+                };
                 if let Some(id) = studio.apply_making(command) {
                     studio.selection = vec![id];
                     studio.request_preview();
@@ -1263,13 +1300,20 @@ impl Studio {
     }
 
     pub fn replace_from_library(&mut self, id: &str, path: &str) {
-        if self.selection.len() != 1 || self.selection[0] != id { return; }
-        let (Some(item), Some(clip)) = (doc_view::parse::<ItemId>(id), self.clip(id).cloned()) else {return};
+        if self.selection.len() != 1 || self.selection[0] != id {
+            return;
+        }
+        let (Some(item), Some(clip)) = (doc_view::parse::<ItemId>(id), self.clip(id).cloned())
+        else {
+            return;
+        };
         if self.lane_locked(clip.lane) {
             self.notify("请先解锁轨道", true);
             return;
         }
-        let Some(original) = doc_view::media_of(self.doc(), &clip) else {return};
+        let Some(original) = doc_view::media_of(self.doc(), &clip) else {
+            return;
+        };
         let automatic_label = clip.name.is_empty() || clip.name == original.name;
         let sound = original.kind == concat_doc::model::MediaKind::Audio
             || matches!(&clip.content, Content::Media(c) if c.take == concat_doc::model::Take::Sound);
@@ -1281,9 +1325,15 @@ impl Studio {
                 move || {
                     let picker = rfd::FileDialog::new();
                     let picker = if sound {
-                        picker.add_filter("音频", &["mp3", "wav", "m4a", "ogg", "flac", "aac", "opus"])
+                        picker.add_filter(
+                            "音频",
+                            &["mp3", "wav", "m4a", "ogg", "flac", "aac", "opus"],
+                        )
                     } else {
-                        picker.add_filter("视频与图片", &["mp4", "mov", "mkv", "webm", "png", "jpg", "jpeg", "webp"])
+                        picker.add_filter(
+                            "视频与图片",
+                            &["mp4", "mov", "mkv", "webm", "png", "jpg", "jpeg", "webp"],
+                        )
                     };
                     picker.pick_file()
                 },
@@ -1295,41 +1345,75 @@ impl Studio {
             );
             return;
         }
-        let Some(session) = self.session.as_ref() else { return };
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
         let project = std::path::PathBuf::from(session.path());
         let path = path.to_owned();
         let id = id.to_owned();
-        let Some((start, span)) = doc_view::covered(&clip) else { return };
+        let Some((start, span)) = doc_view::covered(&clip) else {
+            return;
+        };
         let covered = doc_view::dur_secs(span).abs();
         self.notify("正在准备替换素材…", false);
         spawn_long_in_project(
             move || replacement::prepare(&project, &path, sound, covered),
             move |studio, _, _, result| {
-                if studio.selection.len() != 1 || studio.selection[0] != id
-                    || studio.clip(&id) != Some(&clip) || studio.lane_locked(clip.lane)
+                if studio.selection.len() != 1
+                    || studio.selection[0] != id
+                    || studio.clip(&id) != Some(&clip)
+                    || studio.lane_locked(clip.lane)
                 {
                     studio.notify("片段或选区已更改，未替换", false);
                     return;
                 }
                 let mut prepared = match result {
                     Ok(v) => v,
-                    Err(e) => { studio.notify(&e, true); return; }
+                    Err(e) => {
+                        studio.notify(&e, true);
+                        return;
+                    }
                 };
                 let end = start + span;
-                let offset = if prepared.file.length.is_some_and(|len| start.max(end) > Tick::ZERO + len) {
-                    if start > end { Tick::ZERO + (start - end) } else { Tick::ZERO }
-                } else { start };
+                let offset = if prepared
+                    .file
+                    .length
+                    .is_some_and(|len| start.max(end) > Tick::ZERO + len)
+                {
+                    if start > end {
+                        Tick::ZERO + (start - end)
+                    } else {
+                        Tick::ZERO
+                    }
+                } else {
+                    start
+                };
                 let replace = Command::ReplaceClipMedia {
-                    item, file: prepared.file.clone(), enhanced: false,
-                    copy_start: TickDur::ZERO, source_start: Some(offset),
+                    item,
+                    file: prepared.file.clone(),
+                    enhanced: false,
+                    copy_start: TickDur::ZERO,
+                    source_start: Some(offset),
                 };
                 studio.apply(if automatic_label && clip.name != prepared.file.name {
-                    Command::Batch { commands: vec![replace, Command::UpdateClip {
-                        item,
-                        patch: ItemPatch { name: Some(prepared.file.name.clone()), ..Default::default() },
-                    }] }
-                } else { replace });
-                if studio.clip(&id).and_then(|clip| doc_view::media_of(studio.doc(), clip))
+                    Command::Batch {
+                        commands: vec![
+                            replace,
+                            Command::UpdateClip {
+                                item,
+                                patch: ItemPatch {
+                                    name: Some(prepared.file.name.clone()),
+                                    ..Default::default()
+                                },
+                            },
+                        ],
+                    }
+                } else {
+                    replace
+                });
+                if studio
+                    .clip(&id)
+                    .and_then(|clip| doc_view::media_of(studio.doc(), clip))
                     .is_some_and(|current| current.path == prepared.file.path)
                 {
                     prepared.keep();

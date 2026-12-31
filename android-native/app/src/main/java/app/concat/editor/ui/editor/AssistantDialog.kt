@@ -288,7 +288,7 @@ internal fun AssistantPanel(
                 Box(Modifier.fillMaxWidth().height(16.dp)
                     .testTag("bkcut.assistant.handle")
                     .clickable(enabled = canDrag, role = Role.Button,
-                        onClickLabel = locale.text(if (full) "agent.phoneHalf" else "agent.phoneFull")) { onToggle() },
+                        onClickLabel = locale.text(if (full) "bkcut.mobile.leaveFullScreen" else "bkcut.mobile.fullScreen")) { onToggle() },
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.width(36.dp).height(4.dp)
                         .clip(RoundedCornerShape(2.dp)).background(ConcatColors.lineStrong))
@@ -300,7 +300,7 @@ internal fun AssistantPanel(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                             .testTag("bkcut.assistant.resize").clickable(enabled = canDrag,
-                                onClickLabel = locale.text(if (full) "agent.phoneHalf" else "agent.phoneFull")) { onToggle() }
+                                onClickLabel = locale.text(if (full) "bkcut.mobile.leaveFullScreen" else "bkcut.mobile.fullScreen")) { onToggle() }
                             .wrapContentHeight(Alignment.CenterVertically))
                     CompactChoice(locale.text(if (writing) "agent.chat" else "script.title"),
                         modifier = Modifier.width(56.dp), enabled = !interactionBlocked, arrow = false) {

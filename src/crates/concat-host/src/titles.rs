@@ -310,16 +310,28 @@ impl Titles {
     /// Final output requires every visible title and shape. Never treat
     /// a missing painted caption as a successful export.
     pub fn clips_for_export(
-        &self, project:&Model, width:u32, height:u32, cancel:&AtomicBool,
-    )->Result<Vec<TitleClip>,concat_core::Halt>{
-        let clips=self.clips_unless(project,width,height,cancel)
+        &self,
+        project: &Model,
+        width: u32,
+        height: u32,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<TitleClip>, concat_core::Halt> {
+        let clips = self
+            .clips_unless(project, width, height, cancel)
             .ok_or(concat_core::Halt::Cancelled)?;
-        if cancel.load(Ordering::Relaxed){return Err(concat_core::Halt::Cancelled);}
-        let painted:HashSet<_>=clips.iter().map(|clip|clip.clip_id).collect();
-        if let Some(missing)=placed(project).into_iter().find(|p|
-            p.visible && matches!(p.item.content,Content::Title(_)|Content::Shape(_))
-                && !painted.contains(&p.id)){
-            return Err(concat_core::Halt::Failed(format!("Text or shape {} failed to paint; export stopped.",missing.id)));
+        if cancel.load(Ordering::Relaxed) {
+            return Err(concat_core::Halt::Cancelled);
+        }
+        let painted: HashSet<_> = clips.iter().map(|clip| clip.clip_id).collect();
+        if let Some(missing) = placed(project).into_iter().find(|p| {
+            p.visible
+                && matches!(p.item.content, Content::Title(_) | Content::Shape(_))
+                && !painted.contains(&p.id)
+        }) {
+            return Err(concat_core::Halt::Failed(format!(
+                "Text or shape {} failed to paint; export stopped.",
+                missing.id
+            )));
         }
         Ok(clips)
     }
@@ -349,10 +361,23 @@ impl Titles {
     /// Rasterize just the edited title at monitor resolution while a slider
     /// moves. Other titles keep their cached pictures and timeline geometry.
     pub fn clips_dragging(
-        &self, project: &Model, frame: (u32, u32), item: ItemId, monitor: (u32, u32),
+        &self,
+        project: &Model,
+        frame: (u32, u32),
+        item: ItemId,
+        monitor: (u32, u32),
     ) -> Vec<TitleClip> {
-        self.clips_with(project, frame.0, frame.1, true, true, None, Some((item, monitor)))
-            .unwrap_or_default().0
+        self.clips_with(
+            project,
+            frame.0,
+            frame.1,
+            true,
+            true,
+            None,
+            Some((item, monitor)),
+        )
+        .unwrap_or_default()
+        .0
     }
 
     /// [`Titles::clips_live`] without painting: the titles painted in
@@ -824,13 +849,21 @@ impl Titles {
                     }
                     None => whole,
                 },
-                block: if frame == (width, height) { art.block } else {
-                    ((art.block.0 as f64 * frame.0 as f64 / width as f64).round() as u32,
-                     (art.block.1 as f64 * frame.1 as f64 / height as f64).round() as u32)
+                block: if frame == (width, height) {
+                    art.block
+                } else {
+                    (
+                        (art.block.0 as f64 * frame.0 as f64 / width as f64).round() as u32,
+                        (art.block.1 as f64 * frame.1 as f64 / height as f64).round() as u32,
+                    )
                 },
-                offset: if frame == (width, height) { art.offset } else {
-                    ((art.offset.0 as f64 * frame.0 as f64 / width as f64).round() as i32,
-                     (art.offset.1 as f64 * frame.1 as f64 / height as f64).round() as i32)
+                offset: if frame == (width, height) {
+                    art.offset
+                } else {
+                    (
+                        (art.offset.0 as f64 * frame.0 as f64 / width as f64).round() as i32,
+                        (art.offset.1 as f64 * frame.1 as f64 / height as f64).round() as i32,
+                    )
                 },
                 held,
             });
@@ -848,7 +881,10 @@ impl Titles {
         height: u32,
     ) -> Result<(), String> {
         use concat_doc::model::CaptionLayout;
-        if !matches!(look.title.caption_layout,Some(CaptionLayout::Bottom|CaptionLayout::Middle|CaptionLayout::Top)) {
+        if !matches!(
+            look.title.caption_layout,
+            Some(CaptionLayout::Bottom | CaptionLayout::Middle | CaptionLayout::Top)
+        ) {
             return Err("Automatic captions require a known native layout.".into());
         }
         let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
@@ -1191,10 +1227,16 @@ impl Titles {
 }
 
 fn raster_size(
-    id: ItemId, frame: (u32, u32), dragging: Option<(ItemId, (u32, u32))>,
+    id: ItemId,
+    frame: (u32, u32),
+    dragging: Option<(ItemId, (u32, u32))>,
 ) -> (u32, u32) {
     match dragging {
-        Some((edited, (w, h))) if edited == id && w > 0 && h > 0 && w <= frame.0 && h <= frame.1 => (w, h),
+        Some((edited, (w, h)))
+            if edited == id && w > 0 && h > 0 && w <= frame.0 && h <= frame.1 =>
+        {
+            (w, h)
+        }
         _ => frame,
     }
 }
@@ -1416,17 +1458,18 @@ fn key_of(faces: &[u8], painting: Painting<'_>, width: u32, height: u32) -> u64 
             // Whole-title opacity is applied by the compositor. Reuse the
             // same glyphs throughout a drag, including at zero opacity.
             let normalized;
-            let painted = if style.opacity == 1.0 && style.words.is_empty() && style.word_looks.is_none() {
-                style
-            } else {
-                normalized = Title {
-                    opacity: 1.0,
-                    words: Vec::new(),
-                    word_looks: None,
-                    ..style.clone()
+            let painted =
+                if style.opacity == 1.0 && style.words.is_empty() && style.word_looks.is_none() {
+                    style
+                } else {
+                    normalized = Title {
+                        opacity: 1.0,
+                        words: Vec::new(),
+                        word_looks: None,
+                        ..style.clone()
+                    };
+                    &normalized
                 };
-                &normalized
-            };
             bytes.extend_from_slice(format!("{painted:?}").as_bytes());
             if style.caption_layout.is_some() {
                 bytes.extend_from_slice(b":speech-caption-native-layout-v3");
@@ -1709,12 +1752,19 @@ fn title_style(style: &Title) -> TitleStyle {
         line_height: style.line_height,
         max_width: style.max_width,
         max_height: style.max_height,
-        caption_layout: style.caption_layout.as_ref().and_then(|layout| match layout {
-            concat_doc::model::CaptionLayout::Bottom => Some(concat_text::CaptionLayout::Bottom),
-            concat_doc::model::CaptionLayout::Middle => Some(concat_text::CaptionLayout::Middle),
-            concat_doc::model::CaptionLayout::Top => Some(concat_text::CaptionLayout::Top),
-            concat_doc::model::CaptionLayout::Unknown(_) => None,
-        }),
+        caption_layout: style
+            .caption_layout
+            .as_ref()
+            .and_then(|layout| match layout {
+                concat_doc::model::CaptionLayout::Bottom => {
+                    Some(concat_text::CaptionLayout::Bottom)
+                }
+                concat_doc::model::CaptionLayout::Middle => {
+                    Some(concat_text::CaptionLayout::Middle)
+                }
+                concat_doc::model::CaptionLayout::Top => Some(concat_text::CaptionLayout::Top),
+                concat_doc::model::CaptionLayout::Unknown(_) => None,
+            }),
         tracking: style.tracking,
         finish: style.finish.as_deref().map(crate::finish::painted),
         runs: runs
@@ -2824,56 +2874,82 @@ mod tests {
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
     }
     #[test]
-    fn auto_caption_native_preflight_and_both_painters_keep_words_and_position(){
-        let temp=tempfile::tempdir().unwrap();
-        let titles=Titles::new(&AppDirs::under(temp.path()));
-        let mut doc=Doc::new();
-        let look=crate::captions::auto_caption_look((0.35,0.05));
-        let words="这是一条用于验证中文自动字幕的短句";
-        let cues=vec![concat_doc::commands::Cue{
-            times: Vec::new(), heard: None,
-            start:at(1.0),len:long(2.0),words:words.into(),
-            original_text:Some(format!("{words}。")),
+    fn auto_caption_native_preflight_and_both_painters_keep_words_and_position() {
+        let temp = tempfile::tempdir().unwrap();
+        let titles = Titles::new(&AppDirs::under(temp.path()));
+        let mut doc = Doc::new();
+        let look = crate::captions::auto_caption_look((0.35, 0.05));
+        let words = "这是一条用于验证中文自动字幕的短句";
+        let cues = vec![concat_doc::commands::Cue {
+            times: Vec::new(),
+            heard: None,
+            start: at(1.0),
+            len: long(2.0),
+            words: words.into(),
+            original_text: Some(format!("{words}。")),
         }];
-        for (w,h) in [(640,360),(360,640),(640,640)]{
-            titles.validate_auto_captions(doc.model(),&look,&cues,w,h).unwrap();
+        for (w, h) in [(640, 360), (360, 640), (640, 640)] {
+            titles
+                .validate_auto_captions(doc.model(), &look, &cues, w, h)
+                .unwrap();
         }
-        doc.apply(Command::PlaceCaptions{lane:None,look:look.clone(),cues:cues.clone()});
-        let snapshot=doc.0.clone();
-        let stop=AtomicBool::new(false);
-        for (w,h) in [(640,360),(360,640),(640,640)]{
-            let export=titles.clips_for_export(&snapshot,w,h,&stop).unwrap();
-            let preview=titles.clips_live(&snapshot,w,h);
-            assert_eq!(export.len(),1);assert_eq!(preview.len(),1);
-            assert_eq!(export[0].clip_id,preview[0].clip_id);
-            assert_eq!(export[0].block,preview[0].block);
-            assert_eq!(export[0].offset,preview[0].offset);
-            assert_eq!(export[0].clip.offset_y,0.35);
-            assert_eq!(export[0].clip.start,1.0);assert_eq!(export[0].clip.duration,2.0);
+        doc.apply(Command::PlaceCaptions {
+            lane: None,
+            look: look.clone(),
+            cues: cues.clone(),
+        });
+        let snapshot = doc.0.clone();
+        let stop = AtomicBool::new(false);
+        for (w, h) in [(640, 360), (360, 640), (640, 640)] {
+            let export = titles.clips_for_export(&snapshot, w, h, &stop).unwrap();
+            let preview = titles.clips_live(&snapshot, w, h);
+            assert_eq!(export.len(), 1);
+            assert_eq!(preview.len(), 1);
+            assert_eq!(export[0].clip_id, preview[0].clip_id);
+            assert_eq!(export[0].block, preview[0].block);
+            assert_eq!(export[0].offset, preview[0].offset);
+            assert_eq!(export[0].clip.offset_y, 0.35);
+            assert_eq!(export[0].clip.start, 1.0);
+            assert_eq!(export[0].clip.duration, 2.0);
             assert!(Path::new(&export[0].clip.path).is_file());
         }
-        let item=snapshot.items.iter().next().unwrap().1;
+        let item = snapshot.items.iter().next().unwrap().1;
         assert!(matches!(&item.content,Content::Title(t) if t.content==words));
-        assert_eq!(item.caption_source_text.as_deref(),Some(format!("{words}。").as_str()));
-        let oversized=vec![concat_doc::commands::Cue{words:"长".repeat(100),..cues[0].clone()}];
-        assert!(titles.validate_auto_captions(&snapshot,&look,&oversized,360,640).is_err());
+        assert_eq!(
+            item.caption_source_text.as_deref(),
+            Some(format!("{words}。").as_str())
+        );
+        let oversized = vec![concat_doc::commands::Cue {
+            words: "长".repeat(100),
+            ..cues[0].clone()
+        }];
+        assert!(
+            titles
+                .validate_auto_captions(&snapshot, &look, &oversized, 360, 640)
+                .is_err()
+        );
         assert!(doc.0.same_content(&snapshot));
     }
 
     #[test]
-    fn visible_caption_paint_failure_cannot_report_a_successful_export(){
-        let temp=tempfile::tempdir().unwrap();
-        let titles=Titles::new(&AppDirs::under(temp.path()));
-        let mut doc=Doc::new();
-        title(&mut doc,0.0,2.0,None);
-        let stop=AtomicBool::new(false);
+    fn visible_caption_paint_failure_cannot_report_a_successful_export() {
+        let temp = tempfile::tempdir().unwrap();
+        let titles = Titles::new(&AppDirs::under(temp.path()));
+        let mut doc = Doc::new();
+        title(&mut doc, 0.0, 2.0, None);
+        let stop = AtomicBool::new(false);
         // A real invalid canvas is refused by the painter. The strict
         // export boundary must not translate that into an empty success.
-        assert!(matches!(titles.clips_for_export(doc.model(),0,360,&stop),Err(concat_core::Halt::Failed(_))));
-        stop.store(true,Ordering::Relaxed);
-        assert!(matches!(titles.clips_for_export(doc.model(),640,360,&stop),Err(concat_core::Halt::Cancelled)));
+        assert!(matches!(
+            titles.clips_for_export(doc.model(), 0, 360, &stop),
+            Err(concat_core::Halt::Failed(_))
+        ));
+        stop.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            titles.clips_for_export(doc.model(), 640, 360, &stop),
+            Err(concat_core::Halt::Cancelled)
+        ));
     }
-
 }
 
 /// A caption style's card as painted: the still that shows its look, and

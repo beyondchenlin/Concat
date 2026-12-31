@@ -18,6 +18,8 @@ use std::sync::atomic::AtomicBool;
 
 use concat_core::frame::Frame;
 use concat_core::time::FrameRate;
+use concat_doc::commands::{Command, SingleMainPlan};
+use concat_doc::model::MediaKind;
 use concat_host::agent_media::ExactMediaChecks;
 use concat_host::dirs::AppDirs;
 use concat_host::export::{self, ExportSpec};
@@ -27,11 +29,9 @@ use concat_media::{
     AudioDecoder, AudioOptions, DecodeOptions, Decoder, EncodeOptions, Encoder, FrameSink,
     FrameSource, SampleFormat, VideoCodec,
 };
-use concat_doc::commands::{Command, SingleMainPlan};
-use concat_doc::model::MediaKind;
 #[path = "support/native_sample.rs"]
 mod native_sample;
-use native_sample::{Expected, lanes, verify_lane, import};
+use native_sample::{Expected, import, lanes, verify_lane};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -124,38 +124,113 @@ fn sample(root: &Path) -> Result<Value> {
     let audio_id = import(&mut session, audio_probe.to_new_media())?;
     let voice_id = import(&mut session, voice_probe.to_new_media())?;
     let old_tracks = lanes(&session.document());
-    let plan = Command::ApplySingleMainTemplate { plan: SingleMainPlan {
-        start: native_sample::at(0.0),
-        videos: vec![native_sample::range(video_id,0.0,0.5,2.0,1.0),native_sample::range(video_id,1.5,3.0,4.5,1.0)],
-        subtitles: vec![native_sample::template_text(0.0,1.5,"PLAN A",0.20),native_sample::template_text(1.5,1.5,"PLAN B",0.20)],
-        overlays: vec![native_sample::template_text(0.0,3.0,"OVERLAY",-0.25)],
-        music: vec![native_sample::range(audio_id,0.0,1.0,4.0,0.5)],
-        voice: vec![native_sample::range(voice_id,0.0,1.0,4.0,0.25)],
-    }};
-    write_json(&root.join("plan.json"), &native_sample::plan_evidence(&plan))?;
+    let plan = Command::ApplySingleMainTemplate {
+        plan: SingleMainPlan {
+            start: native_sample::at(0.0),
+            videos: vec![
+                native_sample::range(video_id, 0.0, 0.5, 2.0, 1.0),
+                native_sample::range(video_id, 1.5, 3.0, 4.5, 1.0),
+            ],
+            subtitles: vec![
+                native_sample::template_text(0.0, 1.5, "PLAN A", 0.20),
+                native_sample::template_text(1.5, 1.5, "PLAN B", 0.20),
+            ],
+            overlays: vec![native_sample::template_text(0.0, 3.0, "OVERLAY", -0.25)],
+            music: vec![native_sample::range(audio_id, 0.0, 1.0, 4.0, 0.5)],
+            voice: vec![native_sample::range(voice_id, 0.0, 1.0, 4.0, 0.25)],
+        },
+    };
+    write_json(
+        &root.join("plan.json"),
+        &native_sample::plan_evidence(&plan),
+    )?;
     let before = session.document();
     let opening_session = session.session_id();
     let opening_revision = session.revision();
     let proof = ExactMediaChecks::probe(&before, &plan, || Ok(()))?;
     proof.recheck(&session.document(), &plan)?;
     session.apply_guarded(&plan, &HashSet::new(), opening_session, opening_revision)?;
-    ensure(session.revision() == opening_revision + 1, "批次不是一次工程版本变化。")?;
+    ensure(
+        session.revision() == opening_revision + 1,
+        "批次不是一次工程版本变化。",
+    )?;
     let after = session.document();
     let all_tracks = lanes(&after);
-    ensure(all_tracks.len()==old_tracks.len()+5 && all_tracks[..old_tracks.len()]==old_tracks[..],"Template must append exactly five role tracks")?;
-    for id in &old_tracks {ensure(after.lanes.get(*id)==before.lanes.get(*id),"Existing lane changed")?;}
+    ensure(
+        all_tracks.len() == old_tracks.len() + 5
+            && all_tracks[..old_tracks.len()] == old_tracks[..],
+        "Template must append exactly five role tracks",
+    )?;
+    for id in &old_tracks {
+        ensure(
+            after.lanes.get(*id) == before.lanes.get(*id),
+            "Existing lane changed",
+        )?;
+    }
     let tracks = &all_tracks[old_tracks.len()..];
-    ensure(after.items.len()==7,"Template clip count mismatch")?;
-    verify_lane(&after,tracks[0],&[Expected::Media(audio_id,MediaKind::Audio,0.0,1.0,3.0,0.5)])?;
-    verify_lane(&after,tracks[1],&[Expected::Media(voice_id,MediaKind::Audio,0.0,1.0,3.0,0.25)])?;
-    verify_lane(&after,tracks[2],&[Expected::Media(video_id,MediaKind::Video,0.0,0.5,1.5,1.0),Expected::Media(video_id,MediaKind::Video,1.5,3.0,1.5,1.0)])?;
-    verify_lane(&after,tracks[3],&[Expected::Text("PLAN A",0.0,1.5,Some(0.20)),Expected::Text("PLAN B",1.5,1.5,Some(0.20))])?;
-    verify_lane(&after,tracks[4],&[Expected::Text("OVERLAY",0.0,3.0,Some(-0.25))])?;
-    session.undo().ok_or("The full guarded edit must be undoable")?;
-    ensure(session.document().same_content(&before), "一次撤销没有撤回整批计划。")?;
-    session.redo().ok_or("The full guarded edit must be redoable")?;
-    ensure(session.document().same_content(&after), "一次重做没有恢复整批计划。")?;
-    let receipt = session.save_with_receipt(None)?.ok_or("Native fixture save was superseded")?;
+    ensure(after.items.len() == 7, "Template clip count mismatch")?;
+    verify_lane(
+        &after,
+        tracks[0],
+        &[Expected::Media(
+            audio_id,
+            MediaKind::Audio,
+            0.0,
+            1.0,
+            3.0,
+            0.5,
+        )],
+    )?;
+    verify_lane(
+        &after,
+        tracks[1],
+        &[Expected::Media(
+            voice_id,
+            MediaKind::Audio,
+            0.0,
+            1.0,
+            3.0,
+            0.25,
+        )],
+    )?;
+    verify_lane(
+        &after,
+        tracks[2],
+        &[
+            Expected::Media(video_id, MediaKind::Video, 0.0, 0.5, 1.5, 1.0),
+            Expected::Media(video_id, MediaKind::Video, 1.5, 3.0, 1.5, 1.0),
+        ],
+    )?;
+    verify_lane(
+        &after,
+        tracks[3],
+        &[
+            Expected::Text("PLAN A", 0.0, 1.5, Some(0.20)),
+            Expected::Text("PLAN B", 1.5, 1.5, Some(0.20)),
+        ],
+    )?;
+    verify_lane(
+        &after,
+        tracks[4],
+        &[Expected::Text("OVERLAY", 0.0, 3.0, Some(-0.25))],
+    )?;
+    session
+        .undo()
+        .ok_or("The full guarded edit must be undoable")?;
+    ensure(
+        session.document().same_content(&before),
+        "一次撤销没有撤回整批计划。",
+    )?;
+    session
+        .redo()
+        .ok_or("The full guarded edit must be redoable")?;
+    ensure(
+        session.document().same_content(&after),
+        "一次重做没有恢复整批计划。",
+    )?;
+    let receipt = session
+        .save_with_receipt(None)?
+        .ok_or("Native fixture save was superseded")?;
     receipt.verify_current_pair()?;
     let identity = session.project_identity().to_owned();
     let path = session.path().to_owned();
@@ -163,16 +238,36 @@ fn sample(root: &Path) -> Result<Value> {
     drop(receipt);
     drop(session);
     let mut reopened = Session::open_info(&projects::open(&path)?)?;
-    ensure(reopened.document().same_content(&after), "保存重开后的工程内容不一致。")?;
-    ensure(reopened.project_identity() == identity, "保存重开后的持久工程身份变化。")?;
-    ensure(reopened.session_id() != opening_session, "重新打开没有生成新的会话身份。")?;
-    let stale_error = reopened.apply_guarded(&plan, &HashSet::new(), opening_session, opening_revision)
-        .err().ok_or("重新打开后仍接受旧会话计划。")?;
-    ensure(reopened.document().same_content(&after), "拒绝旧会话后工程被修改。")?;
-    let titles = Titles::new(&AppDirs::under(&root.join("app-state"))).clips_for_export(
-        &reopened.document(), WIDTH, HEIGHT, &AtomicBool::new(false),
+    ensure(
+        reopened.document().same_content(&after),
+        "保存重开后的工程内容不一致。",
     )?;
-    ensure(titles.len()==3,"All three editable titles must be rendered")?;
+    ensure(
+        reopened.project_identity() == identity,
+        "保存重开后的持久工程身份变化。",
+    )?;
+    ensure(
+        reopened.session_id() != opening_session,
+        "重新打开没有生成新的会话身份。",
+    )?;
+    let stale_error = reopened
+        .apply_guarded(&plan, &HashSet::new(), opening_session, opening_revision)
+        .err()
+        .ok_or("重新打开后仍接受旧会话计划。")?;
+    ensure(
+        reopened.document().same_content(&after),
+        "拒绝旧会话后工程被修改。",
+    )?;
+    let titles = Titles::new(&AppDirs::under(&root.join("app-state"))).clips_for_export(
+        &reopened.document(),
+        WIDTH,
+        HEIGHT,
+        &AtomicBool::new(false),
+    )?;
+    ensure(
+        titles.len() == 3,
+        "All three editable titles must be rendered",
+    )?;
     let output = root.join("single-main-template-sample.mp4");
     let spec = ExportSpec {
         output: utf8(&output)?.to_owned(),
@@ -192,8 +287,15 @@ fn sample(root: &Path) -> Result<Value> {
     let decoded = inspect_output(root, &output)?;
     let mut files = Vec::new();
     let manifest = projects::manifest_path(Path::new(&path));
-    let native_document=Path::new(&path).join("project.concat");
-    for file in [&picture, &sound, &voice, &output, &manifest, &native_document] {
+    let native_document = Path::new(&path).join("project.concat");
+    for file in [
+        &picture,
+        &sound,
+        &voice,
+        &output,
+        &manifest,
+        &native_document,
+    ] {
         let bytes = fs::read(file)?;
         files.push(json!({"path":file,"bytes":bytes.len(),"sha256":format!("{:x}",Sha256::digest(&bytes))}));
     }

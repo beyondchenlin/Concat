@@ -2566,7 +2566,10 @@ fn straight_rgba(canvas: &Pixmap) -> Vec<u8> {
     // clear and opaque pixels as-is and only unpremultiply translucent ink.
     const CLEAR: [u8; 1024] = [0; 1024];
     let mut rgba = canvas.data().to_vec();
-    for (bytes, pixels) in rgba.chunks_mut(CLEAR.len()).zip(canvas.pixels().chunks(CLEAR.len() / 4)) {
+    for (bytes, pixels) in rgba
+        .chunks_mut(CLEAR.len())
+        .zip(canvas.pixels().chunks(CLEAR.len() / 4))
+    {
         if bytes == &CLEAR[..bytes.len()] {
             continue;
         }
@@ -2575,7 +2578,12 @@ fn straight_rgba(canvas: &Pixmap) -> Vec<u8> {
                 continue;
             }
             let straight = pixel.demultiply();
-            out.copy_from_slice(&[straight.red(), straight.green(), straight.blue(), straight.alpha()]);
+            out.copy_from_slice(&[
+                straight.red(),
+                straight.green(),
+                straight.blue(),
+                straight.alpha(),
+            ]);
         }
     }
     rgba

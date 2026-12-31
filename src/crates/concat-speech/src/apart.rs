@@ -84,7 +84,10 @@ impl concat_worker::Job for Transcribe {
         };
         let report = context.reporter();
         let heard = transcriber.transcribe_worker(
-            &dirs, &order.request, order.original_segments, move |stage| report(&stage),
+            &dirs,
+            &order.request,
+            order.original_segments,
+            move |stage| report(&stage),
         );
         drop(transcriber);
         if let Some(watch) = watch {

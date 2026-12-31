@@ -968,7 +968,9 @@ fn refresh_suggestions(text: &str, cursor: usize) {
             let studio = shell.studio.borrow();
             if let Some(session) = studio.session.as_ref() {
                 for (id, item) in crate::doc_view::bin(studio.committed())
-                    .filter(|(_, item)| !item.placeholder && item.name.to_lowercase().contains(&query))
+                    .filter(|(_, item)| {
+                        !item.placeholder && item.name.to_lowercase().contains(&query)
+                    })
                     .take(8)
                 {
                     rows.push(AgentSuggestion {
@@ -1386,8 +1388,7 @@ pub(crate) fn install_composer(app: &App) {
                         .map(|(_, item)| item)
                 {
                     let mut pane = shell.agent_pane.borrow_mut();
-                    MediaReference::selected(current, id, &item.name)
-                        .add_to(&mut pane.references);
+                    MediaReference::selected(current, id, &item.name).add_to(&mut pane.references);
                     pane.publish_references(&app);
                     ui.set_draft(format!("{}{}", &draft[..start], &draft[end..]).into());
                     ui.set_draft_cursor(start as i32);
@@ -2126,11 +2127,13 @@ mod tests {
         for snapshot in [None, Some(clean.clone())] {
             for phase in ["acquiring", "recovery", "activating"] {
                 pane.apply_runtime(&crate::embedded::RuntimeView {
-                    loaded:true, phase:phase.into(), snapshot:snapshot.clone(),
+                    loaded: true,
+                    phase: phase.into(),
+                    snapshot: snapshot.clone(),
                     ..Default::default()
                 });
                 let status = pane.data(owner(Phase::RecoveryRequired));
-                assert_eq!(status.title,t("agent.connecting"));
+                assert_eq!(status.title, t("agent.connecting"));
                 assert!(!status.can_review && !status.can_continue && !status.can_discard);
                 assert!(!status.can_send && !status.needs_model_setup);
                 assert!(status.recovery_summary.is_empty());
@@ -2138,17 +2141,23 @@ mod tests {
             }
         }
         pane.apply_runtime(&crate::embedded::RuntimeView {
-            loaded:true, phase:"ready".into(), snapshot:Some(clean.clone()), ..Default::default()
+            loaded: true,
+            phase: "ready".into(),
+            snapshot: Some(clean.clone()),
+            ..Default::default()
         });
         let ready = pane.data(owner(Phase::Ready));
         assert!(ready.needs_model_setup && !ready.can_send);
         assert!(!ready.can_review);
         pane.apply_runtime(&crate::embedded::RuntimeView {
-            loaded:true, phase:"recovery".into(), snapshot:Some(clean),
-            error:"agent.errorRecoveryChanged".into(), ..Default::default()
+            loaded: true,
+            phase: "recovery".into(),
+            snapshot: Some(clean),
+            error: "agent.errorRecoveryChanged".into(),
+            ..Default::default()
         });
-        let failure=pane.data(owner(Phase::RecoveryRequired));
-        assert_eq!(failure.title,t("agent.failed"));
+        let failure = pane.data(owner(Phase::RecoveryRequired));
+        assert_eq!(failure.title, t("agent.failed"));
         assert!(!failure.error.is_empty() && !failure.can_send && !failure.can_review);
     }
 

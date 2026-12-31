@@ -61,9 +61,14 @@ fn bkcut_caption_metadata_moves_into_the_document_not_residual_fields() {
     legacy["tracks"][1]["captions"] = look;
     let imported = concat_import::import(&legacy.to_string()).unwrap();
     let document = imported.document;
-    let (_, item) = document.items.iter()
-        .find(|(_, item)| matches!(&item.content, Content::Title(_))).unwrap();
-    let Content::Title(title) = &item.content else { panic!() };
+    let (_, item) = document
+        .items
+        .iter()
+        .find(|(_, item)| matches!(&item.content, Content::Title(_)))
+        .unwrap();
+    let Content::Title(title) = &item.content else {
+        panic!()
+    };
     assert_eq!(title.content, "123 corrected");
     assert_eq!(title.caption_layout, Some(CaptionLayout::Top));
     assert_eq!(item.caption_source_text.as_deref(), Some("123, original."));
@@ -79,9 +84,15 @@ fn bkcut_caption_metadata_moves_into_the_document_not_residual_fields() {
 fn ordinary_earlier_titles_do_not_acquire_caption_metadata() {
     use concat_doc::model::Content;
     let imported = concat_import::import(include_str!("seeds/title.json")).unwrap();
-    let (_, item) = imported.document.items.iter()
-        .find(|(_, item)| matches!(&item.content, Content::Title(_))).unwrap();
-    let Content::Title(title) = &item.content else { panic!() };
+    let (_, item) = imported
+        .document
+        .items
+        .iter()
+        .find(|(_, item)| matches!(&item.content, Content::Title(_)))
+        .unwrap();
+    let Content::Title(title) = &item.content else {
+        panic!()
+    };
     assert!(title.caption_layout.is_none());
     assert!(item.caption_source_text.is_none());
 }
