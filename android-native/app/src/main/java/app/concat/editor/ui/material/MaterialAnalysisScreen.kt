@@ -182,18 +182,91 @@ private suspend fun ConcatApi.createShots(
 }
 
 @Composable
-internal fun MaterialAnalysisScreen(key: String, initialModel: String, initialTime: Long, onBack: () -> Unit, onProject: (String) -> Unit) {
+internal fun MaterialAnalysisScreen(
+    key: String,
+    initialModel: String,
+    initialTime: Long,
+    initialTab: Int = 0,
+    localUri: android.net.Uri? = null,
+    onBack: () -> Unit,
+    onProject: (String) -> Unit,
+) {
     val context = LocalContext.current
     val app = context.concat
-    val item = remember(key) { app.materials.state.value.allWorks.find { it.key == key } }
-    val source = item?.primaryMediaPath
-    if (item == null || source == null || item.isAlbum) {
-        LaunchedEffect(key) { onBack() }
+    val item = remember(key) { if (key.isBlank()) null else app.materials.state.value.allWorks.find { it.key == key } }
+    var stagedLocalFile by remember(localUri) { mutableStateOf<File?>(null) }
+    var stagingError by remember(localUri) { mutableStateOf<String?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var exportingClips by remember { mutableStateOf(false) }
+
+    // Always intercept Back before any early return so system Back never exits MainActivity during staging/errors
+    BackHandler { if (!creating && !exportingClips) onBack() }
+
+    LaunchedEffect(localUri) {
+        if (localUri == null) return@LaunchedEffect
+        try {
+            val out = withContext(Dispatchers.IO) {
+                val dir = File(context.cacheDir, "local-video-analysis").apply { mkdirs() }
+                val cutoff = System.currentTimeMillis() - 86_400_000L
+                dir.listFiles()?.forEach { f -> if (f.isFile && f.lastModified() < cutoff) f.delete() }
+                val mime = context.contentResolver.getType(localUri)
+                val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                    ?.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,8}")) } ?: "mp4"
+                val target = File(dir, "pick-${UUID.randomUUID()}.$ext")
+                try {
+                    val input = context.contentResolver.openInputStream(localUri) ?: error("无法读取所选视频")
+                    val buf = ByteArray(65536)
+                    input.use { src ->
+                        target.outputStream().use { dst ->
+                            while (true) {
+                                ensureActive()
+                                val n = src.read(buf)
+                                if (n <= 0) break
+                                dst.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    check(target.isFile && target.length() > 0L) { "所选视频为空" }
+                    target
+                } catch (t: Throwable) {
+                    target.delete()
+                    throw t
+                }
+            }
+            stagedLocalFile = out
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            stagingError = e.message ?: "无法读取所选视频"
+        }
+    }
+    DisposableEffect(stagedLocalFile) {
+        val temp = stagedLocalFile
+        onDispose { if (localUri != null && !exportingClips) temp?.delete() }
+    }
+
+    if (localUri != null && stagedLocalFile == null) {
+        Column(
+            Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GhostButton("返回", onBack, height = 36.dp)
+            Text(stagingError ?: "正在准备本地视频…", style = ConcatType.body, color = if (stagingError != null) ConcatColors.danger else ConcatColors.fgMuted)
+            if (stagingError == null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ConcatColors.accent)
+        }
+        return
+    }
+
+    val source = stagedLocalFile?.absolutePath ?: item?.primaryMediaPath
+    val displayTitle = item?.title ?: stagedLocalFile?.let { "本地视频分析" }.orEmpty()
+    val effectiveWorkKey = item?.key.orEmpty()
+    if (source == null || (item != null && item.isAlbum)) {
+        LaunchedEffect(key, localUri) { onBack() }
         return
     }
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf(JSONObject()) }
-    var shots by remember { mutableStateOf(false) }
+    var shots by remember(initialTab) { mutableStateOf(initialTab == 1) }
     val listState = rememberLazyListState()
     var targets by remember { mutableStateOf<List<ProjectInfo>?>(null) }
     val locale = LocalMobileLocale.current
@@ -214,8 +287,6 @@ internal fun MaterialAnalysisScreen(key: String, initialModel: String, initialTi
     var stopped by remember { mutableStateOf(false) }
     var picks by remember { mutableStateOf(listOf<Int>()) }
     var task by remember { mutableStateOf("") }
-    var creating by remember { mutableStateOf(false) }
-    BackHandler { if (!creating) onBack() }
     var notice by remember { mutableStateOf("") }
     val busy = task.isNotEmpty()
     val model = data.optString("model")
@@ -257,7 +328,7 @@ internal fun MaterialAnalysisScreen(key: String, initialModel: String, initialTi
             "append" -> "正在追加镜头…"
             else -> "正在读取…"
         }
-        val request = JSONObject().put("method", "material.analyze").put("path", source).put("work", key)
+        val request = JSONObject().put("method", "material.analyze").put("path", source).put("work", effectiveWorkKey)
             .put("action", if (creating || switch) "read" else action).put("task", task)
             .put("advanced", if (switch) !advanced else advanced)
             .put("stamp", data.optString("stamp")).put("model", engine).put("index", index).put("text", text)
@@ -273,10 +344,14 @@ internal fun MaterialAnalysisScreen(key: String, initialModel: String, initialTi
                     listState.scrollToItem(0)
                 }
                 if (creating) {
+                    val copyText = if (effectiveWorkKey.isNotEmpty()) {
+                        app.materials.itemByKey(effectiveWorkKey)?.studyDraft.orEmpty()
+                            .ifBlank { item?.originalCaption.orEmpty().ifBlank { displayTitle } }
+                    } else ""
                     val path = app.api.createShots(app.projectsDir.absolutePath, app.mediaDir, source, result, picks,
-                        text.takeIf { action == "append" }, action == "quick", key,
+                        text.takeIf { action == "append" }, action == "quick", effectiveWorkKey,
                         chosen.takeIf { action == "quick" },
-                        app.materials.itemByKey(key)?.studyDraft.orEmpty().ifBlank { item.originalCaption.ifBlank { item.title } })
+                        copyText)
                     if (action == "quick") {
                         val entry = app.api.listProjects().firstOrNull { it.path == path }
                             ?: ProjectInfo(path, File(path).name, result.getInt("width"), result.getInt("height"), 30, 1, System.currentTimeMillis())
@@ -313,12 +388,13 @@ internal fun MaterialAnalysisScreen(key: String, initialModel: String, initialTi
         player.pause()
         preview = null
         stopped = false
+        exportingClips = true
         task = UUID.randomUUID().toString()
         val token = task
         val selected = picks
         val batch = System.currentTimeMillis()
         val request = JSONObject().put("method", "material.analyze").put("action", "mp4")
-            .put("task", token).put("work", key).put("path", source).put("model", model)
+            .put("task", token).put("work", effectiveWorkKey).put("path", source).put("model", model)
             .put("advanced", advanced).put("stamp", data.getString("stamp"))
         scope.launch {
             var done = 0
@@ -357,6 +433,7 @@ internal fun MaterialAnalysisScreen(key: String, initialModel: String, initialTi
                 notice = "已保存 $done 个镜头 · ${e.message ?: "导出中断"}"
             } finally {
                 task = ""
+                exportingClips = false
             }
         }
     }
@@ -430,7 +507,7 @@ internal fun MaterialAnalysisScreen(key: String, initialModel: String, initialTi
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GhostButton("返回", onBack, enabled = !creating, height = 36.dp)
-            Text(item.title, style = ConcatType.body, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(displayTitle, style = ConcatType.body, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         AndroidView(factory = {
             player.apply {
@@ -525,13 +602,15 @@ internal fun MaterialAnalysisScreen(key: String, initialModel: String, initialTi
             } else {
                 GhostButton("TXT", { export("txt") }, enabled = !busy)
                 GhostButton("SRT", { export("srt") }, enabled = !busy)
-                AccentButton("追加到学习稿", {
-                    val old = app.materials.state.value.allWorks.find { it.key == key }?.studyDraft.orEmpty()
-                    val next = "${old.trimEnd()}\n\n${document(rows, "txt")}".trim()
-                    if (next.length > 20000) notice = "超过学习稿长度限制，请导出 TXT"
-                    else notice = if (app.materials.saveStudyDraft(key, next)) "已追加到学习稿"
-                        else "未追加，导入未完成，请检查剩余空间并重启应用"
-                }, enabled = !busy)
+                if (effectiveWorkKey.isNotEmpty()) {
+                    AccentButton("追加到学习稿", {
+                        val old = app.materials.state.value.allWorks.find { it.key == effectiveWorkKey }?.studyDraft.orEmpty()
+                        val next = "${old.trimEnd()}\n\n${document(rows, "txt")}".trim()
+                        if (next.length > 20000) notice = "超过学习稿长度限制，请导出 TXT"
+                        else notice = if (app.materials.saveStudyDraft(effectiveWorkKey, next)) "已追加到学习稿"
+                            else "未追加，导入未完成，请检查剩余空间并重启应用"
+                    }, enabled = !busy)
+                }
             }
         }
     }

@@ -13,7 +13,7 @@ private fun previewBoundary(text: String): Int? {
 }
 
 internal fun speechPreviewText(model: SpeechModel, text: String): String {
-    val boundary = if (model == SpeechModel.KOKORO) null else previewBoundary(text)
+    val boundary = if (model.isQwen) previewBoundary(text) else null
     val prefix = text.take(boundary ?: 32).trimEnd { it.isHighSurrogate() }
     if (hasSpeechContent(prefix)) return prefix
     return text.dropWhile { !it.isLetterOrDigit() && !it.isHighSurrogate() }
@@ -25,7 +25,9 @@ internal fun speechPreviewText(model: SpeechModel, text: String): String {
  * and deletion. Never write user text or cached previews to persistent storage.
  */
 internal class QwenAudioCache(private val limitBytes: Int = 8 * 1024 * 1024) {
-    private data class Key(val model: SpeechModel, val speaker: String, val text: String)
+    private data class Key(val model: SpeechModel, val speaker: String, val text: String, val seed: Int)
+    private fun key(model: SpeechModel, voice: Int, text: String) =
+        Key(model, QwenRoles.speaker(voice), text, qwenSeed(model, voice, text))
     private val entries = LinkedHashMap<Key, ByteArray>(32, 0.75f, true)
     private var bytes = 0
 
@@ -33,10 +35,9 @@ internal class QwenAudioCache(private val limitBytes: Int = 8 * 1024 * 1024) {
         val parts = speechChunks(text)
         val first = parts.firstOrNull() ?: return parts
         val end = previewBoundary(text) ?: return parts
-        val speaker = QwenRoles.speaker(voice)
-        if (first.length < end + 8 || entries.containsKey(Key(model, speaker, first))) return parts
+        if (first.length < end + 8 || entries.containsKey(key(model, voice, first))) return parts
         val prefix = first.take(end)
-        if (!entries.containsKey(Key(model, speaker, prefix))) return parts
+        if (!entries.containsKey(key(model, voice, prefix))) return parts
         val tail = first.drop(end).trim()
         if (speechChunks(tail).isEmpty()) return parts
         return listOf(prefix, tail) + parts.drop(1)
@@ -62,8 +63,7 @@ internal class QwenAudioCache(private val limitBytes: Int = 8 * 1024 * 1024) {
         model: SpeechModel, voice: Int, chunks: List<String>,
         synthesize: suspend (List<String>) -> List<ByteArray>,
     ): List<ByteArray> {
-        val speaker = QwenRoles.speaker(voice)
-        val keys = chunks.map { Key(model, speaker, it) }
+        val keys = chunks.map { key(model, voice, it) }
         val unique = keys.distinct()
         val available = mutableMapOf<Key, ByteArray>()
         for (key in unique) entries[key]?.let { available[key] = it }

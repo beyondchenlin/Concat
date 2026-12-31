@@ -16,12 +16,19 @@ import sonic.Sonic
 
 internal fun hasSpeechContent(text: String) = text.any { it.isLetterOrDigit() || it.isHighSurrogate() }
 
-internal fun speechChunks(text: String): List<String> {
+// The pinned Mandarin lexicon reads standalone 弹 as dàn and 曲 as qū.
+// Restrict homophone substitutions to unambiguous phrases in the input to Kokoro.
+internal fun kokoroPronunciation(text: String) = text
+    .replace("杯盖就弹开", "杯盖就谈开")
+    .replace("弹完这一曲", "谈完这一取")
+
+internal fun speechChunks(text: String, limit: Int = 90): List<String> {
+    require(limit >= 40)
     val chunks = mutableListOf<String>()
     val stops = "。？！!?；\n，, .;：:、…".toCharArray()
     var start = 0
     while (start < text.length) {
-        var end = minOf(start + 90, text.length)
+        var end = minOf(start + limit, text.length)
         if (end < text.length) {
             if (text[end - 1].isHighSurrogate()) end--
             // Keep punctuation runs with a spoken character at the 90-unit boundary.
@@ -47,18 +54,36 @@ internal fun speechChunks(text: String): List<String> {
     return chunks
 }
 
-internal fun qwenRequests(model: SpeechModel, chunks: List<String>, voice: Int): JSONArray {
+enum class QwenSampling(val temperature: String?) {
+    DEFAULT(null), A("0.70"), B("0.80");
+
+    companion object {
+        fun from(value: String?) = entries.firstOrNull { it.name == value } ?: DEFAULT
+    }
+}
+
+// Roles with a shared speaker can still use different seeds for their audition scripts.
+internal fun qwenSeed(model: SpeechModel, voice: Int, text: String): Int =
+    if (model == SpeechModel.Q17 && voice != 1016 && voice != 1002 &&
+        text == VoiceCatalog.byId[voice]?.sample) 73 else 42
+
+internal fun qwenRequests(model: SpeechModel, chunks: List<String>, voice: Int,
+                          sampling: QwenSampling = QwenSampling.DEFAULT): JSONArray {
     val speaker = QwenRoles.speaker(voice)
     return JSONArray().apply {
         chunks.forEachIndexed { index, text ->
             val options = JSONObject().put("speaker", speaker)
+            sampling.temperature?.let { temperature ->
+                options.put("temperature", temperature).put("top_p", "0.92").put("subtalker_temperature", "0.80")
+            }
             // Short prompts give the quantized 0.6B talker little context. Reduce
             // sampling variation to discourage extra interjections before the text.
             if (model == SpeechModel.Q06 && text.count { it.isLetterOrDigit() } <= 3) {
                 options.put("temperature", "0.5")
             }
+            val seed = qwenSeed(model, voice, text)
             put(JSONObject().put("id", "part-$index").put("text", text).put("language", "Chinese")
-                .put("seed", 42).put("max_tokens", (text.length * 7 + 64).coerceIn(136, 768))
+                .put("seed", seed).put("max_tokens", (text.length * 7 + 64).coerceIn(136, 768))
                 .put("options", options))
         }
     }
@@ -72,6 +97,7 @@ internal class SpeechRuntime(
     private val dir: File, private val worker: File, private val threads: Int,
     private val cache: QwenAudioCache, private val gpu: Boolean,
     private val onExecution: (SpeechExecution) -> Unit,
+    private val sampling: QwenSampling,
     private val takeWarm: () -> QwenWorker?, private val checkMemory: () -> Unit,
 ) {
     private fun path(name: String) = File(dir, name).absolutePath
@@ -86,7 +112,7 @@ internal class SpeechRuntime(
 
     private suspend fun qwen(model: SpeechModel, chunks: List<String>, voice: Int,
                              progress: (Int) -> Unit): List<ByteArray> {
-        val requests = qwenRequests(model, chunks, voice).toString()
+        val requests = qwenRequests(model, chunks, voice, sampling).toString()
         suspend fun synthesize(child: QwenWorker, prepared: Boolean) = child.use {
             // Report the actual worker we acquired, independent of the saved preference.
             onExecution(SpeechExecution(if (it.gpu) SpeechDevice.GPU else SpeechDevice.CPU, prepared))
@@ -118,9 +144,9 @@ internal class SpeechRuntime(
 
     suspend fun render(model: SpeechModel, voice: Int, text: String, speed: Float, pitch: Float,
                        output: File, progress: (Float) -> Unit) {
-        val chunks = if (model == SpeechModel.KOKORO) speechChunks(text) else cache.chunks(model, voice, text.trim())
+        val chunks = if (model.isQwen) cache.chunks(model, voice, text.trim()) else speechChunks(text, if (model == SpeechModel.NEU) 54 else 90)
         require(chunks.isNotEmpty() && speed in 0.5f..2f && pitch in -6f..6f)
-        val mix = if (model == SpeechModel.KOKORO) null else QwenRoles.mixes[voice]
+        val mix = if (model.isQwen) QwenRoles.mixes[voice] else null
         val stream = Sonic(24000, 1).apply {
             setSpeed(speed * (mix?.tempo ?: 1f))
             setPitch(2.0.pow((pitch + (mix?.semitones ?: 0f)) / 12.0).toFloat())
@@ -131,9 +157,11 @@ internal class SpeechRuntime(
         try {
             val profile = requireNotNull(VoiceCatalog.byId[voice])
             require(VoiceCatalog.supports(voice, model.family))
-            if (model == SpeechModel.KOKORO) {
+            if (!model.isQwen) {
                 checkMemory()
                 onExecution(SpeechExecution(SpeechDevice.CPU))
+            }
+            if (model == SpeechModel.KOKORO) {
                 if (profile.isBlend) {
                     val blend = File(work, "mix.bin")
                     sid = KokoroBlend.renderTable(File(dir, "voices.bin"), blend, profile)
@@ -163,9 +191,11 @@ internal class SpeechRuntime(
                 for ((index, chunk) in chunks.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     val part = index % batchSize
-                    val bytes = if (engine != null) {
+                    val bytes = if (model == SpeechModel.NEU) {
+                        NeuWorker.speak(worker, dir, work, voice, chunk, threads)
+                    } else if (engine != null) {
                         val wav = File(work, "part.wav")
-                        val audio = engine.generate(chunk, sid, 1f)
+                        val audio = engine.generate(kokoroPronunciation(chunk), sid, 1f)
                         check(audio.samples.isNotEmpty() && audio.save(wav.absolutePath)) { "Kokoro · WAV" }
                         readWave(wav)
                     } else {

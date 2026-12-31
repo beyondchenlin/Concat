@@ -115,19 +115,35 @@ impl MediaInfo {
 
 /// Opens the file and summarises what it found.
 pub fn probe(path: impl AsRef<Path>) -> Result<MediaInfo> {
+    probe_file(path.as_ref(), false)
+}
+
+/// Editing a picture track stops at the last video frame. A longer audio
+/// stream may extend the container, but does not add any usable pictures.
+pub fn probe_for_edit(path: impl AsRef<Path>) -> Result<MediaInfo> {
+    probe_file(path.as_ref(), true)
+}
+
+fn probe_file(path: &Path, picture_length: bool) -> Result<MediaInfo> {
     ffi::init();
-    let path = path.as_ref();
     // An SVG is probed as its drawing, and described as itself; see svg.rs.
     let drawn = crate::svg::readable(path)?;
     let input = crate::ffi::open_file(&drawn).map_err(|error| ffi::fail("open", path, error))?;
 
     let duration = input.duration();
-    let duration =
+    let mut duration =
         (duration > 0).then(|| Rational::new(duration, i64::from(ffmpeg::sys::AV_TIME_BASE)));
 
     let origin = ffi::origin(&input);
     let video = match ffi::picture(&input) {
-        Some(stream) => Some(video_stream(&stream, path, origin)?),
+        Some(stream) => {
+            if picture_length && stream.duration() > 0 {
+                duration = ffi::seconds(stream.duration(), stream.time_base())
+                    .filter(|d| *d > Rational::ZERO)
+                    .or(duration);
+            }
+            Some(video_stream(&stream, path, origin)?)
+        }
         None => None,
     };
     let audio_streams: Vec<AudioStream> = input

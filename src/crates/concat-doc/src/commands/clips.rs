@@ -832,7 +832,11 @@ impl Ed<'_> {
             cut.media = media;
             cut.enhanced = None;
             cut.stream = None;
-            if let Some(start) = source_start {
+            if file.kind == MediaKind::Image && (matches!(cut.time, TimeMap::Keyed { .. })
+                || matches!(cut.time, TimeMap::Linear { speed, .. } if speed.is_reverse())) {
+                // A still must not inherit a video-only upper bound on its end.
+                cut.time = TimeMap::from_in(Tick::ZERO);
+            } else if let Some(start) = source_start {
                 cut.time =
                     with_in_point(&cut.time, item.offset, floor_zero(start)).unwrap_or(cut.time);
             }

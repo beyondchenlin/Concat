@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <!-- The desktop companion serves a small queue. Inference runs in child processes. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="../../android-native/app/src/main/assets/tts-models.json" Link="tts-models.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

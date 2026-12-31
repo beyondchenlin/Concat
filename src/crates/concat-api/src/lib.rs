@@ -63,6 +63,14 @@ use concat_host::templates::{self, SlotFill};
 use concat_host::{ProjectInfo, Session, Titles, lock, media, projects};
 pub use wire::{Command, VideoSettings};
 
+/// Temporary rendering hints for the phone's text panel.
+pub enum TextDrag {
+    /// Reuse an existing painting for a size gesture.
+    Resize(f64),
+    /// Repaint the edited glyphs at the fitted monitor resolution.
+    Repaint(u32, u32),
+}
+
 pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
@@ -294,6 +302,48 @@ pub trait WindowLink: Send + Sync {
 
     /// Saves the project as the window's own save does.
     fn save(&self, path: &str) -> Result<(), ApiError>;
+}
+
+/// Committed picture used for non-destructive, unkeyed effect knob previews.
+pub struct EffectPreview {
+    session: u64,
+    revision: u64,
+    slots: BTreeMap<ItemId, usize>,
+    clips: Arc<Vec<ExportClip>>,
+}
+
+impl EffectPreview {
+    /// The exact committed picture, shared with the renderer.
+    pub fn clips(&self) -> Arc<Vec<ExportClip>> {
+        Arc::clone(&self.clips)
+    }
+
+    /// Only scalar changes to an existing chain can reuse the picture.
+    /// Other patches, keyframes and stale sessions take the normal edit path.
+    pub fn adjusting(&self, session: &Session, command: &Command) -> Option<Vec<ExportClip>> {
+        session.check_revision(self.session, self.revision).ok()?;
+        let Command::UpdateClip { clip_id, patch } = command else { return None };
+        let slot = *self.slots.get(&clip_id.parse::<ItemId>().ok()?)?;
+        let mut rest = patch.clone();
+        let links = rest.video_effects.take()?;
+        let original = &self.clips[slot].effects;
+        if rest != wire::ClipPatch::default() || original.len() != links.len() {
+            return None;
+        }
+        for (old, new) in original.iter().zip(&links) {
+            if old.id != new.id || old.enabled != new.enabled
+                || !old.keys.is_empty() || !new.keys.is_empty()
+                || new.params.values().any(|number| !number.is_finite())
+            {
+                return None;
+            }
+        }
+        let mut clips = self.clips.as_ref().clone();
+        for (effect, link) in clips[slot].effects.iter_mut().zip(links) {
+            effect.params = link.params;
+        }
+        Some(clips)
+    }
 }
 
 /// The dispatcher: the open sessions and the services behind them.
@@ -763,7 +813,8 @@ impl Api {
                 path,
                 clip_id,
                 file,
-            } => view(self.replace(&path, &clip_id, &file)?),
+                ripple,
+            } => view(self.replace(&path, &clip_id, &file, ripple)?),
             Request::ClipsReverse { path, clip_id } => {
                 Ok(Reply::Started(self.reverse(&path, &clip_id)?))
             }
@@ -1336,11 +1387,13 @@ impl Api {
         let session = self.session(path)?;
         let frame = session.frame();
         let (width, height) = checked_size(frame.width.get(), frame.height.get())?;
+        let titles = self.titles.clips_live(&session.document(), width, height);
+        Ok(Self::title_bounds(&titles, width, height))
+    }
+
+    fn title_bounds(titles: &[concat_host::TitleClip], width: u32, height: u32) -> Vec<ClipBounds> {
         let (w, h) = (f64::from(width), f64::from(height));
-        Ok(self
-            .titles
-            .clips_live(&session.document(), width, height)
-            .into_iter()
+        titles.iter()
             // A caption drawn a word at a time is a painting a word, all
             // the one block: it is said once.
             .filter({
@@ -1354,7 +1407,7 @@ impl Api {
                 offset_x: f64::from(title.offset.0) / w,
                 offset_y: f64::from(title.offset.1) / h,
             })
-            .collect())
+            .collect()
     }
 
     /// The timeline's titles painted for a `width` × `height` frame, as
@@ -1500,6 +1553,40 @@ impl Api {
             .get(&key_of(path))
             .map(Session::snapshot)
             .ok_or_else(|| not_open(path))
+    }
+
+    /// Private phone bridge. Never expose local paths to the generation server.
+    pub fn generation_snapshot(&self, path: &str, clip: Option<&str>) -> Result<serde_json::Value, ApiError> {
+        let s = self.session(path)?;
+        let mut snapshot = serde_json::json!({
+            "project": s.project_identity(), "session": s.session_id(), "revision": s.revision(),
+            "timeline": s.showing().ok_or_else(|| ApiError::invalid("尚未打开时间线"))?.to_string(),
+        });
+        if let Some(id) = clip {
+            let doc = s.document();
+            let f = facts(&doc, id)?;
+            let duration = f.duration * f.speed;
+            if !f.forward_linear || !duration.is_finite() || duration <= 0.0
+                || !f.source_start.is_finite() || f.source_start < 0.0 {
+                return Err(ApiError::invalid("仅支持正向恒速音频"));
+            }
+            if duration > 1000.0 {
+                return Err(ApiError::invalid("选段过长，请裁短至 1000 秒以内"));
+            }
+            let media = f.media.ok_or_else(|| ApiError::invalid("未选择音频"))?;
+            let dm::Content::Media(cut) = &doc.items.get(f.id).unwrap().content else {
+                return Err(ApiError::invalid("需要媒体片段"));
+            };
+            let input = Path::new(s.path()).join(media.path);
+            let info = input.metadata().map_err(|_| ApiError::invalid("找不到源文件"))?;
+            snapshot["source"] = serde_json::json!({
+                "clip": id, "media": cut.media.to_string(), "path": input, "bytes": info.len(),
+                "modified": info.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()),
+                "stream": f.stream, "start": f.source_start, "duration": duration, "speed": f.speed,
+            });
+            snapshot["at"] = serde_json::json!(f.start);
+        }
+        Ok(snapshot)
     }
 
     /// [`Request::ProjectGet`]: the window's own view of a project it
@@ -2128,7 +2215,7 @@ impl Api {
     }
 
     /// [`Request::ClipsReplace`].
-    fn replace(&mut self, path: &str, clip_id: &str, file: &str) -> Result<EditorView, ApiError> {
+    fn replace(&mut self, path: &str, clip_id: &str, file: &str, ripple: bool) -> Result<EditorView, ApiError> {
         self.owned_writable(path)?;
         let doc = self.session(path)?.document();
         let clip = facts(&doc, clip_id)?;
@@ -2138,23 +2225,51 @@ impl Api {
             return Err(ApiError::invalid("select a picture or sound clip"));
         };
         let automatic = current.name.is_empty() || clip.media.as_ref().is_some_and(|m| m.name == current.name);
-        let backwards = cut.time.source_of(current.offset) > cut.time.source_of(current.offset + current.len);
+        let first = cut.time.source_of(current.offset);
+        let backwards = first > cut.time.source_of(current.offset + current.len);
         let span = clip.duration * clip.speed;
+        let sound = matches!(clip.kind, Some(ClipKind::Audio));
+        // Keep the imported video itself. Only a narration needs silence padding.
         let mut prepared = concat_host::replacement::prepare(
-            std::path::Path::new(path), file, matches!(clip.kind, Some(ClipKind::Audio)), span,
+            std::path::Path::new(path), file, sound, if sound { span } else { 0.0 },
         ).map_err(ApiError::failed)?;
-        let reset = prepared.file.length.is_some_and(|l| clip.source_start + span > l.dur().display_seconds());
-        let from = if reset { 0.0 } else { clip.source_start } + if backwards { span } else { 0.0 };
-        let replace = DocCommand::ReplaceClipMedia {
+        let mut commands = Vec::new();
+        let mut from = first;
+        if let (Some(length), Some(start)) = (prepared.file.length, first) {
+            let end = concat_doc::Tick::ZERO + length;
+            if !sound {
+                // A new shot can use the whole source, even when the old shot was split.
+                from = Some(if backwards { end } else { concat_doc::Tick::ZERO });
+                // Find the last usable timeline tick on the existing speed curve.
+                let fits = |ticks| {
+                    let at = current.offset + concat_doc::TickDur::new(ticks);
+                    cut.time.source_of(at).is_some_and(|t| (t - start).get().unsigned_abs() <= length.get() as u64)
+                };
+                if !fits(current.len.get()) {
+                    let (mut low, mut high) = (0, current.len.get());
+                    while high - low > 1 {
+                        let mid = low + (high - low) / 2;
+                        if fits(mid) { low = mid; } else { high = mid; }
+                    }
+                    commands.push(DocCommand::TrimClip {
+                        item, edge: concat_doc::commands::Edge::Tail,
+                        delta: concat_doc::TickDur::new(low - current.len.get()), ripple,
+                    });
+                }
+            } else if clip.source_start + span > length.dur().display_seconds() {
+                from = concat_doc::Tick::from_display_seconds(if backwards { span } else { 0.0 });
+            }
+        }
+        commands.push(DocCommand::ReplaceClipMedia {
             item, file: prepared.file.clone(), enhanced: false, copy_start: concat_doc::TickDur::ZERO,
-            source_start: concat_doc::Tick::from_display_seconds(from.max(0.0)),
-        };
-        let cmd = if automatic && current.name != prepared.file.name {
-            DocCommand::Batch { commands: vec![replace, DocCommand::UpdateClip {
+            source_start: from,
+        });
+        if automatic && current.name != prepared.file.name {
+            commands.push(DocCommand::UpdateClip {
                 item, patch: concat_doc::commands::ItemPatch { name: Some(prepared.file.name.clone()), ..Default::default() },
-            }] }
-        } else { replace };
-        let view = self.apply_doc(path, cmd)?;
+            });
+        }
+        let view = self.apply_doc(path, DocCommand::Batch { commands })?;
         prepared.keep();
         Ok(view)
     }
@@ -2385,9 +2500,110 @@ impl Api {
     fn title_pictures_for(&self, session: &concat_host::session::SessionSnapshot) -> Result<Vec<ExportClip>, ApiError> {
         let frame = session.frame();
         let (width, height) = checked_size(frame.width.get(), frame.height.get())?;
-        Ok(self
-            .titles
-            .clips_live(&session.document(), width, height)
+        Ok(self.hold_titles(self.titles.clips_live(&session.document(), width, height)))
+    }
+
+    /// Build the committed phone picture and its effect targets together.
+    /// Retain the same Arc the renderer receives, including painted titles.
+    pub fn effect_preview(&self, path: &str) -> Result<EffectPreview, ApiError> {
+        let session = self.open_session(path)?;
+        let doc = session.document();
+        let mut slots = BTreeMap::new();
+        let mut clips = doc.view.showing.map_or_else(Vec::new, |sequence| {
+            concat_export::flatten::indexed_clips(
+                &doc, sequence, None, Some(Path::new(session.path())),
+                |id, slot| { slots.insert(id, slot); },
+            )
+        });
+        let frame = session.frame();
+        let (w, h) = checked_size(frame.width.get(), frame.height.get())?;
+        let titles = self.titles.clips_live(&doc, w, h);
+        for (index, title) in titles.iter().enumerate() {
+            slots.insert(title.clip_id, clips.len() + index);
+        }
+        clips.extend(self.hold_titles(titles));
+        Ok(EffectPreview {
+            session: session.session_id(),
+            revision: session.revision(),
+            slots,
+            clips: Arc::new(clips),
+        })
+    }
+
+    /// Paint a phone text edit on a disposable document. No session change,
+    /// undo entry, save or export can observe the unconfirmed text.
+    /// During a size drag the command paints the gesture's reference size.
+    /// Scale its cached picture and hit box together until the exact edit arrives.
+    pub fn preview_titles(
+        &self,
+        path: &str,
+        command: &Command,
+        drag: Option<(Option<&str>, TextDrag)>,
+    ) -> Result<(Vec<ExportClip>, Vec<ClipBounds>), ApiError> {
+        let session = self.open_session(path)?;
+        let frame = session.frame();
+        let (width, height) = checked_size(frame.width.get(), frame.height.get())?;
+        let document = session.document();
+        let edit = wire::to_doc(&document, command).map_err(ApiError::invalid)?;
+        let (draft, applied) = concat_doc::commands::made(&document, &edit)
+            .map_err(|error| refused(error.to_string()))?;
+        let target = match drag.as_ref() {
+            Some((Some(id), _)) => Some(id.parse::<ItemId>().map_err(|_| ApiError::invalid("invalid text clip"))?),
+            Some((None, _)) => applied.created.and_then(|id| id.typed()),
+            None => None,
+        };
+        let mut titles = match (target, &drag) {
+            (Some(id), Some((_, TextDrag::Repaint(w, h)))) => {
+                self.titles.clips_dragging(&draft, (width, height), id, (*w, *h))
+            }
+            _ => self.titles.clips_live(&draft, width, height),
+        };
+        let mut bounds = Self::title_bounds(&titles, width, height);
+        if let (Some(target), Some((_, TextDrag::Resize(ratio)))) = (target, drag) {
+            if !ratio.is_finite() || !(0.01..=40.0).contains(&ratio) {
+                return Err(ApiError::invalid("invalid text preview scale".to_owned()));
+            }
+            for title in titles.iter_mut().filter(|title| title.clip_id == target) {
+                title.clip.scale *= ratio;
+            }
+            let target = target.to_string();
+            if let Some(b) = bounds.iter_mut().find(|b| b.clip_id == target) {
+                b.width *= ratio;
+                b.height *= ratio;
+                b.offset_x *= ratio;
+                b.offset_y *= ratio;
+            }
+        }
+        Ok((self.hold_titles(titles), bounds))
+    }
+
+    /// Flatten an ephemeral slider edit with the same timing, effects and
+    /// validation as a committed command, without entering session history.
+    pub fn preview_clips(
+        &self,
+        path: &str,
+        command: &Command,
+        sound_only: bool,
+    ) -> Result<Vec<ExportClip>, ApiError> {
+        let session = self.open_session(path)?;
+        let document = session.document();
+        let edit = wire::to_doc(&document, command).map_err(ApiError::invalid)?;
+        let (draft, _) = concat_doc::commands::made(&document, &edit)
+            .map_err(|error| refused(error.to_string()))?;
+        let Some(sequence) = draft.view.showing else {
+            return Ok(Vec::new());
+        };
+        let mut clips = concat_export::flatten::clips(&draft, sequence, Some(Path::new(session.path())));
+        if !sound_only {
+            let frame = session.frame();
+            let (w, h) = checked_size(frame.width.get(), frame.height.get())?;
+            clips.extend(self.hold_titles(self.titles.clips_live(&draft, w, h)));
+        }
+        Ok(clips)
+    }
+
+    fn hold_titles(&self, titles: Vec<concat_host::TitleClip>) -> Vec<ExportClip> {
+        titles
             .into_iter()
             .map(|title| {
                 if let Some(held) = title.held {
@@ -2395,7 +2611,7 @@ impl Api {
                 }
                 title.clip
             })
-            .collect())
+            .collect()
     }
 
     fn session_mut(&mut self, path: &str) -> Result<&mut Session, ApiError> {
@@ -3400,6 +3616,65 @@ mod tests {
     }
 
     #[test]
+    fn title_preview_paints_without_changing_the_document_or_history() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Draft");
+        let add: Command = serde_json::from_value(json!({
+            "op": "addTextClip", "start": 0.0, "above": true,
+            "style": { "content": "Hello", "fontSize": 0.05 }
+        })).unwrap();
+        let (new_pictures, new_bounds) = api.preview_titles(&path, &add, None).unwrap();
+        let (zoomed, boxes) = api.preview_titles(&path, &add, Some((None, TextDrag::Resize(1.6)))).unwrap();
+        assert_eq!(zoomed[0].path, new_pictures[0].path);
+        assert_eq!(zoomed[0].scale, new_pictures[0].scale * 1.6);
+        assert_eq!(boxes[0].width, new_bounds[0].width * 1.6);
+        assert_eq!(new_bounds.len(), 1);
+        assert!(clips(&api, &path).is_empty());
+        api.apply(&path, add.clone()).unwrap();
+        let original = api.bounds(&path).unwrap();
+        let (mixed, _) = api.preview_titles(&path, &add, Some((None, TextDrag::Repaint(320, 180)))).unwrap();
+        assert_eq!(mixed.len(), 2);
+        assert!(mixed.iter().any(|clip| clip.path == new_pictures[0].path));
+        assert_eq!(mixed.iter().filter(|clip| clip.media_width == Some(320)).count(), 1);
+        let before = document_json(&doc(&api, &path));
+        let edit: Command = serde_json::from_value(json!({
+            "op": "updateClip", "clipId": original[0].clip_id,
+            "patch": { "text": { "content": "Hello", "fontSize": 0.1, "color": "#ff375f" } }
+        })).unwrap();
+        let (pictures, resized) = api.preview_titles(&path, &edit, None).unwrap();
+        let repaint = Some((Some(original[0].clip_id.as_str()), TextDrag::Repaint(640, 360)));
+        let (fast, boxes) = api.preview_titles(&path, &edit, repaint).unwrap();
+        assert_eq!(fast[0].media_height, Some(360));
+        assert_ne!(fast[0].path, pictures[0].path);
+        assert!((boxes[0].height - resized[0].height).abs() < 0.005);
+        assert_eq!(api.preview_titles(&path, &edit, None).unwrap().0[0].path, pictures[0].path);
+        let (small, boxes) = api.preview_titles(&path, &edit, Some((Some(&original[0].clip_id), TextDrag::Resize(0.5)))).unwrap();
+        assert_eq!(small[0].path, pictures[0].path);
+        assert_eq!(small[0].scale, pictures[0].scale * 0.5);
+        assert_eq!(boxes[0].height, resized[0].height * 0.5);
+        assert!(resized[0].width > original[0].width);
+        assert_ne!(pictures[0].path, api.title_pictures(&path).unwrap()[0].path);
+        for opacity in [0.0, 0.25, 0.9] {
+            let fade: Command = serde_json::from_value(json!({
+                "op": "updateClip", "clipId": original[0].clip_id,
+                "patch": { "text": { "content": "Hello", "fontSize": 0.1, "color": "#ff375f", "opacity": opacity } }
+            })).unwrap();
+            let (faded, bounds) = api.preview_titles(&path, &fade, None).unwrap();
+            assert_eq!(faded[0].path, pictures[0].path, "reuse the painted glyphs");
+            assert_eq!(faded[0].opacity, opacity);
+            assert_eq!(bounds, resized);
+        }
+        assert_eq!(api.bounds(&path).unwrap(), original);
+        assert_eq!(document_json(&doc(&api, &path)), before);
+        api.apply(&path, edit).unwrap();
+        assert_eq!(api.bounds(&path).unwrap(), resized);
+        api.undo(&path).unwrap();
+        assert_eq!(api.bounds(&path).unwrap(), original);
+        api.undo(&path).unwrap();
+        assert!(clips(&api, &path).is_empty());
+    }
+
+    #[test]
     fn owned_edit_is_atomic_and_enforces_write_roots(){
         let (mut api,scratch,_)=api();
         let path=project(&mut api,&scratch,"Owned");
@@ -3580,6 +3855,105 @@ mod tests {
     /// A clip's mask over the wire, as a caller writes it: put on through
     /// `updateClip`'s patch, its numbers keyed through `setClipKey`, and
     /// read back in the project the reply carries (#239).
+    #[test]
+    fn effect_preview_reuses_only_the_current_clip_and_revision() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Effects");
+        let added = api.apply(&path, Command::AddMedia { item: still("/nowhere/image.png") }).unwrap();
+        let media_id = added.created_id.unwrap();
+        let command = |id: &str, value: f64| -> Command {
+            serde_json::from_value(json!({
+                "op": "updateClip", "clipId": id, "patch": { "videoEffects": [{
+                    "id": "concat.mono", "params": { "strength": value }
+                }]}
+            })).unwrap()
+        };
+        let mut ids = Vec::new();
+        for start in [0.0, 12.0] {
+            let added = api.apply(&path, Command::AddClipAtFirstFree {
+                media_id: media_id.clone(), start,
+            }).unwrap();
+            let id = added.created_id.unwrap();
+            api.apply(&path, command(&id, 0.5)).unwrap();
+            ids.push(id);
+        }
+        let base = api.effect_preview(&path).unwrap();
+        let session = api.open_session(&path).unwrap();
+        for value in [0.1, 0.95, 0.35] {
+            let edit = command(&ids[1], value);
+            let fast = base.adjusting(session, &edit).unwrap();
+            assert!(fast == api.preview_clips(&path, &edit, false).unwrap());
+            assert_eq!(base.clips()[1].effects[0].params["strength"], 0.5);
+        }
+        let mut mixed = command(&ids[0], 0.4);
+        if let Command::UpdateClip { patch, .. } = &mut mixed {
+            patch.opacity = Some(0.8);
+        }
+        assert!(base.adjusting(session, &mixed).is_none());
+        api.apply(&path, command(&ids[0], 0.2)).unwrap();
+        let session = api.open_session(&path).unwrap();
+        assert!(base.adjusting(session, &command(&ids[1], 0.4)).is_none());
+    }
+
+    #[test]
+    fn slider_preview_gain_fades_and_speed_use_the_same_source() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Mix");
+        let item = NewMedia {
+            kind: MediaKind::Video,
+            name: "sample.mp4".into(),
+            duration: Some(8.0),
+            has_audio: true,
+            ..still("/nowhere/sample.mp4")
+        };
+        let added = api.apply(&path, Command::AddMedia { item }).unwrap();
+        api.apply(&path, Command::AddClipAtFirstFree {
+            media_id: added.created_id.unwrap(), start: 0.0,
+        }).unwrap();
+        let id = clips(&api, &path)[0].0.to_string();
+        let before = document_json(&doc(&api, &path));
+        let gain: Command = serde_json::from_value(json!({
+            "op": "updateClip", "clipId": id,
+            "patch": { "volume": 0.25, "fadeIn": 1.0, "fadeOut": 2.0 }
+        })).unwrap();
+        let draft = api.preview_clips(&path, &gain, true).unwrap();
+        let mix = concat_host::playback::audible(&draft);
+        assert_eq!((mix[0].volume, mix[0].fade_in, mix[0].fade_out), (0.25, 1.0, 2.0));
+        let speed: Command = serde_json::from_value(json!({
+            "op": "setClipSpeed", "clipId": id, "speed": 2.0, "ripple": true
+        })).unwrap();
+        let video = api.preview_clips(&path, &speed, false).unwrap();
+        assert_eq!(video[0].duration, 4.0);
+        assert_eq!(document_json(&doc(&api, &path)), before);
+    }
+
+    #[test]
+    fn slider_preview_matches_commit_without_intermediate_undo_steps() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Sliders");
+        let added = api.apply(&path, Command::AddMedia { item: still("/nowhere/image.png") }).unwrap();
+        api.apply(&path, Command::AddClipAtFirstFree {
+            media_id: added.created_id.unwrap(), start: 0.0,
+        }).unwrap();
+        let id = clips(&api, &path)[0].0.to_string();
+        let before = document_json(&doc(&api, &path));
+        let edit = |opacity: f64| -> Command {
+            serde_json::from_value(json!({
+                "op": "updateClip", "clipId": id, "patch": { "opacity": opacity }
+            })).unwrap()
+        };
+        for value in [0.2, 0.4, 0.6, 0.8] {
+            let draft = api.preview_clips(&path, &edit(value), false).unwrap();
+            assert!((draft[0].opacity - value).abs() < 1e-6);
+            assert_eq!(document_json(&doc(&api, &path)), before);
+        }
+        let last = api.preview_clips(&path, &edit(0.8), false).unwrap();
+        api.apply(&path, edit(0.8)).unwrap();
+        assert!(api.open_session(&path).unwrap().flattened_clips() == last);
+        api.undo(&path).unwrap();
+        assert_eq!(document_json(&doc(&api, &path)), before);
+    }
+
     #[test]
     fn a_mask_is_set_and_keyed_through_the_api() {
         let (mut api, scratch, _) = api();
@@ -4109,6 +4483,76 @@ mod tests {
         assert_eq!(chinese[3]["sample"], "每個詞\n跳出來");
     }
 
+    #[test]
+    fn replacing_a_shot_uses_the_real_source_and_ripples_in_one_edit() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Shots");
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/quickcut");
+        let video = assets.join("day.mp4").to_string_lossy().into_owned();
+        let short = assets.join("shot-1.mp4").to_string_lossy().into_owned();
+        let id = api.import(&path, &video).unwrap().created_id.unwrap();
+        ok(api.dispatch(Request::EditApply {
+            path: path.clone(),
+            command: Box::new(Command::AddClipsInSequence {
+                media_ids: vec![id.clone(), id],
+                start: 0.0,
+                track_id: None,
+                ripple: false,
+            }),
+        }));
+        let before = clips(&api, &path);
+        let item = before[0].0;
+        let replace = |file: &str| Request::ClipsReplace {
+            path: path.clone(),
+            clip_id: item.to_string(),
+            file: file.to_owned(),
+            ripple: true,
+        };
+        ok(api.dispatch(replace(&short)));
+        let cut = clips(&api, &path);
+        assert_eq!(long(cut[0].1.len), 5.0);
+        assert_eq!(secs(cut[1].1.start), 5.0);
+        let media = facts(&doc(&api, &path), &item.to_string()).unwrap().media.unwrap();
+        assert_eq!(media.path, short);
+        assert_eq!(long(media.length.unwrap()), 5.0);
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert_eq!(clips(&api, &path), before);
+        ok(api.dispatch(Request::EditRedo { path: path.clone() }));
+        ok(api.dispatch(replace(&video)));
+        assert_eq!(long(clips(&api, &path)[0].1.len), 5.0);
+        api.apply_doc(&path, DocCommand::TrimClip {
+            item,
+            edge: concat_doc::commands::Edge::Tail,
+            delta: concat_doc::TickDur::from_display_seconds(15.0).unwrap(),
+            ripple: true,
+        }).unwrap();
+        let grown = clips(&api, &path);
+        assert_eq!(long(grown[0].1.len), 8.0);
+        assert_eq!(secs(grown[1].1.start), 8.0);
+
+        // A shorter source may end inside a smooth speed segment.
+        api.apply_doc(&path, DocCommand::SetClipSpeedCurve {
+            item,
+            curve: Some(vec![
+                dm::SpeedPoint { at: 0.0, speed: 1.0, slope: None },
+                dm::SpeedPoint { at: 1.0, speed: 3.0, slope: None },
+            ]),
+            ripple: true,
+        }).unwrap();
+        ok(api.dispatch(replace(&short)));
+        let after = doc(&api, &path);
+        let curved = after.items.get(item).unwrap();
+        let (_, high) = concat_doc::commands::window_limits(&after, curved);
+        assert_eq!(high, curved.window_end());
+        let mapped = facts(&after, &item.to_string()).unwrap();
+        assert!((mapped.duration * mapped.speed - 5.0).abs() < 1e-7);
+        let image = assets.join("cover-one.png");
+        ok(api.dispatch(replace(image.to_str().unwrap())));
+        let after = doc(&api, &path);
+        let still = after.items.get(item).unwrap();
+        assert_eq!(concat_doc::commands::window_limits(&after, still).1, None);
+    }
+
     /// Freeze splits a picture and holds it in one undo step; reverse and
     /// replace refuse what they cannot do before touching anything.
     #[test]
@@ -4166,6 +4610,7 @@ mod tests {
             path: path.clone(),
             clip_id: clip_id.clone(),
             file: "/nowhere/else.mp4".to_owned(),
+            ripple: false,
         }));
         err(api.dispatch(Request::ClipsFreeze {
             path,
@@ -4835,7 +5280,7 @@ mod tests {
         );
         let nonexistent = scratch.path().join("never-created-media.mp4");
         let refused = api
-            .replace(&path, "nonexistent-clip", nonexistent.to_str().unwrap())
+            .replace(&path, "nonexistent-clip", nonexistent.to_str().unwrap(), false)
             .err()
             .expect("must reject before opening media");
         assert_eq!(refused.code, ErrorCode::NotOpen);

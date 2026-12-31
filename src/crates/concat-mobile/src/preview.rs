@@ -19,6 +19,24 @@ use concat_host::playback::Playback;
 
 use crate::{Clock, MobileError, Stats, audio_specs, render};
 
+// A drag hint belongs to the preview only, never to a document command.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum DraftPreview {
+    Slider {
+        slider: concat_api::Command,
+        #[serde(rename = "soundOnly")]
+        sound_only: bool,
+    },
+    Drag {
+        command: concat_api::Command,
+        #[serde(rename = "clipId")]
+        clip_id: Option<String>,
+        ratio: Option<f64>,
+    },
+    Exact(concat_api::Command),
+}
+
 /// The picture and sound of one open project.
 #[derive(uniffi::Object)]
 pub struct Preview {
@@ -26,6 +44,8 @@ pub struct Preview {
     path: String,
     playback: Arc<Playback>,
     renderer: render::Handle,
+    effects: Mutex<Option<concat_api::EffectPreview>>,
+    surface_size: Mutex<Option<(u32, u32)>>,
     /// Where the last clip ends, in seconds, as of the last refresh: read
     /// on every frame of the transport, so never by locking the API.
     duration_bits: AtomicU64,
@@ -51,6 +71,8 @@ impl Preview {
             path,
             playback,
             renderer,
+            effects: Mutex::new(None),
+            surface_size: Mutex::new(None),
             duration_bits: AtomicU64::new(0f64.to_bits()),
         });
         preview.refresh()?;
@@ -69,16 +91,10 @@ impl Preview {
             .map_err(|error| MobileError::Failed {
                 reason: error.message,
             })?;
-        // The titles, captions and shapes too, which the flattening leaves
-        // out: painted once at the timeline's size and held in memory.
-        let mut clips = session.flattened_clips();
-        clips.extend(
-            api.title_pictures(&self.path)
-                .map_err(|error| MobileError::Failed {
-                    reason: error.message,
-                })?,
-        );
-        let clips = Arc::new(clips);
+        let picture = api.effect_preview(&self.path)
+            .map_err(|error| MobileError::Failed { reason: error.message })?;
+        let clips = picture.clips();
+        *lock(&self.effects) = Some(picture);
         let specs = audio_specs(&clips);
         self.playback
             .set_clips(std::path::PathBuf::from(session.path()), specs);
@@ -90,6 +106,62 @@ impl Preview {
         // The frame at the playhead, as the edit now is.
         self.renderer.seek(self.playback.position_now());
         Ok(())
+    }
+
+    /// Shared draft endpoint (original text ABI). Passing None restores the
+    /// picture. Slider commits and cancellations restore both via refresh.
+    pub fn preview_text(&self, command: Option<String>) -> Result<String, MobileError> {
+        let failed = |error: concat_api::ApiError| MobileError::Failed { reason: error.message };
+        let json_error = |error: serde_json::Error| MobileError::Failed { reason: error.to_string() };
+        let api = lock(&self.api);
+        let session = api.open_session(&self.path).map_err(failed)?;
+        let (titles, bounds) = match command {
+            Some(json) => {
+                match serde_json::from_str(&json).map_err(json_error)? {
+                    DraftPreview::Slider { slider, sound_only } => {
+                        let video_effect = !sound_only && matches!(&slider,
+                            concat_api::Command::UpdateClip { patch, .. } if patch.video_effects.is_some());
+                        let cached = if video_effect {
+                            lock(&self.effects).as_ref().and_then(|base| base.adjusting(session, &slider))
+                        } else {
+                            None
+                        };
+                        let clips = match cached {
+                            Some(clips) => clips,
+                            None => api.preview_clips(&self.path, &slider, sound_only).map_err(failed)?,
+                        };
+                        if sound_only {
+                            self.playback.preview_mix(audio_specs(&clips));
+                        } else if video_effect {
+                            self.renderer.filter_drag(Arc::new(clips), session.frame());
+                        } else {
+                            self.renderer.edit(Arc::new(clips), session.frame());
+                        }
+                        return Ok("[]".to_owned());
+                    }
+                    DraftPreview::Exact(edit) => api.preview_titles(&self.path, &edit, None),
+                    DraftPreview::Drag { command, clip_id, ratio } => {
+                        let hint = match ratio {
+                            Some(ratio) => Some(concat_api::TextDrag::Resize(ratio)),
+                            None => lock(&self.surface_size).map(|surface| {
+                                let frame = session.frame();
+                                let (w, h) = render::fit((frame.width.get(), frame.height.get()), surface);
+                                concat_api::TextDrag::Repaint(w, h)
+                            }),
+                        };
+                        api.preview_titles(&self.path, &command, hint.map(|hint| (clip_id.as_deref(), hint)))
+                    }
+                }.map_err(failed)?
+            }
+            None => (api.title_pictures(&self.path).map_err(failed)?, Vec::new()),
+        };
+        let mut clips = session.flattened_clips();
+        clips.extend(titles);
+        // Edit already schedules the frame at the playhead. A separate seek
+        // can arrive after drawing starts and render the same draft twice.
+        self.renderer.edit(Arc::new(clips), session.frame());
+        drop(api);
+        serde_json::to_string(&bounds).map_err(json_error)
     }
 
     /// Where the last clip ends, in seconds, as of the last refresh.
@@ -144,6 +216,7 @@ impl Preview {
         mode: String,
     ) -> Result<String, MobileError> {
         let described = self.renderer.attach(window, width, height, &mode)?;
+        *lock(&self.surface_size) = Some((width, height));
         self.renderer.seek(self.playback.position_now());
         Ok(described)
     }
@@ -151,6 +224,7 @@ impl Preview {
     /// Lets the Surface go; returns once nothing draws on it, as
     /// `surfaceDestroyed` requires.
     pub fn detach_surface(&self) {
+        *lock(&self.surface_size) = None;
         self.renderer.detach();
     }
 
@@ -160,7 +234,7 @@ impl Preview {
     }
 }
 
-/// The API, whatever an earlier panic left of its lock.
-fn lock(api: &Mutex<Api>) -> std::sync::MutexGuard<'_, Api> {
-    api.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+/// Recover the shared preview state even after a poisoned lock.
+fn lock<T>(state: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }

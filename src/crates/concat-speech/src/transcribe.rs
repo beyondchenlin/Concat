@@ -934,6 +934,7 @@ struct LoadedModel {
 /// each change is worth can be measured again and not taken on trust.
 #[derive(Clone, Copy, Debug)]
 struct Recipe {
+    original_segments: bool,
     /// Candidates beam search keeps per step; 1 is greedy decoding.
     beam: i32,
     /// Greedy decoding's candidates when a window is read again at a
@@ -951,6 +952,7 @@ struct Recipe {
 
 impl Recipe {
     const SHIPPED: Recipe = Recipe {
+        original_segments: false,
         beam: 1,
         best_of: 5,
         speech_only: true,
@@ -961,6 +963,7 @@ impl Recipe {
 
     #[cfg(test)]
     const BEFORE: Recipe = Recipe {
+        original_segments: false,
         beam: 1,
         best_of: 1,
         speech_only: false,
@@ -1152,6 +1155,19 @@ impl Transcriber {
         self.run(dirs, request, Recipe::SHIPPED, progress)
     }
 
+    pub(crate) fn transcribe_worker(
+        &self,
+        dirs: &AppDirs,
+        request: &TranscribeRequest,
+        original_segments: bool,
+        progress: impl FnMut(JobStage) + Send + 'static,
+    ) -> Result<Vec<Segment>, Halt> {
+        if original_segments && is_fast(&request.model_id) {
+            return Err("Original segments require Whisper".into());
+        }
+        self.run(dirs, request, Recipe { original_segments, ..Recipe::SHIPPED }, progress)
+    }
+
     fn run(
         &self,
         dirs: &AppDirs,
@@ -1169,7 +1185,9 @@ impl Transcriber {
         #[cfg(target_os = "android")]
         let chinese_dir=models_dir(dirs)?;
         #[cfg(target_os = "android")]
-        let chinese_ready=crate::chinese_transcribe::available() && crate::chinese_transcribe::status(&chinese_dir).downloaded;
+        let chinese_ready = asked == Some("zh")
+            && crate::chinese_transcribe::status(&chinese_dir).downloaded
+            && crate::chinese_transcribe::available();
 
         #[cfg(target_os = "android")]
         if chinese_selected(&request.model_id,asked,chinese_ready) {
@@ -1307,7 +1325,7 @@ impl Transcriber {
             request.language=language.map(str::to_owned);
             return crate::chinese_transcribe::run(dirs,&chinese_dir,&request,&cancel,&mut progress);
         }
-        if fast_hears(dirs, fast_chosen, language) {
+        if !recipe.original_segments && fast_hears(dirs, fast_chosen, language) {
             *loaded=None;
             drop(loaded);
             return run_fast(dirs, &reel, &speech, language, &cancel, &mut progress);
@@ -1465,6 +1483,10 @@ impl Transcriber {
                 text.clone()
             };
             let mut line = keep_segment(start, end, unlooped)?;
+            if recipe.original_segments {
+                line.words.clear();
+                return Some(line);
+            }
             line.words = if line.text == text && timed_well(&heard, &line.text) {
                 heard
             } else {
@@ -1475,12 +1497,10 @@ impl Transcriber {
             };
             Some(line)
         });
-        let lines: Vec<Segment> = lines.collect();
-        let lines = if recipe.prune {
-            drop_repeats(lines)
-        } else {
-            lines
-        };
+        let lines = finish_segments(lines.collect(), recipe);
+        if recipe.original_segments {
+            return Ok(lines);
+        }
         // Laid out as every recogniser's words are.
         let words: Vec<Word> = lines.into_iter().flat_map(|line| line.words).collect();
         Ok(captions(&words, Layout::default()))
@@ -2090,6 +2110,13 @@ fn drop_repeats(lines: Vec<Segment>) -> Vec<Segment> {
     out
 }
 
+// The desktop network route promises original segments. Equal wording at
+// distinct times can be intentional. Keep the normal editor's loop filter,
+// and continue to reject hallucinations inside a segment on both routes.
+fn finish_segments(lines: Vec<Segment>, recipe: Recipe) -> Vec<Segment> {
+    if recipe.prune && !recipe.original_segments { drop_repeats(lines) } else { lines }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2643,6 +2670,18 @@ mod tests {
         );
         assert_eq!(unloop("  Spacing  kept "), "  Spacing  kept ");
         assert_eq!(unloop(""), "");
+    }
+
+    #[test]
+    fn network_keeps_repeated_speech_at_distinct_times() {
+        let lines: Vec<_> = (0..10).map(|i| Segment {
+            start: 6.0 * i as f64, end: 6.0 * i as f64 + 3.5,
+            text: "第一班列车".into(), words: Vec::new(),
+        }).collect();
+        let original = finish_segments(lines, Recipe { original_segments: true, ..Recipe::SHIPPED });
+        assert_eq!(original.len(), 10);
+        assert_eq!(original[9].start, 54.0);
+        assert_eq!(finish_segments(original, Recipe::SHIPPED).len(), 1);
     }
 
     #[test]

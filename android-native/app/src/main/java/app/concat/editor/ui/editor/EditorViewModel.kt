@@ -9,14 +9,17 @@ import app.concat.editor.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.Surface
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.concat.editor.generation.*
 import app.concat.editor.api.AppliedEffect
 import app.concat.editor.api.ApiException
+import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipBounds
 import app.concat.editor.api.CaptionSegment
 import app.concat.editor.api.ClipKind
@@ -24,6 +27,7 @@ import app.concat.editor.api.Commands
 import app.concat.editor.api.JobTracker
 import app.concat.editor.api.ProjectView
 import app.concat.editor.api.ShapeCard
+import app.concat.editor.api.clipBounds
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
@@ -72,6 +76,7 @@ internal suspend fun <T> importSpeechTake(pending: File, target: File, add: susp
 data class EditorUi(
     val view: ProjectView? = null,
     val selected: String? = null,
+    val controlsRevision: Long = 0,
     /** Per open project, all caption lanes default to linked position edits.
      * Turning linkage off changes only the scope of the NEXT position edit. */
     val singleCaptionPosition: Set<Pair<String, String>> = emptySet(),
@@ -114,6 +119,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         Log.w(TAG, "preview surface operation failed", error)
     }
     private val edits = Mutex()
+    private val textPaint = Channel<Unit>(Channel.CONFLATED)
+    private var pendingText: TextDraft? = null
+    // Only the preview overlay needs to recompose while the text box resizes.
+    private val draftBounds = MutableStateFlow<Map<String, ClipBounds>?>(null)
+    internal val textPreviewBounds: StateFlow<Map<String, ClipBounds>?> = draftBounds
     // Conflate the desired transport state, not separate play/seek streams:
     // a late seek to the end must never land after a restart from zero.
     private val playback = Channel<Unit>(Channel.CONFLATED)
@@ -173,6 +183,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 Log.e(TAG, "could not open $path", error)
                 say(error.message ?: api.locale.text("bkcut.mobile.projectOpenFailed"))
             }
+        }
+        // Never queue a drag's intermediate values behind a slow paint.
+        // Publish the bounds of each completed frame, then paint the latest.
+        viewModelScope.launch {
+            for (signal in textPaint) edits.withLock { paintText(pendingText) }
         }
         // The painted blocks of the titles and shapes, again whenever the
         // project changes, so the transform box sits on what is drawn.
@@ -338,8 +353,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     // -- edits --
 
-    private fun change(label: String, body: suspend () -> ProjectView?) {
+    private fun change(label: String, resetControls: Boolean = false, keepVisible: String? = null, body: suspend () -> ProjectView?) {
         if (closed || closing) return
+        pendingSlider = null
         viewModelScope.launch {
             edits.withLock {
                 _ui.update { it.copy(busy = true) }
@@ -347,20 +363,30 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     val view = body()
                     if (view != null) {
                         withContext(Dispatchers.IO) { preview?.refresh() }
+                        sliderShown = false
+                        val before = _ui.value
+                        val seek = if (keepVisible != null && before.selected == keepVisible) {
+                            trimmedPlayhead(before.view?.clip(keepVisible), view.clip(keepVisible), before.position)
+                        } else null
                         _ui.update { ui ->
                             ui.copy(
                                 view = view,
+                                controlsRevision = if (resetControls) ui.controlsRevision + 1 else ui.controlsRevision,
                                 selected = ui.selected?.takeIf { view.clip(it) != null },
-                                position = ui.position.coerceAtMost(view.duration),
+                                position = seek ?: ui.position.coerceAtMost(view.duration),
                             )
                         }
+                        if (seek != null) scrubTo(seek)
                     }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
+                    if (sliderShown || resetControls) _ui.update { it.copy(controlsRevision = it.controlsRevision + 1) }
                     Log.w(TAG, "$label failed", error)
                     say(error.message ?: api.locale.text("bkcut.mobile.namedActionFailed", label))
                 } finally {
+                    // Refused edits must also remove their temporary picture/mix.
+                    if (sliderShown) restoreSlider()
                     _ui.update { it.copy(busy = false) }
                     saveSoon()
                 }
@@ -374,12 +400,117 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     private suspend fun apply(command: JSONObject) = api.apply(path, command)
 
+    /** Commit network results under the normal editor lock. A failed save retries
+     * only the save. An ambiguous edit is reconciled against the current project. */
+    internal suspend fun placeGeneration(g: Generation, task: JSONObject, automatic: Boolean) = edits.withLock {
+        check(!closed && !closing) { "请重新打开原工程" }
+        val id = task.taskId()
+        val frozen = task.getJSONObject("snapshot")
+        val clip = task.str("clip").ifEmpty { null }
+        val current = g.snapshot(path, clip)
+        check(frozen.sameSource(current)) { "工程、时间线或音频选段已变更，请回原工程核对" }
+        if (automatic) check(current.str("session")==frozen.str("session") && path==task.str("path")) {
+            "工程已切换，请确认后添加"
+        }
+        check(task.str("state") in listOf("已接收","待校对","已入库","待核对","待保存"))
+        var view = api.get(path)
+        var target = task.str("target")
+        fun receipt(state: String, key: String, value: String) = g.update(id) {
+            it.put("state",state).put(key,value).remove("error")
+        }
+        _ui.update { it.copy(busy=true) }
+        try {
+            if (clip==null) {
+                val file = File(app.mediaDir,"bk-voice-$id.wav")
+                val sha = task.getJSONObject("manifest").getString("sha256")
+                withContext(Dispatchers.IO) {
+                    if (!file.exists()) {
+                        val tmp = File(app.mediaDir,"bk-voice-$id.tmp")
+                        g.wave(id).copyTo(tmp,overwrite=true)
+                        check(tmp.renameTo(file)) { "无法导入，请检查磁盘空间" }
+                    }
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    file.inputStream().use { input ->
+                        val buf=ByteArray(32768)
+                        while(true) {
+                            val n=input.read(buf)
+                            if(n<0) break
+                            digest.update(buf,0,n)
+                        }
+                    }
+                    check(digest.digest().hex()==sha) { "配音文件已改变，请核对" }
+                }
+                fun media():String? {
+                    val matches=view.media.filter { File(it.path).absolutePath==file.absolutePath }
+                    check(matches.size<=1) { "媒体库有多个匹配项，请手动核对" }
+                    return matches.singleOrNull()?.id
+                }
+                if(target.isNotEmpty() && view.clips.none { it.id==target }) {
+                    check(!automatic) { "请确认是否补加配音" }
+                    target=""
+                }
+                var mediaId=media()
+                if(mediaId==null) {
+                    check(target.isEmpty() && view.media.none { it.id==task.str("media") }) {
+                        "请核对原工程中的配音片段"
+                    }
+                    receipt("待核对","file",file.path)
+                    view=api.import(path,file.path)
+                    mediaId=media() ?: view.createdId ?: error("请核对媒体库中的配音")
+                }
+                val matches=view.clips.filter { it.mediaId==mediaId }
+                if(matches.isEmpty()) {
+                    check(target.isEmpty()) { "原片段已移除，请手动核对" }
+                    g.update(id) {
+                        it.remove("target")
+                        it.put("state","已入库").put("media",mediaId).remove("error")
+                    }
+                    api.save(path)
+                    receipt("待核对","intent","place")
+                    view=apply(Commands.addClipsInSequence(listOf(mediaId),task.getDouble("at")))
+                }
+                val placed=view.clips.singleOrNull { it.mediaId==mediaId }
+                check(placed!=null && (target.isEmpty() || target==placed.id)) { "请手动核对配音片段" }
+                target=placed.id
+            } else {
+                target=recoverCaptionTrack(task,view.clips).orEmpty()
+                if(target.isEmpty()) {
+                    check(task.has("payload")) { "校对草稿已到期，请重新识别" }
+                    val segments=validatedSegments(task.getJSONObject("payload"),frozen.getJSONObject("source").getDouble("duration"))
+                        .filter { it.text.isNotBlank() }
+                    check(segments.isNotEmpty()) { "字幕不能为空" }
+                    // PlaceCaptions may reuse a visible empty top lane. Verify the new titles, not a new lane.
+                    val before=view.clips.filter { it.caption }.map { it.id }
+                    g.update(id) {
+                        it.remove("target")
+                        it.remove("titles")
+                        it.put("state","待核对").put("priorCaptions",org.json.JSONArray(before))
+                    }
+                    view=api.captionsPlace(path,clip,segments,"bottom","medium","concat.classic",autoLayout=true)
+                    val added=view.clips.filter { it.caption && it.id !in before }
+                    target=added.map { it.trackId }.distinct().singleOrNull() ?: error("请核对新字幕轨")
+                    check(view.createdId==null || view.createdId==target) { "字幕轨回执不一致" }
+                    g.update(id) {
+                        it.put("titles",org.json.JSONArray(added.map { c -> c.id }))
+                            .put("state","待保存").put("target",target).remove("error")
+                    }
+                }
+            }
+            if(clip==null || task.has("titles"))receipt("待保存","target",target)
+            _ui.update { it.copy(view=view) }
+            api.save(path)
+            val revision=g.snapshot(path,clip).getLong("revision")
+            g.update(id) { it.put("state","已保存").put("revision",revision).remove("error") }
+            runCatching { withContext(Dispatchers.IO) { preview?.refresh() } }
+        } finally { _ui.update { it.copy(busy=false) } }
+    }
+
     /**
      * An edit another screen's model makes (captions placed, a file read
      * aloud): run in turn with every other edit, its reply shown and the
      * preview refreshed, as [change] does.
      */
-    fun edit(label: String, body: suspend () -> ProjectView?) = change(label, body)
+    fun edit(label: String, body: suspend () -> ProjectView?) = change(label, body = body)
 
     /** Native caption placement is a single undoable operation. Publish the
      * committed document first; a preview refresh failure cannot turn it into
@@ -402,9 +533,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     }
                     val committed = api.captionsPlace(path, source.clipId, segments, placement, size, style, layout, autoLayout = autoLayout)
                     saveSoon()
-                    val newIds = committed.tracks.filter { lane ->
-                        lane.captions != null && before.tracks.none { it.id == lane.id }
-                    }.map { it.id }
+                    val oldTitles = before.clips.mapTo(mutableSetOf()) { it.id }
+                    val newIds = committed.clips.filter { it.caption && it.id !in oldTitles }
+                        .map { it.trackId }.distinct()
                     val lane = committed.createdId?.takeIf { it in newIds } ?: newIds.singleOrNull()
                     val titles = committed.clips.filter { it.trackId == lane && it.kind == ClipKind.Text }
                     if (titles.isEmpty()) {
@@ -448,9 +579,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    /** One end of a clip dragged by [delta] seconds: `trimClip`, the lane left as it is. */
-    fun trim(clipId: String, edge: String, delta: Double) {
-        change(api.locale.text("bkcut.mobile.trimClip")) { apply(Commands.trimClip(clipId, edge, delta, ripple = false)) }
+    /** Commit the trim and any following shot movement as one undoable edit. */
+    fun trim(clipId: String, edge: String, delta: Double, ripple: Boolean) {
+        change(api.locale.text("bkcut.mobile.trimClip"), keepVisible = clipId) { apply(Commands.trimClip(clipId, edge, delta, ripple)) }
     }
 
     /** A sound file (read aloud, recorded) into the bin and onto the timeline at [at]. */
@@ -520,50 +651,89 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(displayName) { apply(Commands.setChain(clip.id, field, chain + AppliedEffect.fresh(packageId))) }
     }
 
-    private data class LiveChainChange(val revision: Long, val clipId: String, val field: String, val chain: List<JSONObject>)
-    private val liveChains = Channel<LiveChainChange>(Channel.CONFLATED)
-    private var submittedLiveChain = 0L
-    private val completedLiveChain = MutableStateFlow(0L)
+    private class SliderDraft(val clipId: String, val soundOnly: Boolean, val command: (Clip) -> JSONObject?)
+    private val sliderPaint = Channel<Unit>(Channel.CONFLATED)
+    private var pendingSlider: SliderDraft? = null
+    private var sliderShown = false
 
     init {
         viewModelScope.launch {
-            for ((revision, clipId, field, chain) in liveChains) {
+            for (signal in sliderPaint) edits.withLock {
+                if (closed || closing) return@withLock
+                val shown = preview ?: return@withLock
+                val draft = pendingSlider ?: return@withLock
+                val clip = _ui.value.view?.clip(draft.clipId)
+                if (clip == null || _ui.value.selected != clip.id) {
+                    restoreSlider()
+                    return@withLock
+                }
                 try {
-                    edits.withLock {
-                        try {
-                            val view = apply(Commands.setChain(clipId, field, chain))
-                            withContext(Dispatchers.IO) { preview?.refresh() }
-                            _ui.update { it.copy(view = view) }
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Exception) {
-                            Log.w(TAG, "live parameter failed", error)
-                        }
+                    sliderShown = true
+                    withContext(Dispatchers.IO) {
+                        val edit = draft.command(clip) ?: return@withContext
+                        val request = JSONObject().put("slider", edit).put("soundOnly", draft.soundOnly)
+                        shown.previewDraft(request.toString())
                     }
-                } finally {
-                    // Completing the newest revision also accounts for requests
-                    // superseded by the conflated queue. Close waits outside edits.
-                    completedLiveChain.value = revision
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(TAG, "slider preview failed", error)
+                    restoreSlider()
                 }
             }
         }
     }
 
-    /**
-     * One link of a chain changed as a slider moves: the newest whole chain
-     * wins, so a drag sends only what the engine can keep up with.
-     */
-    fun setLink(clipId: String, field: String, index: Int, link: JSONObject) {
-        if (closed || closing) return
-        val clip = _ui.value.view?.clip(clipId) ?: return
-        // A transition's package and knobs are the clip itself, not a chain an edit replaces.
-        if (clip.kind == ClipKind.Transition) return
-        val chain = (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }.toMutableList()
-        if (index !in chain.indices) return
-        chain[index] = link
-        val revision = submittedLiveChain + 1
-        if (liveChains.trySend(LiveChainChange(revision, clipId, field, chain)).isSuccess) {
-            submittedLiveChain = revision
+    private suspend fun restoreSlider() {
+        if (!sliderShown) return
+        try {
+            withContext(Dispatchers.IO) { preview?.refresh() }
+            sliderShown = false
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "restoring slider preview failed", error)
+        }
+    }
+
+    fun cancelSlider() {
+        if (pendingSlider == null) return
+        pendingSlider = null
+        viewModelScope.launch { edits.withLock { restoreSlider() } }
+    }
+
+    // Build against the latest committed clip under edits, so back-to-back
+    // gestures on separate effects cannot overwrite each other's parameters.
+    private fun slider(clipId: String, label: String, commit: Boolean, soundOnly: Boolean = false,
+                       command: (Clip) -> JSONObject?) {
+        if (closed || closing || clipId != _ui.value.selected) return
+        if (commit) {
+            change(label) {
+                val clip = _ui.value.view?.clip(clipId) ?: return@change null
+                command(clip)?.let { apply(it) }
+            }
+        } else {
+            pendingSlider = SliderDraft(clipId, soundOnly, command)
+            sliderPaint.trySend(Unit)
+        }
+    }
+
+    // Only materialize the winning sample, using the current link so a quick
+    // follow-up gesture preserves the preceding edit and any keyframes.
+    fun setLink(
+        clipId: String,
+        field: String,
+        index: Int,
+        packageId: String,
+        commit: Boolean,
+        update: (AppliedEffect) -> JSONObject,
+    ) {
+        slider(clipId, field, commit) { clip ->
+            if (clip.kind == ClipKind.Transition) return@slider null
+            val links = if (field == "filters") clip.filters else clip.videoEffects
+            if (links.getOrNull(index)?.id != packageId) return@slider null
+            val chain = links.mapIndexed { i, link -> if (i == index) update(link) else link.raw }
+            Commands.setChain(clipId, field, chain)
         }
     }
 
@@ -588,8 +758,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(api.locale.text("common.remove")) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
     }
 
-    fun undo() = change(api.locale.text("phone.undo")) { api.undo(path) }
-    fun redo() = change(api.locale.text("phone.redo")) { api.redo(path) }
+    fun undo() = change(api.locale.text("phone.undo"), resetControls = true) { api.undo(path) }
+    fun redo() = change(api.locale.text("phone.redo"), resetControls = true) { api.redo(path) }
 
     fun split() {
         val clip = selectedClip() ?: return
@@ -643,7 +813,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     fun replace(target: String?, uri: Uri? = null, local: String? = null) {
         if (target == null || (uri == null && local == null)) return
-        change(api.locale.text("export.replace")) {
+        change(api.locale.text("export.replace"), keepVisible = _ui.value.selected) {
             check(replacementTarget() == target) { "所选片段已变化" }
             val clip = checkNotNull(selectedClip())
             val audio = clip.kind == ClipKind.Audio
@@ -667,7 +837,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 }
             }
             check(replacementTarget() == target) { "所选片段已变化" }
-            api.clipsReplace(path, clip.id, file.absolutePath)
+            api.clipsReplace(path, clip.id, file.absolutePath, isMainPicture(checkNotNull(_ui.value.view), clip))
         }
     }
 
@@ -755,30 +925,35 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    fun setSpeed(speed: Double) {
-        val clip = selectedClip() ?: return
-        change(api.locale.text("common.speed")) { apply(Commands.setClipSpeed(clip.id, speed)) }
+    fun setSpeed(speed: Double, commit: Boolean) {
+        val id = _ui.value.selected ?: return
+        slider(id, api.locale.text("common.speed"), commit) { Commands.setClipSpeed(id, speed) }
     }
 
-    fun setVolume(volume: Double) {
-        val clip = selectedClip() ?: return
-        change(api.locale.text("clipInspector.volumeLevel")) { apply(Commands.updateClip(clip.id, JSONObject().put("volume", volume))) }
+    fun setVolume(volume: Double, commit: Boolean) {
+        val id = _ui.value.selected ?: return
+        slider(id, api.locale.text("clipInspector.volumeLevel"), commit, soundOnly = true) {
+            Commands.updateClip(id, JSONObject().put("volume", volume))
+        }
     }
 
-    fun setOpacity(opacity: Double) {
-        val clip = selectedClip() ?: return
-        change(api.locale.text("common.opacity")) { apply(Commands.updateClip(clip.id, JSONObject().put("opacity", opacity.coerceIn(0.0, 1.0)))) }
+    fun setOpacity(opacity: Double, commit: Boolean) {
+        val id = _ui.value.selected ?: return
+        slider(id, api.locale.text("common.opacity"), commit) {
+            Commands.updateClip(id, JSONObject().put("opacity", opacity.coerceIn(0.0, 1.0)))
+        }
     }
 
-    fun setFades(fadeIn: Double, fadeOut: Double) {
-        val clip = selectedClip() ?: return
-        change(api.locale.text("bkcut.mobile.fade")) { apply(Commands.updateClip(clip.id, JSONObject().put("fadeIn", fadeIn).put("fadeOut", fadeOut))) }
+    fun setFades(fadeIn: Double, fadeOut: Double, commit: Boolean) {
+        val id = _ui.value.selected ?: return
+        slider(id, api.locale.text("bkcut.mobile.fade"), commit, soundOnly = true) {
+            Commands.updateClip(id, JSONObject().put("fadeIn", fadeIn).put("fadeOut", fadeOut))
+        }
     }
 
-    /** A crop, mask or animation patch ([ClipLook.kt]) onto the selected clip: one undo step. */
-    fun setLook(@StringRes label: Int, patch: JSONObject) {
-        val clip = selectedClip() ?: return
-        change(t(label)) { apply(Commands.updateClip(clip.id, patch)) }
+    fun setLook(@StringRes label: Int, patch: JSONObject, commit: Boolean) {
+        val id = _ui.value.selected ?: return
+        slider(id, t(label), commit) { Commands.updateClip(id, patch) }
     }
 
     fun toggleMute() {
@@ -915,33 +1090,52 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         select(clip?.id)
     }
 
-    /** A new title at the playhead, or the selected one restyled when [clipId] names it. */
-    fun saveText(clipId: String?, content: String, fontSize: Double, color: String, fontWeight: Double? = null, extras: JSONObject? = null) {
-        fun styled(words: String, base: JSONObject? = null) =
-            Commands.textStyle(words, fontSize, color, base, fontWeight).apply {
-                extras?.keys()?.forEach { put(it, extras.get(it)) }
+    internal fun previewText(draft: TextDraft?) {
+        if (closed) return
+        if (draft != null) {
+            val state = _ui.value
+            val clip = state.view?.clip(draft.clipId)
+            // Playback may have left the cue since the panel opened.
+            when {
+                clip != null && (state.position < clip.start || state.position >= clip.end) -> scrubTo(clip.start)
+                draft.clipId == null && state.position != draft.start -> scrubTo(draft.start)
+                state.playing || state.playPending -> pause()
             }
-        if (content.isBlank()) return
-        val existing = _ui.value.view?.clip(clipId)
-        val lane = existing?.let { clip -> _ui.value.view?.tracks?.firstOrNull { it.id == clip.trackId } }
-        val captions = lane?.captions
-        val font = app.quickProjects.fontCommand(styled(content, existing?.text).optString("fontFamily"))
-        suspend fun commit(command: JSONObject) = apply(if (font == null) command else Commands.batch(listOf(font, command)))
+        }
+        pendingText = draft
+        textPaint.trySend(Unit)
+    }
+
+    /** Under the same lock as confirm, undo and preview refresh. */
+    private suspend fun paintText(draft: TextDraft?) {
+        val shown = preview ?: return
+        val state = _ui.value
+        if (closed || closing || (draft == null && draftBounds.value == null)) return
+        try {
+            val view = state.view ?: return
+            val bounds = withContext(Dispatchers.IO) {
+                val command = draft?.command(view, app.quickProjects::fontCommand, preview = true)
+                org.json.JSONArray(shown.previewDraft(command?.toString())).clipBounds()
+            }
+            draftBounds.value = bounds.takeIf { draft != null }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "text preview failed", error)
+            withContext(Dispatchers.IO) { shown.refresh() }
+            draftBounds.value = null
+        }
+    }
+
+    internal fun saveText(draft: TextDraft) {
+        if (draft.content.isBlank()) return
+        pendingText = null
         change(api.locale.text("common.text")) {
-            if (existing != null && existing.caption && lane != null && captions != null) {
-                // A caption: its words are its own, its look is the lane's,
-                // and the lane's look restyles every caption on it - one edit.
-                val words = Commands.updateClip(existing.id, JSONObject().put("text", styled(content, existing.text)))
-                val style = styled("", captions.optJSONObject("style"))
-                val look = JSONObject(captions.toString()).put("style", style)
-                commit(Commands.batch(listOf(words, Commands.setCaptionLook(lane.id, look, preservePositions = true))))
-            } else if (existing != null) {
-                commit(Commands.updateClip(existing.id, JSONObject().put("text", styled(content, existing.text))))
-            } else {
-                val view = commit(Commands.addTextClip(_ui.value.position, styled(content)))
-                view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
-                view
-            }
+            val current = _ui.value.view ?: return@change null
+            val view = apply(draft.command(current, app.quickProjects::fontCommand))
+            if (draft.clipId == null) view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
+            draftBounds.value = null
+            view
         }
     }
 
@@ -1205,6 +1399,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    private fun stopPreviewWorkers() {
+        playback.close()
+        sliderPaint.close()
+        pendingSlider = null
+        textPaint.close()
+        pendingText = null
+    }
+
     /** Back: finish accepted edits and save before releasing the preview. */
     fun close(done: () -> Unit) {
         // A repeated tap must not navigate away while the first save is pending.
@@ -1215,15 +1417,12 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             var previewReleaseFailed = false
             var savedAndClosed = false
             try {
-                // The slider consumer may still have one latest value queued
-                // behind its current edit; locking edits alone cannot drain it.
-                completedLiveChain.first { it >= submittedLiveChain }
                 // A failed project.open created no session to save. A failed
                 // preview, by contrast, still owns a real editable document.
                 val initial = ui.first { it.view != null || it.previewFailed }
                 if (initial.view == null) {
                     closed = true
-                    playback.close()
+                    stopPreviewWorkers()
                     surfaces.closeAsync()
                     done()
                     return@launch
@@ -1247,7 +1446,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                         }
                         // The activity retains a separate ViewModel per session.
                         // Stop the old transport workers once closing has committed.
-                        playback.close()
+                        stopPreviewWorkers()
                         surfaces.closeAsync()
                         try {
                             surfaces.awaitClosed()
@@ -1326,8 +1525,13 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     companion object {
         private const val TAG = "concat-editor"
-        /** Vulkan, falling back to OpenGL ES inside the engine. */
-        private const val MODE = "vulkan"
+        // On the x86_64 Android emulator SwiftShader can accept the surface
+        // but present only black frames, so the normal GPU fallback never runs.
+        private val MODE = if (Build.HARDWARE == "ranchu" && Build.SUPPORTED_ABIS.firstOrNull() == "x86_64") {
+            "cpu"
+        } else {
+            "vulkan"
+        }
         /** The projects screen's card for a project: its frame and its facts, in its folder. */
         const val THUMBNAIL = ".concat-thumb.png"
         const val CARD = ".concat-card.json"

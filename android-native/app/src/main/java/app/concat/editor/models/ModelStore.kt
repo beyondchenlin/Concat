@@ -75,7 +75,7 @@ class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope, 
             }
             "models.done" -> {
                 _state.update { it.copy(downloads = it.downloads - id) }
-                refresh()
+                refreshModels()
             }
             "models.failed" -> _state.update { it.copy(downloads = it.downloads - id, error = event.errorMessage(api.locale)) }
         }
@@ -86,7 +86,8 @@ class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope, 
         refreshModels()
     }
 
-    private fun refreshModels() {
+    /** Refresh installed models without binding Android TextToSpeech on the main looper. */
+    internal fun refreshModels() {
         val generation = refreshGeneration.incrementAndGet()
         scope.launch {
             try {
@@ -160,7 +161,7 @@ class ModelStore(private val api: ConcatApi, private val scope: CoroutineScope, 
             } catch (error: Exception) {
                 _state.update { it.copy(error = error.message) }
             }
-            refresh()
+            refreshModels()
         }
     }
 

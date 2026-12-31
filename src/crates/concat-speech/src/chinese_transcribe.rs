@@ -33,12 +33,17 @@ pub trait Punctuation {
     fn restore(&mut self, text: &str) -> Result<String, String>;
 }
 pub trait Backend: Send + Sync {
+    fn available(&self) -> bool;
     fn recognizer(&self, model: &Path, tokens: &Path, threads: usize) -> Result<Box<dyn Recognizer>, String>;
     fn punctuation(&self, model: &Path, threads: usize) -> Result<Box<dyn Punctuation>, String>;
 }
 static BACKEND: OnceLock<Box<dyn Backend>> = OnceLock::new();
 pub fn install(backend: Box<dyn Backend>) -> bool { BACKEND.set(backend).is_ok() }
-pub fn available() -> bool { BACKEND.get().is_some() }
+pub fn available() -> bool {
+    // An early query before registration must not cache a permanent failure.
+    static READY: OnceLock<bool> = OnceLock::new();
+    BACKEND.get().is_some_and(|backend| *READY.get_or_init(|| backend.available()))
+}
 fn root(whisper_dir: &Path) -> PathBuf { whisper_dir.join(ID) }
 fn correct_size(p: &Path, a: &Asset) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == a.bytes)
@@ -118,7 +123,7 @@ fn windows(len: usize, spans: Option<Vec<(f64,f64)>>) -> Vec<(usize,usize)> {
 }
 pub fn run(dirs: &AppDirs, model_dir: &Path, request: &TranscribeRequest,
            cancel: &AtomicBool, progress: &mut dyn FnMut(JobStage)) -> Result<Vec<Segment>, Halt> {
-    let backend = BACKEND.get().ok_or("local Chinese speech runtime unavailable".to_owned())?;
+    let backend = BACKEND.get().filter(|_| available()).ok_or("local Chinese speech runtime unavailable".to_owned())?;
     if !request.window.is_finite() || request.window <= 0.0 || !request.source_start.is_finite() || request.source_start < 0.0 {
         return Err("invalid audio window".into());
     }

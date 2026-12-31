@@ -10,6 +10,8 @@ import app.concat.editor.models.SpeechDevice
 import app.concat.editor.models.SpeechExecution
 import java.io.File
 import app.concat.editor.models.SpeechModel
+import app.concat.editor.models.QwenSampling
+import app.concat.editor.models.NeuPreview
 import app.concat.editor.models.speechPreviewText
 import app.concat.editor.models.hasSpeechContent
 import app.concat.editor.api.ModelsInfo
@@ -47,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.icons.ConcatIcons
@@ -95,11 +98,13 @@ data class SpeechUi(
     val automatic: Boolean = true,
     val gpuAvailable: Boolean? = null,
     val gpuEnabled: Boolean = false,
+    val sampling: QwenSampling = QwenSampling.DEFAULT,
     val gpuFallback: Boolean = false,
     val preloaded: Boolean = false,
     val pitch: Float = 0f,
     val previewing: Boolean = false,
     val samplePlaying: Boolean = false,
+    val neuPreview: NeuPreview? = null,
     val saved: Set<Int> = emptySet(),
     val voice: Int? = null,
     val speed: Float = 1f,
@@ -185,6 +190,14 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         _ui.update { it.copy(gpuEnabled = !state.gpuEnabled, gpuFallback = false) }
     }
 
+    fun selectSampling(sampling: QwenSampling) {
+        val state = ui.value
+        if (state.running || SpeechModel.find(state.model)?.isQwen != true || state.sampling == sampling) return
+        stopPreview()
+        prefs.edit().putString("sampling." + state.model, sampling.name).apply()
+        _ui.update { it.copy(sampling = sampling) }
+    }
+
     fun toggleSaved(id: Int) {
         val current = ui.value.saved
         val saved = if (id in current) current - id else current + id
@@ -208,11 +221,12 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         val key = "voice." + selected.family
         if (role != null) prefs.edit().putInt(key, role).apply()
         val voice = role ?: previous.voice?.takeIf { previous.model == selected.id } ?: prefs.getInt(key, -1)
-        val resolved = voices.firstOrNull { it.id == voice }?.id ?: voices.firstOrNull()?.id
+        val resolved = VoiceCatalog.resolveVoice(voices, voice)
         if (previous.previewing && (previous.model != selected.id || previous.voice != resolved)) stopPreview()
         val fallback = previous.gpuFallback && selected.id == previous.model
         val gpu = selected.family == "qwen" && !fallback && prefs.getBoolean("gpu." + selected.id, true)
         _ui.update { it.copy(model = selected.id, automatic = stored == null, voice = resolved,
+            sampling = QwenSampling.from(prefs.getString("sampling." + selected.id, null)),
             gpuEnabled = gpu, gpuFallback = fallback) }
     }
 
@@ -231,15 +245,40 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         _ui.update { it.copy(voice = id) }
     }
 
-    fun setPitch(pitch: Float) = _ui.update { it.copy(pitch = pitch) }
-    fun setSpeed(speed: Float) = _ui.update { it.copy(speed = speed) }
+    fun setPitch(pitch: Float) {
+        _ui.update { it.copy(pitch = pitch) }
+        updateDelivery()
+    }
+
+    fun setSpeed(speed: Float) {
+        _ui.update { it.copy(speed = speed) }
+        updateDelivery()
+    }
+
+    // A generated take already contains the settings used for synthesis.
+    private var renderedSpeed = 1f
+    private var renderedPitch = 0f
+
+    private fun updateDelivery() {
+        val audio = player ?: return
+        val state = ui.value
+        if (!state.previewing) return
+        try {
+            if (!audio.isPlaying) return
+            audio.playbackParams = android.media.PlaybackParams()
+                .setSpeed(state.speed / renderedSpeed)
+                .setPitch(Math.pow(2.0, (state.pitch - renderedPitch) / 12.0).toFloat())
+        } catch (_: RuntimeException) {
+            // A preparing/released player or an unsupported rate on this device.
+        }
+    }
 
     private fun stopPreview() {
         player?.release()
         player = null
         previewFile?.delete()
         previewFile = null
-        _ui.update { it.copy(previewing = false, samplePlaying = false,
+        _ui.update { it.copy(previewing = false, samplePlaying = false, neuPreview = null,
             timing = if (it.previewing) null else it.timing) }
     }
 
@@ -250,6 +289,17 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         val model = SpeechModel.find(state.model) ?: return
         if (state.previewing && state.voice == id) { stopPreview(); return }
         chooseVoice(id)
+        playSample(VoiceCatalog.byId.getValue(id).sampleAsset(model))
+    }
+
+    fun auditionNeu(sample: NeuPreview) {
+        if (ui.value.running) return
+        val stop = ui.value.neuPreview == sample
+        stopPreview()
+        if (!stop) playSample(sample.asset, sample)
+    }
+
+    private fun playSample(asset: String, neuPreview: NeuPreview? = null) {
         val app = getApplication<Application>()
         val audio = MediaPlayer()
         player = audio
@@ -259,7 +309,7 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
             _ui.update { it.copy(error = app.getString(R.string.phoneSpeech_didNotStart)) }
         }
         try {
-            app.assets.openFd("speech-samples/" + model.id + "-" + id + ".ogg").use { fd ->
+            app.assets.openFd(asset).use { fd ->
                 audio.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
             }
             audio.setOnCompletionListener { if (player === it) stopPreview() }
@@ -267,15 +317,14 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
             audio.setOnPreparedListener {
                 if (player === it) {
                     try {
-                        if (state.speed != 1f || state.pitch != 0f) {
-                            it.playbackParams = android.media.PlaybackParams().setSpeed(state.speed)
-                                .setPitch(Math.pow(2.0, state.pitch / 12.0).toFloat())
-                        }
+                        renderedSpeed = 1f
+                        renderedPitch = 0f
                         it.start()
+                        if (neuPreview == null) updateDelivery()
                     } catch (_: RuntimeException) { failed() }
                 }
             }
-            _ui.update { it.copy(previewing = true, samplePlaying = true, error = null) }
+            _ui.update { it.copy(previewing = true, samplePlaying = true, neuPreview = neuPreview, error = null) }
             audio.prepareAsync()
         } catch (_: Exception) { failed() }
     }
@@ -338,6 +387,7 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
                 val file = local.newTake()
                 output = file
                 local.render(model, voice, text, now.speed, now.pitch, file, zh,
+                    sampling = now.sampling,
                     useGpu = if (now.gpuEnabled) null else false, onFallback = {
                         _ui.update { it.copy(gpuEnabled = false, gpuFallback = true, fraction = 0f,
                             stage = "starting", timing = it.timing?.copy(execution = null, fallback = true)) }
@@ -350,6 +400,8 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
                 if (preview) {
                     val readyAt = SystemClock.elapsedRealtime()
                     _ui.update { it.copy(timing = it.timing?.copy(ended = readyAt)) }
+                    renderedSpeed = now.speed
+                    renderedPitch = now.pitch
                     play(file)
                     output = null
                 } else if (place(File(app.mediaDir, file.name).absolutePath, file)) {
@@ -447,6 +499,13 @@ private enum class Delivery(val zh: String, val english: String, val speed: Floa
 fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () -> Unit) {
     val locale = app.concat.editor.settings.LocalMobileLocale.current
     val ui by speech.ui.collectAsStateWithLifecycle()
+    var network by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (network) {
+        ToolPanel("网络生成 · 配音", onClose = onDismiss, scroll = false) {
+            app.concat.editor.generation.NetworkPane({ network=false }, editor, true, ui.text, speech::setText)
+        }
+        return
+    }
     val store = editor.models
     val models by store.state.collectAsStateWithLifecycle()
     val model = models.info.speech.firstOrNull { it.id == ui.model }
@@ -463,7 +522,9 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
     }
 
     var page by remember { mutableStateOf(VoicePage.Voices) }
-    var lastTab by remember { mutableStateOf(VoiceCategory.ALL) }
+    var searching by remember(ui.model) { mutableStateOf(false) }
+    var search by remember(ui.model) { mutableStateOf("") }
+    var lastTab by remember(ui.model) { mutableStateOf(VoiceCategory.ALL) }
     fun visible(tab: VoiceCategory) = tab == VoiceCategory.SAVED || voices.any {
         VoiceCatalog.byId[it.id]?.matches(tab, ui.saved, model?.family) == true
     }
@@ -475,12 +536,18 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
         if (next != page) speech.stopAudition()
         page = next
     }
+    fun clearSearch() {
+        focus.clearFocus()
+        search = ""
+        searching = false
+    }
     val engine = SpeechModel.find(ui.model)
     val ready = model?.downloaded == true
     val shortName = when (engine) {
         SpeechModel.KOKORO -> "Kokoro v1.0"
         SpeechModel.Q06 -> "Qwen 0.6B"
         SpeechModel.Q17 -> "Qwen 1.7B"
+        SpeechModel.NEU -> engine.label
         null -> if (zh) "切换模型" else "Model"
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -502,10 +569,13 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
         show(VoicePage.Voices)
     }
 
+    androidx.activity.compose.BackHandler(enabled = searching && page == VoicePage.Voices && !editing) {
+        clearSearch()
+    }
     ToolPanel(stringResource(R.string.speech_textToSpeech), onClose = close, scroll = false,
         actions = {
             Row(Modifier.padding(end = 8.dp).clip(RoundedCornerShape(20.dp)).background(Palette.raised)
-                .clickable(enabled = !ui.running) { show(if (page == VoicePage.Models) VoicePage.Voices else VoicePage.Models) }
+                .clickable(enabled = !ui.running) { clearSearch(); show(if (page == VoicePage.Models) VoicePage.Voices else VoicePage.Models) }
                 .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (offline) shortName + " · " + voices.size else shortName, color = Palette.text, fontSize = 13.sp, maxLines = 1)
                 Spacer(Modifier.width(6.dp))
@@ -527,12 +597,18 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                     }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    OutlinedButton(onClick = { speech.stopAudition(); network=true },
+                        enabled = !ui.running, modifier = Modifier.fillMaxWidth()) { Text(if (zh) "网络生成 · 局域网电脑" else "Network · Local computer") }
                     ModelPicker(models.info.speech, ui.model, models.downloads,
                         { speech.chooseModel(it.id, models.info); show(VoicePage.Voices) },
                         { if (it.id != ui.model) speech.chooseModel(it.id, models.info); store.download(it) },
                         enabled = !ui.running, onPause = store::pause, allowSampleSelection = true)
-                    Text(if (zh) "同名角色保留配音风格，切换模型后声音会有差异。可先试听，下载魔搭模型后离线生成。" else
-                        "Shared roles keep their style but sound different across models. Preview first, then download from ModelScope.",
+                    NeuSamples(zh, ui, models.info.speech.any { it.id == SpeechModel.NEU.id }, speech::stopAudition) { sample ->
+                        editor.pause()
+                        speech.auditionNeu(sample)
+                    }
+                    Text(if (zh) "同一角色在不同模型下声音会有差异。可先试听，标有下载的模型需下载后才能离线生成。" else
+                        "Shared roles sound different across models. Preview first. Download optional models for offline use.",
                         color = Palette.muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
                     models.error?.let { Text(it, color = ConcatColors.warn, fontSize = 12.sp) }
                 }
@@ -543,27 +619,52 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
             }
 
             val gridScroll = rememberScrollState()
-            LaunchedEffect(category, ui.model, page) { gridScroll.scrollTo(0) }
+            LaunchedEffect(category, ui.model, page, search) { gridScroll.scrollTo(0) }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 // On short screens the text field and tabs scroll with the cards.
                 val compact = maxHeight < 300.dp
                 Column(if (compact) Modifier.fillMaxSize().verticalScroll(gridScroll) else Modifier.fillMaxSize()) {
-                    OutlinedTextField(
+                    if (searching && page == VoicePage.Voices && offline) {
+                        val request = remember { androidx.compose.ui.focus.FocusRequester() }
+                        LaunchedEffect(request) { request.requestFocus() }
+                        OutlinedTextField(
+                            value = search, onValueChange = { search = it },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(request),
+                            placeholder = { Text(if (zh) "搜音色、用途或示例台词" else "Voice, use or sample line") },
+                            trailingIcon = { TextButton(onClick = { clearSearch() }) { Text(if (zh) "返回" else "Back") } },
+                            keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
+                            shape = RoundedCornerShape(12.dp), singleLine = true,
+                        )
+                    } else OutlinedTextField(
                         value = ui.text, onValueChange = speech::setText,
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         placeholder = { Text(stringResource(R.string.phoneSpeech_hint)) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         shape = RoundedCornerShape(12.dp), maxLines = if (editing) 4 else 2, enabled = !ui.running,
                     )
-                    if (editing) {
+                    if (editing && !searching) {
                         TextButton(onClick = { focus.clearFocus() }, modifier = Modifier.align(Alignment.End)) {
                             Text(if (zh) "完成" else "Done")
                         }
                     }
                     if (offline) {
                         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (voices.size > 8) {
+                                androidx.compose.material3.IconButton(enabled = !ui.running, onClick = {
+                                    if (searching) clearSearch() else {
+                                        show(VoicePage.Voices)
+                                        lastTab = VoiceCategory.ALL
+                                        searching = true
+                                    }
+                                }) {
+                                    androidx.compose.material3.Icon(ConcatIcons.Search,
+                                        contentDescription = if (zh) "搜索音色" else "Search voices",
+                                        tint = if (searching) Palette.accent else Palette.text, modifier = Modifier.size(19.dp))
+                                }
+                            }
                             val tabScroll = rememberScrollState()
-                            LaunchedEffect(ui.model) { if (category == VoiceCategory.ALL) tabScroll.scrollTo(0) }
+                            LaunchedEffect(ui.model, searching) { if (category == VoiceCategory.ALL) tabScroll.scrollTo(0) }
                             Row(Modifier.weight(1f).horizontalScroll(tabScroll)) {
                                 for (tab in VoiceCategory.entries) {
                                     if (!visible(tab)) continue
@@ -583,6 +684,7 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                             Spacer(Modifier.padding(horizontal = 8.dp).size(1.dp, 16.dp).background(Palette.raised))
                             val tuning = page == VoicePage.Tune
                             Row(Modifier.fillMaxHeight().clickable(enabled = !ui.running) {
+                                clearSearch()
                                 show(if (tuning) VoicePage.Voices else VoicePage.Tune)
                             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 val color = if (tuning) Palette.accent else Palette.text
@@ -601,14 +703,16 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                             }
                             SpeechTuning(offline, zh, ui, speech)
                         } else if (voices.isNotEmpty()) {
-                            val filtered = VoiceCatalog.browse(voices, category, ui.saved, model?.family)
+                            val filtered = VoiceCatalog.browse(voices, category, ui.saved, model?.family, search)
                             if (filtered.isEmpty()) {
-                                Text(if (zh) "点头像右上角的星标，收藏喜欢的音色" else "Tap the star on a portrait to save a voice.",
+                                Text(if (search.isNotBlank()) {
+                                    if (zh) "当前分类没有匹配的音色，试试其他关键词或切回全部。" else "No matches. Try All or another search."
+                                } else if (zh) "点头像右上角的星标，收藏喜欢的音色" else "Tap the star on a portrait to save a voice.",
                                     color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 22.dp))
                             }
                             VoiceGrid(filtered, ui, zh, speech::toggleSaved) { id ->
-                                focus.clearFocus()
                                 editor.pause()
+                                focus.clearFocus()
                                 speech.audition(id)
                             }
                         }
@@ -617,9 +721,35 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                     if (offline && !editing && !ui.running) {
                         VoiceCatalog.byId[ui.voice]?.let { voice ->
                             val source = voice.sourceFor(model?.family)
-                            Text(if (zh) "已选  " + voice.zh + "  ·  " + source.zh + "  ·  " + voice.category.zh
-                                else voice.en + "  ·  " + source.en + "  ·  " + voice.category.en,
-                                color = Palette.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                            val label = if (zh) voice.zh else voice.en
+                            val sourceLabel = when (voice.id) {
+                                in 6100..6109 -> if (zh) "火山示例复刻" else "Volc demo clone"
+                                in 6110..6130 -> if (zh) "按 ID 匹配复刻" else "ID-matched clone"
+                                in 6131..6144 -> if (zh) "仅同名参考" else "Name match only"
+                                else -> if (zh) source.zh else source.en
+                            }
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Palette.raised)
+                                .clickable(onClickLabel = if (zh) "试听示例" else "Play sample") {
+                                    editor.pause()
+                                    speech.audition(voice.id)
+                                }.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ConcatIcon(if (ui.samplePlaying) ConcatIcons.Pause else ConcatIcons.Play,
+                                    tint = Palette.accent, size = 14.dp)
+                                Column {
+                                    Text(label, color = Palette.accent, fontSize = 12.sp, lineHeight = 15.sp)
+                                    Text(sourceLabel, color = Palette.muted, fontSize = 10.sp, lineHeight = 13.sp)
+                                }
+                                Text(voice.sample, color = Palette.text, fontSize = 12.sp, lineHeight = 16.sp,
+                                    modifier = Modifier.weight(1f))
+                                if (ui.text.isBlank() && !searching) {
+                                    Text(if (zh) "用这句" else "Use", color = Palette.accent, fontSize = 12.sp,
+                                        modifier = Modifier.clickable {
+                                            speech.stopAudition()
+                                            speech.setText(voice.sample)
+                                        }.padding(vertical = 6.dp, horizontal = 4.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -640,6 +770,10 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                 }
                 JobProgress(stage, ui.fraction)
                 OutlinedButton(enabled = !ui.placing, onClick = speech::cancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
+            } else if (searching && page == VoicePage.Voices) {
+                OutlinedButton(onClick = { clearSearch() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (zh) "返回配音文案" else "Back to script")
+                }
             } else if (model != null && !ready) {
                 val download = models.downloads[model.id]
                 Button(modifier = Modifier.fillMaxWidth(), onClick = {
@@ -654,24 +788,50 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                     if (offline) {
                         val stop = ui.previewing && (!ui.samplePlaying || ui.text.isBlank())
                         OutlinedButton(onClick = { focus.clearFocus(); editor.pause(); speech.preview() },
-                            enabled = ready && ui.voice != null, modifier = Modifier.height(48.dp).weight(1f),
+                            enabled = !searching && ready && ui.voice != null, modifier = Modifier.height(48.dp).weight(1f),
                             contentPadding = PaddingValues(horizontal = 6.dp)) {
                             ConcatIcon(if (stop) ConcatIcons.Pause else ConcatIcons.Play, tint = Palette.text, size = 15.dp)
                             Spacer(Modifier.width(5.dp))
                             Text(when {
                                 stop -> if (zh) "停止试听" else "Stop"
                                 ui.text.isBlank() -> if (zh) "试听音色" else "Sample"
+                                ui.text.trim().length > 32 -> if (zh) "试听开头" else "Preview start"
                                 else -> if (zh) "试听文案" else "Preview"
                             }, color = Palette.text)
                         }
                     }
                     Button(onClick = { focus.clearFocus(); editor.pause(); speech.speak(editor, onDismiss) },
-                        enabled = ui.text.isNotBlank() && ready && (!offline || ui.voice != null),
+                        enabled = !searching && ui.text.isNotBlank() && ready && (!offline || ui.voice != null),
                         modifier = Modifier.height(48.dp).weight(1.5f)) {
-                        Text(if (zh) "生成配音" else "Add voiceover", fontWeight = FontWeight.SemiBold)
+                        Text(if (zh) "生成并加入时间线" else "Add voiceover", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NeuSamples(zh: Boolean, ui: SpeechUi, available: Boolean, stop: () -> Unit, play: (NeuPreview) -> Unit) {
+    var line by remember { mutableStateOf(NeuPreview.Line.TRAVEL) }
+    Text(if (available) (if (zh) "NeuTTS · 同句对比" else "NeuTTS · Compare speakers") else "NeuTTS Mini 1", color = Palette.text, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 12.dp))
+    if (!available) Text(if (zh) "仅试听预制样音，暂不支持本机生成。" else "Recorded previews only. On-device synthesis is unavailable.",
+        color = Palette.muted, fontSize = 12.sp)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(line.text, color = Palette.text, modifier = Modifier.weight(1f), fontSize = 14.sp)
+        TextButton(enabled = !ui.running, onClick = {
+            stop()
+            val lines = NeuPreview.Line.entries
+            line = lines[(line.ordinal + 1) % lines.size]
+        }) { Text(if (zh) "换一句" else "Next line") }
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (speaker in NeuPreview.Speaker.entries) {
+            val sample = NeuPreview(speaker, line)
+            val playing = sample == ui.neuPreview
+            FilterChip(selected = playing, enabled = !ui.running, onClick = { play(sample) },
+                label = { Text((if (playing) (if (zh) "停止 " else "Stop ") else "▶ ") + speaker.name) })
         }
     }
 }
@@ -682,6 +842,24 @@ private enum class VoicePage { Voices, Models, Tune }
 @Composable
 private fun SpeechTuning(offline: Boolean, zh: Boolean, ui: SpeechUi, speech: SpeechViewModel) {
     if (SpeechModel.find(ui.model)?.family == "qwen") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QwenSampling.entries.forEach { mode ->
+                FilterChip(enabled = !ui.running, selected = ui.sampling == mode,
+                    onClick = { speech.selectSampling(mode) },
+                    label = { Text(when (mode) {
+                        QwenSampling.DEFAULT -> if (zh) "原参数" else "Default"
+                        QwenSampling.A -> if (zh) "方案 A · 0.70" else "A · 0.70"
+                        QwenSampling.B -> if (zh) "方案 B · 0.80" else "B · 0.80"
+                    }) })
+            }
+        }
+        Text(if (zh) "采样参数仅影响输入文字后的试听和生成" else "Sampling applies to typed previews and generation.",
+            color = Palette.muted, fontSize = 12.sp)
+        if (ui.model == SpeechModel.Q06.id) {
+            Text(if (zh) "每段最多 3 个字（含字母和数字，不计标点）时，A、B 温度均为 0.50。"
+                else "For segments with up to 3 letters or digits, A and B both use 0.50.",
+                color = Palette.muted, fontSize = 12.sp)
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilterChip(enabled = !ui.running && ui.gpuAvailable == true,
                 selected = ui.gpuEnabled && ui.gpuAvailable == true, onClick = speech::toggleGpu,

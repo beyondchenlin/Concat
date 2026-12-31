@@ -145,6 +145,7 @@ export struct SettingsData {
     default-project-height: float,
     default-project-rate: float,
     /// the Concat API served on a socket while the window is open
+    phone-available: bool,
     server-enabled: bool,
     /// the two halves of "127.0.0.1:7420", as typed: what is applied
     /// until a field is edited, and the edit after
@@ -776,6 +777,7 @@ export component SettingsDialog inherits Sheet {
     callback default-project-width-changed(value: float);
     callback default-project-height-changed(value: float);
     callback default-project-rate-changed(value: float);
+    callback phone-service();
     callback server-enabled-changed(on: bool);
     callback server-host-edited(text: string);
     callback server-port-edited(port: int);
@@ -1537,6 +1539,14 @@ export component SettingsDialog inherits Sheet {
             // putting a script on another machine, and the page says
             // plainly when the address it is given reaches past this one.
             if root.data.tab == 4: VerticalLayout {
+                if root.data.phone-available: DialogSection {
+                    title: "手机协同";
+                    hint: "仅允许已配对的手机使用本机配音和语音识别。无需开启下方的自动化接口。";
+                    Button {
+                        label: "管理局域网设备";
+                        clicked => { root.phone-service(); }
+                    }
+                }
                 DialogSection {
                     ruled: false;
                     first: true;

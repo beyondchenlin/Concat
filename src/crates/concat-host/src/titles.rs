@@ -287,7 +287,7 @@ impl Titles {
     /// each, for a `width` × `height` frame. One that fails to paint is left
     /// out and said once on stderr; the rest of the edit still renders.
     pub fn clips(&self, project: &Model, width: u32, height: u32) -> Vec<TitleClip> {
-        self.clips_with(project, width, height, false, true, None)
+        self.clips_with(project, width, height, false, true, None, None)
             .unwrap_or_default()
             .0
     }
@@ -303,7 +303,7 @@ impl Titles {
         height: u32,
         cancel: &AtomicBool,
     ) -> Option<Vec<TitleClip>> {
-        self.clips_with(project, width, height, false, true, Some(cancel))
+        self.clips_with(project, width, height, false, true, Some(cancel), None)
             .map(|(clips, _)| clips)
     }
 
@@ -330,7 +330,7 @@ impl Titles {
     /// and paints what is missing on a thread of its own, drawing what is
     /// there meanwhile.
     pub fn ready(&self, project: &Model, width: u32, height: u32) -> (Vec<TitleClip>, bool) {
-        self.clips_with(project, width, height, false, false, None)
+        self.clips_with(project, width, height, false, false, None, None)
             .unwrap_or_default()
     }
 
@@ -341,16 +341,25 @@ impl Titles {
     /// touches the disk, which is what makes a drag smooth: a PNG per
     /// pointer step, encoded, written and decoded again, was the lag.
     pub fn clips_live(&self, project: &Model, width: u32, height: u32) -> Vec<TitleClip> {
-        self.clips_with(project, width, height, true, true, None)
+        self.clips_with(project, width, height, true, true, None, None)
             .unwrap_or_default()
             .0
+    }
+
+    /// Rasterize just the edited title at monitor resolution while a slider
+    /// moves. Other titles keep their cached pictures and timeline geometry.
+    pub fn clips_dragging(
+        &self, project: &Model, frame: (u32, u32), item: ItemId, monitor: (u32, u32),
+    ) -> Vec<TitleClip> {
+        self.clips_with(project, frame.0, frame.1, true, true, None, Some((item, monitor)))
+            .unwrap_or_default().0
     }
 
     /// [`Titles::clips_live`] without painting: the titles painted in
     /// memory already, and whether that is every one - what a window draws
     /// while [`Titles::paint_live_all`] paints the rest off its thread.
     pub fn ready_live(&self, project: &Model, width: u32, height: u32) -> (Vec<TitleClip>, bool) {
-        self.clips_with(project, width, height, true, false, None)
+        self.clips_with(project, width, height, true, false, None, None)
             .unwrap_or_default()
     }
 
@@ -369,7 +378,7 @@ impl Titles {
         let missing = {
             let live = self.live.lock().unwrap_or_else(|e| e.into_inner());
             let mut seen = HashSet::new();
-            self.keys_of(project, width, height)
+            self.keys_of(project, width, height, None)
                 .into_iter()
                 .flatten()
                 .filter(|(key, _)| seen.insert(*key) && !live.has(*key))
@@ -385,7 +394,7 @@ impl Titles {
     /// Paints in memory every title on the timeline not painted there yet,
     /// on every core: the work [`Titles::ready_live`] leaves.
     pub fn paint_live_all(&self, project: &Model, width: u32, height: u32) {
-        let keys = self.keys_of(project, width, height);
+        let keys = self.keys_of(project, width, height, None);
         self.paint_ahead(project, width, height, true, &keys, &|| false);
         // One alone is left to the pass by paint_ahead; paint it here.
         for (key, painting) in keys.into_iter().flatten() {
@@ -627,13 +636,16 @@ impl Titles {
         live: bool,
         paint: bool,
         cancel: Option<&AtomicBool>,
+        dragging: Option<(ItemId, (u32, u32))>,
     ) -> Option<(Vec<TitleClip>, bool)> {
         let stopped = || cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed));
         if live {
             self.live.lock().unwrap_or_else(|e| e.into_inner()).begin();
         }
-        let keys = self.keys_of(project, width, height);
-        if paint {
+        let keys = self.keys_of(project, width, height, dragging);
+        // The parallel prepass expects one common raster size. While dragging
+        // only the edited painting should be missing from the live cache.
+        if paint && dragging.is_none() {
             self.paint_ahead(project, width, height, live, &keys, &stopped);
         }
         if stopped() {
@@ -664,6 +676,8 @@ impl Titles {
             let Some((key, painting)) = key else {
                 continue;
             };
+            let frame = (width, height);
+            let (width, height) = raster_size(id, frame, dragging);
             if stopped() {
                 return None;
             }
@@ -810,8 +824,14 @@ impl Titles {
                     }
                     None => whole,
                 },
-                block: art.block,
-                offset: art.offset,
+                block: if frame == (width, height) { art.block } else {
+                    ((art.block.0 as f64 * frame.0 as f64 / width as f64).round() as u32,
+                     (art.block.1 as f64 * frame.1 as f64 / height as f64).round() as u32)
+                },
+                offset: if frame == (width, height) { art.offset } else {
+                    ((art.offset.0 as f64 * frame.0 as f64 / width as f64).round() as i32,
+                     (art.offset.1 as f64 * frame.1 as f64 / height as f64).round() as i32)
+                },
                 held,
             });
         }
@@ -1143,6 +1163,7 @@ impl Titles {
         project: &'a Model,
         width: u32,
         height: u32,
+        dragging: Option<(ItemId, (u32, u32))>,
     ) -> Vec<Option<(u64, Painting<'a>)>> {
         let mut faces = Vec::new();
         for font in &project.fonts {
@@ -1158,7 +1179,7 @@ impl Titles {
                 faces.push(0);
             }
         }
-        keys_of(project, &faces, width, height)
+        keys_of(project, &faces, width, height, dragging)
     }
 
     fn remember(&self, key: u64, art: Art) {
@@ -1166,6 +1187,15 @@ impl Titles {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(key, art);
+    }
+}
+
+fn raster_size(
+    id: ItemId, frame: (u32, u32), dragging: Option<(ItemId, (u32, u32))>,
+) -> (u32, u32) {
+    match dragging {
+        Some((edited, (w, h))) if edited == id && w > 0 && h > 0 && w <= frame.0 && h <= frame.1 => (w, h),
+        _ => frame,
     }
 }
 
@@ -1181,6 +1211,7 @@ fn keys_of<'a>(
     faces: &[u8],
     width: u32,
     height: u32,
+    dragging: Option<(ItemId, (u32, u32))>,
 ) -> Vec<Option<(u64, Painting<'a>)>> {
     placed(project)
         .into_iter()
@@ -1198,7 +1229,8 @@ fn keys_of<'a>(
                 (Content::Shape(shape), _) => Painting::Shape(shape),
                 _ => return None,
             };
-            Some((key_of(faces, painting, width, height), painting))
+            let (w, h) = raster_size(placed.id, (width, height), dragging);
+            Some((key_of(faces, painting, w, h), painting))
         })
         .collect()
 }
@@ -1380,19 +1412,25 @@ fn key_of(faces: &[u8], painting: Painting<'_>, width: u32, height: u32) -> u64 
         // When each word is said is not painted, so a title's timed words
         // are left out of its key; its spoken word, and how it is
         // highlighted, are.
-        Painting::Title(style) if style.words.is_empty() && style.word_looks.is_none() => {
-            bytes.extend_from_slice(format!("{style:?}").as_bytes());
+        Painting::Title(style) => {
+            // Whole-title opacity is applied by the compositor. Reuse the
+            // same glyphs throughout a drag, including at zero opacity.
+            let normalized;
+            let painted = if style.opacity == 1.0 && style.words.is_empty() && style.word_looks.is_none() {
+                style
+            } else {
+                normalized = Title {
+                    opacity: 1.0,
+                    words: Vec::new(),
+                    word_looks: None,
+                    ..style.clone()
+                };
+                &normalized
+            };
+            bytes.extend_from_slice(format!("{painted:?}").as_bytes());
             if style.caption_layout.is_some() {
                 bytes.extend_from_slice(b":speech-caption-native-layout-v3");
             }
-        }
-        Painting::Title(style) => {
-            let painted = Title {
-                words: Vec::new(),
-                word_looks: None,
-                ..style.clone()
-            };
-            bytes.extend_from_slice(format!("{painted:?}").as_bytes());
         }
         // Every word's look at this moment is in the style painted, and
         // which run is the spoken word's.
@@ -1506,7 +1544,11 @@ fn sparse_of(width: u32, height: u32, rgba: &[u8]) -> Option<SparseStill> {
         return None;
     }
     let (mut left, mut top, mut right, mut bottom) = (width, height, 0u32, 0u32);
+    let clear = vec![0u8; row];
     for (y, line) in rgba.chunks_exact(row.max(4)).enumerate() {
+        if line == clear.as_slice() {
+            continue;
+        }
         let mut inked = line
             .chunks_exact(4)
             .enumerate()
@@ -2173,7 +2215,7 @@ mod tests {
         });
         let titles = Titles::new(&dirs);
         let key = |titles: &Titles| {
-            titles.keys_of(doc.model(), 640, 360)[0]
+            titles.keys_of(doc.model(), 640, 360, None)[0]
                 .as_ref()
                 .expect("the title")
                 .0

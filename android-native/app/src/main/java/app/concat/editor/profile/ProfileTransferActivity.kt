@@ -13,7 +13,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import app.concat.editor.ConcatNative
 import app.concat.editor.MainActivity
 import app.concat.editor.concat
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +39,7 @@ class ProfileTransferActivity : Activity() {
         // A restored task can open this internal activity before MainActivity.
         // This only installs native context and logging, never an engine.
         perform {
-            ConcatNative.init(applicationContext, filesDir.absolutePath)
+            applicationContext.concat.prepareNative()
             if (!manager.startupAttempted()) manager.prepareStartup()
         }
     }

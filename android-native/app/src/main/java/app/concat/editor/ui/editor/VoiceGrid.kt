@@ -55,7 +55,8 @@ internal fun VoiceGrid(voices: List<VoiceItem>, ui: SpeechUi, zh: Boolean, onSav
             for (row in voices.chunked(columns)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (voice in row) {
-                        val portrait = VoiceCatalog.byId.getValue(voice.id).portrait
+                        val profile = VoiceCatalog.byId.getValue(voice.id)
+                        val portrait = profile.portrait
                         val atlas = when { portrait < 16 -> original; portrait < 41 -> women; else -> men }
                         val index = when { portrait < 16 -> portrait; portrait < 41 -> portrait - 16; else -> portrait - 41 }
                         val cells = if (portrait < 16) 4 else 5
@@ -101,6 +102,9 @@ internal fun VoiceGrid(voices: List<VoiceItem>, ui: SpeechUi, zh: Boolean, onSav
                             }
                             Text(name, color = if (picked) Palette.accent else Palette.text, fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (zh) (profile.scene ?: profile.category).zh + " · " + profile.secondary.zh else (profile.scene ?: profile.category).en,
+                                color = Palette.muted, fontSize = 10.sp, lineHeight = 12.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }

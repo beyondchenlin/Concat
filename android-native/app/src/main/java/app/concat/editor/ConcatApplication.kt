@@ -23,6 +23,7 @@ import app.concat.editor.profile.ProfileStartupResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
 
 /** One editor per process: the API, and the export that outlives any screen. */
 class ConcatApplication : Application() {
@@ -30,6 +31,13 @@ class ConcatApplication : Application() {
 
     /** Work that belongs to the process, not to a screen: an export, a save on the way out. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    // Main and profile recovery may both be recreated while the .so is loading.
+    // Never wait on the class initializer or native log setup on the UI thread.
+    private val nativeStartup by lazy {
+        runCatching { ConcatNative.init(this, filesDir.absolutePath) }
+    }
+    internal suspend fun prepareNative() = withContext(Dispatchers.IO) { nativeStartup.getOrThrow() }
 
     val profileTransfers by lazy { ProfileTransferManager(this) }
     suspend fun prepareProfileStartup(): ProfileStartupResult = profileTransfers.prepareStartup()
@@ -42,6 +50,7 @@ class ConcatApplication : Application() {
     val mobileLocales by lazy { MobileLocaleStore(this) }
     val api: ConcatApi by lazy { ConcatApi(engine.getOrThrow(), mobileLocales) }
     val exports: ExportManager by lazy { ExportManager(this, api, scope) }
+    internal val generation by lazy { app.concat.editor.generation.Generation(this) }
     val localSpeech by lazy { app.concat.editor.models.LocalSpeech(this) }
     val models: ModelStore by lazy { ModelStore(api, scope, localSpeech) }
     internal val legacyImports by lazy { LegacyProjectImportController(this) }

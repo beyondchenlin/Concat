@@ -124,7 +124,7 @@ fn source_length(m: &Model, item: &Item) -> Option<Option<TickLen>> {
 /// The content ticks the window may reach to: as far back and on as the
 /// source has, and inside a keyed map's keys. `None` on a side is no
 /// limit.
-pub(crate) fn window_limits(m: &Model, item: &Item) -> (Option<Tick>, Option<Tick>) {
+pub fn window_limits(m: &Model, item: &Item) -> (Option<Tick>, Option<Tick>) {
     let Some(map) = map_of(item) else {
         return (None, None);
     };
@@ -148,7 +148,27 @@ pub(crate) fn window_limits(m: &Model, item: &Item) -> (Option<Tick>, Option<Tic
         }
         TimeMap::Keyed { first, rest, .. } => {
             let last = rest.last().map_or(first.at, |(_, p)| p.at);
-            (Some(first.at), Some(last))
+            // A replacement can be shorter than the original curve. Search
+            // towards each end from the already visible, valid window.
+            let limit = |inside: Tick, edge: Tick| {
+                let fits = |at| map.source_of(at).is_some_and(|t| {
+                    t >= Tick::ZERO && length.is_none_or(|len| t <= Tick::ZERO + len)
+                });
+                if fits(edge) {
+                    return edge;
+                }
+                let (mut good, mut bad) = (inside, edge);
+                while (bad - good).get().unsigned_abs() > 1 {
+                    let mid = good + TickDur::new((bad - good).get() / 2);
+                    if fits(mid) {
+                        good = mid;
+                    } else {
+                        bad = mid;
+                    }
+                }
+                good
+            };
+            (Some(limit(item.offset, first.at)), Some(limit(item.offset + item.len, last)))
         }
         TimeMap::Unknown(_) => (Some(item.offset), Some(item.offset + item.len)),
     }

@@ -1543,6 +1543,7 @@ impl SettingsPane {
             default_project_height: defaults.height.get() as f32,
             default_project_rate: crate::studio::fps_of(i64::from(defaults.rate.num()), i64::from(defaults.rate.den()))
                 as f32,
+            phone_available: crate::phone_binary().is_some(),
             server_enabled: studio.prefs.server.enabled,
             server_host: server_host.as_str().into(),
             server_port: self.server_draft.port(applied),

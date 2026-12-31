@@ -1,0 +1,186 @@
+BK CUT M1 2026-12-31 | isolated x86_64 Android 15 & 16 | Windows Loopback
+Android unit tests 115 passed, failed=0 errors=0 skipped=0
+Windows Release build 0 errors, 0 warnings
+Both performance tests used speed-profile
+Debug traffic initial interruption PID 3846 Android FORCE STOP due to start instr at 13:13:14.647
+API 35 system UI ANR covered the app in first warmup attempt. Retried after choosing Wait for System UI.
+During the verified warmup run and UI checks new desktop jobs=0
+
+[models]
+PASS: catalog, legacy auto, quality auto, exact model rejection and script validation
+
+[retention]
+PASS: simplified, traditional and original text modes
+PASS: restored 35 receipts, interrupted crashed job, expired result at 24h, mapping at 48h
+PASS: locked receipts do not block cancellation, shutdown or retry
+PASS: authorization migration, locked grant revoked across restart, other phone preserved
+PASS: Windows adapter matched, profile category 1
+
+[traffic]
+transfer=1 kind=text ms=6822 unique=1 ack=ok
+transfer=2 kind=captions ms=6100 unique=2 ack=ok
+transfer=3 kind=text ms=8663 unique=3 ack=ok
+transfer=4 kind=captions ms=8774 unique=4 ack=ok
+transfer=5 kind=text ms=6722 unique=5 ack=ok
+transfer=6 kind=captions ms=8581 unique=6 ack=ok
+transfer=7 kind=text ms=6313 unique=7 ack=ok
+shortMsg=Process crashed.
+
+[dual]
+first.raw exact PCM 192000 bytes
+window.raw exact PCM 176000 bytes
+curve and nonexistent stream blocked
+changed stream blocked, 2x max placement error 1.6653345369377348E-16 s
+deleted record, both titles preserved on reopen
+result=PASS
+
+[faults]
+same name distinct pins, wrong certificate blocked, disable and default sent no jobs
+same job/result id isolated, draft persisted
+truncated GET and lost ACK recovered without resubmission
+fixture 17505 结果无效
+fixture 17506 仅全文
+fixture 17507 结果无效
+fixture 17508 结果无效
+result=PASS
+
+[restore]
+cold restart restored both results and draft, account isolated, default and expired text removed
+result=PASS
+
+[traffic2]
+transfer=1 kind=text ms=6579 unique=1 ack=ok
+transfer=2 kind=captions ms=6352 unique=2 ack=ok
+transfer=3 kind=text ms=6316 unique=3 ack=ok
+transfer=4 kind=captions ms=6340 unique=4 ack=ok
+transfer=5 kind=text ms=7063 unique=5 ack=ok
+transfer=6 kind=captions ms=6421 unique=6 ack=ok
+transfer=7 kind=text ms=6374 unique=7 ack=ok
+transfer=8 kind=captions ms=6670 unique=8 ack=ok
+transfer=9 kind=text ms=6369 unique=9 ack=ok
+transfer=10 kind=captions ms=6378 unique=10 ack=ok
+traffic elapsedMs=64954 no pending ACK, reopened with only original clip
+result=PASS
+
+[audit]
+matched 18 unique receipts, no pending ACK or orphan .part
+captions received 9
+text received 9
+checked 2 test projects and 10 logs for credentials and temporary routes
+
+[warmtest]
+first_frame_ms=931 home_observed_ms=4627
+me_ms=58.2 settings_ms=85.6 network_ms=26.7
+waiting_for_host
+preparing, model index visible: True
+ready, speech and recognition visible without manual refresh
+history_ms=45.1
+gap=1.2 frames=14 max_ui_ms=85.6 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[fair-before]
+TotalTime: 1165
+fully_drawn=+2s594ms
+TotalTime: 899
+fully_drawn=+1s896ms
+TotalTime: 921
+fully_drawn=+1s934ms
+
+[fair-after]
+TotalTime: 810
+fully_drawn=+1s877ms
+TotalTime: 941
+fully_drawn=+2s204ms
+TotalTime: 1027
+fully_drawn=+2s226ms
+
+[mid-card]
+TotalTime: 1008
+fully_drawn=+2s83ms
+TotalTime: 925
+fully_drawn=+2s71ms
+TotalTime: 1008
+fully_drawn=+2s150ms
+
+[cards35]
+TotalTime: 890
+fully_drawn=+2s79ms
+TotalTime: 1231
+fully_drawn=+2s569ms
+TotalTime: 1413
+fully_drawn=+2s846ms
+
+[grid]
+home visible QA projects=2 sizes=4
+scrolled visible QA projects=6 sizes=6
+quick projects opened
+return visible QA projects=2 sizes=4
+PASS same pid
+
+[perf35]
+first_frame_ms=910 home_observed_ms=4716
+me_ms=11.0 settings_ms=69.0 network_ms=18.9
+history_ms=14.8
+cycle=1 history=True
+gap=0.6 frames=20 max_ui_ms=69.0 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=972 home_observed_ms=4006
+me_ms=56.9 settings_ms=57.0 network_ms=22.5
+history_ms=18.2
+cycle=1 history=True
+gap=0.6 frames=21 max_ui_ms=57.0 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[api36perf]
+first_frame_ms=1687 home_observed_ms=7842
+me_ms=185.1 settings_ms=218.8 network_ms=117.6
+history_ms=0.6
+cycle=1 history=True
+gap=0.95 frames=16 max_ui_ms=218.8 network=True history=True online=False webview=False anr=False crash=False same_pid=True
+first_frame_ms=1266 home_observed_ms=5235
+me_ms=61.0 settings_ms=99.5 network_ms=60.4
+history_ms=4.7
+cycle=1 history=True
+gap=0.95 frames=18 max_ui_ms=99.5 network=True history=True online=False webview=False anr=False crash=False same_pid=True
+
+[final35]
+first_frame_ms=972 home_observed_ms=4763
+me_ms=45.3 settings_ms=77.9 network_ms=15.8
+history_ms=13.7
+cycle=1 history=True
+gap=0.65 frames=18 max_ui_ms=77.9 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[final36]
+first_frame_ms=1516 home_observed_ms=6744
+me_ms=41.3 settings_ms=80.7 network_ms=52.4
+history_ms=5.9
+cycle=1 history=True
+gap=1.0 frames=14 max_ui_ms=80.7 network=True history=True online=False webview=False anr=False crash=False same_pid=True
+
+[start-old]
+first_frame_ms=874 home_observed_ms=4380
+startup_samples=8 max_ui_ms=170.1 over_50ms=1 same_pid=True
+first_frame_ms=1230 home_observed_ms=4406
+startup_samples=9 max_ui_ms=117.8 over_50ms=1 same_pid=True
+first_frame_ms=1265 home_observed_ms=4741
+startup_samples=9 max_ui_ms=128.9 over_50ms=1 same_pid=True
+first_frame_ms=1294 home_observed_ms=4418
+startup_samples=8 max_ui_ms=187.8 over_50ms=1 same_pid=True
+first_frame_ms=1021 home_observed_ms=4807
+startup_samples=7 max_ui_ms=133.1 over_50ms=1 same_pid=True
+
+[start-new]
+first_frame_ms=748 home_observed_ms=4380
+startup_samples=9 max_ui_ms=106.8 over_50ms=1 same_pid=True
+first_frame_ms=967 home_observed_ms=4707
+startup_samples=10 max_ui_ms=76.1 over_50ms=2 same_pid=True
+first_frame_ms=976 home_observed_ms=4741
+startup_samples=10 max_ui_ms=85.0 over_50ms=1 same_pid=True
+first_frame_ms=911 home_observed_ms=4658
+startup_samples=10 max_ui_ms=75.4 over_50ms=1 same_pid=True
+first_frame_ms=948 home_observed_ms=4590
+startup_samples=10 max_ui_ms=141.6 over_50ms=1 same_pid=True
+
+[finalgrid]
+home visible QA projects=2 sizes=4
+scrolled visible QA projects=6 sizes=8
+quick projects opened
+return visible QA projects=2 sizes=4
+PASS same pid

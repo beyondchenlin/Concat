@@ -211,7 +211,28 @@ pub fn run() -> Result<(), slint::PlatformError> {
 /// unreadable project leaves the launch screen open with the usual error notice.
 /// Each invocation creates its own window; this does not control another instance.
 pub fn run_with_project(project: Option<std::path::PathBuf>) -> Result<(), slint::PlatformError> {
+    #[cfg(windows)]
+    phone_service(false);
     start(project, Smoke::No)
+}
+
+fn phone_binary() -> Option<std::path::PathBuf> {
+    let path = std::env::current_exe().ok()?.parent()?.join("phone/BKCut.Phone.exe");
+    (cfg!(windows) && path.is_file()).then_some(path)
+}
+
+#[cfg(windows)]
+fn phone_service(show: bool) {
+    let (Some(binary), Ok(dirs), Ok(exe)) = (
+        phone_binary(), concat_host::AppDirs::locate(), std::env::current_exe()
+    ) else { return };
+    if !show && !dirs.config.join("phone/enabled").is_file() { return; }
+    if let Err(e) = std::process::Command::new(binary)
+        .arg(std::process::id().to_string()).arg(exe).arg(dirs.config).arg(dirs.data)
+        .arg(if show { "settings" } else { "start" }).spawn()
+    {
+        log::warn!("Could not open phone service: {e}");
+    }
 }
 
 /// Starts the way [`run`] does, as far as the window's first publish, and
@@ -2826,6 +2847,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             text.to_string(),
         )));
     }));
+    app.on_phone_service(|| {
+        #[cfg(windows)]
+        phone_service(true);
+    });
     app.on_settings_server_enabled_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::ServerEnabledChanged(on)));
     }));

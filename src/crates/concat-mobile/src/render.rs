@@ -46,6 +46,7 @@ enum Msg {
     Edit {
         clips: Arc<Vec<ExportClip>>,
         frame: Frame,
+        filter_drag: bool,
     },
     Playing {
         on: bool,
@@ -57,6 +58,9 @@ enum Msg {
 /// The edit as the monitor draws it.
 struct Doc {
     clips: Arc<Vec<ExportClip>>,
+    // Only temporary video-filter edits get a smaller working frame.
+    refine_at: Option<Instant>,
+    slow_frames: u8,
     /// The frame of the sequence showing.
     frame: Frame,
 }
@@ -65,6 +69,32 @@ impl Doc {
     /// The frame's size in pixels.
     fn size(&self) -> (u32, u32) {
         (self.frame.width.get(), self.frame.height.get())
+    }
+
+    fn preview_size(&self, surface: (u32, u32)) -> (u32, u32) {
+        let full = fit(self.size(), surface);
+        if self.refine_at.is_some() {
+            let draft = filter_size(full);
+            if self.slow_frames >= 2 {
+                // Expensive multi-pass effects get one further reduction.
+                // Keep that size stable until the gesture rests or commits.
+                fit(draft, (draft.0 * 3 / 4, draft.1 * 3 / 4))
+            } else {
+                draft
+            }
+        } else {
+            full
+        }
+    }
+
+    fn note_drag_time(&mut self, elapsed: Duration) {
+        if self.refine_at.is_some() && self.slow_frames < 2 {
+            if elapsed > Duration::from_millis(26) {
+                self.slow_frames += 1;
+            } else {
+                self.slow_frames = 0;
+            }
+        }
     }
 }
 
@@ -136,7 +166,12 @@ impl Handle {
 
     /// A new edit to draw.
     pub fn edit(&self, clips: Arc<Vec<ExportClip>>, frame: Frame) {
-        self.send(Msg::Edit { clips, frame });
+        self.send(Msg::Edit { clips, frame, filter_drag: false });
+    }
+
+    /// Draw immediately, then refine this same edit if the finger rests.
+    pub fn filter_drag(&self, clips: Arc<Vec<ExportClip>>, frame: Frame) {
+        self.send(Msg::Edit { clips, frame, filter_drag: true });
     }
 
     /// Playback started or stopped.
@@ -172,6 +207,18 @@ pub(crate) fn fit(video: (u32, u32), surface: (u32, u32)) -> (u32, u32) {
     (even(vw * scale), even(vh * scale))
 }
 
+// Bound the transient cost of multi-pass filters. Keep small previews intact
+// and retain the full viewport and document coordinates on both renderers.
+fn filter_size(full: (u32, u32)) -> (u32, u32) {
+    let short = full.0.min(full.1);
+    if short <= 216 {
+        return full;
+    }
+    let edge = (short * 5 / 8).clamp(216, 480);
+    let limit = if full.0 < full.1 { (edge, full.1) } else { (full.0, edge) };
+    fit(full, limit)
+}
+
 fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>>) {
     let mut target: Option<target::Target> = None;
     let mut doc: Option<Doc> = None;
@@ -191,8 +238,13 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
     };
 
     loop {
-        let message = if playing && target.is_some() {
-            let wait = next_frame.saturating_duration_since(Instant::now());
+        let wake = if playing && target.is_some() {
+            Some(next_frame)
+        } else {
+            doc.as_ref().and_then(|edit| edit.refine_at)
+        };
+        let message = if let Some(deadline) = wake {
+            let wait = deadline.saturating_duration_since(Instant::now());
             match rx.recv_timeout(wait) {
                 Ok(message) => Some(message),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
@@ -252,12 +304,16 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                     let since = pending.map_or(sent, |(_, first)| first);
                     pending = Some((at, since));
                 }
-                Msg::Edit { clips, frame } => {
+                Msg::Edit { clips, frame, filter_drag } => {
                     duration = clips
                         .iter()
                         .map(|clip| clip.start + clip.duration)
                         .fold(0.0, f64::max);
-                    doc = Some(Doc { clips, frame });
+                    let refine_at = filter_drag.then(|| Instant::now() + Duration::from_millis(140));
+                    let slow_frames = doc.as_ref()
+                        .filter(|old| filter_drag && old.refine_at.is_some())
+                        .map_or(0, |old| old.slow_frames);
+                    doc = Some(Doc { clips, frame, refine_at, slow_frames });
                     if pending.is_none() {
                         pending = Some((playback.position_now(), Instant::now()));
                     }
@@ -289,6 +345,17 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
             }
         }
 
+        // Process queued edits first. A commit, undo, or cancellation replaces
+        // the entire Doc, so a timer can never bring an old draft back.
+        if let Some(edit) = doc.as_mut()
+            && edit.refine_at.is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            edit.refine_at = None;
+            if !playing && pending.is_none() {
+                pending = Some((playback.position_now(), Instant::now()));
+            }
+        }
+
         // A device that is gone, or that refuses every frame, gives the
         // preview to the next rung down on the same window, and the frame
         // under the playhead is drawn again there.
@@ -301,7 +368,7 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                 pending = Some((playback.position_now(), Instant::now()));
             }
         }
-        let (Some(drawing), Some(doc)) = (target.as_mut(), doc.as_ref()) else {
+        let (Some(drawing), Some(doc)) = (target.as_mut(), doc.as_mut()) else {
             continue;
         };
         let fps = doc.frame.rate.display_per_second().max(1.0);
@@ -319,8 +386,10 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                 pending = Some((duration, Instant::now()));
                 continue;
             }
+            let started = Instant::now();
             let drawn = drawing.draw(doc, at, true);
             drawing.prefetch(doc, at);
+            doc.note_drag_time(started.elapsed());
             let (left, right) = playback.take_levels();
             let peak = f64::from(left.max(right));
             stat(&|stats| stats.audio_peak = stats.audio_peak.max(peak));
@@ -348,7 +417,9 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                 note(stats, &drawn);
             });
         } else if let Some((at, since)) = pending.take() {
+            let started = Instant::now();
             let drawn = drawing.draw(doc, at, false);
+            doc.note_drag_time(started.elapsed());
             let waited = ms(since.elapsed());
             if drawn.is_ok() {
                 scrub_total += waited;
@@ -413,7 +484,7 @@ mod target {
     use ndk::hardware_buffer_format::HardwareBufferFormat;
     use ndk::native_window::NativeWindow;
 
-    use super::{Doc, Drawn, fit, spec};
+    use super::{Doc, Drawn, spec};
 
     /// The device, kept across surfaces: a phone backgrounded and brought
     /// back gets a new Surface, not a new GPU.
@@ -598,8 +669,8 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
 
         pub fn prefetch(&self, doc: &Doc, at: f64) {
             let size = match self {
-                Target::Gpu(gpu) => fit(doc.size(), (gpu.config.width, gpu.config.height)),
-                Target::Cpu(cpu) => fit(doc.size(), cpu.size),
+                Target::Gpu(gpu) => doc.preview_size((gpu.config.width, gpu.config.height)),
+                Target::Cpu(cpu) => doc.preview_size(cpu.size),
             };
             self.monitor().prefetch(
                 Arc::clone(&doc.clips),
@@ -836,7 +907,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             if self.gpu.lost.load(Ordering::Relaxed) {
                 return Err("the GPU device was lost".to_owned());
             }
-            let size = fit(doc.size(), (self.config.width, self.config.height));
+            let size = doc.preview_size((self.config.width, self.config.height));
             let spec = spec(doc, at, size, moving);
             let started = Instant::now();
             // A frame that cannot be read is the footage's failure, not
@@ -975,7 +1046,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
 
     impl CpuTarget {
         fn draw(&mut self, doc: &Doc, at: f64, moving: bool) -> Drawn {
-            let size = fit(doc.size(), self.size);
+            let size = doc.preview_size(self.size);
             let spec = spec(doc, at, size, moving);
             let started = Instant::now();
             let rgba = self
@@ -1056,6 +1127,40 @@ mod target {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn effect_preview_only_reduces_sustained_slow_drags_and_restores_full_size() {
+        use super::*;
+        let mut doc = Doc {
+            clips: Arc::new(Vec::new()),
+            frame: Frame::hd(),
+            refine_at: Some(Instant::now()),
+            slow_frames: 0,
+        };
+        let surface = (1280, 720);
+        let initial = doc.preview_size(surface);
+        for ms in [38, 10, 38] {
+            doc.note_drag_time(Duration::from_millis(ms));
+            assert_eq!(doc.preview_size(surface), initial);
+        }
+        doc.note_drag_time(Duration::from_millis(40));
+        let compact = doc.preview_size(surface);
+        assert!(compact.0 < initial.0 && compact.1 < initial.1);
+        doc.note_drag_time(Duration::from_millis(9));
+        assert_eq!(doc.preview_size(surface), compact);
+        doc.refine_at = None;
+        assert_eq!(doc.preview_size(surface), surface);
+    }
+
+    #[test]
+    fn filter_preview_bounds_the_working_frame_in_both_orientations() {
+        use super::filter_size;
+        assert_eq!(filter_size((180, 320)), (180, 320));
+        assert_eq!(filter_size((340, 606)), (216, 384));
+        assert_eq!(filter_size((606, 340)), (384, 216));
+        assert_eq!(filter_size((1080, 1920)), (480, 852));
+        assert_eq!(filter_size((640, 640)), (400, 400));
+    }
+
     #[test]
     fn a_frame_fits_its_surface_without_growing() {
         assert_eq!(super::fit((1920, 1080), (1080, 2000)), (1080, 608));

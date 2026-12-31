@@ -196,14 +196,17 @@ object TextLayoutFormatter {
     )
     private val SPLIT_PUNCTUATION: Set<Char> = setOf('，', '。', '！', '？', '；', ',', '.', '!', '?', ';')
 
-    fun format(raw: String, mode: TextWrapMode, fixedChars: Int = 12): String {
+    fun format(
+        raw: String, mode: TextWrapMode, fixedChars: Int = 12,
+        fitsLine: ((String, Int, Int) -> Boolean)? = null,
+    ): String {
         val text = raw.replace("\r\n", "\n").replace('\r', '\n').trim()
         if (text.isEmpty() || mode == TextWrapMode.MANUAL) return text
         return when (mode) {
             TextWrapMode.MANUAL -> text
             TextWrapMode.PUNCTUATION -> formatByPunctuation(text, maxChars = fixedChars.coerceIn(8, 20))
             TextWrapMode.FIXED -> wrapPreventLineStartPunctuation(text, maxUnits = fixedChars.coerceIn(6, 24) * 2)
-            TextWrapMode.AUTO -> wrapPreventLineStartPunctuation(text, maxUnits = 24)
+            TextWrapMode.AUTO -> wrapPreventLineStartPunctuation(text, maxUnits = 24, fitsLine)
         }
     }
 
@@ -238,7 +241,9 @@ object TextLayoutFormatter {
     }
 
     /** Wraps lines while guaranteeing no forbidden punctuation character lands at column 0 of a new line. */
-    fun wrapPreventLineStartPunctuation(text: String, maxUnits: Int): String {
+    fun wrapPreventLineStartPunctuation(
+        text: String, maxUnits: Int, fitsLine: ((String, Int, Int) -> Boolean)? = null,
+    ): String {
         val out = ArrayList<String>()
         for (para in text.split('\n')) {
             if (para.isEmpty()) {
@@ -257,7 +262,9 @@ object TextLayoutFormatter {
                 val ch = para[start]
                 val width = if (ch.code > 127) 2 else 1
                 // Let an entire punctuation run stay on this line. Break before the next word.
-                if (units + width > maxUnits && line.isNotEmpty() && ch !in FORBIDDEN_LINE_START) {
+                if (line.isNotEmpty() && ch !in FORBIDDEN_LINE_START &&
+                    (units + width > maxUnits || fitsLine?.invoke(para, start - line.length, end) == false)
+                ) {
                     out.add(line.toString())
                     line.setLength(0)
                     units = 0

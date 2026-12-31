@@ -3094,7 +3094,7 @@ impl WgpuCompositor {
         let index = self.claim(side, side);
         let texel: Vec<u8> = colour
             .iter()
-            .flat_map(|channel| half::f16::from_f32(*channel).to_le_bytes())
+            .flat_map(|channel| crate::half_bytes(*channel))
             .collect();
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -3181,7 +3181,7 @@ impl WgpuCompositor {
             .iter_mut()
             .zip(data[..WORK_BYTES as usize].chunks_exact(2))
         {
-            *channel = half::f16::from_le_bytes([bytes[0], bytes[1]]).to_f32();
+            *channel = crate::half_value([bytes[0], bytes[1]]);
         }
         Some(out)
     }
@@ -4183,7 +4183,7 @@ impl WgpuCompositor {
         let halves: Vec<u8> = lut
             .rgba
             .iter()
-            .flat_map(|value| half::f16::from_f32(*value).to_le_bytes())
+            .flat_map(|value| crate::half_bytes(*value))
             .collect();
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {

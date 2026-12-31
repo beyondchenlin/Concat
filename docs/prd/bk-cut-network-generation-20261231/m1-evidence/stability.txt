@@ -1,0 +1,421 @@
+BK CUT M1 stability | 2026-12-31 | Windows isolated test host | Android x86_64
+Unit tests 114, skipped 0, errors 0, failures 0
+debug probe API 35 failed runs | status=verify
+5512 SIGSEGV PC=0 caller=JIT com.sun.jna.Structure.<init>
+6971 SIGSEGV PC=0 caller=JIT kotlinx.coroutines.TimeoutCoroutine.run
+debug probe API 36 first run | process crashed, stack not established
+API 36 boot retry | 2013 am_anr failed to complete startup, am_kill bg anr
+probe3 non-debuggable isolated instrumentation API 35 | status=speed
+performance no probe | both devices speed-profile | SHA256 F04E92183E2E2387E9F00B372CFF22AF5CBBB965BC46443E646622314457528F
+
+[retention]
+PASS: simplified, traditional and original text modes
+PASS: restored 35 receipts, interrupted crashed job, expired result at 24h, mapping at 48h
+PASS: locked receipts do not block cancellation, shutdown or retry
+PASS: authorization migration, locked grant revoked across restart, other phone preserved
+PASS: Windows adapter matched, profile category 1
+
+[models]
+PASS: catalog, legacy auto, quality auto, exact model rejection and script validation
+
+[dual35]
+first.raw exact PCM 192000 bytes
+window.raw exact PCM 176000 bytes
+curve and nonexistent stream blocked
+changed stream blocked, 2x max placement error 1.6653345369377348E-16 s
+deleted record, both titles preserved on reopen
+result=PASS
+
+[faults35]
+same name distinct pins, wrong certificate blocked, disable and default sent no jobs
+shortMsg=Process crashed.
+
+[faultsaot]
+same name distinct pins, wrong certificate blocked, disable and default sent no jobs
+same job/result id isolated, draft persisted
+truncated GET and lost ACK recovered without resubmission
+fixture 17505 结果无效
+fixture 17506 仅全文
+fixture 17507 结果无效
+fixture 17508 结果无效
+result=PASS
+
+[restoreaot]
+cold restart restored both results and draft, account isolated, default and expired text removed
+result=PASS
+
+[guardaot]
+reverse linear mapping rejected before upload
+corrupt media blocked
+over 1000 seconds rejected before extraction
+result=PASS
+
+[recovery]
+process ready for force-stop with partial result
+after actual process termination orphan removed and original job downloaded
+after actual process termination orphan removed and original job downloaded
+PASS: stopped during partial download and resumed
+
+[fixtures]
+17501 single POST, selected window verified
+17501 GET 1
+17501 ACK 1
+17501 single POST, selected window verified
+17501 GET 1
+17501 ACK 1
+17502 single POST, selected window verified
+17502 GET 1
+17502 ACK 1
+17501 single POST, selected window verified
+17501 GET 1
+17502 single POST, selected window verified
+17501 ACK 1
+17502 GET 1
+17502 ACK 1
+17502 single POST, selected window verified
+17502 GET 1
+17502 ACK 1
+17503 single POST, selected window verified
+17503 GET 1
+17503 GET 2
+17503 ACK 1
+17504 single POST, selected window verified
+17504 GET 1
+17504 ACK 1
+17504 ACK 2
+17505 single POST, selected window verified
+17505 GET 1
+17506 single POST, selected window verified
+17506 GET 1
+17506 ACK 1
+17507 single POST, selected window verified
+17507 GET 1
+17508 single POST, selected window verified
+17509 single POST, selected window verified
+17509 GET 1
+17509 GET 2
+17509 ACK 1
+17501 single POST, selected window verified
+17501 GET 1
+17501 ACK 1
+17501 single POST, selected window verified
+17501 GET 1
+17501 ACK 1
+17502 single POST, selected window verified
+17502 GET 1
+17502 ACK 1
+17502 single POST, selected window verified
+17502 GET 1
+17502 ACK 1
+17503 single POST, selected window verified
+17503 GET 1
+17503 GET 2
+17503 ACK 1
+17504 single POST, selected window verified
+17504 GET 1
+17504 ACK 1
+17504 ACK 2
+17505 single POST, selected window verified
+17505 GET 1
+17506 single POST, selected window verified
+17506 GET 1
+17506 ACK 1
+17507 single POST, selected window verified
+17507 GET 1
+17508 single POST, selected window verified
+
+[dual]
+first.raw exact PCM 192000 bytes
+window.raw exact PCM 176000 bytes
+curve and nonexistent stream blocked
+shortMsg=Process crashed.
+
+[dual36retry]
+shortMsg=Process crashed.
+
+[dual36warm]
+first.raw exact PCM 192000 bytes
+window.raw exact PCM 176000 bytes
+curve and nonexistent stream blocked
+changed stream blocked, 2x max placement error 1.6653345369377348E-16 s
+deleted record, both titles preserved on reopen
+result=PASS
+
+[guard36warm]
+reverse linear mapping rejected before upload
+corrupt media blocked
+over 1000 seconds rejected before extraction
+result=PASS
+
+[soak]
+round=1 voice=qwen-17 asr=small captions=1 cancelled=1 unique=4 ms=157390 heapMiB=14
+failure=kotlinx.coroutines.TimeoutCancellationException: Timed out waiting for 150000 ms
+
+[traffic]
+transfer=1 kind=text ms=15960 unique=1 ack=ok
+transfer=2 kind=captions ms=13748 unique=2 ack=ok
+transfer=3 kind=text ms=22952 unique=3 ack=ok
+transfer=4 kind=captions ms=8767 unique=4 ack=ok
+transfer=5 kind=text ms=15400 unique=5 ack=ok
+transfer=6 kind=captions ms=19967 unique=6 ack=ok
+shortMsg=Process crashed.
+
+[flaps]
+failure=kotlinx.coroutines.TimeoutCancellationException: Timed out waiting for 35000 ms
+
+[flaps2]
+ONLINE 1 ms=7666
+ONLINE 2 ms=7221
+ONLINE 3 ms=6944
+ONLINE 4 ms=6676
+ONLINE 5 ms=6830
+ONLINE 6 ms=6542
+ONLINE 7 ms=6659
+ONLINE 8 ms=6736
+ONLINE 9 ms=5697
+ONLINE 10 ms=6354
+PASS: ten recoveries, within 5s including Wi-Fi startup: 0
+
+[restarts]
+ONLINE 1 ms=4021
+ONLINE 2 ms=3156
+ONLINE 3 ms=3439
+ONLINE 4 ms=3673
+failure=kotlinx.coroutines.TimeoutCancellationException: Timed out waiting for 45000 ms
+
+[restarts2]
+listener ms= 2317
+stop ms= 151
+listener ms= 1375
+ONLINE 1 ms=3140
+stop ms= 113
+listener ms= 1396
+ONLINE 2 ms=2856
+stop ms= 112
+listener ms= 1393
+ONLINE 3 ms=3077
+stop ms= 350
+listener ms= 1687
+ONLINE 4 ms=3324
+stop ms= 333
+listener ms= 1074
+ONLINE 5 ms=2496
+stop ms= 234
+listener ms= 1685
+ONLINE 6 ms=3459
+stop ms= 169
+listener ms= 2026
+ONLINE 7 ms=3242
+stop ms= 342
+listener ms= 2004
+ONLINE 8 ms=3432
+stop ms= 333
+listener ms= 2003
+ONLINE 9 ms=2514
+stop ms= 123
+listener ms= 1368
+ONLINE 10 ms=3131
+PASS: ten restarts, within 5s: 10
+stop ms= 121
+
+[guard3]
+reverse linear mapping rejected before upload
+corrupt media blocked
+over 1000 seconds rejected before extraction
+result=PASS
+
+[traffic3]
+transfer=1 kind=text ms=10389 unique=1 ack=ok
+transfer=2 kind=captions ms=5588 unique=2 ack=ok
+transfer=3 kind=text ms=5265 unique=3 ack=ok
+transfer=4 kind=captions ms=4510 unique=4 ack=ok
+transfer=5 kind=text ms=5847 unique=5 ack=ok
+transfer=6 kind=captions ms=5365 unique=6 ack=ok
+transfer=7 kind=text ms=4151 unique=7 ack=ok
+transfer=8 kind=captions ms=4920 unique=8 ack=ok
+transfer=9 kind=text ms=5319 unique=9 ack=ok
+transfer=10 kind=captions ms=5379 unique=10 ack=ok
+traffic elapsedMs=56819 no pending ACK, reopened with only original clip
+result=PASS
+
+[soak3]
+round=1 voice=qwen-17 asr=small captions=1 cancelled=1 unique=4 ms=44941 heapMiB=17
+round=2 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=8 ms=36518 heapMiB=11
+round=3 voice=qwen-06 asr=base captions=1 cancelled=1 unique=12 ms=35846 heapMiB=8
+round=4 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=16 ms=43547 heapMiB=9
+round=5 voice=qwen-17 asr=small captions=1 cancelled=1 unique=20 ms=51375 heapMiB=7
+soak elapsedMs=212343 reopened=1 no pending ACK or duplicate job
+result=PASS
+
+[faults3]
+same name distinct pins, wrong certificate blocked, disable and default sent no jobs
+same job/result id isolated, draft persisted
+truncated GET and lost ACK recovered without resubmission
+fixture 17505 结果无效
+fixture 17506 仅全文
+fixture 17507 结果无效
+fixture 17508 结果无效
+result=PASS
+
+[restore3]
+cold restart restored both results and draft, account isolated, default and expired text removed
+result=PASS
+
+[moves]
+relay 1
+NSD 1 177 ms
+NSD 2 152 ms
+NSD 3 147 ms
+NSD 4 166 ms
+NSD 5 288 ms
+NSD 6 117 ms
+NSD 7 399 ms
+NSD 8 108 ms
+NSD 9 309 ms
+NSD 10 127 ms
+relay 2
+NSD 1 1322 ms
+NSD 2 180 ms
+NSD 3 140 ms
+NSD 4 398 ms
+NSD 5 574 ms
+NSD 6 127 ms
+NSD 7 537 ms
+NSD 8 665 ms
+NSD 9 699 ms
+NSD 10 631 ms
+relay 3
+NSD 1 2175 ms
+NSD 2 678 ms
+NSD 3 661 ms
+NSD 4 482 ms
+NSD 5 887 ms
+NSD 6 1051 ms
+NSD 7 934 ms
+NSD 8 706 ms
+NSD 9 719 ms
+NSD 10 589 ms
+relay 4
+NSD 1 2094 ms
+NSD 2 801 ms
+NSD 3 708 ms
+NSD 4 700 ms
+NSD 5 727 ms
+NSD 6 733 ms
+NSD 7 688 ms
+NSD 8 676 ms
+NSD 9 718 ms
+NSD 10 987 ms
+relay 5
+NSD 1 1871 ms
+NSD 2 619 ms
+NSD 3 725 ms
+NSD 4 428 ms
+NSD 5 712 ms
+NSD 6 338 ms
+NSD 7 711 ms
+NSD 8 715 ms
+NSD 9 404 ms
+NSD 10 697 ms
+relay 6
+NSD 1 2077 ms
+NSD 2 493 ms
+NSD 3 729 ms
+NSD 4 531 ms
+NSD 5 736 ms
+NSD 6 721 ms
+NSD 7 703 ms
+NSD 8 716 ms
+NSD 9 738 ms
+NSD 10 700 ms
+relay 7
+NSD 1 2272 ms
+NSD 2 722 ms
+NSD 3 736 ms
+NSD 4 727 ms
+NSD 5 729 ms
+NSD 6 725 ms
+NSD 7 730 ms
+NSD 8 704 ms
+NSD 9 714 ms
+NSD 10 724 ms
+relay 8
+NSD 1 2558 ms
+NSD 2 722 ms
+NSD 3 704 ms
+NSD 4 737 ms
+NSD 5 760 ms
+NSD 6 722 ms
+NSD 7 937 ms
+NSD 8 493 ms
+NSD 9 929 ms
+NSD 10 845 ms
+relay 9
+NSD 1 861 ms
+NSD 2 775 ms
+NSD 3 718 ms
+NSD 4 331 ms
+NSD 5 975 ms
+NSD 6 705 ms
+NSD 7 704 ms
+NSD 8 707 ms
+NSD 9 392 ms
+NSD 10 831 ms
+relay 10
+NSD 1 2239 ms
+NSD 2 746 ms
+NSD 3 730 ms
+NSD 4 726 ms
+NSD 5 712 ms
+NSD 6 741 ms
+NSD 7 721 ms
+NSD 8 694 ms
+NSD 9 730 ms
+NSD 10 724 ms
+PASS: ten relay rounds, first discovery within 5s: 10
+
+[audit]
+matched 14 unique receipts, no pending ACK or orphan .part
+captions received 4
+text received 6
+tts cancelled 2
+tts received 2
+checked 2 test projects and 10 logs for credentials and temporary routes
+
+[audit-final]
+matched 44 unique receipts, no pending ACK or orphan .part
+captions received 14
+text received 16
+tts cancelled 7
+tts received 7
+checked 4 test projects and 10 logs for credentials and temporary routes
+
+[perf-emulator-5592]
+me_ms=325.9 settings_ms=158.4 network_ms=76.4
+history_ms=18.6
+cycle=1 history=True
+gap=0.95 frames=18 max_ui_ms=325.9 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[unpaired36]
+me_ms=121.6 settings_ms=44.6 network_ms=19.2
+history_ms=4.6
+cycle=1 history=True
+gap=0.95 frames=17 max_ui_ms=121.6 network=True history=True online=False webview=False anr=False crash=False same_pid=True
+
+[perf-emulator-5588]
+me_ms=179.3 settings_ms=200.5 network_ms=185.4
+history_ms=NA
+cycle=1 history=True
+gap=0.95 frames=20 max_ui_ms=200.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[perf2-emulator-5588]
+me_ms=27.2 settings_ms=47.7 network_ms=25.8
+history_ms=31.3
+cycle=1 history=True
+cycle=2 history=True
+gap=0.6 frames=21 max_ui_ms=47.7 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+me_ms=12.0 settings_ms=60.0 network_ms=20.2
+history_ms=NA
+cycle=1 history=True
+cycle=2 history=True
+gap=0.6 frames=21 max_ui_ms=60.0 network=True history=True online=True webview=False anr=False crash=False same_pid=True

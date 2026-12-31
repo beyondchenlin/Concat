@@ -44,6 +44,9 @@ pub struct Order {
     pub data: PathBuf,
     /// The clip's sound, and the model and language to hear it with.
     pub request: TranscribeRequest,
+    /// Use the specified Whisper model and its original segment times.
+    #[serde(default)]
+    pub original_segments: bool,
 }
 
 /// Raised by [`cancel`], read by the run in flight.
@@ -80,7 +83,9 @@ impl concat_worker::Job for Transcribe {
                 .ok()
         };
         let report = context.reporter();
-        let heard = transcriber.transcribe(&dirs, &order.request, move |stage| report(&stage));
+        let heard = transcriber.transcribe_worker(
+            &dirs, &order.request, order.original_segments, move |stage| report(&stage),
+        );
         drop(transcriber);
         if let Some(watch) = watch {
             let _ = watch.join();
@@ -108,6 +113,7 @@ pub fn transcribe(
     let order = Order {
         config: dirs.config.clone(),
         data: dirs.data.clone(),
+        original_segments: false,
         request: request.clone(),
     };
     let heard =

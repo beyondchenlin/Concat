@@ -1,0 +1,9 @@
+PASS: 34 real jobs, first receipt and result preserved after restart
+PASS: invalid model, size limits, replay, isolation, repeat GET/ACK, queue, cancellation
+PASS: restored 35 receipts, interrupted crashed job, expired result at 24h, mapping at 48h
+PASS: locked receipts do not block cancellation, shutdown or retry
+PASS: authorization migration, locked grant revoked across restart, other phone preserved
+PASS: Windows adapter matched, profile category 1
+PASS: cancelled only the queued job, stopped service released port, independent local ASR finished
+PASS: interrupted task retained original job ID without rescheduling
+test transcribe::tests::network_keeps_repeated_speech_at_distinct_times ... ok

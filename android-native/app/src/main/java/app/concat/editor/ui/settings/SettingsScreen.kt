@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,6 +70,8 @@ import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application.concat
@@ -77,8 +80,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val _version = MutableStateFlow<VersionInfo?>(null)
     val version: StateFlow<VersionInfo?> = _version
 
-    fun load() {
-        models.refresh()
+    fun loadVersion() {
         viewModelScope.launch {
             _version.value = try {
                 app.api.version()
@@ -89,7 +91,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 }
 
-private enum class Page { Home, Appearance, Providers, Captions, Speech, Downloads, About }
+private enum class Page { Home, Appearance, Providers, Network, Captions, Speech, Downloads, About }
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
@@ -97,6 +99,12 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     val back: () -> Unit = { if (page == Page.Home) onBack() else page = Page.Home }
+    if (page == Page.Network) {
+        Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
+            app.concat.editor.generation.NetworkPane(onBack = back)
+        }
+        return
+    }
     if (page == Page.Providers) {
         ModelConnectionsScreen(onBack = back)
         return
@@ -114,7 +122,16 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     val models by model.models.state.collectAsStateWithLifecycle()
     val version by model.version.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<ModelInfo?>(null) }
-    LaunchedEffect(Unit) { model.load() }
+    LaunchedEffect(page) {
+        when (page) {
+            // The hub displays cached counts. Only a local model page should
+            // request the native catalogue, which verifies the speech backend.
+            Page.Captions -> model.models.refreshModels()
+            Page.Speech -> model.models.refresh()
+            Page.About -> model.loadVersion()
+            else -> Unit
+        }
+    }
     BackHandler(onBack = back)
 
     Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
@@ -130,7 +147,6 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
         }
         val home = androidx.compose.foundation.lazy.rememberLazyListState()
         val detail = androidx.compose.runtime.key(page) { androidx.compose.foundation.lazy.rememberLazyListState() }
-        val profileText = remember(locale.code) { ProfileTransferText(context) }
         fun installed(list: List<ModelInfo>) = if (models.loaded)
             "${list.count { it.downloaded }} / ${list.size}" else ""
         LazyColumn(
@@ -155,16 +171,9 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                         Group {
                             Setting(ConcatIcons.Sparkle, locale.text("modelSettings.title")) { page = Page.Providers }
                             Rule()
-                            val preload = remember { mutableStateOf(AssistantWarmup.enabled(context)) }
-                            Row(Modifier.fillMaxWidth().toggleable(preload.value, role = Role.Switch) {
-                                AssistantWarmup.setEnabled(context, it)
-                                preload.value = it
-                            }.heightIn(min = 54.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(ConcatIcons.Clock, null, Modifier.size(20.dp), tint = Palette.muted)
-                                Text(locale.text("bkcut.mobile.preloadAssistant"), Modifier.weight(1f).padding(horizontal = 14.dp),
-                                    color = Palette.text, fontSize = 15.sp)
-                                Switch(checked = preload.value, onCheckedChange = null)
-                            }
+                            Setting(ConcatIcons.Link, "网络服务", "局域网电脑与任务记录") { page = Page.Network }
+                            Rule()
+                            AssistantPreloadRow()
                             Rule()
                             Setting(ConcatIcons.Waveform, captions, installed(models.info.transcribers)) { page = Page.Captions }
                             Rule()
@@ -175,12 +184,17 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                     }
                     item { Heading(locale.text("bkcut.mobile.projects")) }
                     item {
+                        // The recovery catalogue reads three assets. Only load it when
+                        // this group is composed, without blocking navigation.
+                        val profileText = produceState<ProfileTransferText?>(null, locale.code) {
+                            value = withContext(Dispatchers.IO) { ProfileTransferText(context) }
+                        }.value
                         Group {
-                            Setting(ConcatIcons.Folder, profileText.text("title")) {
+                            Setting(ConcatIcons.Folder, if (profileText == null) "…" else profileText.text("title")) {
                                 context.startActivity(Intent(context, ProfileTransferActivity::class.java))
                             }
                             Rule()
-                            Setting(ConcatIcons.Lock, profileText.text("reauthorizeProjects")) {
+                            Setting(ConcatIcons.Lock, if (profileText == null) "…" else profileText.text("reauthorizeProjects")) {
                                 context.concat.legacyImports.requestProjectPicker()
                                 onBack()
                             }
@@ -202,7 +216,7 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                             onDelete = { deleting = info }, onPause = { model.models.pause(info.id) })
                     }
                 }
-                Page.Providers -> Unit
+                Page.Providers, Page.Network -> Unit
                 Page.About -> {
                     item {
                         Column(
@@ -247,6 +261,30 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
             confirmButton = { TextButton(onClick = model.models::dismissError) { Text(locale.text("bkcut.mobile.ok")) } },
             text = { Text(message) },
         )
+    }
+}
+
+@Composable
+private fun AssistantPreloadRow() {
+    val context = LocalContext.current
+    // Read preferences outside the first layout. Preserve the row and hit target
+    // geometry while loading, and never expose an invented default to accessibility.
+    var enabled by remember(context) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(context) {
+        enabled = withContext(Dispatchers.IO) { AssistantWarmup.enabled(context) }
+    }
+    val current = enabled
+    val toggle = if (current == null) Modifier else Modifier.toggleable(current, role = Role.Switch) {
+        AssistantWarmup.setEnabled(context, it)
+        enabled = it
+    }
+    Row(Modifier.fillMaxWidth().then(toggle).heightIn(min = 54.dp).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(ConcatIcons.Clock, null, Modifier.size(20.dp), tint = Palette.muted)
+        Text(LocalMobileLocale.current.text("bkcut.mobile.preloadAssistant"),
+            Modifier.weight(1f).padding(horizontal = 14.dp), color = Palette.text, fontSize = 15.sp)
+        if (current == null) Spacer(Modifier.size(52.dp, 32.dp))
+        else Switch(checked = current, onCheckedChange = null)
     }
 }
 

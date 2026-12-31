@@ -1,0 +1,19 @@
+{
+  "betaSetup": "3cd950e72cd43eab7a780f19fb03718efd10e3122b22137718446a8cbd2b488e",
+  "betaUniversal": "22df6b3338994afea4a6d1a32dbb9e2372746b72b84b24ec4ccdedae9a2b468c",
+  "synctest": "cb4f058b557f9d7763c6a97a5597492af36e826a0ae4d56c17db6e35a92cc656",
+  "desktopApp": "847eb2c0b9cb06ea9beda59311516c23b691c29bbcc4259b167cfa6b1760d0a8",
+  "audioCpp": "a65bee954e48cd861e9152a45e6cb2c0f39bdfb2a95eabefb0dd39390d79cca1",
+  "whisperTiny": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+  "qwenManifest": "97f3997edc1c896a27086cb56369bef00d31d7de3576ec664516fefac9bcce16",
+  "senseVoice": "833ca2dcfdf8ec91bd4f31cfac36d6124e0c459074d5e909aec9cabe6204a3ea",
+  "r5Wav": "7f4a9af5ff8306aa887d933ae5b4e74e6e06263d8d1c7c30cd2b78d24d7f73d6",
+  "probeAPK": "61eb7f8046480be8b36717d60287edd0ed60f88b466f6cc8bb3bb48e24f682ac",
+  "probeAPKWithWithdrawal": "b4e3cd592c77f74b1dae8da14922132628fdd11a42df400cf01a5d42482fe081",
+  "sd15": {
+    "safety_checker/model.fp16.safetensors": "08902f19b1cfebd7c989f152fc0507bef6898c706a91d666509383122324b511",
+    "text_encoder/model.fp16.safetensors": "77795e2023adcf39bc29a884661950380bd093cf0750a966d473d1718dc9ef4e",
+    "unet/diffusion_pytorch_model.fp16.safetensors": "c83908253f9a64d08c25fc90874c9c8aef9a329ce1ca5fb909d73b0c83d1ea21",
+    "vae/diffusion_pytorch_model.fp16.safetensors": "4fbcf0ebe55a0984f5a5e00d8c4521d52359af7229bb4d81890039d2aa16dd7c"
+  }
+}

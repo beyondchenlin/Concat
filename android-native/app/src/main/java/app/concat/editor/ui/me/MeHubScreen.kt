@@ -3,14 +3,12 @@ package app.concat.editor.ui.me
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.graphics.BitmapFactory
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -35,7 +32,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -43,7 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +63,7 @@ import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.material.MaterialRoute
+import app.concat.editor.ui.material.decodeBoundedImageBitmap
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Radii
@@ -90,33 +90,37 @@ fun MeHubScreen(
     val context = LocalContext.current
     val app = context.concat
     val locale = LocalMobileLocale.current
-    val materialUi by app.materials.state.collectAsStateWithLifecycle()
-    val copyPacks by app.copyLibrary.packs.collectAsStateWithLifecycle()
-    val favPresets by app.copyLibrary.favoritePresets.collectAsStateWithLifecycle()
-    val bgmTracks by app.bgmLibrary.tracks.collectAsStateWithLifecycle()
-
+    var librariesReady by remember(app) { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("all") } // all, fav, templates, copies, materials, projects
     var templates by remember { mutableStateOf<List<ProjectTemplate>>(emptyList()) }
     var projects by remember { mutableStateOf<List<ProjectInfo>>(emptyList()) }
     var accountDialog by remember { mutableStateOf(false) }
+    var signedIn by remember { mutableStateOf<Set<MaterialSite>?>(null) }
 
-    LaunchedEffect(Unit) {
+    // CookieManager can bootstrap Chromium. Opening Settings must never require it.
+    LaunchedEffect(accountDialog) {
+        if (accountDialog) {
+            signedIn = withContext(Dispatchers.IO) {
+                MaterialSite.entries.filterTo(linkedSetOf()) {
+                    it != MaterialSite.LOCAL && PlatformSession.hasSession(it)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(app) {
+        // First access also constructs the lazy stores and parses their indexes.
         withContext(Dispatchers.IO) {
             app.materials.reload()
             app.copyLibrary.reload()
             app.bgmLibrary.reload()
         }
+        librariesReady = true
         val loadedTemplates = withContext(Dispatchers.IO) { runCatching { TemplateLibrary(app.api).list() }.getOrDefault(emptyList()) }
         val loadedProjects = withContext(Dispatchers.IO) { runCatching { app.api.listProjects() }.getOrDefault(emptyList()) }
         templates = loadedTemplates
         projects = loadedProjects
     }
-
-    val studyDrafts = remember(materialUi.allWorks) { app.materials.allStudyDrafts() }
-    val totalCopyCount = copyPacks.sumOf { it.lines.size } + studyDrafts.size
-    val favBgms = remember(bgmTracks) { bgmTracks.filter { it.favorite || it.pinned } }
-    val favPacks = remember(copyPacks) { copyPacks.filter { it.favorite || it.pinned } }
-    val favCount = materialUi.favorites.size + favPresets.size + favBgms.size + favPacks.size
 
     Column(
         Modifier
@@ -139,11 +143,8 @@ fun MeHubScreen(
         }
 
         // Filter capsules
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = Spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            val tabs = listOf(
+        val tabs = remember(locale.code) {
+            listOf(
                 "all" to locale.text("bkcut.me.all"),
                 "fav" to locale.text("bkcut.me.favorites"),
                 "templates" to locale.text("bkcut.me.templates"),
@@ -151,10 +152,29 @@ fun MeHubScreen(
                 "materials" to locale.text("bkcut.me.materials"),
                 "projects" to locale.text("bkcut.me.projects"),
             )
-            for ((code, label) in tabs) {
+        }
+        LazyRow(
+            Modifier.fillMaxWidth().padding(bottom = Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            items(tabs, key = { it.first }) { (code, label) ->
                 ChoiceChip(label, selected = filter == code, onClick = { filter = code })
             }
         }
+
+        if (!librariesReady) {
+            EmptyGroupNote("正在加载…")
+            return@Column
+        }
+        val materialUi by app.materials.state.collectAsStateWithLifecycle()
+        val copyPacks by app.copyLibrary.packs.collectAsStateWithLifecycle()
+        val favPresets by app.copyLibrary.favoritePresets.collectAsStateWithLifecycle()
+        val bgmTracks by app.bgmLibrary.tracks.collectAsStateWithLifecycle()
+        val studyDrafts = remember(materialUi.allWorks) { app.materials.allStudyDrafts() }
+        val totalCopyCount = copyPacks.sumOf { it.lines.size } + studyDrafts.size
+        val favBgms = remember(bgmTracks) { bgmTracks.filter { it.favorite || it.pinned } }
+        val favPacks = remember(copyPacks) { copyPacks.filter { it.favorite || it.pinned } }
+        val favCount = materialUi.favorites.size + favPresets.size + favBgms.size + favPacks.size
 
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
@@ -172,9 +192,6 @@ fun MeHubScreen(
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             items(materialUi.favorites, key = { "m:${it.key}" }) { item ->
-                                val bmp = remember(item.thumbFile?.absolutePath) {
-                                    item.thumbFile?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() }.getOrNull() }
-                                }
                                 Column(
                                     Modifier
                                         .width(118.dp)
@@ -188,8 +205,16 @@ fun MeHubScreen(
                                         Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(Radii.sm)).background(ConcatColors.launchRaised),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        if (bmp != null) Image(bmp, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                        else ConcatIcon(ConcatIcons.Film, tint = ConcatColors.fgDim, size = 20.dp)
+                                        val path = item.thumbFile?.absolutePath
+                                        key(path) {
+                                            val bmp by produceState<ImageBitmap?>(null) {
+                                                if (path != null) value = withContext(Dispatchers.IO) {
+                                                    decodeBoundedImageBitmap(path, maxDim = 512)
+                                                }
+                                            }
+                                            bmp?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                                                ?: ConcatIcon(ConcatIcons.Film, tint = ConcatColors.fgDim, size = 20.dp)
+                                        }
                                     }
                                     Spacer(Modifier.height(6.dp))
                                     Text(item.title, style = ConcatType.label, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -308,19 +333,19 @@ fun MeHubScreen(
 
                 item { SectionTitle(locale.text("bkcut.me.tools"), "") }
                 item {
-                    val activeAccounts = MaterialSite.entries.filter { it != MaterialSite.LOCAL && PlatformSession.hasSession(it) }.joinToString(" · ") { it.labelZh }
+                    val activeAccounts = signedIn?.joinToString(" · ") { it.labelZh }
                     MeCardGroup {
                         MeRow(
                             icon = ConcatIcons.Dopesheet,
                             title = locale.text("bkcut.me.tableAndLists"),
                             value = "CSV / ZIP",
-                            onClick = { onOpenMaterialRoute(MaterialRoute.WorkTable) },
+                            onClick = { onOpenMaterialRoute(MaterialRoute.WorkTable()) },
                         )
                         HorizontalDivider(Modifier.padding(start = 48.dp), color = ConcatColors.line)
                         MeRow(
                             icon = ConcatIcons.Lock,
                             title = locale.text("bkcut.me.platformAccounts"),
-                            value = activeAccounts.ifEmpty { "去登录" },
+                            value = activeAccounts?.ifEmpty { "去登录" } ?: "查看登录状态",
                             onClick = { accountDialog = true },
                         )
                     }
@@ -426,7 +451,7 @@ fun MeHubScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (site in MaterialSite.entries.filterNot { it == MaterialSite.LOCAL }) {
-                        val ok = PlatformSession.hasSession(site)
+                        val ok = signedIn?.contains(site)
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -439,7 +464,8 @@ fun MeHubScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(site.labelZh, style = ConcatType.body, color = ConcatColors.fg, modifier = Modifier.weight(1f))
-                            Text(if (ok) "已登录" else "登录", style = ConcatType.label, color = if (ok) ConcatColors.accent else ConcatColors.fgDim)
+                            Text(when (ok) { true -> "已登录"; false -> "登录"; null -> "查询中…" },
+                                style = ConcatType.label, color = if (ok == true) ConcatColors.accent else ConcatColors.fgDim)
                         }
                     }
                 }

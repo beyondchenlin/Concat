@@ -54,6 +54,11 @@ impl Punctuation for Session {
     }
 }
 impl Backend for AndroidBackend {
+    fn available(&self) -> bool {
+        call(|env| env.call_static_method(&*self.class, jni_str!("available"), jni_sig!("()Z"), &[])?.z())
+            .unwrap_or(false)
+    }
+
     fn recognizer(&self, model: &Path, tokens: &Path, threads: usize) -> Result<Box<dyn Recognizer>,String> {
         let model=path_str(model)?;
         let tokens=path_str(tokens)?;
@@ -77,7 +82,6 @@ impl Backend for AndroidBackend {
 }
 /// SAFETY: context is live on the calling JNI thread.
 pub(crate) unsafe fn install(vm: *mut jni::sys::JavaVM, context: jni::sys::jobject) -> Result<(),String> {
-    if chinese_transcribe::available() { return Ok(()); }
     if vm.is_null() || context.is_null() { return Err("no Android context".into()); }
     let vm = unsafe { JavaVM::from_raw(vm) };
     let class = vm.attach_current_thread(|env| {
@@ -88,10 +92,8 @@ pub(crate) unsafe fn install(vm: *mut jni::sys::JavaVM, context: jni::sys::jobje
             let name=env.new_string("app.concat.editor.ChineseCaptionRuntime")?;
             let class=env.call_method(&loader,jni_str!("loadClass"),jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),&[(&name).into()])?.l()?;
             let class=env.cast_local::<JClass>(class)?;
-            // Verify the packaged native library is loadable before listing the
-            // backend, but do not create a recognizer or allocate model weights.
-            let ready=env.call_static_method(&class,jni_str!("available"),jni_sig!("()Z"),&[])?.z()?;
-            if !ready { return Err(jni::errors::Error::NullPtr("local speech library unavailable")); }
+            // Capture the app class loader's class during JNI setup. The model
+            // worker verifies the native library on demand, never during boot.
             env.new_global_ref(class)
         })();
         if env.exception_check() { env.exception_clear(); }

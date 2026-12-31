@@ -2562,15 +2562,21 @@ fn encode_png(canvas: &Pixmap) -> Result<Vec<u8>, Error> {
 }
 
 fn straight_rgba(canvas: &Pixmap) -> Vec<u8> {
-    let mut rgba = Vec::with_capacity(canvas.pixels().len() * 4);
-    for pixel in canvas.pixels() {
-        let straight = pixel.demultiply();
-        rgba.extend_from_slice(&[
-            straight.red(),
-            straight.green(),
-            straight.blue(),
-            straight.alpha(),
-        ]);
+    // A title usually covers only a few percent of the frame. Copy the
+    // clear and opaque pixels as-is and only unpremultiply translucent ink.
+    const CLEAR: [u8; 1024] = [0; 1024];
+    let mut rgba = canvas.data().to_vec();
+    for (bytes, pixels) in rgba.chunks_mut(CLEAR.len()).zip(canvas.pixels().chunks(CLEAR.len() / 4)) {
+        if bytes == &CLEAR[..bytes.len()] {
+            continue;
+        }
+        for (out, pixel) in bytes.chunks_exact_mut(4).zip(pixels) {
+            if matches!(pixel.alpha(), 0 | 255) {
+                continue;
+            }
+            let straight = pixel.demultiply();
+            out.copy_from_slice(&[straight.red(), straight.green(), straight.blue(), straight.alpha()]);
+        }
     }
     rgba
 }
@@ -2622,6 +2628,20 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn fast_alpha_conversion_matches_every_pixel() {
+        // Clear chunks, every alpha level and an incomplete final chunk.
+        let mut canvas = Pixmap::new(513, 3).unwrap();
+        for (i, pixel) in canvas.pixels_mut().iter_mut().enumerate().skip(511) {
+            *pixel = tiny_skia::ColorU8::from_rgba(254, 153, 37, i as u8).premultiply();
+        }
+        let rgba = straight_rgba(&canvas);
+        for (bytes, pixel) in rgba.chunks_exact(4).zip(canvas.pixels()) {
+            let p = pixel.demultiply();
+            assert_eq!(bytes, [p.red(), p.green(), p.blue(), p.alpha()]);
         }
     }
 

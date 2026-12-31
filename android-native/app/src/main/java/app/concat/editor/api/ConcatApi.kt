@@ -226,9 +226,7 @@ class ConcatApi(val engine: EngineBridge, private val locales: MobileLocaleStore
 
     /** `clips.bounds`: each title's and shape's painted block, by clip id. */
     suspend fun bounds(path: String): Map<String, ClipBounds> =
-        (request(method("clips.bounds").put("path", path)) as? JSONArray)?.objects()?.associate {
-            it.getString("clipId") to ClipBounds(it.optDouble("width"), it.optDouble("height"), it.optDouble("offsetX", 0.0), it.optDouble("offsetY", 0.0))
-        } ?: emptyMap()
+        (request(method("clips.bounds").put("path", path)) as? JSONArray)?.clipBounds() ?: emptyMap()
 
     // -- speech models --
 
@@ -303,9 +301,9 @@ class ConcatApi(val engine: EngineBridge, private val locales: MobileLocaleStore
         method("clips.freeze").put("path", path).put("clipId", clipId).put("time", time).put("duration", duration),
     )
 
-    /** The clip pointed at [file], keeping its place, length and look. */
-    suspend fun clipsReplace(path: String, clipId: String, file: String) = view(
-        method("clips.replace").put("path", path).put("clipId", clipId).put("file", file),
+    /** A shorter replacement video trims this shot in the same edit. */
+    suspend fun clipsReplace(path: String, clipId: String, file: String, ripple: Boolean) = view(
+        method("clips.replace").put("path", path).put("clipId", clipId).put("file", file).put("ripple", ripple),
     )
 
     /** Starts writing the clip's span backwards; the job's name. `reverse.done` then says where. */

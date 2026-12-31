@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Match BKCut.Phone for resource and longevity tests. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/phone/*.cs" Exclude="../../src/phone/Program.cs" />
+    <Content Include="../../android-native/app/src/main/assets/tts-models.json" Link="tts-models.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

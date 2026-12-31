@@ -28,6 +28,26 @@ mod reference;
 mod transitions;
 pub mod upscale;
 
+// Some Android x86_64 emulators advertise F16C but trap on the instruction.
+// The const conversions in half use portable arithmetic on those targets.
+#[inline]
+fn half_bytes(value: f32) -> [u8; 2] {
+    #[cfg(all(target_os = "android", target_arch = "x86_64"))]
+    let number = half::f16::from_f32_const(value);
+    #[cfg(not(all(target_os = "android", target_arch = "x86_64")))]
+    let number = half::f16::from_f32(value);
+    number.to_le_bytes()
+}
+
+#[inline]
+fn half_value(bytes: [u8; 2]) -> f32 {
+    let number = half::f16::from_le_bytes(bytes);
+    #[cfg(all(target_os = "android", target_arch = "x86_64"))]
+    return number.to_f32_const();
+    #[cfg(not(all(target_os = "android", target_arch = "x86_64")))]
+    number.to_f32()
+}
+
 pub use compositor::{Compositor, Drawn};
 pub use gpu::{ForgedShader, Rung, ShaderForge, WgpuCompositor};
 pub use ladder::{CpuRung, Ladder};

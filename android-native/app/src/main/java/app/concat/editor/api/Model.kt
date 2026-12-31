@@ -131,6 +131,9 @@ data class Clip(
     val masks: List<JSONObject> = emptyList(),
     /** The entrance (`in`), exit (`out`) and loop (`loop`), or none. */
     val motion: JSONObject? = null,
+    /** Available source handles in timeline seconds, including reverse and speed curves. */
+    val headRoom: Double? = null,
+    val tailRoom: Double? = null,
 ) {
     val end get() = start + duration
 
@@ -159,6 +162,7 @@ data class ProjectView(
     val timelineId: String = "",
     /** The cover as the document holds it (`{"kind":"frame","time":s}` or `{"kind":"picture","path":..}`), or none. */
     val cover: JSONObject? = null,
+    val linkage: Boolean = true,
 ) {
     val fps: Double get() = rateNum.toDouble() / rateDen.coerceAtLeast(1)
     val duration: Double get() = clips.maxOfOrNull { it.end } ?: 0.0
@@ -242,10 +246,13 @@ data class ProjectView(
                         crop = it.optJSONObject("crop"),
                         masks = it.optJSONArray("masks")?.let { list -> (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) } }.orEmpty(),
                         motion = it.optJSONObject("motion"),
+                        headRoom = it.optDouble("headRoom").takeIf(Double::isFinite),
+                        tailRoom = it.optDouble("tailRoom").takeIf(Double::isFinite),
                     )
                 }.sortedBy { it.start },
                 createdId = json.optString("createdId").ifEmpty { null },
                 timelineId = timeline.optString("id"),
+                linkage = timeline.optBoolean("linkage", true),
             )
         }
 
@@ -451,6 +458,10 @@ data class VersionInfo(val apiVersion: String, val concat: String, val capabilit
  * where the block's centre sits from the clip's position.
  */
 data class ClipBounds(val width: Double, val height: Double, val offsetX: Double, val offsetY: Double)
+
+internal fun JSONArray.clipBounds() = objects().associate {
+    it.getString("clipId") to ClipBounds(it.optDouble("width"), it.optDouble("height"), it.optDouble("offsetX", 0.0), it.optDouble("offsetY", 0.0))
+}
 
 /** One Stickers card (`shapes.list`): its stable id and the look it places, as `addShapeClip`'s `style`. */
 data class ShapeCard(val id: String, val style: JSONObject)

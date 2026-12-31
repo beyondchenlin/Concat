@@ -246,7 +246,7 @@ fn stored(values: &[f32], half: bool) -> Vec<u8> {
     if half {
         values
             .iter()
-            .flat_map(|v| half::f16::from_f32(*v).to_le_bytes())
+            .flat_map(|v| crate::half_bytes(*v))
             .collect()
     } else {
         values.iter().flat_map(|v| v.to_le_bytes()).collect()

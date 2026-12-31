@@ -1,0 +1,605 @@
+Android x86_64 isolated emulator endurance 2026-12-31
+API35 probe 863988D97DC9A60FD87628F1522C59B43FD74C7BDA9E7BA5D882C7BA209A4C7A
+API36 UI and post-run APK BB81287663D19755144BC1BA44098F657C81291E07F7B04099E3DABE7394BB28
+End events for monitored PIDs: API35 14:04:36 finished instrumentation, API36 14:03:58 package updated, no matching am_crash/am_anr.
+unit tests=115 failed=0 errors=0 skipped=0
+Round 4 includes manual Activity return. Restore times include 3s forced offline for API35.
+API36 observed latency includes ADB and UI inspection. Watch starts after the probes.
+Control sample managedKiB=-269 invalid. Excluded from interpretation.
+
+
+[statistics]
+metric n first min median nearest-rank-P95 max last Q1-window-median Q4-window-median
+roundMs 36 45331.0 34817.0 45862.0 100491.0 131920.0 48773.0 46035.0 42883.0
+restore35Ms 12 8364.0 7653.0 8894.5 48334.0 48334.0 7845.0 9098.0 7845.0
+restore35Excluding4Ms 11 8364.0 7653.0 8691.0 10701.0 10701.0 7845.0 8731.0 8268.0
+restore36Ms 28 7082.0 5552.0 8436.0 10590.0 12209.0 5690.0 8428.0 8408.0
+endPssMiB35 35 122.3 115.98 122.3 129.31 129.87 122.2 121.41 121.58
+endRssMiB35 35 248.57 237.15 244.16 251.04 252.14 244.64 242.93 244.04
+endPssMiB36 82 82.97 71.09 74.55 81.69 82.97 72.34 79.5 72.06
+endRssMiB36 82 189.13 174.85 178.21 186.89 189.13 176.17 183.88 175.81
+voice {'qwen-17': 15, 'qwen-06': 21} asr {'small': 15, 'tiny': 14, 'base': 7}
+winWsMiB 54 76.45 76.45 124.21 152.14 155.79 141.64 89.33 146.13
+winPrivateMiB 54 106.02 106.02 152.19 200.52 204.0 204.0 118.05 193.0
+handles 54 730.0 730.0 969.5 1231.0 1253.0 1253.0 805.0 1192.0
+threads 54 62.0 59.0 61.0 62.0 63.0 61.0 60.0 61.0
+api35JavaHeapMiB 54 7.59 7.2 9.37 22.93 24.12 9.48 8.94 11.18
+api35NativeHeapMiB 54 13.62 13.62 18.94 19.03 19.04 19.0 18.77 19.01
+api35TOTALPSSMiB 54 110.35 110.35 117.61 130.81 132.81 117.76 116.88 119.46
+api35TOTALRSSMiB 54 231.26 231.26 239.63 252.34 254.96 240.21 238.34 241.77
+api36JavaHeapMiB 52 7.79 6.53 6.72 7.97 8.57 7.31 6.67 6.7
+api36NativeHeapMiB 52 12.82 12.29 12.5 12.77 12.82 12.63 12.48 12.62
+api36TOTALPSSMiB 52 82.59 71.01 73.88 79.31 82.59 71.95 78.86 71.47
+api36TOTALRSSMiB 52 188.31 174.85 177.51 183.6 188.31 175.9 182.83 175.3
+natural samples 21 first,peak,last handles=662,9382,9382 privateKiB=97040,377300,377300 managedKiB=3085,272125,272125 gen0=0,0,0 gen2=0,0,0
+GC at indexes []
+control samples 21 first,peak,last handles=544,832,699 privateKiB=17452,31628,27940 managedKiB=3167,9196,5272 gen0=0,39,39 gen2=0,1,1
+GC at indexes [(1, '705', '5402'), (2, '698', '2122'), (3, '687', '1873')]
+longer samples 42 first,peak,last handles=659,11322,7240 privateKiB=96904,452768,452768 managedKiB=3138,326108,204127 gen0=0,1,1 gen2=0,0,0
+GC at indexes [(26, '710', '2523')]
+
+[endurance]
+START pid=4398 prior=163
+DROP 1
+RESTORE 1
+RESUMED 1 ms=8364
+round=1 voice=qwen-17 asr=small captions=1 cancelled=1 unique=4 ms=45331 heapMiB=8
+sample=1 seconds=49 pssKiB=125240 rssKiB=254532 resumed=1 background=0
+BACKGROUND 2
+round=2 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=8 ms=37454 heapMiB=8
+sample=2 seconds=87 pssKiB=121195 rssKiB=242844 resumed=1 background=1
+BACKGROUND 3
+round=3 voice=qwen-06 asr=base captions=1 cancelled=1 unique=12 ms=41888 heapMiB=8
+sample=3 seconds=129 pssKiB=125702 rssKiB=249704 resumed=1 background=2
+DROP 4
+RESTORE 4
+RESUMED 4 ms=48334
+round=4 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=16 ms=63191 heapMiB=14
+sample=4 seconds=192 pssKiB=122466 rssKiB=246708 resumed=2 background=2
+BACKGROUND 5
+round=5 voice=qwen-17 asr=small captions=1 cancelled=1 unique=20 ms=46195 heapMiB=10
+sample=5 seconds=238 pssKiB=128817 rssKiB=253120 resumed=2 background=3
+BACKGROUND 6
+round=6 voice=qwen-17 asr=small captions=1 cancelled=1 unique=24 ms=49740 heapMiB=8
+sample=6 seconds=288 pssKiB=123410 rssKiB=247656 resumed=2 background=4
+DROP 7
+RESTORE 7
+RESUMED 7 ms=9098
+round=7 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=28 ms=46035 heapMiB=14
+sample=7 seconds=334 pssKiB=123394 rssKiB=247808 resumed=3 background=4
+BACKGROUND 8
+round=8 voice=qwen-06 asr=base captions=1 cancelled=1 unique=32 ms=63730 heapMiB=8
+sample=8 seconds=398 pssKiB=125572 rssKiB=250016 resumed=3 background=5
+BACKGROUND 9
+round=9 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=36 ms=41880 heapMiB=9
+sample=9 seconds=440 pssKiB=128900 rssKiB=253364 resumed=3 background=6
+DROP 10
+RESTORE 10
+RESUMED 10 ms=7725
+round=10 voice=qwen-17 asr=small captions=1 cancelled=1 unique=40 ms=49181 heapMiB=10
+sample=10 seconds=489 pssKiB=126011 rssKiB=250488 resumed=4 background=6
+BACKGROUND 11
+round=11 voice=qwen-17 asr=small captions=1 cancelled=1 unique=44 ms=46053 heapMiB=14
+sample=11 seconds=536 pssKiB=132409 rssKiB=257064 resumed=4 background=7
+BACKGROUND 12
+round=12 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=48 ms=131920 heapMiB=9
+sample=12 seconds=667 pssKiB=124016 rssKiB=248744 resumed=4 background=8
+DROP 13
+RESTORE 13
+RESUMED 13 ms=10701
+round=13 voice=qwen-06 asr=base captions=1 cancelled=1 unique=52 ms=100491 heapMiB=14
+sample=13 seconds=768 pssKiB=119116 rssKiB=243848 resumed=5 background=8
+BACKGROUND 14
+round=14 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=56 ms=76168 heapMiB=9
+sample=14 seconds=844 pssKiB=118765 rssKiB=243816 resumed=5 background=9
+BACKGROUND 15
+round=15 voice=qwen-17 asr=small captions=1 cancelled=1 unique=60 ms=61389 heapMiB=15
+sample=15 seconds=905 pssKiB=122654 rssKiB=247708 resumed=5 background=10
+DROP 16
+RESTORE 16
+RESUMED 16 ms=9157
+round=16 voice=qwen-17 asr=small captions=1 cancelled=1 unique=64 ms=45134 heapMiB=9
+sample=16 seconds=950 pssKiB=124450 rssKiB=249504 resumed=6 background=10
+BACKGROUND 17
+round=17 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=68 ms=42766 heapMiB=9
+sample=17 seconds=993 pssKiB=130213 rssKiB=255272 resumed=6 background=11
+BACKGROUND 18
+round=18 voice=qwen-06 asr=base captions=1 cancelled=1 unique=72 ms=53543 heapMiB=13
+sample=18 seconds=1046 pssKiB=124865 rssKiB=249924 resumed=6 background=12
+DROP 19
+RESTORE 19
+RESUMED 19 ms=9431
+round=19 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=76 ms=49154 heapMiB=9
+sample=19 seconds=1095 pssKiB=125393 rssKiB=250452 resumed=7 background=12
+BACKGROUND 20
+round=20 voice=qwen-17 asr=small captions=1 cancelled=1 unique=80 ms=44519 heapMiB=17
+sample=20 seconds=1140 pssKiB=120049 rssKiB=245116 resumed=7 background=13
+BACKGROUND 21
+round=21 voice=qwen-17 asr=small captions=1 cancelled=1 unique=84 ms=51598 heapMiB=9
+sample=21 seconds=1192 pssKiB=130528 rssKiB=255596 resumed=7 background=14
+DROP 22
+RESTORE 22
+RESUMED 22 ms=10605
+round=22 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=88 ms=47621 heapMiB=9
+sample=22 seconds=1239 pssKiB=125264 rssKiB=250332 resumed=8 background=14
+BACKGROUND 23
+round=23 voice=qwen-06 asr=base captions=1 cancelled=1 unique=92 ms=42559 heapMiB=9
+sample=23 seconds=1282 pssKiB=128580 rssKiB=253660 resumed=8 background=15
+BACKGROUND 24
+round=24 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=96 ms=43002 heapMiB=9
+sample=24 seconds=1325 pssKiB=125516 rssKiB=250596 resumed=8 background=16
+DROP 25
+RESTORE 25
+RESUMED 25 ms=7764
+round=25 voice=qwen-17 asr=small captions=1 cancelled=1 unique=100 ms=43272 heapMiB=11
+sample=25 seconds=1368 pssKiB=122940 rssKiB=248020 resumed=9 background=16
+BACKGROUND 26
+round=26 voice=qwen-17 asr=small captions=1 cancelled=1 unique=104 ms=44826 heapMiB=14
+sample=26 seconds=1413 pssKiB=132989 rssKiB=258196 resumed=9 background=17
+BACKGROUND 27
+round=27 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=108 ms=38042 heapMiB=12
+sample=27 seconds=1451 pssKiB=129081 rssKiB=254288 resumed=9 background=18
+DROP 28
+RESTORE 28
+RESUMED 28 ms=7653
+round=28 voice=qwen-06 asr=base captions=1 cancelled=1 unique=112 ms=36504 heapMiB=19
+sample=28 seconds=1487 pssKiB=120196 rssKiB=245440 resumed=10 background=18
+BACKGROUND 29
+round=29 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=116 ms=45689 heapMiB=21
+sample=29 seconds=1533 pssKiB=120100 rssKiB=245352 resumed=10 background=19
+BACKGROUND 30
+round=30 voice=qwen-17 asr=small captions=1 cancelled=1 unique=120 ms=49222 heapMiB=17
+sample=30 seconds=1582 pssKiB=123868 rssKiB=249268 resumed=10 background=20
+DROP 31
+RESTORE 31
+RESUMED 31 ms=8691
+round=31 voice=qwen-17 asr=small captions=1 cancelled=1 unique=124 ms=42883 heapMiB=9
+sample=31 seconds=1625 pssKiB=127161 rssKiB=252568 resumed=11 background=20
+BACKGROUND 32
+round=32 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=128 ms=36665 heapMiB=11
+sample=32 seconds=1662 pssKiB=127921 rssKiB=253332 resumed=11 background=21
+BACKGROUND 33
+round=33 voice=qwen-06 asr=base captions=1 cancelled=1 unique=132 ms=34817 heapMiB=10
+sample=33 seconds=1697 pssKiB=127477 rssKiB=252888 resumed=11 background=22
+DROP 34
+RESTORE 34
+RESUMED 34 ms=7845
+round=34 voice=qwen-06 asr=tiny captions=1 cancelled=1 unique=136 ms=35791 heapMiB=22
+sample=34 seconds=1732 pssKiB=122985 rssKiB=248396 resumed=12 background=22
+BACKGROUND 35
+round=35 voice=qwen-17 asr=small captions=1 cancelled=1 unique=140 ms=46587 heapMiB=22
+sample=35 seconds=1779 pssKiB=125131 rssKiB=250516 resumed=12 background=23
+BACKGROUND 36
+round=36 voice=qwen-17 asr=small captions=1 cancelled=1 unique=144 ms=48773 heapMiB=23
+sample=36 seconds=1828 pssKiB=NA rssKiB=NA resumed=12 background=24
+END rounds=36 recovered=12 elapsedMs=1823814
+soak elapsedMs=1823815 reopened=1 no pending ACK or duplicate job
+PASS: pid=4398 rounds=36 jobs=144 drops=12 background=24
+
+[ui36]
+START UI pid=2419 minutes=28
+UI reconnect=1 observedMs=7082
+cycle=1 seconds=39 pssKiB=84964 rssKiB=193672 history=empty same_pid=True online=True
+cycle=2 seconds=52 pssKiB=83992 rssKiB=192248 history=empty same_pid=True online=True
+cycle=3 seconds=66 pssKiB=84181 rssKiB=192440 history=empty same_pid=True online=True
+UI reconnect=2 observedMs=8546
+cycle=4 seconds=94 pssKiB=83726 rssKiB=191524 history=empty same_pid=True online=True
+cycle=5 seconds=107 pssKiB=83647 rssKiB=191376 history=empty same_pid=True online=True
+cycle=6 seconds=130 pssKiB=81337 rssKiB=188352 history=empty same_pid=True online=True
+UI reconnect=3 observedMs=8554
+cycle=7 seconds=158 pssKiB=81795 rssKiB=188524 history=empty same_pid=True online=True
+cycle=8 seconds=171 pssKiB=81723 rssKiB=188452 history=empty same_pid=True online=True
+cycle=9 seconds=184 pssKiB=81442 rssKiB=188228 history=empty same_pid=True online=True
+UI reconnect=4 observedMs=8428
+cycle=10 seconds=209 pssKiB=83281 rssKiB=190076 history=empty same_pid=True online=True
+cycle=11 seconds=234 pssKiB=81288 rssKiB=187716 history=empty same_pid=True online=True
+cycle=12 seconds=250 pssKiB=81368 rssKiB=187804 history=empty same_pid=True online=True
+UI reconnect=5 observedMs=5768
+cycle=13 seconds=272 pssKiB=83107 rssKiB=189600 history=empty same_pid=True online=True
+cycle=14 seconds=285 pssKiB=77795 rssKiB=184296 history=empty same_pid=True online=True
+cycle=15 seconds=298 pssKiB=78342 rssKiB=184852 history=empty same_pid=True online=True
+UI reconnect=6 observedMs=8564
+cycle=16 seconds=333 pssKiB=79042 rssKiB=185572 history=empty same_pid=True online=True
+cycle=17 seconds=346 pssKiB=78106 rssKiB=184640 history=empty same_pid=True online=True
+cycle=18 seconds=359 pssKiB=78354 rssKiB=184892 history=empty same_pid=True online=True
+UI reconnect=7 observedMs=5580
+cycle=19 seconds=381 pssKiB=78974 rssKiB=185540 history=empty same_pid=True online=True
+cycle=20 seconds=394 pssKiB=78360 rssKiB=184944 history=empty same_pid=True online=True
+cycle=21 seconds=416 pssKiB=78168 rssKiB=184752 history=empty same_pid=True online=True
+UI reconnect=8 observedMs=8531
+cycle=22 seconds=441 pssKiB=78796 rssKiB=185388 history=empty same_pid=True online=True
+cycle=23 seconds=456 pssKiB=78156 rssKiB=184748 history=empty same_pid=True online=True
+cycle=24 seconds=475 pssKiB=77940 rssKiB=184532 history=empty same_pid=True online=True
+UI reconnect=9 observedMs=9322
+cycle=25 seconds=507 pssKiB=78448 rssKiB=185044 history=empty same_pid=True online=True
+cycle=26 seconds=535 pssKiB=77940 rssKiB=184536 history=empty same_pid=True online=True
+cycle=27 seconds=558 pssKiB=77364 rssKiB=183960 history=empty same_pid=True online=True
+UI reconnect=10 observedMs=12209
+cycle=28 seconds=597 pssKiB=76875 rssKiB=183248 history=empty same_pid=True online=True
+cycle=29 seconds=616 pssKiB=77123 rssKiB=183496 history=empty same_pid=True online=True
+cycle=30 seconds=635 pssKiB=76899 rssKiB=183292 history=empty same_pid=True online=True
+UI reconnect=11 observedMs=8527
+cycle=31 seconds=673 pssKiB=77682 rssKiB=184144 history=empty same_pid=True online=True
+cycle=32 seconds=692 pssKiB=75599 rssKiB=181624 history=empty same_pid=True online=True
+cycle=33 seconds=711 pssKiB=76279 rssKiB=182304 history=empty same_pid=True online=True
+UI reconnect=12 observedMs=10590
+cycle=34 seconds=750 pssKiB=76919 rssKiB=182944 history=empty same_pid=True online=True
+cycle=35 seconds=769 pssKiB=75967 rssKiB=181996 history=empty same_pid=True online=True
+cycle=36 seconds=793 pssKiB=75703 rssKiB=181732 history=empty same_pid=True online=True
+UI reconnect=13 observedMs=8475
+cycle=37 seconds=822 pssKiB=75816 rssKiB=181856 history=empty same_pid=True online=True
+cycle=38 seconds=836 pssKiB=76186 rssKiB=182256 history=empty same_pid=True online=True
+cycle=39 seconds=850 pssKiB=75334 rssKiB=181404 history=empty same_pid=True online=True
+UI reconnect=14 observedMs=8651
+cycle=40 seconds=874 pssKiB=77685 rssKiB=183760 history=empty same_pid=True online=True
+cycle=41 seconds=896 pssKiB=75853 rssKiB=181928 history=empty same_pid=True online=True
+cycle=42 seconds=909 pssKiB=76380 rssKiB=182512 history=empty same_pid=True online=True
+UI reconnect=15 observedMs=5985
+cycle=43 seconds=932 pssKiB=77232 rssKiB=183372 history=empty same_pid=True online=True
+cycle=44 seconds=949 pssKiB=75663 rssKiB=181804 history=empty same_pid=True online=True
+cycle=45 seconds=964 pssKiB=76505 rssKiB=182648 history=empty same_pid=True online=True
+UI reconnect=16 observedMs=8055
+cycle=46 seconds=1000 pssKiB=77060 rssKiB=183204 history=empty same_pid=True online=True
+cycle=47 seconds=1017 pssKiB=76144 rssKiB=182288 history=empty same_pid=True online=True
+cycle=48 seconds=1030 pssKiB=76472 rssKiB=182616 history=empty same_pid=True online=True
+UI reconnect=17 observedMs=8444
+cycle=49 seconds=1055 pssKiB=77012 rssKiB=183160 history=empty same_pid=True online=True
+cycle=50 seconds=1068 pssKiB=76512 rssKiB=182660 history=empty same_pid=True online=True
+cycle=51 seconds=1093 pssKiB=76308 rssKiB=182456 history=empty same_pid=True online=True
+UI reconnect=18 observedMs=5685
+cycle=52 seconds=1117 pssKiB=77140 rssKiB=183288 history=empty same_pid=True online=True
+cycle=53 seconds=1132 pssKiB=74663 rssKiB=180808 history=empty same_pid=True online=True
+cycle=54 seconds=1151 pssKiB=75695 rssKiB=181840 history=empty same_pid=True online=True
+UI reconnect=19 observedMs=9312
+cycle=55 seconds=1177 pssKiB=75999 rssKiB=182164 history=empty same_pid=True online=True
+cycle=56 seconds=1202 pssKiB=75167 rssKiB=181340 history=empty same_pid=True online=True
+cycle=57 seconds=1215 pssKiB=75623 rssKiB=181796 history=empty same_pid=True online=True
+UI reconnect=20 observedMs=8170
+cycle=58 seconds=1244 pssKiB=75999 rssKiB=182176 history=empty same_pid=True online=True
+cycle=59 seconds=1257 pssKiB=74723 rssKiB=180908 history=empty same_pid=True online=True
+cycle=60 seconds=1270 pssKiB=75591 rssKiB=181776 history=empty same_pid=True online=True
+UI reconnect=21 observedMs=5721
+cycle=61 seconds=1300 pssKiB=76021 rssKiB=182280 history=empty same_pid=True online=True
+cycle=62 seconds=1313 pssKiB=75581 rssKiB=181840 history=empty same_pid=True online=True
+cycle=63 seconds=1326 pssKiB=75253 rssKiB=181512 history=empty same_pid=True online=True
+UI reconnect=22 observedMs=8970
+cycle=64 seconds=1352 pssKiB=72949 rssKiB=179184 history=empty same_pid=True online=True
+cycle=65 seconds=1365 pssKiB=73705 rssKiB=179940 history=empty same_pid=True online=True
+cycle=66 seconds=1387 pssKiB=73346 rssKiB=179588 history=empty same_pid=True online=True
+UI reconnect=23 observedMs=8408
+cycle=67 seconds=1411 pssKiB=72801 rssKiB=179044 history=empty same_pid=True online=True
+cycle=68 seconds=1425 pssKiB=73749 rssKiB=179988 history=empty same_pid=True online=True
+cycle=69 seconds=1441 pssKiB=73833 rssKiB=180072 history=empty same_pid=True online=True
+UI reconnect=24 observedMs=8813
+cycle=70 seconds=1469 pssKiB=74597 rssKiB=180836 history=empty same_pid=True online=True
+cycle=71 seconds=1494 pssKiB=73283 rssKiB=179524 history=empty same_pid=True online=True
+cycle=72 seconds=1507 pssKiB=73098 rssKiB=179352 history=empty same_pid=True online=True
+UI reconnect=25 observedMs=6945
+cycle=73 seconds=1531 pssKiB=75093 rssKiB=181408 history=empty same_pid=True online=True
+cycle=74 seconds=1544 pssKiB=73641 rssKiB=179956 history=empty same_pid=True online=True
+cycle=75 seconds=1557 pssKiB=74001 rssKiB=180316 history=empty same_pid=True online=True
+UI reconnect=26 observedMs=8423
+cycle=76 seconds=1590 pssKiB=74873 rssKiB=181188 history=empty same_pid=True online=True
+cycle=77 seconds=1603 pssKiB=73629 rssKiB=179944 history=empty same_pid=True online=True
+cycle=78 seconds=1616 pssKiB=73933 rssKiB=180252 history=empty same_pid=True online=True
+UI reconnect=27 observedMs=5552
+cycle=79 seconds=1638 pssKiB=74113 rssKiB=180432 history=empty same_pid=True online=True
+cycle=80 seconds=1651 pssKiB=73889 rssKiB=180208 history=empty same_pid=True online=True
+cycle=81 seconds=1675 pssKiB=73617 rssKiB=179936 history=empty same_pid=True online=True
+UI reconnect=28 observedMs=5690
+cycle=82 seconds=1699 pssKiB=74075 rssKiB=180400 history=empty same_pid=True online=True
+PASS: cycles=82 outages=28 pid=2419
+
+[audit]
+phone prior=163 final=307 rounds=36 models matched, one account
+matched 144 unique receipts, no pending ACK or orphan .part
+phone ledger entries 307
+captions received 36
+text received 36
+tts cancelled 36
+tts received 36
+checked 1 test projects and 10 logs for credentials and temporary routes
+
+[dual35]
+INSTRUMENTATION_STATUS: progress=transfer=1 kind=text ms=6924 unique=1 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=2 kind=captions ms=6779 unique=2 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=3 kind=text ms=5187 unique=3 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=4 kind=captions ms=5047 unique=4 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=5 kind=text ms=6790 unique=5 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=6 kind=captions ms=5028 unique=6 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=7 kind=text ms=5535 unique=7 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=8 kind=captions ms=6959 unique=8 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=9 kind=text ms=6940 unique=9 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=10 kind=captions ms=7364 unique=10 ack=ok
+INSTRUMENTATION_STATUS: progress=traffic elapsedMs=62707 no pending ACK, reopened with only original clip
+INSTRUMENTATION_RESULT: result=PASS
+
+[dual36]
+INSTRUMENTATION_STATUS: progress=transfer=1 kind=text ms=5982 unique=1 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=2 kind=captions ms=5598 unique=2 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=3 kind=text ms=5685 unique=3 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=4 kind=captions ms=5634 unique=4 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=5 kind=text ms=5618 unique=5 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=6 kind=captions ms=5702 unique=6 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=7 kind=text ms=5480 unique=7 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=8 kind=captions ms=5582 unique=8 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=9 kind=text ms=4780 unique=9 ack=ok
+INSTRUMENTATION_STATUS: progress=transfer=10 kind=captions ms=6691 unique=10 ack=ok
+INSTRUMENTATION_STATUS: progress=traffic elapsedMs=56857 no pending ACK, reopened with only original clip
+INSTRUMENTATION_RESULT: result=PASS
+
+[audit35]
+matched 10 unique receipts, no pending ACK or orphan .part
+phone ledger entries 317
+captions received 5
+text received 5
+checked 1 test projects and 10 logs for credentials and temporary routes
+
+[audit36]
+matched 10 unique receipts, no pending ACK or orphan .part
+phone ledger entries 10
+captions received 5
+text received 5
+checked 1 test projects and 10 logs for credentials and temporary routes
+
+[dualcheck]
+PASS: 2 grants, 5 full text and 5 captions each, 20 distinct received, delivery owner switches 19
+
+[final35]
+first_frame_ms=847 home_observed_ms=4573
+me_ms=138.8 settings_ms=165.5 network_ms=211.4
+history_ms=98.6
+cycle=1 history=True
+cycle=2 history=True
+cycle=3 history=True
+gap=1.0 frames=20 max_ui_ms=211.4 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[final36]
+first_frame_ms=814 home_observed_ms=5998
+me_ms=453.7 settings_ms=4.0 network_ms=50.8
+history_ms=NA
+cycle=1 history=True
+cycle=2 history=True
+gap=1.0 frames=12 max_ui_ms=453.7 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[repeat35]
+first_frame_ms=1058 home_observed_ms=4796
+me_ms=30.3 settings_ms=44.6 network_ms=21.4
+history_ms=18.6
+gap=1.0 frames=19 max_ui_ms=44.6 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=976 home_observed_ms=4774
+me_ms=30.7 settings_ms=44.1 network_ms=21.5
+history_ms=15.7
+gap=1.0 frames=22 max_ui_ms=44.1 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[repeat36]
+first_frame_ms=1005 home_observed_ms=4978
+me_ms=18.2 settings_ms=32.5 network_ms=14.8
+history_ms=NA
+gap=1.0 frames=24 max_ui_ms=32.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=848 home_observed_ms=4597
+me_ms=26.0 settings_ms=28.1 network_ms=22.3
+history_ms=17.3
+gap=1.0 frames=19 max_ui_ms=28.1 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[cleanup36]
+removed test receipt 1
+removed test receipt 2
+removed test receipt 3
+removed test receipt 4
+removed test receipt 5
+removed test receipt 6
+removed test receipt 7
+removed test receipt 8
+removed test receipt 9
+removed test receipt 10
+PASS: restored empty history and desktop online
+
+[retention]
+PASS: simplified, traditional and original text modes
+PASS: restored 35 receipts, interrupted crashed job, expired result at 24h, mapping at 48h
+PASS: locked receipts do not block cancellation, shutdown or retry
+PASS: authorization migration, locked grant revoked across restart, other phone preserved
+PASS: Windows adapter matched, profile category 1
+
+[series]
+PASS: 34 real jobs, first receipt and result preserved after restart
+PASS: invalid model, size limits, replay, isolation, repeat GET/ACK, queue, cancellation
+
+[burst]
+PASS: discarded receipts, concurrent retries, same UUID across grants, concurrent ACK
+
+[identity]
+PASS: pairing, replay, routing, ASR, isolation, dedup, repeat GET/ACK, queue, cancellation, revocation
+
+[lifecycle]
+PASS: cancelled only the queued job, stopped service released port, independent local ASR finished
+PASS: interrupted task retained original job ID without rescheduling
+
+[revocation]
+PASS: live revocation cleared ready, running and queued jobs, unrelated queued job delivered
+
+[memory]
+PASS: 2000 capability responses, compare host measurements separately
+
+[profile]
+Listening on loopback.
+Ready. ASR True, TTS True
+before handles=669 privateKiB=97680 managedKiB=3213 gen2=0
+after handles=665 privateKiB=105904 managedKiB=1647 gen2=2
+before handles=1141 privateKiB=121648 managedKiB=15504 gen2=2
+after handles=702 privateKiB=122400 managedKiB=2069 gen2=4
+before handles=1156 privateKiB=124508 managedKiB=15540 gen2=4
+after handles=702 privateKiB=122128 managedKiB=2096 gen2=6
+before handles=1161 privateKiB=122572 managedKiB=15555 gen2=6
+after handles=702 privateKiB=122764 managedKiB=2084 gen2=8
+before handles=1094 privateKiB=123184 managedKiB=15555 gen2=8
+after handles=702 privateKiB=123344 managedKiB=2088 gen2=10
+
+[natural-run]
+PASS: 10000 capability responses, compare host measurements separately
+
+[natural]
+Listening on loopback.
+Ready. ASR True, TTS True
+sample handles=662 privateKiB=97040 managedKiB=3085 gen0=0 gen2=0
+sample handles=1179 privateKiB=115084 managedKiB=16946 gen0=0 gen2=0
+sample handles=1634 privateKiB=129260 managedKiB=30366 gen0=0 gen2=0
+sample handles=2072 privateKiB=141788 managedKiB=43842 gen0=0 gen2=0
+sample handles=2469 privateKiB=155724 managedKiB=57234 gen0=0 gen2=0
+sample handles=2902 privateKiB=170028 managedKiB=70665 gen0=0 gen2=0
+sample handles=3325 privateKiB=183412 managedKiB=84066 gen0=0 gen2=0
+sample handles=3707 privateKiB=194812 managedKiB=97503 gen0=0 gen2=0
+sample handles=4137 privateKiB=208632 managedKiB=110922 gen0=0 gen2=0
+sample handles=4607 privateKiB=222320 managedKiB=124344 gen0=0 gen2=0
+sample handles=5053 privateKiB=235828 managedKiB=137792 gen0=0 gen2=0
+sample handles=5515 privateKiB=253536 managedKiB=151198 gen0=0 gen2=0
+sample handles=5970 privateKiB=267268 managedKiB=164612 gen0=0 gen2=0
+sample handles=6418 privateKiB=281416 managedKiB=178082 gen0=0 gen2=0
+sample handles=6872 privateKiB=294988 managedKiB=191611 gen0=0 gen2=0
+sample handles=7320 privateKiB=308648 managedKiB=205033 gen0=0 gen2=0
+sample handles=7745 privateKiB=322132 managedKiB=218449 gen0=0 gen2=0
+sample handles=8175 privateKiB=336444 managedKiB=231858 gen0=0 gen2=0
+sample handles=8519 privateKiB=350032 managedKiB=245294 gen0=0 gen2=0
+sample handles=8928 privateKiB=364256 managedKiB=258707 gen0=0 gen2=0
+sample handles=9382 privateKiB=377300 managedKiB=272125 gen0=0 gen2=0
+
+[control-run]
+PASS: 10000 capability responses, compare host measurements separately
+
+[control]
+Listening on loopback.
+Ready. ASR True, TTS True
+sample handles=544 privateKiB=17452 managedKiB=3167 gen0=0 gen2=0
+sample handles=705 privateKiB=30700 managedKiB=5402 gen0=2 gen2=0
+sample handles=698 privateKiB=31628 managedKiB=2122 gen0=4 gen2=1
+sample handles=687 privateKiB=29796 managedKiB=1873 gen0=6 gen2=1
+sample handles=665 privateKiB=30124 managedKiB=4518 gen0=8 gen2=1
+sample handles=670 privateKiB=28672 managedKiB=1331 gen0=10 gen2=1
+sample handles=656 privateKiB=27988 managedKiB=888 gen0=12 gen2=1
+sample handles=644 privateKiB=27080 managedKiB=485 gen0=14 gen2=1
+sample handles=603 privateKiB=27008 managedKiB=-269 gen0=16 gen2=1
+sample handles=832 privateKiB=26956 managedKiB=9196 gen0=17 gen2=1
+sample handles=827 privateKiB=28056 managedKiB=5966 gen0=19 gen2=1
+sample handles=824 privateKiB=28544 managedKiB=5824 gen0=21 gen2=1
+sample handles=805 privateKiB=28492 managedKiB=8439 gen0=23 gen2=1
+sample handles=780 privateKiB=27680 managedKiB=5088 gen0=25 gen2=1
+sample handles=776 privateKiB=27856 managedKiB=7449 gen0=27 gen2=1
+sample handles=742 privateKiB=27660 managedKiB=4194 gen0=29 gen2=1
+sample handles=760 privateKiB=27800 managedKiB=3927 gen0=31 gen2=1
+sample handles=750 privateKiB=27792 managedKiB=6542 gen0=33 gen2=1
+sample handles=734 privateKiB=27640 managedKiB=6163 gen0=35 gen2=1
+sample handles=705 privateKiB=27604 managedKiB=5748 gen0=37 gen2=1
+sample handles=699 privateKiB=27940 managedKiB=5272 gen0=39 gen2=1
+
+[recheck]
+PASS: live revocation cleared ready, running and queued jobs, unrelated queued job delivered
+
+[longerA]
+PASS: 10000 capability responses, compare host measurements separately
+
+[longerB]
+PASS: 10000 capability responses, compare host measurements separately
+
+[longer]
+Listening on loopback.
+Ready. ASR True, TTS True
+sample handles=659 privateKiB=96904 managedKiB=3138 gen0=0 gen2=0
+sample handles=1182 privateKiB=115476 managedKiB=17067 gen0=0 gen2=0
+sample handles=1639 privateKiB=129988 managedKiB=30494 gen0=0 gen2=0
+sample handles=2074 privateKiB=141440 managedKiB=43927 gen0=0 gen2=0
+sample handles=2445 privateKiB=156088 managedKiB=57411 gen0=0 gen2=0
+sample handles=2899 privateKiB=169888 managedKiB=70804 gen0=0 gen2=0
+sample handles=3367 privateKiB=183744 managedKiB=84246 gen0=0 gen2=0
+sample handles=3784 privateKiB=195596 managedKiB=97670 gen0=0 gen2=0
+sample handles=4243 privateKiB=209784 managedKiB=111100 gen0=0 gen2=0
+sample handles=4690 privateKiB=223224 managedKiB=124532 gen0=0 gen2=0
+sample handles=5107 privateKiB=240740 managedKiB=137947 gen0=0 gen2=0
+sample handles=5559 privateKiB=255316 managedKiB=151395 gen0=0 gen2=0
+sample handles=6027 privateKiB=268672 managedKiB=164811 gen0=0 gen2=0
+sample handles=6498 privateKiB=282972 managedKiB=178245 gen0=0 gen2=0
+sample handles=6927 privateKiB=295864 managedKiB=191679 gen0=0 gen2=0
+sample handles=7402 privateKiB=309672 managedKiB=205083 gen0=0 gen2=0
+sample handles=7832 privateKiB=324108 managedKiB=218493 gen0=0 gen2=0
+sample handles=8278 privateKiB=337480 managedKiB=231957 gen0=0 gen2=0
+sample handles=8695 privateKiB=351772 managedKiB=245375 gen0=0 gen2=0
+sample handles=9113 privateKiB=364680 managedKiB=258802 gen0=0 gen2=0
+sample handles=9562 privateKiB=379100 managedKiB=272232 gen0=0 gen2=0
+sample handles=9563 privateKiB=379136 managedKiB=272388 gen0=0 gen2=0
+sample handles=10033 privateKiB=392384 managedKiB=285802 gen0=0 gen2=0
+sample handles=10450 privateKiB=406088 managedKiB=299272 gen0=0 gen2=0
+sample handles=10858 privateKiB=419752 managedKiB=312698 gen0=0 gen2=0
+sample handles=11322 privateKiB=434244 managedKiB=326108 gen0=0 gen2=0
+sample handles=710 privateKiB=451868 managedKiB=2523 gen0=1 gen2=0
+sample handles=1129 privateKiB=451876 managedKiB=15968 gen0=1 gen2=0
+sample handles=1560 privateKiB=452732 managedKiB=29405 gen0=1 gen2=0
+sample handles=2012 privateKiB=452168 managedKiB=42832 gen0=1 gen2=0
+sample handles=2449 privateKiB=451244 managedKiB=56271 gen0=1 gen2=0
+sample handles=2887 privateKiB=451844 managedKiB=69688 gen0=1 gen2=0
+sample handles=3319 privateKiB=451904 managedKiB=83193 gen0=1 gen2=0
+sample handles=3756 privateKiB=451944 managedKiB=96632 gen0=1 gen2=0
+sample handles=4157 privateKiB=451944 managedKiB=110077 gen0=1 gen2=0
+sample handles=4592 privateKiB=451944 managedKiB=123507 gen0=1 gen2=0
+sample handles=5019 privateKiB=451900 managedKiB=136953 gen0=1 gen2=0
+sample handles=5477 privateKiB=451900 managedKiB=150374 gen0=1 gen2=0
+sample handles=5919 privateKiB=451900 managedKiB=163799 gen0=1 gen2=0
+sample handles=6371 privateKiB=451940 managedKiB=177248 gen0=1 gen2=0
+sample handles=6817 privateKiB=452428 managedKiB=190684 gen0=1 gen2=0
+sample handles=7240 privateKiB=452768 managedKiB=204127 gen0=1 gen2=0
+
+[watch.csv]
+"seconds","winWsKiB","winPrivateKiB","handles","threads","api35JavaHeap","api35NativeHeap","api35TOTALPSS","api35TOTALRSS","api36JavaHeap","api36NativeHeap","api36TOTALPSS","api36TOTALRSS"
+"0","78280","108560","730","62","7768","13952","112994","236808","7980","13124","84574","192832"
+"31","80940","111056","748","60","8696","19180","118514","242752","6832","12992","80749","187764"
+"62","80688","110704","759","59","10420","19208","120604","244824","7816","13132","81950","189096"
+"93","83372","113196","772","60","7380","19196","117842","242080","6908","12716","81139","187868"
+"124","85588","115228","778","60","9300","19236","119818","244064","6692","12908","81209","188004"
+"155","87104","116704","792","60","7620","19192","118022","242396","6840","12580","80788","187220"
+"187","91472","120884","805","61","8380","19252","118857","243280","6692","12784","81131","187624"
+"218","92536","122032","808","60","10180","19264","120729","245160","6856","12672","77462","183972"
+"250","95736","124864","825","63","23476","19220","133952","258400","6696","12728","77234","183912"
+"281","97644","126508","830","62","8444","19228","118876","243336","6816","12656","77470","184008"
+"311","98820","127608","830","59","9156","19212","119683","244148","6764","12752","77408","184132"
+"342","101664","130244","851","61","15224","19224","125885","250524","7584","12784","78381","185028"
+"373","103388","131864","858","62","13348","19264","123977","248628","6768","12788","77279","184012"
+"405","105224","133748","874","62","8448","19316","119233","243908","7600","12776","78143","184840"
+"437","106188","134696","878","61","8160","19400","119113","243788","6744","12732","77344","183940"
+"469","107308","135792","870","59","7996","19396","118493","243168","7856","12804","78528","185124"
+"504","109208","137948","892","62","12588","19360","123088","247816","8160","12828","78717","185460"
+"536","110212","138964","891","60","14880","19360","125444","250172","6836","12668","76411","182784"
+"568","111244","140080","893","60","11248","19368","121912","246644","7176","12620","76605","183136"
+"600","112764","141516","903","61","9464","19388","120068","244800","7084","12716","75631","181796"
+"632","114460","143124","909","59","8192","19364","118818","243688","6964","12772","75683","181708"
+"667","115452","144180","907","59","8236","19436","118725","243776","6684","12772","75328","181412"
+"699","117844","146512","930","62","14588","19424","125082","250136","7076","12668","75682","181720"
+"733","119280","148024","935","62","24424","19436","135050","260104","8080","12832","76839","182880"
+"765","122272","150912","940","61","8784","19384","119386","244440","7588","12776","76318","182388"
+"796","124480","152876","955","62","9288","19396","119906","244960","6796","12760","75521","181596"
+"826","126056","154664","959","61","9296","19396","119977","245028","6764","12772","75401","181656"
+"858","128328","157016","980","61","12968","19396","123853","248912","7244","12724","75863","182120"
+"890","130180","158828","989","62","14156","19396","125001","250060","6880","12704","75588","181732"
+"921","131124","159664","985","59","8156","19388","118769","243828","6780","12736","75532","181676"
+"953","133460","161972","997","60","8280","19392","119013","244076","7088","12784","75831","182040"
+"984","135200","163652","1013","61","9476","19396","120217","245284","6784","12780","75592","181740"
+"1014","136600","165012","1021","60","8464","19376","119164","244232","6880","12656","75572","181720"
+"1046","138516","166952","1030","60","9144","19384","119952","245020","7452","12968","75350","181608"
+"1077","133068","168596","1039","61","12892","19392","123852","248920","7480","12924","75464","181624"
+"1108","134676","170168","1048","60","10736","19308","121516","246592","6764","12840","74659","180828"
+"1140","136908","176400","1062","61","9788","19488","120708","245788","7340","12816","75140","181420"
+"1171","138916","178512","1071","60","24704","19448","135996","261076","7660","12936","75584","181896"
+"1202","140500","180168","1090","62","9996","19444","120972","246052","7228","12868","75091","181396"
+"1233","142260","181832","1088","59","12220","19456","123288","248368","6856","12820","74781","181040"
+"1264","144644","184116","1108","61","9168","19376","120265","245472","8672","13076","76937","183200"
+"1295","146452","185952","1121","61","7376","19408","118317","243524","6864","12816","72809","179044"
+"1325","148664","188296","1130","61","16380","19416","127232","252476","8776","13076","74868","181240"
+"1356","150380","189884","1134","59","11448","19492","122324","247576","6788","12916","72833","179072"
+"1387","144212","192324","1159","62","19044","19460","130044","255296","6740","12964","72717","179084"
+"1419","145700","193788","1159","60","8116","19488","119056","244456","7456","12916","73527","179780"
+"1450","147344","195676","1172","60","8480","19488","119245","244652","6744","13052","73181","179496"
+"1481","149636","197636","1192","61","19332","19452","130137","255544","6860","12940","73189","179504"
+"1512","151988","200000","1203","61","19836","19472","130605","256016","6784","12872","73057","179372"
+"1543","154004","201972","1217","61","18752","19480","129581","254992","7468","12920","73666","180100"
+"1574","155796","203752","1221","60","9340","19468","120237","245648","6880","12860","73141","179460"
+"1605","157264","205336","1231","60","11008","19456","121809","247192","7484","12932","73675","180120"
+"1636","159524","207560","1240","60","12728","19468","123631","249016",,,,
+"1666","145040","208892","1253","61","9704","19460","120591","245976",,,,

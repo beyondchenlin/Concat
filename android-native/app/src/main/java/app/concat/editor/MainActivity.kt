@@ -17,6 +17,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,20 +55,21 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import app.concat.editor.engine.EngineUnavailable
 import app.concat.editor.engine.Wakefulness
-import app.concat.editor.profile.ProfileStartupResult
 import app.concat.editor.profile.ProfileTransferActivity
 import app.concat.editor.quickcut.QuickCutProjectBuilder
 import app.concat.editor.quickcut.QuickCutStyleConfig
 import app.concat.editor.settings.LocalMobileLocale
 import app.concat.editor.settings.ProvideMobileLocale
+import app.concat.editor.startup.StartupStage
 import app.concat.editor.startup.StartupTrace
-import app.concat.editor.startup.initializeWithContent
+import app.concat.editor.startup.WorkbenchStartup
+import app.concat.editor.startup.attachWorkbench
 import app.concat.editor.ui.EngineFailedScreen
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.editor.EditorScreen
@@ -95,9 +97,7 @@ import app.concat.editor.ui.theme.ConcatTheme
 import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -107,6 +107,7 @@ private enum class WorkbenchTab { Edit, QuickCut, Material, Me }
 
 /** BK CUT 4-tab workbench (Edit / Quick Cut / Materials / Me) plus Editor and unchanged Settings. */
 class MainActivity : ComponentActivity() {
+    private val startup by viewModels<WorkbenchStartup>()
     private var fullyDrawnReported = false
     private var startupResult by mutableStateOf<Result<Unit>?>(null)
     private var pendingSharedLink by mutableStateOf<String?>(null)
@@ -126,11 +127,41 @@ class MainActivity : ComponentActivity() {
         // For a run driven over adb: --es open <project folder> [--es tool captions|speech]
         val opening = intent.getStringExtra("open")
         val openingTool = intent.getStringExtra("tool")
-        StartupTrace.mark(StartupTrace.Event.NATIVE_BOOTSTRAP_BEGIN)
-        val nativeBootstrap = runCatching {
-            ConcatNative.init(applicationContext, filesDir.absolutePath)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                Wakefulness.held.collect { held ->
+                    if (held) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
         }
-        StartupTrace.mark(StartupTrace.Event.NATIVE_BOOTSTRAP_END)
+        // A recreated window can attach the saved route immediately. Never cover
+        // a ready workbench with another native loading view on configuration changes.
+        if (startup.stage.value == StartupStage.Preparing) showStartupSpinner()
+        lifecycleScope.launch {
+            startup.stage.attachWorkbench(
+                recover = {
+                    if (isFinishing || isDestroyed) return@attachWorkbench
+                    startActivity(Intent(this@MainActivity, ProfileTransferActivity::class.java))
+                    finish()
+                },
+                install = { result ->
+                    if (isFinishing || isDestroyed) return@attachWorkbench
+                    startupResult = result
+                    StartupTrace.mark(StartupTrace.Event.CONTENT_BEGIN)
+                    showEditorUi(opening, openingTool)
+                    StartupTrace.mark(StartupTrace.Event.CONTENT_END)
+                },
+                complete = { result ->
+                    if (isFinishing || isDestroyed) return@attachWorkbench
+                    startupResult = result
+                    if (result.isSuccess) bindWorkbench()
+                },
+            )
+        }
+    }
+
+    private fun showStartupSpinner() {
         val loading = FrameLayout(this).apply {
             setBackgroundColor(0xFF0E0E10.toInt())
             addView(
@@ -143,68 +174,39 @@ class MainActivity : ComponentActivity() {
             )
         }
         setContentView(loading)
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                Wakefulness.held.collect { held ->
-                    if (held) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
+        // Give RenderThread the first traversal before the engine takes the native
+        // loader lock. EGL initialization also needs that lock, even for a spinner.
+        loading.doOnPreDraw {
+            loading.post {
+                if (!isFinishing && !isDestroyed) startup.start(concat)
             }
         }
-        lifecycleScope.launch {
-            if (nativeBootstrap.isSuccess) {
-                val profile = concat.prepareProfileStartup()
-                if (isFinishing || isDestroyed) return@launch
-                when (profile) {
-                    is ProfileStartupResult.Ready -> Unit
-                    is ProfileStartupResult.RecoveryRequired -> {
-                        startActivity(Intent(this@MainActivity, ProfileTransferActivity::class.java))
-                        finish()
-                        return@launch
-                    }
-                }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        startup.setVisible(true)
+    }
+
+    override fun onStop() {
+        // The replacement window inherits the same monitor. A real background
+        // transition still stops discovery and receipt queries immediately.
+        if (!isChangingConfigurations) startup.setVisible(false)
+        super.onStop()
+    }
+
+    private fun bindWorkbench() {
+        if (ConcatNative.runtimeHostAvailable()) {
+            runCatching {
+                BKCatRuntime.installInitialized(
+                    this@MainActivity,
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+                )
+            }.onFailure {
+                android.util.Log.w("concat", "Runtime lifecycle observer unavailable")
             }
-            withContext(Dispatchers.IO) {
-                StartupTrace.mark(StartupTrace.Event.LANGUAGE_BEGIN)
-                concat.mobileLocales.state.value
-                StartupTrace.mark(StartupTrace.Event.LANGUAGE_END)
-            }
-            if (isFinishing || isDestroyed) return@launch
-            val initialized = initializeWithContent(
-                initialize = {
-                    nativeBootstrap.exceptionOrNull()?.let {
-                        throw EngineUnavailable(
-                            concat.mobileLocales.state.value.text("bkcut.mobile.engineUnavailable"),
-                            it,
-                        )
-                    }
-                    StartupTrace.mark(StartupTrace.Event.ENGINE_BEGIN)
-                    concat.engineFailure?.let { throw it }
-                    concat.requireWorkbench()
-                    StartupTrace.mark(StartupTrace.Event.ENGINE_END)
-                },
-                installContent = {
-                    StartupTrace.mark(StartupTrace.Event.CONTENT_BEGIN)
-                    showEditorUi(opening, openingTool)
-                    StartupTrace.mark(StartupTrace.Event.CONTENT_END)
-                },
-            )
-            if (isFinishing || isDestroyed) return@launch
-            if (initialized.isSuccess) {
-                if (ConcatNative.runtimeHostAvailable()) {
-                    runCatching {
-                        BKCatRuntime.installInitialized(
-                            this@MainActivity,
-                            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
-                        )
-                    }.onFailure {
-                        android.util.Log.w("concat", "Runtime lifecycle observer unavailable")
-                    }
-                }
-                Smoke.run(concat)
-            }
-            startupResult = initialized
         }
+        Smoke.run(concat)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -407,19 +409,32 @@ private fun WorkbenchShell(
             is MaterialRoute.Analysis -> MaterialAnalysisScreen(
                 initialModel = activeMaterialRoute.model,
                 initialTime = activeMaterialRoute.at,
+                initialTab = activeMaterialRoute.initialTab,
+                localUri = activeMaterialRoute.localUri,
                 key = activeMaterialRoute.key,
                 onBack = ::popMaterialRoute,
                 onProject = { path -> materialBackStack.clear(); openEditor(path) },
             )
             is MaterialRoute.Feed -> MaterialFeedScreen(
-                onAnalyze = { pushMaterialRoute(MaterialRoute.Analysis(it)) },
+                onAnalyze = { workKey, tabKind -> pushMaterialRoute(MaterialRoute.Analysis(key = workKey, initialTab = tabKind)) },
                 route = activeMaterialRoute,
                 onBack = ::popMaterialRoute,
                 onOpenCreator = { creatorKey, anchor -> pushMaterialRoute(MaterialRoute.Creator(creatorKey, anchor)) },
+                onOpenBrowser = { link -> pushMaterialRoute(MaterialRoute.Browser(link)) },
+                onShareItem = { workKey -> pushMaterialRoute(MaterialRoute.ShareList(singleKey = workKey)) },
                 onAudioQuick = { bgm ->
                     materialBackStack.clear()
                     quickCutSeedMedia = emptyList()
                     quickCutSeedCopy = null
+                    quickCutSeedPreset = null
+                    quickCutSeedBgm = bgm
+                    composingQuick = true
+                    activeTab = WorkbenchTab.QuickCut
+                },
+                onSendToQuickCut = { paths, copy, bgm ->
+                    materialBackStack.clear()
+                    quickCutSeedMedia = paths
+                    quickCutSeedCopy = copy
                     quickCutSeedPreset = null
                     quickCutSeedBgm = bgm
                     composingQuick = true
@@ -434,6 +449,9 @@ private fun WorkbenchShell(
                 onBack = ::popMaterialRoute,
                 onOpenFeed = { feed -> pushMaterialRoute(feed) },
                 onOpenProfileProbe = { url -> pushMaterialRoute(MaterialRoute.ProfileProbe(url)) },
+                onOpenTableSelect = { filterState ->
+                    pushMaterialRoute(MaterialRoute.WorkTable(initialFilter = filterState, startSelecting = true))
+                },
                 onShareCreator = { pushMaterialRoute(MaterialRoute.ShareList(creatorKey = activeMaterialRoute.creatorKey)) },
             )
             is MaterialRoute.ProfileProbe -> MaterialProfileProbeScreen(
@@ -450,11 +468,26 @@ private fun WorkbenchShell(
                 onBack = ::popMaterialRoute,
                 onLogin = { pushMaterialRoute(MaterialRoute.Login(it)) },
             )
-            MaterialRoute.WorkTable -> MaterialTableScreen(
+            is MaterialRoute.WorkTable -> MaterialTableScreen(
+                initialFilter = activeMaterialRoute.initialFilter,
+                startSelecting = activeMaterialRoute.startSelecting,
                 onBrowser = { pushMaterialRoute(MaterialRoute.Browser(it)) },
                 onBack = ::popMaterialRoute,
-                onOpenShare = { pushMaterialRoute(MaterialRoute.ShareList()) },
+                onOpenShare = { keys -> pushMaterialRoute(MaterialRoute.ShareList(selectedKeys = keys)) },
                 onOpenImport = { uri -> pushMaterialRoute(MaterialRoute.ImportList(uri)) },
+                onOpenProfileProbe = { url -> pushMaterialRoute(MaterialRoute.ProfileProbe(url)) },
+                onSendToQuickCut = { paths, copy, bgm ->
+                    materialBackStack.clear()
+                    quickCutSeedMedia = paths
+                    quickCutSeedCopy = copy
+                    quickCutSeedPreset = null
+                    quickCutSeedBgm = bgm
+                    composingQuick = true
+                    activeTab = WorkbenchTab.QuickCut
+                },
+                onSendToEdit = { paths, copy ->
+                    createAndOpenFromMaterial(paths, startTool = null, copyLine = copy)
+                },
             )
             is MaterialRoute.ShareList -> MaterialShareListScreen(
                 route = activeMaterialRoute,
@@ -464,8 +497,8 @@ private fun WorkbenchShell(
                 uri = activeMaterialRoute.uri,
                 onDone = { openTable ->
                     popMaterialRoute()
-                    if (openTable && materialBackStack.lastOrNull() != MaterialRoute.WorkTable) {
-                        pushMaterialRoute(MaterialRoute.WorkTable)
+                    if (openTable && materialBackStack.lastOrNull() !is MaterialRoute.WorkTable) {
+                        pushMaterialRoute(MaterialRoute.WorkTable())
                     }
                 },
             )

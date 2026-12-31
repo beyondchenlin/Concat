@@ -43,7 +43,15 @@ mobile_env=$("$vendor_from/scripts/mobile-env.sh" "$target")
 eval "$mobile_env"
 
 flags=()
-[ "$profile" = release ] && flags+=(--release)
+if [ "$profile" = release ]; then
+  flags+=(--release)
+else
+  # The workspace's dev wildcard only optimizes external dependencies.
+  # Keep the pixel loops fast enough for interactive previews on a phone.
+  for crate in render text media export host; do
+    flags+=(--config "profile.dev.package.concat-$crate.opt-level=2")
+  done
+fi
 cd "$workspace"
 started=$(date +%s)
 BK_CUT_BUILD_IDENTITY="$identity" cargo ndk -t "$abi" --platform 26 build --locked "${flags[@]}" -p concat-mobile

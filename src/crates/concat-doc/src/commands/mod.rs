@@ -78,7 +78,7 @@ pub use guarded::{GuardError, GuardScope, run_guarded};
 pub use single_main::{SingleMainPlan,TemplateMedia,TemplateText};
 pub use captions::{CaptionEdit, caption_matches};
 pub use pieces::Piece;
-pub use speed::{speed_from_decimal, speed_graph};
+pub use speed::{speed_from_decimal, speed_graph, window_limits};
 
 /// A source-backed clip kind allowed by an exact edit plan.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

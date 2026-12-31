@@ -1,0 +1,63 @@
+[emulator-5588-art.txt]
+Broadcast completed: result=1
+    x86_64: [status=speed-profile] [reason=cmdline] [primary-abi]
+[emulator-5592-art.txt]
+Broadcast completed: result=1
+    x86_64: [status=speed-profile] [reason=cmdline] [primary-abi]
+[stable35.log]
+me_ms=23.3 settings_ms=60.3 network_ms=16.5
+history_ms=NA
+cycle=1 history=True
+cycle=2 history=True
+gap=0.6 frames=18 max_ui_ms=60.3 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+me_ms=27.2 settings_ms=3.6 network_ms=19.6
+history_ms=13.8
+cycle=1 history=True
+cycle=2 history=True
+gap=0.6 frames=17 max_ui_ms=27.2 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+[stable36.log]
+me_ms=202.9 settings_ms=94.2 network_ms=84.0
+history_ms=10.8
+cycle=1 history=True
+gap=0.95 frames=16 max_ui_ms=202.9 network=True history=True online=False webview=False anr=False crash=False same_pid=True
+[legacy36.log]
+me_ms=34.6 settings_ms=50.8 providers_ms=73.5 network_ms=21.0
+history_ms=4.7
+gap=0.95 frames=25 max_ui_ms=73.5 network=True history=True online=False webview=False anr=False crash=False same_pid=True
+[boot35.log]
+me_ms=50.1 settings_ms=129.2 providers_ms=78.4 network_ms=29.8
+gap=0.95 frames=26 max_ui_ms=129.2 network=False history=None online=False webview=False anr=False crash=False same_pid=True
+[legacy35.log]
+me_ms=45.0 settings_ms=94.3 providers_ms=84.5 network_ms=19.1
+history_ms=26.6
+gap=0.95 frames=25 max_ui_ms=94.3 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+[reboot35.log]
+me_ms=73.2 settings_ms=264.5 providers_ms=75.2 network_ms=25.5
+history_ms=26.9
+gap=0.95 frames=28 max_ui_ms=264.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+[before.log]
+me_ms=2.8 settings_ms=5.2 providers_ms=1042.0 network_ms=602.2
+history_ms=0.7
+gap=0.95 frames=18 max_ui_ms=1042.0 network=True online=True webview=False anr=False crash=False same_pid=True
+me_ms=161.2 settings_ms=225.7 providers_ms=414.1 network_ms=124.9
+history_ms=539.6
+gap=0.95 frames=25 max_ui_ms=539.6 network=True online=True webview=False anr=False crash=False same_pid=True
+[debug.log]
+me_ms=221.9 settings_ms=238.6 network_ms=206.3
+history_ms=166.0
+gap=0.95 frames=17 max_ui_ms=238.6 network=True online=True webview=False anr=False crash=False same_pid=True
+me_ms=112.1 settings_ms=200.8 network_ms=181.7
+history_ms=210.0
+gap=0.95 frames=16 max_ui_ms=210.0 network=True online=True webview=False anr=False crash=False same_pid=True
+[legacy.log]
+me_ms=199.7 settings_ms=214.1 providers_ms=448.8 network_ms=106.7
+history_ms=145.2
+cycle=1 history=True
+cycle=2 history=True
+cycle=3 history=True
+cycle=4 history=True
+gap=0.95 frames=22 max_ui_ms=448.8 network=True online=True webview=False anr=False crash=False same_pid=True
+[api36debug.log]
+me_ms=756.7 settings_ms=1193.4 network_ms=1046.4
+history_ms=93.5
+gap=0.95 frames=9 max_ui_ms=1193.4 network=True history=True online=False webview=False anr=False crash=False same_pid=True

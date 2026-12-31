@@ -1155,9 +1155,8 @@ fn time_map(
                 cx.fault(id, Rule::WindowPastKeys);
                 return None;
             }
-            // The source the window shows: exactly on a straight stretch,
-            // and up to the stretch's ends on a curved one, which runs
-            // one way between them.
+            // Both known curves are monotone (checked above). Only the
+            // visible part of a stretch has to fit the replacement file.
             let mut low = Tick::MAX;
             let mut high = Tick::MIN;
             let mut from = *first;
@@ -1168,9 +1167,11 @@ fn time_map(
                             map.source_at(start.max(from.at)),
                             map.source_at(end.min(to.at)),
                         ),
-                        TimeCurve::Smooth { .. } | TimeCurve::Unknown(_) => {
-                            (Some(from.source), Some(to.source))
-                        }
+                        TimeCurve::Smooth { .. } => (
+                            map.source_of(start.max(from.at)),
+                            map.source_of(end.min(to.at)),
+                        ),
+                        TimeCurve::Unknown(_) => (Some(from.source), Some(to.source)),
                     };
                     let (a, b) = (a?, b?);
                     low = low.min(a.min(b));

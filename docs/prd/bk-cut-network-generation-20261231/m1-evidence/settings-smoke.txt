@@ -1,0 +1,6 @@
+Process cold starts (final APK)
+gap=0.95 frames=23 max_ui_ms=501.1 network=True online=True webview=False anr=False crash=False same_pid=True
+gap=0.95 frames=22 max_ui_ms=498.8 network=True online=True webview=False anr=False crash=False same_pid=True
+gap=0.95 frames=20 max_ui_ms=454.7 network=True online=True webview=False anr=False crash=False same_pid=True
+First launch after emulator reboot (final APK)
+gap=0.95 frames=15 max_ui_ms=1184.3 network=True online=True webview=False anr=False crash=False same_pid=True

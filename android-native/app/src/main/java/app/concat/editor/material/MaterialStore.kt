@@ -195,22 +195,42 @@ class MaterialStore(internal val context: Context) {
         return false
     }
 
+    private fun patchSingleItemInState(key: String, transform: (MaterialItem) -> MaterialItem) {
+        _state.update { cur ->
+            val idx = cur.allWorks.indexOfFirst { it.key == key }
+            if (idx < 0) return@update cur
+            val updated = transform(cur.allWorks[idx])
+            val nextAll = cur.allWorks.toMutableList().apply { set(idx, updated) }
+            val nextDownloaded = cur.downloadedWorks.map { if (it.key == key) updated else it }
+            val nextAudios = cur.extractedAudios.map { if (it.key == key) updated else it }
+            val nextFavs = nextAll.filter { it.favorite }
+            cur.copy(
+                allWorks = nextAll,
+                downloadedWorks = nextDownloaded,
+                extractedAudios = nextAudios,
+                favorites = nextFavs,
+            )
+        }
+    }
+
     @Synchronized
     fun toggleFavorite(key: String) {
         if (!privateEditsAllowed()) return
+        if (itemByKey(key) == null) return
         val next = !favPrefs.getBoolean(key, false)
         if (next) favPrefs.edit().putBoolean(key, true).apply()
         else favPrefs.edit().remove(key).apply()
-        reload()
+        patchSingleItemInState(key) { it.copy(favorite = next) }
     }
 
     @Synchronized
     fun saveStudyDraft(key: String, text: String): Boolean {
         if (!privateEditsAllowed()) return false
+        if (itemByKey(key) == null) return false
         val clean = text.take(20_000)
         if (clean.isBlank()) studyPrefs.edit().remove(key).apply()
         else studyPrefs.edit().putString(key, clean).apply()
-        reload()
+        patchSingleItemInState(key) { it.copy(studyDraft = clean) }
         return true
     }
 
@@ -222,9 +242,182 @@ class MaterialStore(internal val context: Context) {
         return if (sortByLikes) list.sortedByDescending { it.likes } else list.sortedByDescending { it.savedAt }
     }
 
+    fun creatorAllWorks(creatorKey: String, sortByLikes: Boolean): List<MaterialItem> {
+        val list = _state.value.allWorks.filter { it.creatorKey == creatorKey }
+        return if (sortByLikes) list.sortedByDescending { it.likes } else list.sortedByDescending { it.savedAt }
+    }
+
+    @Synchronized
+    fun recordViewed(key: String) {
+        if (!imports.ready) return
+        val item = itemByKey(key) ?: return
+        val now = System.currentTimeMillis()
+        val prev = item.personal.optLong("viewed", 0L)
+        if (now - prev < 10_000L) return
+        val flags = JSONObject(item.personal.toString())
+        flags.put("viewed", now)
+        prefs.edit().putString("personal:$key", flags.toString()).apply()
+        patchSingleItemInState(key) { it.copy(personal = flags) }
+    }
+
+    fun buildDiagnosticsText(): String = buildString {
+        appendLine("BK CUT Material Diagnostics")
+        appendLine("Exported: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(java.util.Date())}")
+        appendLine("Works: ${_state.value.allWorks.size} (downloaded=${_state.value.downloadedWorks.size}, trash=${_state.value.trash.size})")
+        appendLine("Active jobs: ${downloads.jobs.value.size}")
+        appendLine()
+        appendLine("=== TASK LEDGER ===")
+        appendLine(ledger.value.export())
+        val recent = MaterialDiagnostics.readRecent()
+        if (recent.isNotBlank()) {
+            appendLine()
+            appendLine("=== EVENT LOG ===")
+            append(recent)
+        }
+    }
+
+    fun buildDiagnosticsShareIntent(chooserTitle: String = "分享诊断日志"): Intent {
+        val dir = File(context.cacheDir, "shared-logs").apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - 86_400_000L
+        dir.listFiles()?.forEach { f -> if (f.isFile && f.lastModified() < cutoff) f.delete() }
+        val file = File(dir, "BK-CUT-material-log-${MaterialDiagnostics.token()}.txt")
+        file.writeText(buildDiagnosticsText())
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .apply { clipData = ClipData.newRawUri(file.name, uri) }
+        return Intent.createChooser(send, chooserTitle).apply {
+            putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, MainActivity::class.java)))
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    /** Refresh or complete online metadata and cover/avatar for selected items without overwriting private notes/drafts. */
+    fun refreshMetadata(items: List<MaterialItem>, forceRefresh: Boolean, restoreCover: Boolean): String {
+        if (!imports.ready) return "导入未完成，请稍后再试"
+        var updated = 0
+        var skipped = 0
+        var failed = 0
+        val protectedItemKeys = setOf("file", "album", "bytes", "sha256", "audio", "audioPath", "duration", "width", "height")
+        fun validateImageFile(file: File) {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+            if (opts.outWidth !in 2..16384 || opts.outHeight !in 2..16384) {
+                throw MaterialInvalidMediaException("图片尺寸无效")
+            }
+        }
+        for (item in items) {
+            if (item.site == MaterialSite.LOCAL) {
+                skipped++
+                continue
+            }
+            val url = MaterialWorkTable.cleanWorkUrl(item.row)
+            if (url.isBlank()) {
+                skipped++
+                continue
+            }
+            if (!forceRefresh && !restoreCover && item.hasPreview && item.originalCaption.isNotBlank() && item.hasKnownCreator) {
+                skipped++
+                continue
+            }
+            try {
+                val parser = MaterialSourceParser(url)
+                parser.resolve()
+                if (parser.isProfile || (parser.workKey.isNotBlank() && parser.workKey != item.key)) {
+                    failed++
+                    continue
+                }
+                val info = JSONObject(parser.facts.toString())
+                if (parser.title.isNotBlank()) info.put("title", parser.title)
+                if (parser.author.isNotBlank()) info.put("author", parser.author)
+                info.put("site", parser.site.labelZh)
+                info.put("id", item.workId)
+                if (parser.coverUrl.isNotEmpty() && (restoreCover || forceRefresh || !item.hasPreview)) {
+                    runCatching {
+                        PersonalPackage.replaceImage(mediaRoot, item.key, info, "cover") { f ->
+                            parser.downloadSmallImage(parser.coverUrl, f, portrait = false)
+                            validateImageFile(f)
+                        }
+                        info.put("cover", "${item.key}.cover")
+                    }
+                }
+                if (parser.avatarUrl.isNotEmpty()) {
+                    runCatching {
+                        PersonalPackage.replaceImage(mediaRoot, item.key, info, "avatar") { f ->
+                            parser.downloadSmallImage(parser.avatarUrl, f, portrait = true)
+                            validateImageFile(f)
+                        }
+                    }
+                }
+                val committed = synchronized(this) {
+                    if (!imports.ready) return@synchronized false
+                    val hasWork = prefs.contains(PREFIX_WORK + item.key)
+                    val hasItem = prefs.contains(PREFIX_ITEM + item.key)
+                    val personal = runCatching { JSONObject(prefs.getString("personal:${item.key}", "{}") ?: "{}") }.getOrDefault(JSONObject())
+                    // Never resurrect a purged or trashed work after concurrent deletion.
+                    if ((!hasWork && !hasItem) || personal.has("trashed")) return@synchronized false
+                    if (restoreCover) personal.remove("noCover")
+                    personal.remove("previewStatus")
+                    personal.remove("previewReason")
+                    val liveDownloaded = itemByKey(item.key)?.downloaded == true
+                    val stateLabel = if (liveDownloaded) "已下载" else "仅清单"
+                    val editor = prefs.edit()
+                    editor.putString("personal:${item.key}", personal.toString())
+                    // Update work:<key>
+                    val workObj = runCatching { JSONObject(prefs.getString(PREFIX_WORK + item.key, "{}") ?: "{}") }.getOrDefault(JSONObject())
+                    mergeRefreshedFields(workObj, info, protectedItemKeys, stateLabel)
+                    editor.putString(PREFIX_WORK + item.key, workObj.toString())
+                    // Also update item:<key> when present so reload() does not shadow refreshed fields or covers.
+                    if (hasItem) {
+                        val itemObj = runCatching { JSONObject(prefs.getString(PREFIX_ITEM + item.key, "{}") ?: "{}") }.getOrDefault(JSONObject())
+                        mergeRefreshedFields(itemObj, info, protectedItemKeys, stateLabel)
+                        editor.putString(PREFIX_ITEM + item.key, itemObj.toString())
+                    }
+                    editor.commit()
+                }
+                if (committed) updated++ else skipped++
+            } catch (e: Exception) {
+                MaterialDiagnostics.failure("metadata.refresh", e)
+                synchronized(this) {
+                    if (!imports.ready) return@synchronized
+                    if (!prefs.contains(PREFIX_WORK + item.key) && !prefs.contains(PREFIX_ITEM + item.key)) return@synchronized
+                    val personal = runCatching { JSONObject(prefs.getString("personal:${item.key}", "{}") ?: "{}") }.getOrDefault(JSONObject())
+                    if (personal.has("trashed")) return@synchronized
+                    personal.put("previewStatus", "失败")
+                    personal.put("previewReason", (e.message ?: e.javaClass.simpleName).take(120))
+                    prefs.edit().putString("personal:${item.key}", personal.toString()).apply()
+                }
+                failed++
+            }
+        }
+        reload()
+        return "资料已更新 $updated 条" +
+            (if (skipped > 0) " · 跳过 $skipped 条" else "") +
+            (if (failed > 0) " · 失败 $failed 条" else "")
+    }
+
+    private fun mergeRefreshedFields(target: JSONObject, incoming: JSONObject, protectedKeys: Set<String>, stateLabel: String) {
+        val keys = incoming.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            if (k in protectedKeys) continue
+            if (k == "author" && target.has(k) && incoming.optString(k) == "未识别博主") continue
+            val v = incoming.opt(k)
+            if (v != null && v != JSONObject.NULL && v.toString().isNotEmpty()) {
+                target.put(k, v)
+            }
+        }
+        // Clear stale importImage.* override if we refreshed to canonical cover/avatar file
+        if (incoming.has("cover")) target.remove("importImage.cover")
+        target.put("observed", System.currentTimeMillis())
+        target.put("state", stateLabel)
+    }
+
     fun likeRankForCreator(item: MaterialItem): String {
         if (!item.hasKnownCreator || item.likes < 0L) return "—"
-        val peers = _state.value.downloadedWorks.filter { it.creatorKey == item.creatorKey && it.likes >= 0L }
+        val peers = _state.value.allWorks.filter { it.creatorKey == item.creatorKey && it.likes >= 0L }
         if (peers.size < 2) return "—"
         val higher = peers.count { it.likes > item.likes }
         return "第 ${higher + 1} / ${peers.size}"

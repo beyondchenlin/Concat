@@ -222,7 +222,9 @@ def profile_catalogue_problems() -> list[str]:
     problems = []
     activity = (ROOT / PROFILE_ACTIVITY).read_text(encoding="utf-8")
     settings = (ROOT / PROFILE_SETTINGS).read_text(encoding="utf-8")
-    if "text = ProfileTransferText(this)" not in activity or "val profileText = remember(locale.code) { ProfileTransferText(context) }" not in settings:
+    if ("text = ProfileTransferText(this)" not in activity
+            or "val profileText = produceState<ProfileTransferText?>(null, locale.code)" not in settings
+            or "withContext(Dispatchers.IO) { ProfileTransferText(context) }" not in settings):
         return ["profile locale owner changed; review the separate key inventory"]
     english = product_check.strict_json(PROFILE_LOCALES / "en.json")
     keys = {m.group(1) for m in re.finditer(r'\b(?:text\.text|button)\(\s*' + LITERAL, live(activity, False))}

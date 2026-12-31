@@ -2,6 +2,7 @@
 package app.concat.editor
 
 import com.k2fsa.sherpa.onnx.*
+import app.concat.editor.startup.StartupTrace
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,9 +10,14 @@ import org.json.JSONObject
  * retain an Activity, or load any model at startup. */
 object ChineseCaptionRuntime {
     @JvmStatic fun available(): Boolean = try {
+        StartupTrace.mark(StartupTrace.Event.CAPTION_LIBRARY_BEGIN)
         System.loadLibrary("sherpa-onnx-jni")
+        StartupTrace.mark(StartupTrace.Event.CAPTION_LIBRARY_READY)
         true
-    } catch (_: LinkageError) { false }
+    } catch (_: LinkageError) {
+        StartupTrace.mark(StartupTrace.Event.CAPTION_LIBRARY_FAILED)
+        false
+    }
 
     @JvmStatic fun openRecognizer(model: String, tokens: String, threads: Int) =
         ChineseCaptionRecognizer(OfflineRecognizer(config = OfflineRecognizerConfig(

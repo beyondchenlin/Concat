@@ -103,6 +103,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -111,10 +113,13 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** One project's card: its recents entry, its frame and its length when the editor left them, and what its folder takes on the phone. */
-data class ProjectCard(val info: ProjectInfo, val thumbnail: ImageBitmap?, val duration: Double?, val bytes: Long)
+data class ProjectCard(val info: ProjectInfo, val thumbnail: ImageBitmap?, val duration: Double?, val bytes: Long?)
+
+// A fresh identity on reload invalidates a visible tile even if only its cover changed.
+class ProjectEntry(val info: ProjectInfo)
 
 data class ProjectsUi(
-    val projects: List<ProjectCard> = emptyList(),
+    val projects: List<ProjectEntry> = emptyList(),
     val loading: Boolean = true,
     val message: String? = null,
     val fake: Boolean = false,
@@ -151,7 +156,7 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                 val list = app.api.listProjects()
                 app.quickProjects.refresh(list)
                 val cards = withContext(Dispatchers.IO) {
-                    list.filter { File(it.path).isDirectory }.map { info -> card(info) }
+                    list.filter { File(it.path).isDirectory }.map(::ProjectEntry)
                 }
                 _ui.update { it.copy(projects = cards, loading = false, fake = app.api.engine.isFake) }
             } catch (error: Exception) {
@@ -160,19 +165,28 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** The frame the editor left in the folder; the in-memory engine paints one on asking. */
-    private suspend fun card(info: ProjectInfo): ProjectCard {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val cardIO = Dispatchers.IO.limitedParallelism(2)
+
+    /** A large project or a bad thumbnail must not hold up the whole project list. */
+    suspend fun card(info: ProjectInfo): ProjectCard = withContext(cardIO) {
         val folder = File(info.path)
         val thumb = File(folder, THUMBNAIL)
         if (!thumb.exists() && app.api.engine.isFake) {
             try {
                 app.api.previewFrameTo(info.path, 0.5, thumb.absolutePath, 270, (270.0 * info.height / info.width.coerceAtLeast(1)).toInt())
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
             }
         }
         val image = if (thumb.exists()) {
             try {
-                BitmapFactory.decodeFile(thumb.absolutePath)?.asImageBitmap()
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
+                BitmapFactory.decodeFile(thumb.absolutePath, opts)
+                opts.inJustDecodeBounds = false
+                val edge = maxOf(opts.outWidth, opts.outHeight)
+                while (edge / opts.inSampleSize > 512) opts.inSampleSize *= 2
+                BitmapFactory.decodeFile(thumb.absolutePath, opts)?.asImageBitmap()
             } catch (_: Exception) {
                 null
             }
@@ -184,8 +198,14 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         } catch (_: Exception) {
             null
         }
-        val bytes = folder.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        return ProjectCard(info, image, duration, bytes)
+        val context = currentCoroutineContext()
+        val bytes = try {
+            folder.walkTopDown().sumOf {
+                context.ensureActive()
+                if (it.isFile) it.length() else 0L
+            }
+        } catch (_: SecurityException) { null }
+        ProjectCard(info, image, duration, bytes)
     }
 
     /** Copy only user-selected content into the app's media store, preserving
@@ -645,7 +665,8 @@ fun ProjectsScreen(
                 )
             }
         }
-        items(shown, key = { it.info.path }) { card ->
+        items(shown, key = { it.info.path }) { entry ->
+            val card = visibleCard(model, entry)
             ProjectTile(
                 card,
                 onOpen = { onOpen(card.info.path, null) },
@@ -817,6 +838,14 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
     )
 }
 
+// Only composed tiles own decoded covers. Leaving the grid cancels their directory walks.
+@Composable
+private fun visibleCard(model: ProjectsViewModel, entry: ProjectEntry): ProjectCard {
+    var card by remember(entry) { mutableStateOf(ProjectCard(entry.info, null, null, null)) }
+    LaunchedEffect(entry) { card = model.card(entry.info) }
+    return card
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveQuick: () -> Unit, onSaveTemplate: () -> Unit, onDelete: () -> Unit) {
@@ -851,7 +880,7 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                         .clip(RoundedCornerShape(Radii.xs)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 5.dp, vertical = 2.dp),
                 )
             }
-            Text(
+            if (card.bytes != null) Text(
                 Formatter.formatShortFileSize(LocalContext.current, card.bytes),
                 style = ConcatType.badge,
                 color = Color.White.copy(alpha = 0.85f),
@@ -964,7 +993,7 @@ fun QuickProjectsScreen(onOpen: (String) -> Unit, onCompose: () -> Unit, model: 
                 val info = row.project
                 var menu by remember { mutableStateOf(false) }
                 val present = app.concat.editor.quickcut.hasProjectManifest(File(info.path))
-                val card = ui.projects.find { it.info.path == info.path }
+                val card = ui.projects.find { it.info.path == info.path }?.let { visibleCard(model, it) }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ConcatColors.launchPanel)
                     .clickable(enabled = present) { onOpen(info.path) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(64.dp).clip(RoundedCornerShape(9.dp)).background(ConcatColors.launchRaised), contentAlignment = Alignment.Center) {

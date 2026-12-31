@@ -2,6 +2,7 @@ package app.concat.editor
 
 import android.content.Context
 import android.view.Surface
+import app.concat.editor.startup.StartupTrace
 
 /**
  * The two JNI entry points UniFFI cannot carry (src/crates/concat-mobile/src/jni.rs).
@@ -10,7 +11,9 @@ import android.view.Surface
  */
 object ConcatNative {
     init {
+        StartupTrace.mark(StartupTrace.Event.ENGINE_LIBRARY_BEGIN)
         System.loadLibrary("concat_mobile")
+        StartupTrace.mark(StartupTrace.Event.ENGINE_LIBRARY_END)
     }
 
     /**

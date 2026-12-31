@@ -1,0 +1,254 @@
+BK CUT M1, Android x86_64 performance, speed-profile, 2026-12-31
+prior APK sha256=8DE1ACABE67EA9A3AA6502D2E8809CD76B1AB073BA5AA0C5D631602862AA4208
+current APK sha256=F6506B772DBCBB777EAF1B6AD4EA14AA9A8B33EA9B3B286876C0F3C0D9DCA98B
+NDK x86_64 API 26. Isolated dev JNI, optimized R8 APK. Two engine builds without / with Android packed relocations. Runtime libraries in APK matched packed build.
+Test totals from Android debug unit test XML. 16 KiB PT_LOAD alignment preserved.
+bench: ms min median max. first=am TotalTime, home=activity.onCreate.enter to fullyDrawn, loader observation per PID. For multiple Activity creations use the first onCreate and first fullyDrawn. NA=no trace marker.
+baseline/current=8 runs per version after same install and ART compilation. before/after=preliminary asymmetric install, excluded.
+underload=prior build concurrent compile + AVD boot: am_anr process failed to complete startup prior to onCreate. Not a matched measurement.
+realcold=boot from AVD powered off, no snapshot, app launched upon sys.boot_completed. local=on-demand component verification.
+libconcat_mobile.so length=128867112 sha256=6E21D5878291D95E5C9B2CAFAB050487A1DDD99C94283CFEB8655E9A5620CBF7
+  [ 8] .rela.dyn         RELA            000000000000c1e8 00c1e8 491058 18   A  3   0  8
+packed.so length=124693288 sha256=1F16F13B36FBE73B8A8DA8BE41F93064FB44452206FB794EDB2F8A1546D73D57
+  [ 8] .rela.dyn         ANDROID_RELA    000000000000c1e8 00c1e8 0959a8 01   A  3   0  8
+tests=120
+failures=0
+errors=0
+skipped=0
+after36-bench 4 sherpa 0 voice 0
+first 715.0 944.0 997.0
+bootstrap 124.8 186.7 386.3
+engine_load 14.6 52.0 182.9
+home 1583.4 1655.0 1827.3
+baseline36-bench 8 sherpa 8 voice 0
+first 742.0 985.0 1031.0
+bootstrap 97.5 151.8 365.4
+home 1507.8 1674.8 1946.2
+before36-bench 4 sherpa 4 voice 0
+first 829.0 919.0 959.0
+bootstrap 80.2 141.8 222.3
+home 1524.9 1683.2 1828.1
+current36-bench 8 sherpa 0 voice 0
+first 711.0 902.5 1032.0
+bootstrap 83.2 136.6 190.9
+engine_load 34.6 55.5 145.1
+home 1510.8 1610.2 1767.3
+underload36-bench 1 sherpa 1 voice 0
+first 17573.0 17573.0 17573.0
+bootstrap 32693.5 32693.5 32693.5
+home 37718.6 37718.6 37718.6
+local35-trace bootstrap 126.49 library 31.84 home 3180.68 captions 6.14 tts 387.95
+local36-trace bootstrap 175.03 library 71.58 home 1849.39 captions 58.18 tts 1322.71
+realcold36-trace bootstrap 2051.88 library 760.31 home 5829.75 captions NA tts NA
+recover35-trace bootstrap 14356.74 library 5033.73 home 21489.88 captions NA tts NA
+secondcold35-trace bootstrap 3458.69 library 1700.84 home 6287.0 captions NA tts NA
+
+[underload36-bench]
+run 1 first 17573 bootstrap 32693.5 engine_load NA home 37718.6 engine True sherpa True tts False
+
+[before36-bench]
+run 1 first 829 bootstrap 222.3 engine_load NA home 1524.9 engine True sherpa True tts False
+run 2 first 945 bootstrap 152.4 engine_load NA home 1828.1 engine True sherpa True tts False
+run 3 first 893 bootstrap 131.2 engine_load NA home 1795.9 engine True sherpa True tts False
+run 4 first 959 bootstrap 80.2 engine_load NA home 1570.4 engine True sherpa True tts False
+
+[after36-bench]
+run 1 first 715 bootstrap 386.3 engine_load 182.9 home 1583.4 engine True sherpa False tts False
+run 2 first 901 bootstrap 223.3 engine_load 71.0 home 1644.9 engine True sherpa False tts False
+run 3 first 987 bootstrap 150.1 engine_load 33.1 home 1665.0 engine True sherpa False tts False
+run 4 first 997 bootstrap 124.8 engine_load 14.6 home 1827.3 engine True sherpa False tts False
+
+[baseline36-bench]
+run 1 first 742 bootstrap 365.4 engine_load NA home 1673.9 engine True sherpa True tts False
+run 2 first 1009 bootstrap 198.9 engine_load NA home 1910.0 engine True sherpa True tts False
+run 3 first 1006 bootstrap 174.6 engine_load NA home 1946.2 engine True sherpa True tts False
+run 4 first 1031 bootstrap 150.9 engine_load NA home 1675.8 engine True sherpa True tts False
+run 5 first 967 bootstrap 115.7 engine_load NA home 1525.4 engine True sherpa True tts False
+run 6 first 925 bootstrap 97.5 engine_load NA home 1507.8 engine True sherpa True tts False
+run 7 first 953 bootstrap 129.7 engine_load NA home 1755.9 engine True sherpa True tts False
+run 8 first 1003 bootstrap 152.6 engine_load NA home 1549.6 engine True sherpa True tts False
+
+[current36-bench]
+run 1 first 711 bootstrap 190.9 engine_load 83.0 home 1562.5 engine True sherpa False tts False
+run 2 first 876 bootstrap 159.7 engine_load 131.2 home 1510.8 engine True sherpa False tts False
+run 3 first 852 bootstrap 135.3 engine_load 61.5 home 1681.9 engine True sherpa False tts False
+run 4 first 1032 bootstrap 132.3 engine_load 35.0 home 1767.3 engine True sherpa False tts False
+run 5 first 879 bootstrap 126.1 engine_load 49.4 home 1542.2 engine True sherpa False tts False
+run 6 first 926 bootstrap 137.8 engine_load 34.6 home 1670.1 engine True sherpa False tts False
+run 7 first 967 bootstrap 160.0 engine_load 145.1 home 1658.0 engine True sherpa False tts False
+run 8 first 1024 bootstrap 83.2 engine_load 40.0 home 1561.1 engine True sherpa False tts False
+
+[realcold35-ui]
+am start -S -W returned exit status 224 without usable app trace. System server crash in the same boot, before the launch attempt.
+12-31 16:15:19.486   642   642 I am_crash: [642,0,system_server,-1,java.lang.NoSuchMethodError,No
+
+[recover35-ui]
+focused=me wait_ms=22306
+RuntimeError: Missing focused target settings, no tap repeated
+
+[recover35-libs]
+16:16:18.600 libframework-connectivity-tiramisu-jni.so
+16:16:18.859 libstats_jni.so
+16:16:25.330 libconcat_mobile.so
+16:16:35.545 libjnidispatch.so
+
+[recover35-trace]
+12-31 16:16:19.787 activity.onCreate.enter elapsedRealtimeNanos=113836076600
+12-31 16:16:20.281 native.bootstrap.begin elapsedRealtimeNanos=114330228900
+12-31 16:16:20.304 engine.library.begin elapsedRealtimeNanos=114348880700
+12-31 16:16:25.334 engine.library.loaded elapsedRealtimeNanos=119382608200
+12-31 16:16:34.638 native.bootstrap.result elapsedRealtimeNanos=128686964000
+12-31 16:16:35.324 language.read.begin elapsedRealtimeNanos=129372943200
+12-31 16:16:35.447 language.read.end elapsedRealtimeNanos=129495539400
+12-31 16:16:35.459 content.install.begin elapsedRealtimeNanos=129507505900
+12-31 16:16:35.468 engine.initialize.begin elapsedRealtimeNanos=129516394500
+12-31 16:16:35.473 engine.nativeApi.begin elapsedRealtimeNanos=129521304400
+12-31 16:16:35.591 content.install.end elapsedRealtimeNanos=129639458400
+12-31 16:16:36.299 engine.nativeApi.end elapsedRealtimeNanos=130348196100
+12-31 16:16:37.290 engine.initialize.end elapsedRealtimeNanos=131338621700
+12-31 16:16:37.381 network.monitor.begin elapsedRealtimeNanos=131429413100
+12-31 16:16:41.276 projects.home.loaded elapsedRealtimeNanos=135324508500
+12-31 16:16:41.277 activity.fullyDrawn elapsedRealtimeNanos=135325961300
+
+[secondcold35-ui]
+focused=me wait_ms=7888
+focused=settings wait_ms=3565
+focused=network wait_ms=3240
+focused=history wait_ms=3563
+RuntimeError: Missing focused target done, no tap repeated
+
+[secondcold35-libs]
+16:18:39.473 libframework-connectivity-tiramisu-jni.so
+16:18:43.006 libconcat_mobile.so
+16:18:45.436 libjnidispatch.so
+
+[secondcold35-trace]
+12-31 16:18:40.685 activity.onCreate.enter elapsedRealtimeNanos=65005843500
+12-31 16:18:41.275 native.bootstrap.begin elapsedRealtimeNanos=65595846900
+12-31 16:18:41.306 engine.library.begin elapsedRealtimeNanos=65626514500
+12-31 16:18:43.006 engine.library.loaded elapsedRealtimeNanos=67327357800
+12-31 16:18:44.734 native.bootstrap.result elapsedRealtimeNanos=69054541300
+12-31 16:18:45.236 language.read.begin elapsedRealtimeNanos=69556770800
+12-31 16:18:45.386 language.read.end elapsedRealtimeNanos=69707008300
+12-31 16:18:45.393 content.install.begin elapsedRealtimeNanos=69714232100
+12-31 16:18:45.394 engine.initialize.begin elapsedRealtimeNanos=69714250000
+12-31 16:18:45.394 engine.nativeApi.begin elapsedRealtimeNanos=69715471000
+12-31 16:18:45.489 content.install.end elapsedRealtimeNanos=69809956700
+12-31 16:18:45.858 engine.nativeApi.end elapsedRealtimeNanos=70179452900
+12-31 16:18:46.134 engine.initialize.end elapsedRealtimeNanos=70454508200
+12-31 16:18:46.176 network.monitor.begin elapsedRealtimeNanos=70496834800
+12-31 16:18:46.968 projects.home.loaded elapsedRealtimeNanos=71289241200
+12-31 16:18:46.972 activity.fullyDrawn elapsedRealtimeNanos=71292840600
+12-31 16:19:00.185 activity.onCreate.enter elapsedRealtimeNanos=84505533900
+12-31 16:19:00.233 content.install.begin elapsedRealtimeNanos=84553928800
+12-31 16:19:00.264 content.install.end elapsedRealtimeNanos=84584872200
+
+[realcold36-ui]
+focused=me wait_ms=8725
+focused=settings wait_ms=14533
+focused=network wait_ms=3061
+focused=history wait_ms=3265
+focused=done wait_ms=2933
+monitor_starts=1 monitor_stops=0 background_stops=0
+PASS: four single taps, same PID, online, history, one startup, creates= 2
+
+[realcold36-libs]
+16:10:03.249 libframework-connectivity-tiramisu-jni.so
+16:10:08.291 libconcat_mobile.so
+16:10:10.709 libjnidispatch.so
+
+[realcold36-trace]
+12-31 16:10:06.966 activity.onCreate.enter elapsedRealtimeNanos=64034245600
+12-31 16:10:07.498 native.bootstrap.begin elapsedRealtimeNanos=64566444900
+12-31 16:10:07.533 engine.library.begin elapsedRealtimeNanos=64599288300
+12-31 16:10:08.291 engine.library.loaded elapsedRealtimeNanos=65359598300
+12-31 16:10:09.550 native.bootstrap.result elapsedRealtimeNanos=66618328700
+12-31 16:10:10.209 language.read.begin elapsedRealtimeNanos=67277354100
+12-31 16:10:10.656 language.read.end elapsedRealtimeNanos=67724300000
+12-31 16:10:10.662 content.install.begin elapsedRealtimeNanos=67730244400
+12-31 16:10:10.667 engine.initialize.begin elapsedRealtimeNanos=67734704100
+12-31 16:10:10.674 engine.nativeApi.begin elapsedRealtimeNanos=67742598700
+12-31 16:10:10.854 content.install.end elapsedRealtimeNanos=67921907300
+12-31 16:10:11.288 engine.nativeApi.end elapsedRealtimeNanos=68355866700
+12-31 16:10:11.561 engine.initialize.end elapsedRealtimeNanos=68628959500
+12-31 16:10:11.787 network.monitor.begin elapsedRealtimeNanos=68854690300
+12-31 16:10:12.792 projects.home.loaded elapsedRealtimeNanos=69860397100
+12-31 16:10:12.796 activity.fullyDrawn elapsedRealtimeNanos=69863993300
+12-31 16:10:18.626 activity.onCreate.enter elapsedRealtimeNanos=75694258400
+12-31 16:10:18.634 content.install.begin elapsedRealtimeNanos=75702133300
+12-31 16:10:18.637 content.install.end elapsedRealtimeNanos=75704864700
+
+[local36-ui]
+focused=me wait_ms=3626
+focused=settings wait_ms=2664
+focused=network wait_ms=2641
+focused=history wait_ms=2633
+focused=done wait_ms=2605
+monitor_starts=1 monitor_stops=0 background_stops=0
+PASS: four single taps, same PID, online, history, one startup, creates= 1
+PASS: no Sherpa or phone voice through settings, network and history
+PASS: caption model appeared twice, one library check, no Android TTS
+PASS: same PID, Android TTS ready on demand, no crash or ANR
+
+[local36-trace]
+12-31 16:06:23.770 activity.onCreate.enter elapsedRealtimeNanos=451777519100
+12-31 16:06:24.255 native.bootstrap.begin elapsedRealtimeNanos=452263435700
+12-31 16:06:24.268 engine.library.begin elapsedRealtimeNanos=452276278800
+12-31 16:06:24.340 engine.library.loaded elapsedRealtimeNanos=452347859700
+12-31 16:06:24.430 native.bootstrap.result elapsedRealtimeNanos=452438461800
+12-31 16:06:24.625 language.read.begin elapsedRealtimeNanos=452632986000
+12-31 16:06:24.740 language.read.end elapsedRealtimeNanos=452748329900
+12-31 16:06:24.742 content.install.begin elapsedRealtimeNanos=452749887700
+12-31 16:06:24.745 engine.initialize.begin elapsedRealtimeNanos=452753419300
+12-31 16:06:24.757 engine.nativeApi.begin elapsedRealtimeNanos=452765396600
+12-31 16:06:24.807 content.install.end elapsedRealtimeNanos=452814487600
+12-31 16:06:24.869 engine.nativeApi.end elapsedRealtimeNanos=452877344700
+12-31 16:06:24.889 engine.initialize.end elapsedRealtimeNanos=452896647200
+12-31 16:06:24.982 network.monitor.begin elapsedRealtimeNanos=452990008300
+12-31 16:06:25.615 projects.home.loaded elapsedRealtimeNanos=453623053200
+12-31 16:06:25.619 activity.fullyDrawn elapsedRealtimeNanos=453626904500
+12-31 16:06:47.588 captions.library.begin elapsedRealtimeNanos=475595865100
+12-31 16:06:47.646 captions.library.ready elapsedRealtimeNanos=475654040500
+12-31 16:07:03.216 phone.voice.initialize.begin elapsedRealtimeNanos=491223713100
+12-31 16:07:04.538 phone.voice.ready elapsedRealtimeNanos=492546425600
+
+[local35-ui]
+focused=me wait_ms=3819
+focused=settings wait_ms=2655
+focused=network wait_ms=2518
+focused=history wait_ms=2500
+focused=done wait_ms=2601
+monitor_starts=1 monitor_stops=0 background_stops=0
+PASS: four single taps, same PID, online, history, one startup, creates= 1
+PASS: no Sherpa or phone voice through settings, network and history
+PASS: caption model appeared twice, one library check, no Android TTS
+PASS: same PID, Android TTS ready on demand, no crash or ANR
+
+[local35-trace]
+12-31 16:13:27.554 activity.onCreate.enter elapsedRealtimeNanos=150602231800
+12-31 16:13:28.308 native.bootstrap.begin elapsedRealtimeNanos=151356567700
+12-31 16:13:28.311 engine.library.begin elapsedRealtimeNanos=151359500300
+12-31 16:13:28.343 engine.library.loaded elapsedRealtimeNanos=151391336400
+12-31 16:13:28.435 native.bootstrap.result elapsedRealtimeNanos=151483061100
+12-31 16:13:28.624 language.read.begin elapsedRealtimeNanos=151672710600
+12-31 16:13:28.976 language.read.end elapsedRealtimeNanos=152009466300
+12-31 16:13:28.979 content.install.begin elapsedRealtimeNanos=152027448300
+12-31 16:13:28.995 engine.initialize.begin elapsedRealtimeNanos=152043231500
+12-31 16:13:29.043 engine.nativeApi.begin elapsedRealtimeNanos=152091022100
+12-31 16:13:29.103 content.install.end elapsedRealtimeNanos=152151658200
+12-31 16:13:29.276 engine.nativeApi.end elapsedRealtimeNanos=152324679900
+12-31 16:13:29.692 engine.initialize.end elapsedRealtimeNanos=152740583400
+12-31 16:13:29.808 network.monitor.begin elapsedRealtimeNanos=152856241000
+12-31 16:13:30.732 projects.home.loaded elapsedRealtimeNanos=153780699300
+12-31 16:13:30.735 activity.fullyDrawn elapsedRealtimeNanos=153782916100
+12-31 16:13:51.640 captions.library.begin elapsedRealtimeNanos=174687976900
+12-31 16:13:51.646 captions.library.ready elapsedRealtimeNanos=174694112300
+12-31 16:14:06.298 phone.voice.initialize.begin elapsedRealtimeNanos=189345968400
+12-31 16:14:06.686 phone.voice.ready elapsedRealtimeNanos=189733921300
+[retry35]
+history_ms=70.8
+PASS: same PID, online and history after explicit retry, no local speech
+[steady35]
+first_frame_ms=1118 home_observed_ms=4844
+startup_samples=10 max_ui_ms=99.1 over_50ms=2 same_pid=True
+bootstrap_ms=836.7 library_ms=550.5 fully_drawn_ms=2289.5 loader_observed=True sherpa_observed=False phone_voice=False

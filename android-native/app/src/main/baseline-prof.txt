@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# First frame and first use of the native bridge, including the two ART crash callers.
+Lapp/concat/editor/ConcatApplication;
+Lapp/concat/editor/MainActivity;
+HSPLapp/concat/editor/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLapp/concat/editor/MainActivity;->startWorkbench(**)**
+HSPLapp/concat/editor/MainActivity;->showEditorUi(**)**
+HSPLapp/concat/editor/MainActivityKt;->WorkbenchShell(**)**
+HSPLapp/concat/editor/ui/projects/ProjectsScreenKt;->ProjectsScreen(**)**
+HSPLapp/concat/editor/ConcatNative;->init(**)**
+HSPLcom/sun/jna/Structure;-><init>(**)**
+HSPLcom/sun/jna/Structure;->allocateMemory(**)**
+HSPLcom/sun/jna/Structure;->initializeFields(**)**
+HSPLkotlinx/coroutines/TimeoutCoroutine;->run()V
+HSPLapp/concat/editor/generation/Reconnect;->monitor(**)**
+HSPLapp/concat/editor/generation/Generation;-><init>(**)**
+HPLapp/concat/editor/generation/NetworkModelsKt;->installed(**)**
+# Navigation to the LAN device list and task history, after first display.
+# Include the generated Compose item bodies as well as the screen entry points.
+Lapp/concat/editor/ui/me/MeHubScreenKt;
+HPLapp/concat/editor/ui/me/MeHubScreenKt;->**(**)**
+HPLapp/concat/editor/ui/components/ComponentsKt;->ChoiceChip(**)**
+HPLapp/concat/editor/ui/components/ComponentsKt;->IconAction(**)**
+Lapp/concat/editor/ui/settings/SettingsScreenKt;
+HPLapp/concat/editor/ui/settings/SettingsScreenKt;->**(**)**
+HPLapp/concat/editor/ui/settings/SettingsViewModel;-><init>(**)**
+HPLapp/concat/editor/ui/icons/ConcatIconsKt;->glyph(**)**
+HPLandroidx/compose/material3/SwitchKt;->**(**)**
+HPLandroidx/compose/material3/SwitchDefaults;->**(**)**
+HPLandroidx/compose/material3/IconButtonKt;->IconButton(**)**
+HPLandroidx/compose/material3/DividerKt;->HorizontalDivider(**)**
+HPLapp/concat/editor/ui/settings/ModelConnectionsScreenKt;->ModelConnectionsScreen(**)**
+Lapp/concat/editor/generation/NetworkPaneKt;
+HPLapp/concat/editor/generation/NetworkPaneKt;->**(**)**
+HPLapp/concat/editor/generation/GenerationKt;->historyByDate(**)**
+# The Compose library profile already covers MotionDurationScaleImpl and launch.
+HPLkotlin/coroutines/CombinedContext;->fold(Ljava/lang/Object;Lkotlin/jvm/functions/Function2;)Ljava/lang/Object;
+HPLkotlinx/coroutines/CoroutineContextKt;->hasCopyableElements(Lkotlin/coroutines/CoroutineContext;)Z
+HPLkotlinx/coroutines/CoroutineContextKt;->foldCopies(Lkotlin/coroutines/CoroutineContext;Lkotlin/coroutines/CoroutineContext;Z)Lkotlin/coroutines/CoroutineContext;

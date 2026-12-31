@@ -23,6 +23,10 @@ use std::sync::{Arc, Mutex};
 use concat_api::{Api, ApiError, AppDirs, Reply, Request, Response};
 use serde_json::Value;
 
+#[cfg(target_os = "android")]
+#[path = "generation.rs"]
+mod generation;
+
 /// Where the API's events go: each one as a JSON object, on whichever
 /// thread the job that raised it runs.
 #[uniffi::export(callback_interface)]
@@ -156,6 +160,7 @@ impl EditorApi {
         concat_media::set_hardware_decode(true);
         #[cfg(target_os = "android")]
         {
+            generation::clean_inputs(&dirs.data);
             use concat_host::{models, product_preferences::ProductPreferences};
             match ProductPreferences::load(&dirs.config).and_then(|p| p.downloads()) {
                 Ok((source, base)) => models::set_preference(source, &base),
@@ -428,6 +433,15 @@ impl EditorApi {
     }
 
     fn call_with_native_save(&self, request: &str) -> String {
+        if request.contains("generation.snapshot")
+            && let Ok(value) = serde_json::from_str::<Value>(request)
+            && value["method"] == "generation.snapshot"
+        {
+            return match generation::snapshot(&self.api, &value) {
+                Ok(result) => serde_json::json!({"result":result}).to_string(),
+                Err(msg) => encode_response(Response::Error(ApiError::failed(msg))),
+            };
+        }
         if request.contains("material.analyze")
             && let Ok(value) = serde_json::from_str::<serde_json::Value>(request)
             && value["method"]=="material.analyze"

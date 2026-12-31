@@ -64,6 +64,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -1628,27 +1630,27 @@ private fun LiveStyledText(text: String, style: QuickCutStyleConfig) {
         "right" -> TextAlign.End
         else -> TextAlign.Center
     }
-    val fontSizeSp = (style.fontSize * 240.0).coerceIn(11.0, 28.0).sp
+    val fontSizeSp = (style.fontSize * 240.0).sp
+    val type = ConcatType.title.copy(
+        fontSize = fontSizeSp,
+        lineHeight = (fontSizeSp.value * style.lineHeight).sp,
+        letterSpacing = (style.letterSpacing * 120.0).sp,
+        textAlign = textAlign,
+        fontFamily = if (style.preset.fontFamily == "serif") FontFamily.Serif else FontFamily.SansSerif,
+        fontWeight = when {
+            style.fontWeight >= 800 -> FontWeight.ExtraBold
+            style.fontWeight >= 600 -> FontWeight.Bold
+            else -> FontWeight.Medium
+        },
+    )
+    val label = text.ifBlank { " " }
+    val shadow = if (style.shadow) Shadow(Color.Black, Offset(1.5f, 2f), 4f) else null
     Box(plateMod) {
-        Text(
-            text = text.ifBlank { " " },
-            color = color,
-            fontSize = fontSizeSp,
-            lineHeight = (fontSizeSp.value * style.lineHeight).sp,
-            letterSpacing = (style.letterSpacing * 120.0).sp,
-            textAlign = textAlign,
-            fontFamily = if (style.preset.fontFamily == "serif") FontFamily.Serif else FontFamily.SansSerif,
-            fontWeight = when {
-                style.fontWeight >= 800 -> FontWeight.ExtraBold
-                style.fontWeight >= 600 -> FontWeight.Bold
-                else -> FontWeight.Medium
-            },
-            style = ConcatType.title.copy(
-                shadow = if (style.shadow || style.strokeWidth > 0.0) {
-                    Shadow(Color.Black, Offset(1.5f, 2f), if (style.strokeWidth > 0.01) 6f else 4f)
-                } else null,
-            ),
-        )
+        if (style.strokeWidth > 0.0) {
+            val width = with(LocalDensity.current) { (style.strokeWidth * 240.0).sp.toPx() }
+            Text(label, color = parseHexColor(style.strokeColor), style = type.copy(drawStyle = Stroke(width), shadow = shadow))
+        }
+        Text(label, color = color, style = type.copy(shadow = shadow.takeIf { style.strokeWidth <= 0.0 }))
     }
 }
 

@@ -52,13 +52,13 @@ private fun JSONObject?.number(name: String, default: Double): Double =
  * stops short of meeting its opposite, so something is always left.
  */
 @Composable
-fun CropPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
+fun CropPanel(clip: Clip, onApply: (JSONObject, Boolean) -> Unit, onClose: () -> Unit) {
     val crop = clip.crop
     var left by remember(clip.id) { mutableFloatStateOf(crop.number("left", 0.0).toFloat()) }
     var top by remember(clip.id) { mutableFloatStateOf(crop.number("top", 0.0).toFloat()) }
     var right by remember(clip.id) { mutableFloatStateOf(crop.number("right", 0.0).toFloat()) }
     var bottom by remember(clip.id) { mutableFloatStateOf(crop.number("bottom", 0.0).toFloat()) }
-    fun send() {
+    fun send(commit: Boolean = true) {
         val none = left <= 0f && top <= 0f && right <= 0f && bottom <= 0f
         onApply(
             JSONObject().put(
@@ -67,6 +67,7 @@ fun CropPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
                 else JSONObject().put("left", left.toDouble()).put("top", top.toDouble())
                     .put("right", right.toDouble()).put("bottom", bottom.toDouble()),
             ),
+            commit,
         )
     }
     fun percent(value: Float) = "${(value * 100).toInt()}%"
@@ -83,10 +84,10 @@ fun CropPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
             })
         },
     ) {
-        ValueSlider(stringResource(R.string.common_left), left, room(right), ::percent, onChange = { left = it }, onDone = ::send)
-        ValueSlider(stringResource(R.string.common_right), right, room(left), ::percent, onChange = { right = it }, onDone = ::send)
-        ValueSlider(stringResource(R.string.common_top), top, room(bottom), ::percent, onChange = { top = it }, onDone = ::send)
-        ValueSlider(stringResource(R.string.common_bottom), bottom, room(top), ::percent, onChange = { bottom = it }, onDone = ::send)
+        ValueSlider(stringResource(R.string.common_left), left, room(right), ::percent, onChange = { left = it; send(false) }, onDone = { send() })
+        ValueSlider(stringResource(R.string.common_right), right, room(left), ::percent, onChange = { right = it; send(false) }, onDone = { send() })
+        ValueSlider(stringResource(R.string.common_top), top, room(bottom), ::percent, onChange = { top = it; send(false) }, onDone = { send() })
+        ValueSlider(stringResource(R.string.common_bottom), bottom, room(top), ::percent, onChange = { bottom = it; send(false) }, onDone = { send() })
     }
 }
 
@@ -112,13 +113,13 @@ private fun shapeLabel(shape: String?): String = when (shape) {
  * were, so a mask moved elsewhere (on the desktop) stays where it is.
  */
 @Composable
-fun MaskPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
+fun MaskPanel(clip: Clip, onApply: (JSONObject, Boolean) -> Unit, onClose: () -> Unit) {
     val locale = app.concat.editor.settings.LocalMobileLocale.current
     val first = clip.masks.firstOrNull()
     var shape by remember(clip.id) { mutableStateOf(first?.optJSONObject("source")?.optString("shape")?.ifEmpty { null }) }
     var feather by remember(clip.id) { mutableFloatStateOf(first.number("feather", 0.0).toFloat()) }
     var invert by remember(clip.id) { mutableStateOf(first?.optBoolean("invert") ?: false) }
-    fun send() {
+    fun send(commit: Boolean = true) {
         val rest = clip.masks.drop(1)
         val masks = org.json.JSONArray()
         val chosen = shape
@@ -132,7 +133,7 @@ fun MaskPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
             masks.put(mask)
         }
         rest.forEach { masks.put(it) }
-        onApply(JSONObject().put("masks", masks))
+        onApply(JSONObject().put("masks", masks), commit)
     }
     ToolPanel(stringResource(R.string.mask_title), onClose = onClose, onConfirm = onClose) {
         Chips(MASK_SHAPES, shape, { shapeLabel(it) }) {
@@ -140,7 +141,7 @@ fun MaskPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
             send()
         }
         if (shape != null) {
-            ValueSlider(stringResource(R.string.clipInspector_feather), feather, 0f..1f, { "${(it * 100).toInt()}%" }, onChange = { feather = it }, onDone = ::send)
+            ValueSlider(stringResource(R.string.clipInspector_feather), feather, 0f..1f, { "${(it * 100).toInt()}%" }, onChange = { feather = it; send(false) }, onDone = { send() })
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 ChoiceChip(stringResource(R.string.phoneClipLook_keepInside), !invert, onClick = { invert = false; send() })
                 ChoiceChip(stringResource(R.string.phoneClipLook_keepOutside), invert, onClick = { invert = true; send() })
@@ -193,7 +194,7 @@ private fun moveLabel(kind: String?): String = when (kind) {
  * animation off.
  */
 @Composable
-fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
+fun AnimationPanel(clip: Clip, onApply: (JSONObject, Boolean) -> Unit, onClose: () -> Unit) {
     val locale = app.concat.editor.settings.LocalMobileLocale.current
     var phase by remember(clip.id) { mutableStateOf(Phase.Enter) }
     // Per phase: the move's name (null for none) and its seconds.
@@ -206,7 +207,7 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
     }
     var shown by remember(clip.id) { mutableStateOf(kinds[Phase.Enter]) }
     var length by remember(clip.id) { mutableFloatStateOf(seconds.getValue(Phase.Enter)) }
-    fun send() {
+    fun send(commit: Boolean = true) {
         kinds[phase] = shown
         seconds[phase] = length
         val out = JSONObject()
@@ -216,7 +217,7 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
             if (each == Phase.Loop) move.put("amount", motion?.optJSONObject("loop").number("amount", 1.0))
             out.put(each.field, move)
         }
-        onApply(JSONObject().put("motion", if (out.length() == 0) JSONObject.NULL else out))
+        onApply(JSONObject().put("motion", if (out.length() == 0) JSONObject.NULL else out), commit)
     }
     // An entrance and an exit share the clip; each may take up to half of it.
     val most = if (phase == Phase.Loop) 4f else (clip.duration / 2).coerceIn(0.1, 3.0).toFloat()
@@ -241,8 +242,8 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
                 length.coerceAtMost(most),
                 0.1f..most,
                 { "%.1fs".format(it) },
-                onChange = { length = it },
-                onDone = ::send,
+                onChange = { length = it; send(false) },
+                onDone = { send() },
             )
         }
     }

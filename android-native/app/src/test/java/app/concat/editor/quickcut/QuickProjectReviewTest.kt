@@ -55,6 +55,15 @@ class QuickProjectReviewTest {
         assertEquals("晴日漫游！？\n下一站", result)
     }
 
+    @Test fun autoWrapAlsoRespectsTheMeasuredCanvasWidth() {
+        val text = "ReviewTestMoreTextToWrap\n晴日漫游！？下一站"
+        val wrapped = TextLayoutFormatter.format(text, TextWrapMode.AUTO) { line, start, end ->
+            line.substring(start, end).length <= 4
+        }
+        assertEquals("Revi\newTe\nstMo\nreTe\nxtTo\nWrap\n晴日漫游！？\n下一站", wrapped)
+        assertEquals(text, TextLayoutFormatter.format(text, TextWrapMode.MANUAL) { _, _, _ -> false })
+    }
+
     @Test fun wrappingNeverSplitsASupplementaryCharacter() {
         val result = TextLayoutFormatter.wrapPreventLineStartPunctuation("晴日漫🌈下一站", 8)
         assertFalse(result.contains("\uD83C\n\uDF08"))

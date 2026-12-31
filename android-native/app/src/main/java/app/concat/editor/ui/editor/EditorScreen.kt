@@ -191,6 +191,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             },
         )
     }
+    var textSession by remember { mutableStateOf(0) }
     var shownPanel by remember { mutableStateOf(panel) }
     if (panel != null) shownPanel = panel
     var catalogueShelf by remember { mutableStateOf<Shelf?>(null) }
@@ -282,6 +283,12 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val pickOverlay = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         model.importOverlay(uris)
     }
+    val pickVisualFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        model.import(uris, audio = false)
+    }
+    val pickOverlayFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        model.importOverlay(uris)
+    }
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         model.import(uris, audio = true)
     }
@@ -318,6 +325,15 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
     val coverImage = remember(ui.cover) { ui.cover?.asImageBitmap() }
     val selected = view?.clip(ui.selected)
+    DisposableEffect(model, selected?.id, panel, catalogueShelf) {
+        onDispose { model.cancelSlider() }
+    }
+    fun dismissTextDraft() {
+        if (panel == Panel.TextEdit || panel == Panel.TextNew) {
+            panel = null
+            model.previewText(null)
+        }
+    }
     val captionLane = selected?.takeIf { it.caption }
         ?.let { clip -> view?.tracks?.firstOrNull { it.id == clip.trackId && it.captions != null } }
     val captionLinked = captionLane == null || (view!!.timelineId to captionLane.id) !in ui.singleCaptionPosition
@@ -325,6 +341,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
 
     // A clip's panels go when the clip does.
     LaunchedEffect(selected?.id) {
+        if (panel == Panel.TextEdit && selected?.kind != ClipKind.Text) panel = null
         if (selected == null && panel in CLIP_PANELS) panel = null
         if (selected != null && panel == Panel.TextNew) panel = null
     }
@@ -377,13 +394,14 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 position = ui.position,
                                 selected = if (inlineEdit != null) null else ui.selected,
                                 mainTrackId = mainTrackId,
-                                bounds = ui.bounds,
+                                bounds = model.textPreviewBounds.collectAsStateWithLifecycle().value ?: ui.bounds,
                                 onSelect = {
                                     model.select(it)
                                     if (it != null) menu = Menu.Root
                                 },
                                 onCommit = { id, p -> model.setTransform(id, p.scale, p.offsetX, p.offsetY, p.rotation) },
                                 onEditText = {
+                                    dismissTextDraft()
                                     model.pause()
                                     inlineEdit = it
                                 },
@@ -392,11 +410,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 view.clip(id)?.let { clip ->
                                     InlineTextEditor(clip, w, h, onDone = { content ->
                                         val style = clip.text
-                                        model.saveText(
-                                            clip.id, content,
+                                        model.saveText(TextDraft(
+                                            clip.id, clip.start, content,
                                             style?.optDouble("fontSize", 0.07) ?: 0.07,
                                             style?.optString("color", "#ffffff") ?: "#ffffff",
-                                        )
+                                        ))
                                         inlineEdit = null
                                     })
                                 }
@@ -439,8 +457,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 },
                 fullscreen = fullscreen,
                 onPlay = { speech.stopAudition(); model.togglePlay() },
-                onUndo = model::undo,
-                onRedo = model::redo,
+                onUndo = { dismissTextDraft(); model.undo() },
+                onRedo = { dismissTextDraft(); model.redo() },
                 onKeyframe = model::toggleKeyframe,
                 onFullscreen = { fullscreen = !fullscreen },
               )
@@ -506,7 +524,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             panel = {
                 // Clipped, so a panel sliding up never draws over the toolbar.
                 Box(Modifier.fillMaxSize().clipToBounds()) {
-                    PanelSlot(visible = panel != null, modifier = Modifier.align(Alignment.BottomCenter)) {
+                    PanelSlot(visible = panel != null, revision = ui.controlsRevision, modifier = Modifier.align(Alignment.BottomCenter)) {
                         Box(Modifier.fillMaxWidth()) {
                             val close = { panel = null }
                             when (shownPanel) {
@@ -514,17 +532,14 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Volume -> selected?.let { VolumePanel(it, model::setVolume, model::toggleMute, close) }
                                 Panel.Opacity -> selected?.let { OpacityPanel(it, model::setOpacity, close) }
                                 Panel.Fade -> selected?.let { FadePanel(it, model::setFades, close) }
-                                Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook(R.string.clipInspector_crop, patch) }, close) }
-                                Panel.Mask -> selected?.let { MaskPanel(it, { patch -> model.setLook(R.string.mask_title, patch) }, close) }
-                                Panel.Animation -> selected?.let { AnimationPanel(it, { patch -> model.setLook(R.string.phoneClipLook_animation, patch) }, close) }
-                                Panel.TextNew -> TextPanel(null, { c, s, col, wt, extras -> model.saveText(null, c, s, col, wt, extras) }, close)
-                                Panel.TextEdit -> selected?.let { clip ->
-                                    TextPanel(
-                                        clip,
-                                        { c, s, col, wt, extras -> model.saveText(clip.id, c, s, col, wt, extras) },
-                                        close,
-                                        caption = clip.caption,
-                                    )
+                                Panel.Crop -> selected?.let { CropPanel(it, { patch, commit -> model.setLook(R.string.clipInspector_crop, patch, commit) }, close) }
+                                Panel.Mask -> selected?.let { MaskPanel(it, { patch, commit -> model.setLook(R.string.mask_title, patch, commit) }, close) }
+                                Panel.Animation -> selected?.let { AnimationPanel(it, { patch, commit -> model.setLook(R.string.phoneClipLook_animation, patch, commit) }, close) }
+                                Panel.TextNew, Panel.TextEdit -> androidx.compose.runtime.key(textSession) {
+                                    val clip = selected?.takeIf { shownPanel == Panel.TextEdit && it.kind == ClipKind.Text }
+                                    if (shownPanel == Panel.TextNew || clip != null) {
+                                        TextPanel(clip, ui.position, active = panel != null, editor = model, onClose = close)
+                                    }
                                 }
                                 Panel.Effects -> PackagePanel(Shelf.Effects, catalogue, model, onMore = {
                                     catalogueAdjust = false
@@ -566,7 +581,17 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         panel = panel,
                         locale = locale,
                         actions = ToolActions(
-                            openPanel = { panel = if (panel == it) null else it },
+                            openPanel = { tool ->
+                                panel = if (panel == tool) null else tool
+                                if (panel == Panel.TextEdit || panel == Panel.TextNew) {
+                                    textSession++ // Reopening during the exit animation starts a fresh draft.
+                                    model.pause()
+                                    if (panel == Panel.TextEdit && selected != null &&
+                                        (ui.position < selected.start || ui.position >= selected.end)) {
+                                        model.scrubTo(selected.start)
+                                    }
+                                }
+                            },
                             setMenu = { menu = it },
                             deselect = {
                                 model.select(null)
@@ -660,7 +685,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     onPickFiles = {
                         if (mode == "replaceVisual") replacementFile.launch(arrayOf("video/*", "image/*"))
                         else if (mode == "audio") pickAudio.launch(arrayOf("audio/*"))
-                        else pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        else if (mode == "overlay") pickOverlayFiles.launch(arrayOf("video/*", "image/*"))
+                        else pickVisualFiles.launch(arrayOf("video/*", "image/*"))
                     },
                     onConfirmFiles = { paths ->
                         if (mode == "replaceVisual") model.replace(replaceTarget, local = paths.single())
@@ -673,7 +699,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
 
     catalogueShelf?.let { shelf ->
-        CatalogueSheet(shelf, catalogue, model, catalogueAdjust, onDismiss = { catalogueShelf = null })
+        androidx.compose.runtime.key(ui.controlsRevision) {
+            CatalogueSheet(shelf, catalogue, model, catalogueAdjust, onDismiss = { catalogueShelf = null })
+        }
     }
     if (exporting) ExportSheet(model, onDismiss = { exporting = false })
     if (renaming && view != null) {
@@ -802,13 +830,13 @@ private fun EditorFrame(
 
 /** Where a tool's panel slides up from the toolbar, and back down. */
 @Composable
-private fun PanelSlot(visible: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+private fun PanelSlot(visible: Boolean, revision: Long, modifier: Modifier, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
         enter = slideInVertically(Motion.tweenMedium()) { it } + fadeIn(Motion.tweenShort()),
         exit = slideOutVertically(Motion.tweenShort()) { it } + fadeOut(Motion.tweenShort()),
-    ) { content() }
+    ) { androidx.compose.runtime.key(revision) { content() } }
 }
 
 private fun resolutionLabel(view: ProjectView): String = when (minOf(view.width, view.height)) {

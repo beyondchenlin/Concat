@@ -263,12 +263,12 @@ private fun LinkCard(clip: Clip, field: String, index: Int, link: AppliedEffect,
         mutableStateMapOf<String, Double>().apply { putAll(link.params) }
     }
     var enabled by remember(clip.id, field, index, link.id) { mutableStateOf(link.enabled) }
-    fun send() {
-        val out = JSONObject(link.raw.toString())
-        val params = JSONObject()
-        values.forEach { (key, value) -> params.put(key, value) }
-        out.put("params", params).put("enabled", enabled)
-        editor.setLink(clip.id, field, index, out)
+    fun send(commit: Boolean = true) {
+        val params = values.toMap()
+        val active = enabled
+        editor.setLink(clip.id, field, index, link.id, commit) { current ->
+            JSONObject(current.raw.toString()).put("params", JSONObject(params)).put("enabled", active)
+        }
     }
     // A transition's package and knobs are the clip itself: it is changed by
     // picking another, not adjusted here.
@@ -290,9 +290,9 @@ private fun LinkCard(clip: Clip, field: String, index: Int, link: AppliedEffect,
         val params = pkg?.params?.filter { it.sliderable && adjustable }.orEmpty()
         if (params.isEmpty()) SectionLabel(pkg?.description?.ifBlank { null } ?: stringResource(R.string.phoneCatalogue_nothingToAdjust))
         for (param in params) {
-            ParamControl(pkg, param, values[param.key] ?: param.default) {
-                values[param.key] = it
-                send()
+            ParamControl(pkg, param, values[param.key] ?: param.default, onDone = { send() }) { value, commit ->
+                values[param.key] = value
+                send(commit)
             }
         }
     }
@@ -300,19 +300,19 @@ private fun LinkCard(clip: Clip, field: String, index: Int, link: AppliedEffect,
 
 /** One knob: a slider for a number, a switch for a flag, chips for a choice. */
 @Composable
-private fun ParamControl(pkg: PackageInfo?, param: ParamInfo, value: Double, onChange: (Double) -> Unit) {
+private fun ParamControl(pkg: PackageInfo?, param: ParamInfo, value: Double, onDone: () -> Unit, onChange: (Double, Boolean) -> Unit) {
     val locale = app.concat.editor.settings.LocalMobileLocale.current
     val label = locale.catalogueParameterLabel(pkg, param)
     when (param.type) {
         "bool" -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = Palette.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Switch(checked = value != 0.0, onCheckedChange = { onChange(if (it) 1.0 else 0.0) })
+            Switch(checked = value != 0.0, onCheckedChange = { onChange(if (it) 1.0 else 0.0, true) })
         }
         "enum" -> Column {
             SectionLabel(label)
             val options = param.values.indices.toList()
             val current = param.values.indexOfFirst { it == value }.coerceAtLeast(0)
-            ChoiceChips(options, current, { locale.catalogueOptionLabel(pkg, param, it) }) { onChange(param.values[it]) }
+            ChoiceChips(options, current, { locale.catalogueOptionLabel(pkg, param, it) }) { onChange(param.values[it], true) }
         }
         else -> Column {
             val low = param.min.toFloat()
@@ -329,8 +329,9 @@ private fun ParamControl(pkg: PackageInfo?, param: ParamInfo, value: Double, onC
                 onValueChange = { raw ->
                     var next = raw.toDouble()
                     if (step > 0) next = param.min + ((next - param.min) / step).roundToInt() * step
-                    onChange(next.coerceIn(param.min, param.max))
+                    onChange(next.coerceIn(param.min, param.max), false)
                 },
+                onValueChangeFinished = onDone,
                 valueRange = low..high,
                 steps = steps,
             )

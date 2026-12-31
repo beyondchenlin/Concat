@@ -15,8 +15,8 @@ internal class TimelineAxis(
     mainHeight: Float,
     private val duration: Double,
 ) {
-    // 8dp edge, 30dp mute, 10dp gap, cover, 12dp gap. On the right
-    // keep 12dp of air before the 40dp button and 8dp after it.
+    // 4dp edge, 30dp mute, 10dp gap, cover, 16dp gap. On the right
+    // keep 16dp of air before the 40dp button and 4dp after it.
     private val left = mainHeight + 60f * density
     private val room = (width - left - 60f * density).coerceAtLeast(1f)
     val fit = if (duration > 0.0) (room / duration).toFloat().coerceAtMost(600f * density)

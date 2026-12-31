@@ -1,0 +1,58 @@
+{
+  "missingWeightsRejected": true,
+  "hostLoopbackResolve": true,
+  "transport": "AndroidWifi NSD relay to Windows loopback",
+  "duration": 3.52,
+  "/speech": {
+    "seconds": 26.187,
+    "received": 45,
+    "returned": 169004,
+    "sha256": "7f4a9af5ff8306aa887d933ae5b4e74e6e06263d8d1c7c30cd2b78d24d7f73d6"
+  },
+  "verifiedWindowSeconds": 3.32,
+  "recognition": {
+    "segments": [
+      {
+        "start": 0.19,
+        "end": 3.1,
+        "text": "秦称6点第一班列车穿过伤谷"
+      }
+    ],
+    "timing": "engine-layout"
+  },
+  "/transcribe": {
+    "seconds": 2.016,
+    "received": 159404,
+    "returned": 119,
+    "sha256": "868507654618416211c9822cbef2a30c378cbf1faecf6a69b559d487734f0577"
+  },
+  "gpu": {
+    "device": "NVIDIA RTX A4000",
+    "torch": "2.9.0+cu128",
+    "startupS": 17.922,
+    "generateAndSaveS": 13.203,
+    "allocatedPeakMiB": 3561.7,
+    "reservedPeakMiB": 4480.0,
+    "workflow": "SD 1.5 fp16 / 768x512 / 25 steps / CFG 7.5 / seed 42",
+    "revision": "451f4fe16113bff5a5d2269ed5ad43b0592e9a14"
+  },
+  "/image": {
+    "seconds": 32.812,
+    "received": 139,
+    "returned": 697128,
+    "sha256": "c18329cc404647a536252971be828970ec6426e24bf1dc2981e44c3f07c25855"
+  },
+  "instrumentation": [
+    "INSTRUMENTATION_RESULT: auditionComplete=true",
+    "INSTRUMENTATION_RESULT: auditionMs=3520",
+    "INSTRUMENTATION_RESULT: captionSpan=0.29+2.91",
+    "INSTRUMENTATION_RESULT: nsd=resolved",
+    "INSTRUMENTATION_RESULT: nsdMs=88",
+    "INSTRUMENTATION_RESULT: pair=TLS, missing and invalid token blocked, bad and replayed invitation blocked",
+    "INSTRUMENTATION_RESULT: probe=PASS",
+    "INSTRUMENTATION_RESULT: project=M0-1798677634828",
+    "INSTRUMENTATION_RESULT: reopened=audio=1 image=1 text=1",
+    "INSTRUMENTATION_RESULT: segments=1",
+    "INSTRUMENTATION_CODE: -1"
+  ]
+}

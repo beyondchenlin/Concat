@@ -305,7 +305,7 @@ impl From<concat_media::MediaInfo> for MediaSummary {
 /// Reports what is inside a media file. Opening a file on a slow or network
 /// volume takes real time, so call this off the UI thread.
 pub fn probe(path: &str) -> Result<MediaSummary, String> {
-    concat_media::probe(path)
+    concat_media::probe::probe_for_edit(path)
         .map(MediaSummary::from)
         .map_err(describe)
 }
@@ -1197,6 +1197,17 @@ pub fn describe(error: concat_media::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_audio_tail_does_not_extend_the_editable_picture() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/quickcut");
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("long-audio.mp4");
+        concat_media::audio::mux(&assets.join("shot-1.mp4"), &assets.join("voice-35.m4a"), &out).unwrap();
+        assert!(concat_media::probe(&out).unwrap().duration.unwrap().as_f64() > 5.0);
+        let edited = probe(out.to_str().unwrap()).unwrap().to_new_media();
+        assert_eq!(edited.length.unwrap().dur().display_seconds(), 5.0);
+    }
 
     fn probed(
         path: &str,

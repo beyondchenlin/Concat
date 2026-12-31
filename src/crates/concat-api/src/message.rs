@@ -490,10 +490,8 @@ pub enum Request {
         #[serde(default)]
         duration: Option<f64>,
     },
-    /// Points a clip at another file, probed the way an import is: the
-    /// clip keeps its place, length, effects and look, and shows the new
-    /// file from the same in-point (or from its start, when the new file is
-    /// shorter than that) - one undo step.
+    /// Replace a clip in one undo step, keeping its placement and styling.
+    /// A shorter video shortens the cut. Longer videos retain their full handles.
     #[serde(rename = "clips.replace")]
     ClipsReplace {
         /// The project folder.
@@ -502,6 +500,9 @@ pub enum Request {
         clip_id: String,
         /// The new file.
         file: String,
+        /// Move subsequent shots with the end of a shortened video.
+        #[serde(default)]
+        ripple: bool,
     },
     /// Writes the span a video or sound clip shows of its file backwards,
     /// into the project's cache, as a job: [`Event::ReverseProgress`] as it

@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -374,11 +375,30 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
             onDismiss()
         }
     }
-    LaunchedEffect(Unit) { store.refresh() }
-    LaunchedEffect(preferClip, sound.size) {
-        val wanted = preferClip?.takeIf { id -> sound.any { it.id == id } } ?: ui.clipId?.takeIf { id -> sound.any { it.id == id } }
-        (wanted ?: sound.firstOrNull()?.id)?.let(captions::chooseClip)
+    var network by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // A new sheet follows the editor selection. Navigating inside the sheet
+    // or returning from device settings preserves the user's explicit choice.
+    var initialized by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val ids=sound.map { it.id }
+    LaunchedEffect(ids,ui.step) {
+        if (!initialized && ui.step==CaptionsStep.Setup && ids.isNotEmpty()) {
+            app.concat.editor.generation.initialCaptionClip(ids,preferClip,ui.clipId)?.let(captions::chooseClip)
+            initialized=true
+        }
     }
+    if (network) {
+        ToolPanel("网络生成 · 语音识别", onClose = onDismiss, scroll = false) {
+            app.concat.editor.generation.NetworkPane({ network=false }, editor, clip=ui.clipId?.takeIf { initialized && it in ids }) {
+                SectionLabel(locale.text("bkcut.mobile.clip"))
+                ChoiceChips(sound.map { it.id }, ui.clipId ?: "", { id ->
+                    val clip = sound.first { it.id == id }
+                    locale.text("bkcut.mobile.clipAtTime",clip.name.take(18),timecode(clip.start,view?.fps ?: 30.0))
+                }, captions::chooseClip)
+            }
+        }
+        return
+    }
+    LaunchedEffect(Unit) { store.refreshModels() }
     LaunchedEffect(transcribers, ui.language, ui.step) {
         if (ui.step == CaptionsStep.Setup && transcribers.none { it.id == ui.model && it.downloaded }) {
             val preferred = if (ui.language == "zh")
@@ -443,6 +463,9 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     SectionLabel(stringResource(R.string.captions_wordsOnScreen))
                     ChoiceChips(CAPTION_LAYOUTS, CAPTION_LAYOUTS.first { it.first == ui.layout }, { stringResource(it.second) }) { captions.chooseLayout(it.first) }
                     SectionLabel(locale.text("bkcut.mobile.speechModel"))
+                    OutlinedButton(onClick = { network=true }, enabled = !ui.importing, modifier=Modifier.fillMaxWidth()) {
+                        Text("网络生成 · 局域网电脑")
+                    }
                     ModelPicker(transcribers, ui.model, models.downloads, { captions.chooseModel(it.id) }, store::download)
                     SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("captions.placement"))
                     ChoiceChips(listOf("top", "middle", "bottom"), ui.placement, { locale.captionPlacementText(it) }, captions::choosePlacement)

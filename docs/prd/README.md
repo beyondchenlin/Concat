@@ -1,5 +1,24 @@
 # BK CUT（智能剪辑软件）需求文档索引
 
+## 网络生成与桌面协同计算（2026年12月31日）
+
+- [Android、Windows 和兼容服务 PRD](bk-cut-network-generation-20261231/PRD.md)
+- [独立评审、修订对照与待实测项](bk-cut-network-generation-20261231/REVIEW.md)
+- [M0 技术验证、样本与未通过项](bk-cut-network-generation-20261231/M0.md)
+- [M1 局域网语音开发与模拟器验收](bk-cut-network-generation-20261231/M1.md)
+- [M1 两次独立代码评审、修复与回归](bk-cut-network-generation-20261231/M1-REVIEW.md)
+- [M1 模拟器扩展验收和逐轮计时](bk-cut-network-generation-20261231/M1-EMULATOR.md)
+- [M1 模型质量与设备自动重连回归](bk-cut-network-generation-20261231/M1-QUALITY.md)
+- [M1 慢帧与偶发崩溃调查、双模拟器回归](bk-cut-network-generation-20261231/M1-FRAMES.md)
+- [M1 整体稳定性验收与未关闭项](bk-cut-network-generation-20261231/M1-STABILITY.md)
+- [M1 原生启动、崩溃和预热提示回归](bk-cut-network-generation-20261231/M1-STARTUP.md)
+- [M1 双模拟器长时间稳定性压力测试](bk-cut-network-generation-20261231/M1-ENDURANCE.md)
+- [M1 服务资源、首次导航与重连回归](bk-cut-network-generation-20261231/M1-PERFORMANCE.md)
+- [M1 开机首次导航与界面重建](bk-cut-network-generation-20261231/M1-RELAUNCH.md)
+- [M1 原生启动和本地语音按需加载](bk-cut-network-generation-20261231/M1-NATIVE-STARTUP.md)
+
+从手机的模型选择和模型配置进入，默认发现局域网电脑，也可选择独立部署或云服务。M0 已在隔离模拟器验证图音字幕联合回写，真机与 Windows 候选包仍待验收。
+
 ## 快剪工程与素材替换（2026年12月29日）
 
 - [双端 PRD](bk-cut-quick-projects-20261229/PRD.md)

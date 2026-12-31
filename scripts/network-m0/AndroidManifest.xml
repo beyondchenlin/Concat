@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.bkcut.m0">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:allowBackup="false" android:usesCleartextTraffic="false"/>
+    <instrumentation android:name="app.bkcut.m0.M0" android:targetPackage="com.beyondchenlin.bkcut.synctest" />
+    <instrumentation android:name="app.bkcut.m0.Relay" android:targetPackage="app.bkcut.m0" />
+</manifest>

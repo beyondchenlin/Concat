@@ -1,0 +1,314 @@
+M1 Android 15/16 x86_64 2026-12-31, speed-profile, isolated test package
+control APK SHA256 51572ADEA9A8ED3973CD4DF98830B480C6BC569AC096AB78BA766BE008B809E1
+fixed APK SHA256 8DE1ACABE67EA9A3AA6502D2E8809CD76B1AB073BA5AA0C5D631602862AA4208
+Worker test host ready ASR and TTS, already paired. Unit test XML: 120 tests, no failures/errors/skips.
+control=prior build (no monitor trace), cold/solo=1s fixed taps during boot, visible=one tap per focused target during boot
+focused=resource toggle test under load, settled=repeat after boot, one AVD.
+Zero frame samples means no timing, not a zero duration. Display focus and content install are different signals.
+Monitor counted through trace snapshot only. SOLO later showed network page without repeat taps; separate system stop while keyguard shown.
+Durations below are from each onCreate to setContent return, NOT rendered frames.
+cold35 created 2 bootstrap 1 engine 1 monitor 1 0 onCreate_to_setContent_ms [15661.3, 3.0]
+control35 created 2 bootstrap 2 engine 2 monitor 0 0 onCreate_to_setContent_ms [8717.1, 276.0]
+focused35 created 3 bootstrap 1 engine 1 monitor 2 1 onCreate_to_setContent_ms [2568.9, 8.1, 5.7]
+focused36 created 3 bootstrap 1 engine 1 monitor 2 1 onCreate_to_setContent_ms [1794.5, 16.9, 73.1]
+late36 created 1 bootstrap 1 engine 1 monitor 1 0 onCreate_to_setContent_ms [50462.1]
+settled35 created 3 bootstrap 1 engine 1 monitor 2 1 onCreate_to_setContent_ms [773.8, 8.0, 3.6]
+settled36 created 3 bootstrap 1 engine 1 monitor 2 1 onCreate_to_setContent_ms [1051.5, 2.3, 3.2]
+solo35 created 3 bootstrap 1 engine 1 monitor 2 1 onCreate_to_setContent_ms [4476.6, 7.7]
+visible35 created 1 bootstrap 1 engine 1 monitor 1 0 onCreate_to_setContent_ms [3761.2]
+visible36 created 1 bootstrap 1 engine 0 monitor 0 0 onCreate_to_setContent_ms []
+
+[control35]
+first_frame_ms=5418 home_observed_ms=18205
+me_ms=64.2 settings_ms=131.7 network_ms=90.4
+history_ms=56.8
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=30 max_ui_ms=131.7 network=True history=False online=False webview=False anr=False crash=False same_pid=True
+12-31 15:22:47.102 activity.onCreate.enter elapsedRealtimeNanos=104237279400
+12-31 15:22:48.016 native.bootstrap.begin elapsedRealtimeNanos=105151867900
+12-31 15:22:54.167 native.bootstrap.result elapsedRealtimeNanos=111302557800
+12-31 15:22:55.573 content.install.begin elapsedRealtimeNanos=112708395100
+12-31 15:22:55.585 engine.initialize.begin elapsedRealtimeNanos=112711736500
+12-31 15:22:55.819 content.install.end elapsedRealtimeNanos=112954413800
+12-31 15:22:57.506 engine.initialize.end elapsedRealtimeNanos=114641937800
+12-31 15:22:59.542 activity.fullyDrawn elapsedRealtimeNanos=116677995500
+12-31 15:23:13.039 activity.onCreate.enter elapsedRealtimeNanos=130175060500
+12-31 15:23:13.202 native.bootstrap.begin elapsedRealtimeNanos=130337927300
+12-31 15:23:13.222 native.bootstrap.result elapsedRealtimeNanos=130357863400
+12-31 15:23:13.284 content.install.begin elapsedRealtimeNanos=130419200100
+12-31 15:23:13.291 engine.initialize.begin elapsedRealtimeNanos=130426718900
+12-31 15:23:13.291 engine.initialize.end elapsedRealtimeNanos=130426916900
+12-31 15:23:13.315 content.install.end elapsedRealtimeNanos=130451029900
+15:22:47.217 Focus request
+15:22:48.095 Focus entering
+15:23:12.878 wm_relaunch_resume_activity
+15:23:13.120 Focus request
+15:23:14.875 Focus entering
+
+[cold35]
+first_frame_ms=3020 home_observed_ms=21188
+me_ms=9.9 settings_ms=NA network_ms=0.5
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=4 max_ui_ms=9.9 network=False history=None online=False webview=False anr=False crash=False same_pid=True
+12-31 15:33:35.214 activity.onCreate.enter elapsedRealtimeNanos=96342843700
+12-31 15:33:35.788 native.bootstrap.begin elapsedRealtimeNanos=96916389200
+12-31 15:33:48.647 native.bootstrap.result elapsedRealtimeNanos=109775657600
+12-31 15:33:50.750 content.install.begin elapsedRealtimeNanos=111878258800
+12-31 15:33:50.750 engine.initialize.begin elapsedRealtimeNanos=111878735700
+12-31 15:33:50.875 content.install.end elapsedRealtimeNanos=112004190300
+12-31 15:33:51.321 engine.initialize.end elapsedRealtimeNanos=112449759400
+12-31 15:33:51.358 network.monitor.begin elapsedRealtimeNanos=112486884600
+12-31 15:33:52.206 activity.fullyDrawn elapsedRealtimeNanos=113335159100
+12-31 15:33:54.157 activity.onCreate.enter elapsedRealtimeNanos=115285568200
+12-31 15:33:54.159 content.install.begin elapsedRealtimeNanos=115288107600
+12-31 15:33:54.160 content.install.end elapsedRealtimeNanos=115288533400
+15:33:35.314 Focus request
+15:33:35.890 Focus entering
+15:33:54.059 wm_relaunch_resume_activity
+15:33:54.194 Focus request
+15:33:56.069 Focus entering
+
+[solo35]
+first_frame_ms=4190 home_observed_ms=20405
+me_ms=NA settings_ms=NA network_ms=NA
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=0 max_ui_ms=0.0 network=False history=None online=False webview=False anr=False crash=False same_pid=True
+12-31 15:35:52.012 activity.onCreate.enter elapsedRealtimeNanos=56067228800
+12-31 15:35:53.021 activity.onCreate.enter elapsedRealtimeNanos=57076069000
+12-31 15:35:53.977 native.bootstrap.begin elapsedRealtimeNanos=58031808200
+12-31 15:35:56.941 native.bootstrap.result elapsedRealtimeNanos=60996063400
+12-31 15:35:57.410 engine.initialize.begin elapsedRealtimeNanos=61465554700
+12-31 15:35:57.411 content.install.begin elapsedRealtimeNanos=61465674100
+12-31 15:35:57.498 content.install.end elapsedRealtimeNanos=61552631700
+12-31 15:35:57.725 engine.initialize.end elapsedRealtimeNanos=61780551200
+12-31 15:35:57.745 network.monitor.begin elapsedRealtimeNanos=61800314500
+12-31 15:35:58.541 network.monitor.end elapsedRealtimeNanos=62595761400
+12-31 15:36:06.520 network.monitor.begin elapsedRealtimeNanos=70574655500
+12-31 15:36:06.796 activity.fullyDrawn elapsedRealtimeNanos=70851627800
+12-31 15:36:16.538 activity.onCreate.enter elapsedRealtimeNanos=80593179600
+12-31 15:36:16.545 content.install.begin elapsedRealtimeNanos=80600064300
+12-31 15:36:16.546 content.install.end elapsedRealtimeNanos=80600904600
+15:35:52.606 wm_relaunch_resume_activity
+15:35:53.097 Focus request
+15:35:53.921 Focus entering
+15:35:58.220 Focus leaving
+15:36:06.559 Focus request
+15:36:06.877 Focus entering
+15:36:16.436 wm_relaunch_resume_activity
+15:36:16.620 Focus request
+
+[visible35]
+focused=me wait_ms=21804
+focused=settings wait_ms=3300
+focused=network wait_ms=3446
+focused=history wait_ms=2929
+focused=done wait_ms=2833
+monitor_starts=1 monitor_stops=0 background_stops=0
+PASS: four single taps, same PID, online, history, one startup, creates= 1
+12-31 15:38:28.580 activity.onCreate.enter elapsedRealtimeNanos=69614370500
+12-31 15:38:29.152 native.bootstrap.begin elapsedRealtimeNanos=70186369400
+12-31 15:38:31.584 native.bootstrap.result elapsedRealtimeNanos=72618457000
+12-31 15:38:32.151 engine.initialize.begin elapsedRealtimeNanos=73185523900
+12-31 15:38:32.159 content.install.begin elapsedRealtimeNanos=73193499000
+12-31 15:38:32.341 content.install.end elapsedRealtimeNanos=73375610900
+12-31 15:38:33.793 engine.initialize.end elapsedRealtimeNanos=74826787700
+12-31 15:38:33.820 network.monitor.begin elapsedRealtimeNanos=74854168800
+12-31 15:38:34.690 activity.fullyDrawn elapsedRealtimeNanos=75724483500
+15:38:48.047 Focus request
+15:38:48.078 Focus entering
+
+[visible36]
+RuntimeError: Missing focused target me, no tap repeated
+12-31 15:41:15.446 activity.onCreate.enter elapsedRealtimeNanos=82595330800
+12-31 15:41:16.937 native.bootstrap.begin elapsedRealtimeNanos=84085448200
+15:41:16.253 Focus request
+15:41:16.983 Focus entering
+
+[late36]
+focused=me wait_ms=4280
+focused=settings wait_ms=2801
+focused=network wait_ms=2755
+focused=history wait_ms=3490
+focused=done wait_ms=2948
+monitor_starts=1 monitor_stops=0 background_stops=0
+PASS: four single taps, same PID, online, history, one startup, creates= 1
+Same process after the first home timeout, no force-stop or relaunch. nativeloader log, timestamps and library names only
+15:41:08.608 libframework-connectivity-tiramisu-jni.so
+15:41:34.323 libconcat_mobile.so
+15:42:02.441 libsherpa-onnx-jni.so
+15:42:05.549 libjnidispatch.so
+12-31 15:41:15.446 activity.onCreate.enter elapsedRealtimeNanos=82595330800
+12-31 15:41:16.937 native.bootstrap.begin elapsedRealtimeNanos=84085448200
+12-31 15:42:02.868 native.bootstrap.result elapsedRealtimeNanos=130016453300
+12-31 15:42:05.429 content.install.begin elapsedRealtimeNanos=132577647100
+12-31 15:42:05.430 engine.initialize.begin elapsedRealtimeNanos=132578880600
+12-31 15:42:05.909 content.install.end elapsedRealtimeNanos=133057431600
+12-31 15:42:06.825 engine.initialize.end elapsedRealtimeNanos=133974322600
+12-31 15:42:06.869 network.monitor.begin elapsedRealtimeNanos=134017858800
+12-31 15:42:08.573 activity.fullyDrawn elapsedRealtimeNanos=135721621100
+15:41:16.253 Focus request
+15:41:16.983 Focus entering
+
+[focused35]
+first_frame_ms=1871 home_observed_ms=8136
+me_ms=316.0 settings_ms=279.7 network_ms=94.0
+history_ms=27.4
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=12 max_ui_ms=316.0 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+route=history creates=2 same_pid=True
+route=network creates=2 same_pid=True
+route=network creates=3 same_pid=True
+PASS: two resource relaunches, one bootstrap, one engine load, one monitor
+route=network creates=3 same_pid=True
+PASS: background stopped monitor, foreground resumed once, online, no crash or ANR
+12-31 15:31:04.425 activity.onCreate.enter elapsedRealtimeNanos=601560583400
+12-31 15:31:05.261 native.bootstrap.begin elapsedRealtimeNanos=602396606300
+12-31 15:31:05.620 native.bootstrap.result elapsedRealtimeNanos=602755719900
+12-31 15:31:06.717 engine.initialize.begin elapsedRealtimeNanos=603853172500
+12-31 15:31:06.718 content.install.begin elapsedRealtimeNanos=603853375900
+12-31 15:31:06.994 content.install.end elapsedRealtimeNanos=604129486000
+12-31 15:31:07.252 engine.initialize.end elapsedRealtimeNanos=604387070700
+12-31 15:31:07.333 network.monitor.begin elapsedRealtimeNanos=604467834200
+12-31 15:31:08.641 activity.fullyDrawn elapsedRealtimeNanos=605776291500
+12-31 15:31:27.242 activity.onCreate.enter elapsedRealtimeNanos=624377699400
+12-31 15:31:27.250 content.install.begin elapsedRealtimeNanos=624385222000
+12-31 15:31:27.250 content.install.end elapsedRealtimeNanos=624385834300
+12-31 15:31:33.416 activity.onCreate.enter elapsedRealtimeNanos=630552180000
+12-31 15:31:33.422 content.install.begin elapsedRealtimeNanos=630557644900
+12-31 15:31:33.422 content.install.end elapsedRealtimeNanos=630557899400
+12-31 15:31:37.398 network.monitor.end elapsedRealtimeNanos=634534086200
+12-31 15:31:37.569 network.monitor.begin elapsedRealtimeNanos=634704308000
+15:31:04.596 Focus request
+15:31:05.348 Focus entering
+15:31:27.028 wm_relaunch_resume_activity
+15:31:27.307 Focus request
+15:31:28.804 Focus entering
+15:31:33.346 wm_relaunch_resume_activity
+15:31:33.472 Focus request
+15:31:34.232 Focus entering
+15:31:36.387 Focus leaving
+15:31:37.595 Focus request
+15:31:37.818 Focus entering
+
+[focused36]
+first_frame_ms=1531 home_observed_ms=8462
+me_ms=701.2 settings_ms=1298.0 network_ms=698.5
+history_ms=3.9
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=8 max_ui_ms=1298.0 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+route=history creates=2 same_pid=True
+route=network creates=2 same_pid=True
+route=network creates=3 same_pid=True
+PASS: two resource relaunches, one bootstrap, one engine load, one monitor
+route=network creates=3 same_pid=True
+PASS: background stopped monitor, foreground resumed once, online, no crash or ANR
+12-31 15:32:36.044 activity.onCreate.enter elapsedRealtimeNanos=334338216700
+12-31 15:32:36.878 native.bootstrap.begin elapsedRealtimeNanos=335172007600
+12-31 15:32:37.529 native.bootstrap.result elapsedRealtimeNanos=335822614400
+12-31 15:32:37.723 engine.initialize.begin elapsedRealtimeNanos=336016863900
+12-31 15:32:37.723 content.install.begin elapsedRealtimeNanos=336017100300
+12-31 15:32:37.839 content.install.end elapsedRealtimeNanos=336132733900
+12-31 15:32:38.185 engine.initialize.end elapsedRealtimeNanos=336479217300
+12-31 15:32:38.286 network.monitor.begin elapsedRealtimeNanos=336579367900
+12-31 15:32:41.047 activity.fullyDrawn elapsedRealtimeNanos=339340992500
+12-31 15:32:59.445 activity.onCreate.enter elapsedRealtimeNanos=357739421600
+12-31 15:32:59.462 content.install.begin elapsedRealtimeNanos=357752274500
+12-31 15:32:59.462 content.install.end elapsedRealtimeNanos=357756361100
+12-31 15:33:07.179 activity.onCreate.enter elapsedRealtimeNanos=365473550400
+12-31 15:33:07.252 content.install.begin elapsedRealtimeNanos=365546233100
+12-31 15:33:07.252 content.install.end elapsedRealtimeNanos=365546608700
+12-31 15:33:12.932 network.monitor.end elapsedRealtimeNanos=371226392800
+12-31 15:33:13.338 network.monitor.begin elapsedRealtimeNanos=371632380400
+15:32:37.241 Focus request
+15:32:37.263 Focus entering
+15:32:59.253 wm_relaunch_resume_activity
+15:32:59.548 Focus request
+15:33:01.248 Focus entering
+15:33:06.900 wm_relaunch_resume_activity
+15:33:07.445 Focus request
+15:33:08.895 Focus entering
+15:33:11.330 Focus leaving
+15:33:13.392 Focus request
+15:33:13.509 Focus entering
+
+[settled35]
+first_frame_ms=1190 home_observed_ms=4507
+me_ms=20.4 settings_ms=46.8 network_ms=35.0
+history_ms=18.7
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=19 max_ui_ms=46.8 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+route=history creates=2 same_pid=True
+route=network creates=2 same_pid=True
+route=network creates=3 same_pid=True
+PASS: two resource relaunches, one bootstrap, one engine load, one monitor
+route=network creates=3 same_pid=True
+PASS: background stopped monitor, foreground resumed once, online, no crash or ANR
+12-31 15:39:14.003 activity.onCreate.enter elapsedRealtimeNanos=115036934000
+12-31 15:39:14.549 native.bootstrap.begin elapsedRealtimeNanos=115583756500
+12-31 15:39:14.622 native.bootstrap.result elapsedRealtimeNanos=115655895200
+12-31 15:39:14.685 content.install.begin elapsedRealtimeNanos=115719125700
+12-31 15:39:14.685 engine.initialize.begin elapsedRealtimeNanos=115719163800
+12-31 15:39:14.776 content.install.end elapsedRealtimeNanos=115810751200
+12-31 15:39:14.813 engine.initialize.end elapsedRealtimeNanos=115847137000
+12-31 15:39:14.990 network.monitor.begin elapsedRealtimeNanos=116024635700
+12-31 15:39:15.926 activity.fullyDrawn elapsedRealtimeNanos=116960678800
+12-31 15:39:32.399 activity.onCreate.enter elapsedRealtimeNanos=133433449900
+12-31 15:39:32.407 content.install.begin elapsedRealtimeNanos=133441034500
+12-31 15:39:32.407 content.install.end elapsedRealtimeNanos=133441436000
+12-31 15:39:38.167 activity.onCreate.enter elapsedRealtimeNanos=139201573100
+12-31 15:39:38.170 content.install.begin elapsedRealtimeNanos=139204751100
+12-31 15:39:38.171 content.install.end elapsedRealtimeNanos=139205177300
+12-31 15:39:41.910 network.monitor.end elapsedRealtimeNanos=142944739200
+12-31 15:39:42.280 network.monitor.begin elapsedRealtimeNanos=143314283000
+15:39:14.067 Focus request
+15:39:15.529 Focus entering
+15:39:32.246 wm_relaunch_resume_activity
+15:39:32.474 Focus request
+15:39:33.347 Focus entering
+15:39:38.055 wm_relaunch_resume_activity
+15:39:38.228 Focus request
+15:39:38.847 Focus entering
+15:39:40.963 Focus leaving
+15:39:42.307 Focus request
+15:39:42.466 Focus entering
+
+[settled36]
+first_frame_ms=1199 home_observed_ms=4842
+me_ms=54.0 settings_ms=26.3 network_ms=14.5
+history_ms=6.5
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=19 max_ui_ms=54.0 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+route=history creates=2 same_pid=True
+route=network creates=2 same_pid=True
+route=network creates=3 same_pid=True
+PASS: two resource relaunches, one bootstrap, one engine load, one monitor
+route=network creates=3 same_pid=True
+PASS: background stopped monitor, foreground resumed once, online, no crash or ANR
+12-31 15:43:50.426 activity.onCreate.enter elapsedRealtimeNanos=237574507400
+12-31 15:43:50.990 native.bootstrap.begin elapsedRealtimeNanos=238139317100
+12-31 15:43:51.352 native.bootstrap.result elapsedRealtimeNanos=238501134500
+12-31 15:43:51.417 content.install.begin elapsedRealtimeNanos=238566153900
+12-31 15:43:51.423 engine.initialize.begin elapsedRealtimeNanos=238572156500
+12-31 15:43:51.477 content.install.end elapsedRealtimeNanos=238626024400
+12-31 15:43:51.721 engine.initialize.end elapsedRealtimeNanos=238869940300
+12-31 15:43:51.755 network.monitor.begin elapsedRealtimeNanos=238903907100
+12-31 15:43:52.730 activity.fullyDrawn elapsedRealtimeNanos=239878410200
+12-31 15:44:09.487 activity.onCreate.enter elapsedRealtimeNanos=256635817900
+12-31 15:44:09.489 content.install.begin elapsedRealtimeNanos=256637826300
+12-31 15:44:09.489 content.install.end elapsedRealtimeNanos=256638143400
+12-31 15:44:15.299 activity.onCreate.enter elapsedRealtimeNanos=262447668300
+12-31 15:44:15.302 content.install.begin elapsedRealtimeNanos=262450631000
+12-31 15:44:15.302 content.install.end elapsedRealtimeNanos=262450915400
+12-31 15:44:19.566 network.monitor.end elapsedRealtimeNanos=266714794100
+12-31 15:44:19.895 network.monitor.begin elapsedRealtimeNanos=267043853300
+15:43:50.601 Focus request
+15:43:51.731 Focus entering
+15:44:09.350 wm_relaunch_resume_activity
+15:44:09.548 Focus request
+15:44:10.420 Focus entering
+15:44:15.238 wm_relaunch_resume_activity
+15:44:15.347 Focus request
+15:44:16.008 Focus entering
+15:44:18.286 Focus leaving
+15:44:19.926 Focus request
+15:44:20.041 Focus entering

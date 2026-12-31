@@ -1,0 +1,23 @@
+11.65 INSTRUMENTATION_STATUS: progress=OFFLINE start host now
+14.41 INSTRUMENTATION_STATUS: progress=RECONNECTED without opening a panel or submitting
+53.82 INSTRUMENTATION_STATUS: progress=VERIFIED catalog became available
+56.75 INSTRUMENTATION_STATUS: progress=ADMITTED disable Wi-Fi and mobile data now
+58.28 INSTRUMENTATION_STATUS: progress=WAITING restore connectivity now
+82.63 INSTRUMENTATION_STATUS: progress=RECOVERED same job, no automatic placement, begin relay
+85.38 INSTRUMENTATION_STATUS: progress=MOVED verified new address 10.0.2.18:35643
+89.3 INSTRUMENTATION_STATUS: progress=disabled and enabled, original authorization preserved
+89.37 INSTRUMENTATION_RESULT: result=PASS
+INSTRUMENTATION_STATUS: progress=installed [qwen-17, qwen-06] [small, base, tiny]
+INSTRUMENTATION_STATUS: progress=ASR auto -> small 请乘6点,第一班列车穿过山谷。
+INSTRUMENTATION_STATUS: progress=ASR base -> base 请沉6点,第一班列车穿过商骨。
+INSTRUMENTATION_STATUS: progress=ASR tiny -> tiny 秦称6点 第一班列车穿过商骨
+INSTRUMENTATION_STATUS: progress=voice auto -> qwen-17 153644 bytes
+INSTRUMENTATION_RESULT: result=PASS
+INSTRUMENTATION_STATUS: progress=minute: 10 segments, last end 57.27 seconds
+INSTRUMENTATION_RESULT: result=PASS
+PASS: catalog, legacy auto, quality auto, exact model rejection and script validation
+PASS: simplified, traditional and original text modes
+PASS: restored 35 receipts, interrupted crashed job, expired result at 24h, mapping at 48h
+PASS: locked receipts do not block cancellation, shutdown or retry
+PASS: authorization migration, locked grant revoked across restart, other phone preserved
+PASS: Windows adapter matched, profile category 1

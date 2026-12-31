@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,12 +29,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +45,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +59,8 @@ import app.concat.editor.api.PackageInfo
 import app.concat.editor.settings.catalogueName
 import app.concat.editor.settings.catalogueParameterLabel
 import app.concat.editor.api.ProjectView
+import app.concat.editor.quickcut.TextLayoutFormatter
+import app.concat.editor.quickcut.TextWrapMode
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.GhostButton
@@ -68,11 +75,13 @@ import app.concat.editor.ui.theme.Spacing
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import org.json.JSONObject
 
 /*
  * The tools' sub-panels: what opens above the toolbar when a tool has
- * options. Sliders apply when the finger lifts (one undo
+ * options. Sliders preview while moving and commit on release (one undo
  * step each), chips at once; the check closes the panel.
  */
 
@@ -80,48 +89,49 @@ private val SPEEDS = listOf(0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0)
 
 /** Speed on a log rail from 0.1x to 10x, with the usual stops as chips. */
 @Composable
-fun SpeedPanel(clip: Clip, onApply: (Double) -> Unit, onClose: () -> Unit) {
+fun SpeedPanel(clip: Clip, onApply: (Double, Boolean) -> Unit, onClose: () -> Unit) {
     // The rail is log2 of the speed, so 1x sits in the middle.
     var rail by remember(clip.id) { mutableFloatStateOf(log2(clip.speed).toFloat()) }
+    val speedNow = roundSpeed(2.0.pow(rail.toDouble()))
     ToolPanel(stringResource(R.string.common_speed), onClose = onClose, onConfirm = onClose) {
         ValueSlider(
             stringResource(R.string.common_speed),
             rail,
             log2(0.1).toFloat()..log2(10.0).toFloat(),
             { "%.2fx".format(2.0.pow(it.toDouble())) },
-            onChange = { rail = it },
-            onDone = { onApply(roundSpeed(2.0.pow(rail.toDouble()))) },
+            onChange = { rail = it; onApply(roundSpeed(2.0.pow(it.toDouble())), false) },
+            onDone = { onApply(roundSpeed(2.0.pow(rail.toDouble())), true) },
         )
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for (speed in SPEEDS) {
                 ChoiceChip(
                     if (speed < 1) "${speed}x" else "${speed.toInt()}${if (speed % 1.0 != 0.0) ".5" else ""}x",
-                    selected = abs(clip.speed - speed) < 1e-3,
+                    selected = abs(speedNow - speed) < 1e-3,
                     onClick = {
                         rail = log2(speed).toFloat()
-                        onApply(speed)
+                        onApply(speed, true)
                     },
                 )
             }
         }
-        PanelLabel(stringResource(R.string.phonePanels_duration, "%.1f".format(clip.duration), "%.2f".format(clip.speed)))
+        PanelLabel(stringResource(R.string.phonePanels_duration, "%.1f".format(clip.duration * clip.speed / speedNow), "%.2f".format(speedNow)))
     }
 }
 
 private fun log2(value: Double) = ln(value.coerceAtLeast(1e-3)) / ln(2.0)
-private fun roundSpeed(value: Double) = (value * 100).toInt() / 100.0
+private fun roundSpeed(value: Double) = (kotlin.math.round(value * 100) / 100.0).coerceIn(0.1, 10.0)
 
 /** The clip's gain, 0 to 200%. */
 @Composable
-fun VolumePanel(clip: Clip, onApply: (Double) -> Unit, onMute: () -> Unit, onClose: () -> Unit) {
+fun VolumePanel(clip: Clip, onApply: (Double, Boolean) -> Unit, onMute: () -> Unit, onClose: () -> Unit) {
     var value by remember(clip.id) { mutableFloatStateOf(clip.volume.toFloat()) }
     ToolPanel(stringResource(R.string.phoneCommon_volume), onClose = onClose, onConfirm = onClose) {
-        ValueSlider(stringResource(R.string.phoneCommon_volume), value, 0f..2f, { "${(it * 100).toInt()}%" }, onChange = { value = it }, onDone = { onApply(value.toDouble()) })
+        ValueSlider(stringResource(R.string.phoneCommon_volume), value, 0f..2f, { "${(it * 100).toInt()}%" }, onChange = { value = it; onApply(it.toDouble(), false) }, onDone = { onApply(value.toDouble(), true) })
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for (preset in listOf(0.0, 0.5, 1.0, 1.5, 2.0)) {
-                ChoiceChip("${(preset * 100).toInt()}%", selected = abs(clip.volume - preset) < 1e-3, onClick = {
+                ChoiceChip("${(preset * 100).toInt()}%", selected = abs(value - preset) < 1e-3, onClick = {
                     value = preset.toFloat()
-                    onApply(preset)
+                    onApply(preset, true)
                 })
             }
         }
@@ -133,22 +143,22 @@ fun VolumePanel(clip: Clip, onApply: (Double) -> Unit, onMute: () -> Unit, onClo
 
 /** How see-through a picture or title is. */
 @Composable
-fun OpacityPanel(clip: Clip, onApply: (Double) -> Unit, onClose: () -> Unit) {
+fun OpacityPanel(clip: Clip, onApply: (Double, Boolean) -> Unit, onClose: () -> Unit) {
     var value by remember(clip.id) { mutableFloatStateOf(clip.opacity.toFloat()) }
     ToolPanel(stringResource(R.string.common_opacity), onClose = onClose, onConfirm = onClose) {
-        ValueSlider(stringResource(R.string.common_opacity), value, 0f..1f, { "${(it * 100).toInt()}%" }, onChange = { value = it }, onDone = { onApply(value.toDouble()) })
+        ValueSlider(stringResource(R.string.common_opacity), value, 0f..1f, { "${(it * 100).toInt()}%" }, onChange = { value = it; onApply(it.toDouble(), false) }, onDone = { onApply(value.toDouble(), true) })
     }
 }
 
 /** Sound ramps in and out. */
 @Composable
-fun FadePanel(clip: Clip, onApply: (Double, Double) -> Unit, onClose: () -> Unit) {
+fun FadePanel(clip: Clip, onApply: (Double, Double, Boolean) -> Unit, onClose: () -> Unit) {
     val most = (clip.duration / 2).coerceIn(0.1, 5.0).toFloat()
     var fadeIn by remember(clip.id) { mutableFloatStateOf(clip.fadeIn.toFloat().coerceAtMost(most)) }
     var fadeOut by remember(clip.id) { mutableFloatStateOf(clip.fadeOut.toFloat().coerceAtMost(most)) }
     ToolPanel(stringResource(R.string.motion_fade), onClose = onClose, onConfirm = onClose) {
-        ValueSlider(stringResource(R.string.clipInspector_fadeIn), fadeIn, 0f..most, { "%.1fs".format(it) }, onChange = { fadeIn = it }, onDone = { onApply(fadeIn.toDouble(), fadeOut.toDouble()) })
-        ValueSlider(stringResource(R.string.clipInspector_fadeOut), fadeOut, 0f..most, { "%.1fs".format(it) }, onChange = { fadeOut = it }, onDone = { onApply(fadeIn.toDouble(), fadeOut.toDouble()) })
+        ValueSlider(stringResource(R.string.clipInspector_fadeIn), fadeIn, 0f..most, { "%.1fs".format(it) }, onChange = { fadeIn = it; onApply(fadeIn.toDouble(), fadeOut.toDouble(), false) }, onDone = { onApply(fadeIn.toDouble(), fadeOut.toDouble(), true) })
+        ValueSlider(stringResource(R.string.clipInspector_fadeOut), fadeOut, 0f..most, { "%.1fs".format(it) }, onChange = { fadeOut = it; onApply(fadeIn.toDouble(), fadeOut.toDouble(), false) }, onDone = { onApply(fadeIn.toDouble(), fadeOut.toDouble(), true) })
     }
 }
 
@@ -165,40 +175,147 @@ fun colourOf(hex: String): Color = try {
  * restyled. The words in a field that takes the keyboard at once.
  */
 @Composable
-fun TextPanel(
+internal fun TextPanel(
     existing: Clip?,
-    onSave: (content: String, size: Double, colour: String, weight: Double, extras: JSONObject) -> Unit,
+    position: Double,
+    active: Boolean,
+    editor: EditorViewModel,
     onClose: () -> Unit,
-    caption: Boolean = false,
 ) {
+    val caption = existing?.caption == true
     val style = existing?.text
+    val start = remember(existing?.id) { position }
+    var preset by remember(existing?.id) { mutableStateOf(TextPreset.matching(style)) }
     var content by remember(existing?.id) { mutableStateOf(style?.optString("content") ?: "") }
     // The document's size is a fraction of the frame's height.
-    var size by remember(existing?.id) { mutableFloatStateOf((style?.optDouble("fontSize", 0.07) ?: 0.07).toFloat()) }
+    var size by remember(existing?.id) { mutableStateOf(style?.optDouble("fontSize", 0.07) ?: 0.07) }
+    var resizeFrom by remember(existing?.id) { mutableStateOf<Double?>(null) }
+    var draggingStyle by remember(existing?.id) { mutableStateOf(false) }
     var colour by remember(existing?.id) { mutableStateOf(style?.optString("color", "#ffffff") ?: "#ffffff") }
-    var weight by remember(existing?.id) { mutableStateOf(style?.optDouble("fontWeight", 700.0) ?: 700.0) }
+    var weight by remember(existing?.id) { mutableStateOf(style?.optDouble("fontWeight", 700.0) ?: 400.0) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(existing?.id) { if (existing == null) focus.requestFocus() }
+    LaunchedEffect(existing?.id) { if (active && existing == null) focus.requestFocus() }
     var tab by remember(existing?.id) { mutableStateOf("字体") }
-    var extras by remember(existing?.id) { mutableStateOf(JSONObject()) }
+    var extras by remember(existing?.id) {
+        mutableStateOf(JSONObject().apply { if (existing == null) put("fontFamily", TextFace.Regular.family) })
+    }
     var smartWrap by remember(existing?.id) { mutableStateOf(false) }
-    fun set(key: String, value: Any) { extras = JSONObject(extras.toString()).put(key, value) }
+    fun set(key: String, value: Any) {
+        if (extras.opt(key) == value) return
+        // Nested finish layers are copied by shadow() before editing.
+        extras = JSONObject().apply {
+            extras.keys().forEach { put(it, extras.get(it)) }
+            put(key, value)
+        }
+    }
     fun string(key: String, fallback: String = "") = extras.optString(key, style?.optString(key, fallback) ?: fallback)
     fun number(key: String, fallback: Double = 0.0) = extras.optDouble(key, style?.optDouble(key, fallback) ?: fallback).toFloat()
     val family = string("fontFamily")
-    val faces = listOf(Triple("默认", "Noto Sans CJK SC", ""), Triple("粗黑", "BK Bold", "bold.otf"),
-        Triple("特粗黑", "BK Heavy", "black.otf"), Triple("宋体", "BK Song", "song.otf"), Triple("楷体", "BK Kai", "kai.ttf"))
+    val selectedFace = TextFace.entries.find { it.family == family }
+        ?: TextFace.Regular.takeIf { family.isBlank() || family == "Hanken Grotesk" }
+    fun selectFace(face: TextFace) {
+        weight = face.weight
+        set("fontFamily", face.family)
+    }
     val assets = androidx.compose.ui.platform.LocalContext.current.assets
+    val typefaces = remember(assets) { mutableMapOf<String, android.graphics.Typeface>() }
+    fun typeface(file: String) = typefaces.getOrPut(file) {
+        if (file.isEmpty()) android.graphics.Typeface.DEFAULT
+        else android.graphics.Typeface.createFromAsset(assets, "quickcut/$file")
+    }
     @Composable fun face(file: String) = remember(file) {
-        if (file.isEmpty()) androidx.compose.ui.text.font.FontFamily.Default
-        else androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.createFromAsset(assets, "quickcut/$file"))
+        androidx.compose.ui.text.font.FontFamily(typeface(file))
+    }
+    @Composable fun paintSlider(
+        label: String, value: Float, range: ClosedFloatingPointRange<Float>,
+        describe: (Float) -> String = { "%.3f".format(it) },
+        change: (Float) -> Unit,
+    ) {
+        ValueSlider(label, value, range, describe,
+            onChange = {
+                draggingStyle = true
+                change(it)
+            },
+            onDone = { draggingStyle = false })
     }
     @Composable fun slider(label: String, key: String, range: ClosedFloatingPointRange<Float>, fallback: Double = 0.0) {
-        ValueSlider(label, number(key, fallback), range, { "%.3f".format(it) }, onChange = { set(key, it.toDouble()) })
+        paintSlider(label, number(key, fallback), range) { set(key, it.toDouble()) }
+    }
+    val responsive = style?.optString("captionLayout") in listOf("bottom", "middle", "top")
+    fun textUnit(view: ProjectView) = if (responsive) minOf(view.width, view.height) else view.height
+    val measure = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    fun measureAt(unit: Int, fontSize: Double) = measure.apply {
+        textSize = (unit * fontSize).toFloat()
+        val file = TextFace.entries.find { it.family == string("fontFamily") }?.file.orEmpty()
+        this.typeface = typeface(file)
+        letterSpacing = number("tracking") / fontSize.toFloat().coerceAtLeast(0.005f)
+    }
+    fun referenceSize(next: Double): Double {
+        val reference = resizeFrom ?: size
+        val view = editor.ui.value.view ?: return next
+        // A scaled single line must not stay on one line after it would
+        // wrap. Repaint once when the number of glyphs that fit changes.
+        val unit = textUnit(view)
+        val width = number("maxWidth").takeIf { it > 0f }
+            ?: if (string("align", "center") == "center") 1f else 0.5f
+        val line = content.lineSequence().maxByOrNull { it.length }.orEmpty()
+        fun fitting(at: Double): Int {
+            val limit = if (responsive) {
+                val cap = if (view.width > view.height) 0.75f else 0.84f
+                view.width * minOf(width, cap) - 2 * (unit * (number("strokeWidth") + at.toFloat() * 0.18f) + 2)
+            } else view.width * width
+            return measureAt(unit, at).breakText(line, true, limit.coerceAtLeast(1f), null)
+        }
+        return if (fitting(reference) == fitting(next)) reference else next
+    }
+    fun wrappedContent(): String {
+        val view = editor.ui.value.view ?: return content
+        // The renderer keeps unbroken words intact, even when a single word
+        // exceeds the canvas. In auto mode also measure each candidate line.
+        val unit = textUnit(view)
+        val paint = measureAt(unit, size)
+        val width = number("maxWidth").takeIf { it > 0f }
+            ?: if (string("align", "center") == "center") 1f else 0.5f
+        val safeWidth = (0.94 / (existing?.scale ?: 1.0)).toFloat()
+        val limit = view.width * minOf(width, safeWidth) - 2 * unit * number("strokeWidth")
+        return TextLayoutFormatter.format(content, TextWrapMode.AUTO) { line, from, to ->
+            paint.measureText(line, from, to) <= limit
+        }
+    }
+    fun currentDraft(): TextDraft {
+        val words = if (smartWrap) wrappedContent() else content
+        return TextDraft(existing?.id, start, words, size, colour, weight, extras, resizeFrom, draggingStyle)
+    }
+    val initial = remember(existing?.id) { currentDraft() }
+    var submitted by remember(existing?.id) { mutableStateOf(false) }
+    // PanelSlot keeps composing during its exit animation. Stop painting
+    // immediately on back, dismiss, a selection change or another tool.
+    if (active) {
+        DisposableEffect(editor, existing?.id) {
+            onDispose { editor.previewText(null) }
+        }
+        // Observe input directly, without restarting an effect after each
+        // panel recomposition. A preset's changes arrive together.
+        LaunchedEffect(editor, existing) {
+            snapshotFlow { currentDraft() }.collectLatest { draft ->
+                if (!submitted) editor.previewText(draft.takeUnless {
+                    it == initial || (existing == null && it.content.isBlank())
+                })
+                // Also refine a held or interrupted gesture. Normal release
+                // clears the reference immediately, without waiting for this.
+                if (draft.resizeFrom != null || draft.draggingStyle) {
+                    delay(140)
+                    resizeFrom = null
+                    draggingStyle = false
+                }
+            }
+        }
     }
     fun save() {
-        val text = if (smartWrap) app.concat.editor.quickcut.TextLayoutFormatter.format(content, app.concat.editor.quickcut.TextWrapMode.AUTO) else content
-        if (text.isNotBlank()) onSave(text, size.toDouble(), colour, weight, extras)
+        if (!active || submitted) return
+        submitted = true
+        val latest = currentDraft().copy(resizeFrom = null, draggingStyle = false)
+        if (latest != initial) editor.saveText(latest)
         onClose()
     }
 
@@ -207,7 +324,7 @@ fun TextPanel(
         BasicTextField(
             value = content,
             onValueChange = { content = it },
-            textStyle = ConcatType.title.copy(color = ConcatColors.fg, fontFamily = face(faces.find { it.second == family }?.third.orEmpty())),
+            textStyle = ConcatType.title.copy(color = ConcatColors.fg, fontFamily = face(selectedFace?.file.orEmpty())),
             cursorBrush = SolidColor(ConcatColors.accent),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             maxLines = 4,
@@ -227,20 +344,41 @@ fun TextPanel(
         }
         if (tab == "字体") {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((name, id, file) in faces) {
-                    Text(name, Modifier.clip(RoundedCornerShape(8.dp))
-                        .background(if (family == id) ConcatColors.accentSoft else ConcatColors.launchField)
-                        .clickable { set("fontFamily", id) }.padding(12.dp, 8.dp),
-                        color = if (family == id) ConcatColors.accent else ConcatColors.fg,
-                        style = ConcatType.heading.copy(fontFamily = face(file)))
+                for (item in TextFace.entries) {
+                    val picked = selectedFace == item
+                    Text(item.label, Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(if (picked) ConcatColors.accentSoft else ConcatColors.launchField)
+                        .semantics { selected = picked }
+                        .clickable { selectFace(item) }.padding(12.dp, 8.dp),
+                        color = if (picked) ConcatColors.accent else ConcatColors.fg,
+                        style = ConcatType.heading.copy(fontFamily = face(item.file)))
                 }
             }
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            ChoiceChip(stringResource(R.string.textPanel_regular), selected = weight < 600, onClick = { weight = 400.0 })
-            ChoiceChip(stringResource(R.string.textPanel_bold), selected = weight >= 600 && weight < 800, onClick = { weight = 700.0 })
-            ChoiceChip("特粗", selected = weight >= 800, onClick = { weight = 900.0 })
-        }
-        ValueSlider(stringResource(R.string.common_size), size, 0.03f..0.2f, { "${(it * 100).toInt()}" }, onChange = { size = it })
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                val shownWeight = selectedFace?.weight ?: weight
+                for ((label, item) in listOf(
+                    stringResource(R.string.textPanel_regular) to TextFace.Regular,
+                    stringResource(R.string.textPanel_bold) to TextFace.Bold,
+                    "特粗" to TextFace.Heavy,
+                )) {
+                    val picked = when (item) {
+                        TextFace.Regular -> shownWeight < 600
+                        TextFace.Bold -> shownWeight >= 600 && shownWeight < 800
+                        else -> shownWeight >= 800
+                    }
+                    ChoiceChip(label, picked, enabled = selectedFace?.fixedWeight != true || picked, onClick = {
+                        if (selectedFace == null) weight = item.weight
+                        else if (!selectedFace.fixedWeight) selectFace(item)
+                    })
+                }
+            }
+            ValueSlider(stringResource(R.string.common_size), size.toFloat(), 0.03f..0.2f,
+                { "%.1f".format(it * 100) },
+                onChange = {
+                    resizeFrom = referenceSize(it.toDouble())
+                    size = it.toDouble()
+                },
+                onDone = { resizeFrom = null })
         } else if (tab == "排版") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((title, id) in listOf("左对齐" to "left", "居中" to "center", "右对齐" to "right"))
@@ -250,47 +388,58 @@ fun TextPanel(
             slider("行距", "lineHeight", 0.8f..2.5f, 1.2)
             slider("字距", "tracking", -0.01f..0.04f)
         } else {
-            val presets = listOf("白字黑边", "黄字黑边", "红字白边", "轻阴影", "黑底白字", "白底黑字", "黄色标签", "红色标签")
             val bg = string("background")
             val finish = extras.optJSONObject("finish") ?: style?.optJSONObject("finish")
-            val shade = finish?.optJSONArray("shadows")?.optJSONObject(0)?.optString("color")
-                ?: if (extras.optBoolean("shadow", style?.optBoolean("shadow") == true)) "#00000099" else "#00000000"
-            fun alpha(hex: String) = if (hex.length == 9) (hex.takeLast(2).toIntOrNull(16) ?: 255) / 255f else 1f
-            fun rgba(hex: String, opacity: Float) = hex.take(7) + "%02x".format((opacity * 255).toInt())
-            fun shadow(hex: String, strength: Float) {
-                val layer = JSONObject().put("color", rgba(hex, strength)).put("distance", 0.004).put("blur", 0.006)
-                set("finish", JSONObject(finish?.toString() ?: "{}").put("shadows", org.json.JSONArray().apply { if (strength > 0) put(layer) }))
+            val shadowLayer = finish?.optJSONArray("shadows")?.optJSONObject(0)
+            val shade = shadowLayer?.optString("color")
+                ?: if (extras.optBoolean("shadow", style?.optBoolean("shadow", true) ?: true)) "#00000099" else "#00000000"
+            fun shadow(hex: String, strength: Float, reset: Boolean = false) {
+                // Finish shadows use em units. Match the painter's plain shadow.
+                val layer = if (!reset && shadowLayer != null) JSONObject(shadowLayer.toString())
+                    else JSONObject().put("angle", 54).put("distance", 0.086).put("blur", 0.08)
+                layer.put("color", withAlpha(hex, strength))
+                val updated = JSONObject(finish?.toString() ?: "{}")
+                val layers = if (reset) null else updated.optJSONArray("shadows")
+                val shadows = layers ?: org.json.JSONArray()
+                if (strength > 0 || shadows.length() > 1) shadows.put(0, layer) else shadows.remove(0)
+                set("finish", updated.put("shadows", shadows))
                 set("shadow", false)
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                presets.forEachIndexed { i, title ->
-                    ChoiceChip(title, false, onClick = {
-                        colour = when (i) { 1 -> "#ffd60a"; 2 -> "#ff375f"; 5,6 -> "#000000"; else -> "#ffffff" }
-                        set("strokeWidth", if (i <= 2) 0.005 else 0.0)
-                        set("strokeColor", if (i == 2) "#ffffff" else "#000000")
-                        shadow("#000000", if (i == 3) 0.65f else 0f)
-                        set("background", when (i) { 4 -> "#000000cc"; 5 -> "#ffffff"; 6 -> "#ffd60a"; 7 -> "#ed3042"; else -> "" })
+            LazyRow(
+                state = rememberLazyListState(initialFirstVisibleItemIndex = preset?.ordinal ?: 0),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(TextPreset.entries) { item ->
+                    ChoiceChip(item.title, selected = preset == item, onClick = {
+                        preset = item
+                        colour = item.colour
+                        set("strokeWidth", if (item.stroke != null) 0.005 else 0.0)
+                        set("strokeColor", item.stroke ?: "#000000")
+                        shadow("#000000", if (item.shadow) 0.65f else 0f, reset = true)
+                        set("background", item.background)
                         set("backgroundPaddingX", 0.022); set("backgroundPaddingY", 0.012)
                         set("backgroundRadius", 0.009); set("opacity", 1.0)
                     })
                 }
             }
-            ColourRow("文字", colour) { colour = it }
-            slider("透明度", "opacity", 0f..1f, 1.0)
-            ColourRow("描边", string("strokeColor", "#000000")) {
-                set("strokeColor", it)
+            ColourRow("文字", colour) { colour = replaceRgb(colour, it) }
+            // Opacity already reuses the full-resolution bitmap in the compositor.
+            ValueSlider("透明度", number("opacity", 1.0), 0f..1f, { "%.3f".format(it) },
+                onChange = { set("opacity", it.toDouble()) })
+            ColourRow("描边", string("strokeColor", "#000000").takeIf { number("strokeWidth") > 0f }.orEmpty()) {
+                set("strokeColor", replaceRgb(string("strokeColor"), it))
                 if (number("strokeWidth") == 0f) set("strokeWidth", 0.004)
             }
             slider("描边粗细", "strokeWidth", 0f..0.025f)
-            ColourRow("阴影", shade) { shadow(it, alpha(shade).coerceAtLeast(0.6f)) }
-            ValueSlider("阴影强度", alpha(shade), 0f..1f, { "${(it*100).toInt()}%" }, onChange = { shadow(shade, it) })
-            ColourRow("底色", bg) { set("background", it) }
+            ColourRow("阴影", shade.takeIf { colourAlpha(it) > 0f }.orEmpty()) { shadow(it, colourAlpha(shade).takeIf { a -> a > 0f } ?: 0.6f) }
+            paintSlider("阴影强度", colourAlpha(shade), 0f..1f, { "${(it*100).toInt()}%" }) { shadow(shade, it) }
+            ColourRow("底色", bg) { set("background", replaceRgb(bg, it)) }
             if (bg.startsWith("#")) {
                 ChoiceChip("移除底色", false, onClick = { set("background", "") })
-                ValueSlider("背景透明度", alpha(bg), 0f..1f, { "${(it*100).toInt()}%" }, onChange = { set("background", rgba(bg, it)) })
-                slider("圆角", "backgroundRadius", 0f..0.06f)
-                slider("横向边距", "backgroundPaddingX", 0f..0.08f)
-                slider("纵向边距", "backgroundPaddingY", 0f..0.08f)
+                paintSlider("背景透明度", colourAlpha(bg), 0f..1f, { "${(it*100).toInt()}%" }) { set("background", withAlpha(bg, it)) }
+                slider("圆角", "backgroundRadius", 0f..0.06f, 0.0135)
+                slider("横向边距", "backgroundPaddingX", 0f..0.08f, 0.0315)
+                slider("纵向边距", "backgroundPaddingY", 0f..0.08f, 0.018)
             }
         }
     }
@@ -393,6 +542,11 @@ private fun LinkStrength(
     var value by remember(clip.id, field, index, link.id) { mutableFloatStateOf((link.params[knob.key] ?: knob.default).toFloat()) }
     val low = knob.min.toFloat()
     val high = knob.max.toFloat().coerceAtLeast(low + 1e-3f)
+    fun send(sample: Float, commit: Boolean) {
+        editor.setLink(clip.id, field, index, link.id, commit) { current ->
+            current.withParam(knob.key, sample.toDouble())
+        }
+    }
     Column(Modifier.padding(horizontal = Spacing.lg)) {
         ValueSlider(
             // The effect's name says what its strength is; another knob is named after it.
@@ -401,9 +555,12 @@ private fun LinkStrength(
             low..high,
             { if (knob.type == "int" || knob.step >= 1) "%.0f%s".format(it, knob.unit) else "%.2f%s".format(it, knob.unit) },
             onChange = {
-                value = it
-                editor.setLink(clip.id, field, index, link.withParam(knob.key, it.toDouble()))
+                if (value != it) {
+                    value = it
+                    send(it, commit = false)
+                }
             },
+            onDone = { send(value, commit = true) },
         )
     }
 }
@@ -508,10 +665,13 @@ private fun ColourRow(label: String, value: String, change: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         Text(label, style = ConcatType.label, color = ConcatColors.fg)
-        for (hex in TEXT_COLOURS) {
-            val picked = hex.equals(value.take(7), true)
+        val rgb = value.take(7).lowercase()
+        val swatches = if (rgb.startsWith("#") && rgb.length == 7 && rgb !in TEXT_COLOURS) listOf(rgb) + TEXT_COLOURS else TEXT_COLOURS
+        for (hex in swatches) {
+            val picked = hex == rgb
             Box(Modifier.size(32.dp).clip(CircleShape).border(if (picked) 2.dp else 1.dp,
                 if (picked) ConcatColors.accent else ConcatColors.lineStrong, CircleShape)
+                .semantics { selected = picked }
                 .padding(4.dp).clip(CircleShape).background(colourOf(hex)).clickable { change(hex) })
         }
     }

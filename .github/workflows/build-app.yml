@@ -1101,6 +1101,11 @@ jobs:
               }
             }
           }
+          # Include the isolated generation service before signing and packaging.
+          # AudioCpp and weights require separate redistribution approval.
+          if ("${{ matrix.arch }}" -eq "x86_64") {
+            & ./scripts/network-m1/stage-windows.ps1 -Program $dir
+          }
           Get-ChildItem $dir | Format-Table Name, Length
 
       # Authenticode, with the repository's certificate when it has one:

@@ -131,6 +131,7 @@ fn timeline(document: &Model, id: SequenceId, sequence: &Sequence, showing: bool
     let mut out = Map::new();
     out.insert("id".into(), json!(id.to_string()));
     out.insert("name".into(), json!(sequence.name));
+    out.insert("linkage".into(), json!(sequence.linkage));
     out.insert(
         "video".into(),
         serde_json::to_value(wire::VideoSettings::of(&sequence.frame)).unwrap_or_default(),
@@ -238,6 +239,13 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
                 name.clone_from(&media.name);
             }
             (source_start, speed) = span(item, &cut.time);
+            let (low, high) = concat_doc::commands::window_limits(document, item);
+            if let Some(low) = low {
+                put("headRoom", json!((item.offset - low).display_seconds().max(0.0)));
+            }
+            if let Some(high) = high {
+                put("tailRoom", json!((high - (item.offset + item.len)).display_seconds().max(0.0)));
+            }
         }
         Content::Nest(nest) => (source_start, speed) = span(item, &nest.time),
         Content::Title(title) => {

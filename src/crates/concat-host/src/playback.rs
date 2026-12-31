@@ -973,6 +973,13 @@ impl Playback {
         self.shared.muted.store(muted, Ordering::Relaxed);
     }
 
+    /// Gain and fades use the already decoded PCM. Don't enqueue temporary
+    /// bus mixes or sweep the disk cache for every pointer sample.
+    pub fn preview_mix(&self, specs: Vec<ClipSpec>) {
+        *locked(&self.specs) = specs;
+        self.resync();
+    }
+
     /// Replaces the audible clip set.
     ///
     /// Anything already decoded plays immediately; anything new joins the

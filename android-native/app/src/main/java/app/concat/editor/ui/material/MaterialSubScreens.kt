@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.WindowManager
 import android.webkit.WebResourceError
@@ -18,10 +17,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,7 +64,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.concat.editor.concat
+import app.concat.editor.material.MaterialFilterState
 import app.concat.editor.material.MaterialItem
 import app.concat.editor.material.MaterialSite
 import app.concat.editor.material.MaterialSourceParser
@@ -81,6 +82,8 @@ import app.concat.editor.material.MaterialProfileScan
 import app.concat.editor.material.MaterialDiagnostics
 import app.concat.editor.material.MaterialTransferService
 import app.concat.editor.material.MaterialWorkTable
+import app.concat.editor.material.Origins
+import app.concat.editor.material.organize
 import app.concat.editor.settings.LocalMobileLocale
 import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.ChoiceChip
@@ -103,7 +106,8 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.URL
 
-/** Local Creator 3-column grid page grouped strictly by stable platform+creator identity. */
+/** Local Creator 3-column grid page aligned 1:1 with 0.9.26 CreatorActivity (includes undownloaded works, multi-select -> WorkTable, long-press manage). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MaterialCreatorScreen(
     creatorKey: String,
@@ -111,18 +115,28 @@ fun MaterialCreatorScreen(
     onBack: () -> Unit,
     onOpenFeed: (MaterialRoute.Feed) -> Unit,
     onOpenProfileProbe: (String) -> Unit,
+    onOpenTableSelect: (MaterialFilterState) -> Unit,
     onShareCreator: () -> Unit,
 ) {
     val context = LocalContext.current
     val store = context.concat.materials
     val ui by store.state.collectAsStateWithLifecycle()
+    val jobs by store.downloads.jobs.collectAsStateWithLifecycle()
     val locale = LocalMobileLocale.current
+    val scope = rememberCoroutineScope()
     var byLikes by remember { mutableStateOf(false) }
+    var actionItem by remember { mutableStateOf<MaterialItem?>(null) }
+    var labelItem by remember { mutableStateOf<MaterialItem?>(null) }
+    var cleanItem by remember { mutableStateOf<MaterialItem?>(null) }
 
-    val works = remember(ui.downloadedWorks, creatorKey, byLikes) {
-        store.creatorWorks(creatorKey, byLikes)
+    val jobsByKey = remember(jobs) { jobs.values.filter { it.key.isNotBlank() }.associateBy { it.key } }
+    val works = remember(ui.allWorks, creatorKey, byLikes) {
+        store.creatorAllWorks(creatorKey, byLikes)
     }
     val anchor = works.firstOrNull { it.key == anchorKey } ?: works.firstOrNull()
+    val savedCount = remember(works) { works.count { it.downloaded } }
+    val waitingCount = remember(works) { works.count { !it.downloaded && it.site != MaterialSite.LOCAL && !it.isClearedMedia } }
+    val measuredLikes = remember(works) { works.count { it.likes >= 0L } }
     BackHandler(onBack = onBack)
 
     Column(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
@@ -140,11 +154,9 @@ fun MaterialCreatorScreen(
 
         if (anchor != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                val avatarBmp = remember(anchor.avatarFile?.absolutePath) {
-                    anchor.avatarFile?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() }.getOrNull() }
-                }
+                val avatarBmp = rememberBoundedImageBitmap(anchor.avatarFile?.absolutePath, 192)
                 Box(
-                    Modifier.size(58.dp).clip(CircleShape).background(ConcatColors.launchRaised).border(1.dp, ConcatColors.line, CircleShape),
+                    Modifier.size(62.dp).clip(CircleShape).background(ConcatColors.launchRaised).border(1.dp, ConcatColors.line, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (avatarBmp != null) Image(avatarBmp, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -153,13 +165,28 @@ fun MaterialCreatorScreen(
                 Spacer(Modifier.width(Spacing.md))
                 Column(Modifier.weight(1f)) {
                     Text(anchor.author, style = ConcatType.title, color = ConcatColors.fg)
-                    val fans = works.firstNotNullOfOrNull { it.row.optLong("followers", -1L).takeIf { n -> n >= 0 } }
+                    val fans = works.firstNotNullOfOrNull { MaterialItem.parseCount(it.row, "followers").takeIf { n -> n >= 0 } }
+                    val totalLikes = works.firstNotNullOfOrNull { MaterialItem.parseCount(it.row, "totalLikes").takeIf { n -> n >= 0 } }
                     val meta = buildString {
                         append(anchor.site.labelZh)
                         if (fans != null) append(" · ${MaterialItem.formatMetric(fans)} 粉丝")
-                        append(" · 本机 ${works.size} 条")
+                        if (totalLikes != null) append(" · ${MaterialItem.formatMetric(totalLikes)} 获赞")
                     }
                     Text(meta, style = ConcatType.caption, color = ConcatColors.fgMuted)
+                    val prof = works.firstNotNullOfOrNull { it.profileUrl.takeIf { u -> u.isNotEmpty() } }
+                    if (!prof.isNullOrEmpty()) {
+                        Text(
+                            "复制链接  $prof",
+                            style = ConcatType.caption,
+                            color = ConcatColors.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp).clickable {
+                                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("主页链接", prof))
+                                Toast.makeText(context, "已复制主页链接", Toast.LENGTH_SHORT).show()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -169,20 +196,34 @@ fun MaterialCreatorScreen(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ChoiceChip("按收录", selected = !byLikes, onClick = { byLikes = false })
-            ChoiceChip("按高赞", selected = byLikes, onClick = { byLikes = true })
-            Spacer(Modifier.weight(1f))
-            val prof = works.firstNotNullOfOrNull { it.profileUrl.takeIf { u -> u.isNotEmpty() } }
-            if (!prof.isNullOrEmpty()) {
-                Text(
-                    locale.text("bkcut.material.copyLink"),
-                    style = ConcatType.label,
-                    color = ConcatColors.accent,
-                    modifier = Modifier.clickable {
-                        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("主页链接", prof))
-                        Toast.makeText(context, "已复制主页链接", Toast.LENGTH_SHORT).show()
-                    },
-                )
+            Text(
+                "作品 ${works.size} · 已下 $savedCount · 待下 $waitingCount",
+                style = ConcatType.caption,
+                color = ConcatColors.fgMuted,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "多选",
+                style = ConcatType.label,
+                color = ConcatColors.accent,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(Radii.sm))
+                    .clickable(enabled = works.isNotEmpty()) {
+                        onOpenTableSelect(
+                            MaterialFilterState(
+                                creatorKey = creatorKey,
+                                offline = true,
+                                sort = if (byLikes) 3 else 0,
+                            ),
+                        )
+                    }
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            )
+            if (measuredLikes > 0) {
+                ChoiceChip("收录", selected = !byLikes, onClick = { byLikes = false })
+                ChoiceChip("高赞", selected = byLikes, onClick = { byLikes = true })
             }
         }
 
@@ -194,21 +235,22 @@ fun MaterialCreatorScreen(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             items(works, key = { it.key }) { item ->
-                val bmp = remember(item.thumbFile?.absolutePath) {
-                    item.thumbFile?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() }.getOrNull() }
-                }
+                val thumbFile = item.thumbFile ?: item.coverFile
+                val bmp = rememberBoundedImageBitmap(thumbFile?.absolutePath, 400)
+                val (shortBadge, _) = item.statusBadge(jobsByKey[item.key])
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(0.75f)
                         .clip(RoundedCornerShape(4.dp))
                         .background(ConcatColors.launchPanel)
-                        .clickable {
-                            onOpenFeed(MaterialRoute.Feed(item.key, creatorKey = creatorKey, byLikes = byLikes))
-                        },
+                        .combinedClickable(
+                            onClick = { onOpenFeed(MaterialRoute.Feed(item.key, creatorKey = creatorKey, byLikes = byLikes)) },
+                            onLongClick = { actionItem = item },
+                        ),
                 ) {
                     if (bmp != null) Image(bmp, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    if (item.likes >= 0L) {
+                    if (item.downloaded && item.likes >= 0L) {
                         Text(
                             "♥ ${MaterialItem.formatMetric(item.likes)}",
                             style = ConcatType.badge,
@@ -217,64 +259,218 @@ fun MaterialCreatorScreen(
                         )
                     }
                     Text(
-                        item.durationBadge,
+                        shortBadge,
                         style = ConcatType.badge,
                         color = Color.White,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
                     )
                 }
             }
         }
     }
+
+    actionItem?.let { current ->
+        val item = store.itemByKey(current.key)
+        if (item == null) {
+            LaunchedEffect(current.key) {
+                actionItem = null
+                Toast.makeText(context, "作品已变化，请重新打开", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            MaterialActionSheet(title = item.title, onDismiss = { actionItem = null }) {
+                if (!item.downloaded && item.site != MaterialSite.LOCAL) {
+                    SheetOptionRow("联网下载原片", icon = ConcatIcons.Import, accent = true) {
+                        actionItem = null
+                        val url = MaterialWorkTable.cleanWorkUrl(item.row)
+                        if (url.isNotBlank()) MaterialTransferService.submitLink(context, url)
+                    }
+                }
+                SheetOptionRow(if (item.favorite) "取消本地收藏" else "本地收藏", icon = ConcatIcons.MaskStar) {
+                    actionItem = null
+                    scope.launch(Dispatchers.IO) { store.toggleFavorite(item.key) }
+                }
+                SheetOptionRow("标签和分类", icon = ConcatIcons.Tag) {
+                    actionItem = null
+                    labelItem = item
+                }
+                SheetOptionRow("刷新资料", icon = ConcatIcons.Reset) {
+                    actionItem = null
+                    scope.launch {
+                        val msg = withContext(Dispatchers.IO) { store.refreshMetadata(listOf(item), forceRefresh = true, restoreCover = false) }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                SheetOptionRow("清理", icon = ConcatIcons.Trash, danger = true) {
+                    actionItem = null
+                    cleanItem = item
+                }
+            }
+        }
+    }
+
+    labelItem?.let { item ->
+        MaterialLabelEditSheet(items = listOf(item), store = store, onDismiss = { labelItem = null }) {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+        }
+    }
+    cleanItem?.let { item ->
+        MaterialCleanSheet(items = listOf(item), isTrash = false, store = store, onDismiss = { cleanItem = null }) {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+        }
+    }
 }
 
-/** 40-column WorkTable screen with CSV export, Share, Import, Backfill Pause/Resume, and per-row details. */
+/**
+ * WorkTable screen aligned 1:1 with 0.9.26 TableActivity + Decision 6A:
+ * - Shares WorkBoard (quick scopes, sort, filter, multi-select, bottom selection bar)
+ * - Default vertical summary list (checkbox + thumbnail + 3-line summary) matching 0.9.26
+ * - One-tap toggle in top bar to switch to the 40-column horizontal grid view (Decision 6A)
+ * - Clicking title opens unified Task Details; CSV export respects current filter/selection
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MaterialTableScreen(
+    initialFilter: MaterialFilterState? = null,
+    startSelecting: Boolean = false,
     onBrowser: (String) -> Unit,
     onBack: () -> Unit,
-    onOpenShare: () -> Unit,
+    onOpenShare: (selectedKeys: List<String>) -> Unit,
     onOpenImport: (Uri) -> Unit,
+    onOpenProfileProbe: (String) -> Unit = {},
+    onSendToQuickCut: ((mediaPaths: List<String>, copyText: String?, bgmPath: String?) -> Unit)? = null,
+    onSendToEdit: ((List<String>, String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val store = context.concat.materials
+    val app = context.concat
+    val store = app.materials
     val ui by store.state.collectAsStateWithLifecycle()
+    val jobs by store.downloads.jobs.collectAsStateWithLifecycle()
     val locale = LocalMobileLocale.current
     val scope = rememberCoroutineScope()
+
+    var filter by remember(initialFilter) { mutableStateOf(initialFilter ?: MaterialFilterState()) }
+    var selecting by remember(startSelecting) { mutableStateOf(startSelecting) }
+    var selectedKeys by remember { mutableStateOf(emptySet<String>()) }
+    var wideGridMode by remember { mutableStateOf(false) } // Decision 6A: default vertical list, toggleable to 40-col grid
     var detailItem by remember { mutableStateOf<MaterialItem?>(null) }
+    var showSortSheet by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var showTasksSheet by remember { mutableStateOf(false) }
+    var showPendingLinksSheet by remember { mutableStateOf(false) }
+    var showBatchToolsSheet by remember { mutableStateOf(false) }
+    var labelEditItems by remember { mutableStateOf<List<MaterialItem>?>(null) }
+    var cleanTarget by remember { mutableStateOf<Pair<List<MaterialItem>, Boolean>?>(null) }
     var exporting by remember { mutableStateOf(false) }
+
+    var speechMatchedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var speechExcludedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(filter.q, filter.include, filter.exclude, ui.downloadedWorks.size) {
+        if (!filter.searchesSpeech) {
+            speechMatchedKeys = emptySet()
+            speechExcludedKeys = emptySet()
+            return@LaunchedEffect
+        }
+        delay(180)
+        val (_, matched, excluded) = querySpeechFilterMatches(
+            app.api,
+            ui.downloadedWorks,
+            "${filter.q} ${filter.include}",
+            filter.exclude,
+        )
+        speechMatchedKeys = matched
+        speechExcludedKeys = excluded
+    }
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onOpenImport(uri)
     }
 
-    val missingWorks = remember(ui.allWorks) { ui.allWorks.filter { !it.downloaded } }
-    val jobs by store.downloads.jobs.collectAsStateWithLifecycle()
-    val byWork = remember(jobs) { jobs.values.associateBy { it.key } }
+    val jobsByKey = remember(jobs) { jobs.values.filter { it.key.isNotBlank() }.associateBy { it.key } }
+    val pendingLinkCount = remember(jobs) {
+        jobs.values.count { it.key.isBlank() || it.phase == DownloadPhase.FAILED || it.phase == DownloadPhase.INTERRUPTED || it.phase == DownloadPhase.PAUSED }
+    }
+    val shown = remember(ui.allWorks, ui.trash, jobsByKey, filter, speechMatchedKeys, speechExcludedKeys) {
+        filter.apply(ui.allWorks, ui.trash, jobsByKey, speechMatchedKeys, speechExcludedKeys)
+    }
+    val chosenItems = remember(shown, selectedKeys) { shown.filter { it.key in selectedKeys } }
+    val missingWorks = remember(shown, filter) {
+        if (filter.isTrash) emptyList() else shown.filter { !it.downloaded && it.site != MaterialSite.LOCAL && !it.isClearedMedia }
+    }
+    val scopedPendingKeys = remember(ui.pendingQueueKeys, missingWorks, filter) {
+        if (filter.isTrash) emptyList()
+        else {
+            val pendingSet = ui.pendingQueueKeys.toHashSet()
+            missingWorks.map { it.key }.filter { it in pendingSet }
+        }
+    }
     val pendingGroups = jobs.values.filter { it.kind == DownloadKind.TABLE && it.phase == DownloadPhase.QUEUED }
         .map { it.group }.toSet()
     val runningBackfill = pendingGroups.isNotEmpty()
     val pausingBackfill = !runningBackfill && jobs.values.any { it.kind == DownloadKind.TABLE && it.live }
 
-    BackHandler(onBack = onBack)
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+
+    fun downloadBatch(items: List<MaterialItem>) {
+        val keys = items.filter { !it.downloaded && it.site != MaterialSite.LOCAL }
+            .mapNotNull { m -> if (MaterialWorkTable.cleanWorkUrl(m.row).isNotBlank()) m.key else null }
+        if (keys.isEmpty()) {
+            toast("没有可下载的作品")
+            return
+        }
+        store.enqueueMissingKeys(keys)
+        MaterialTransferService.startBackfill(context, keys)
+        toast("已提交 ${keys.size} 条下载任务")
+    }
+
+    BackHandler {
+        if (selecting) {
+            selecting = false
+            selectedKeys = emptySet()
+        } else onBack()
+    }
 
     Column(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
+        // Top bar: Back | Title (clickable -> Task Details) | View Toggle (6A) | Export CSV
         Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             IconAction(ConcatIcons.ChevronLeft, locale.text("mobile.back"), onClick = onBack)
-            Text("${locale.text("bkcut.material.table")} · ${ui.allWorks.size}", style = ConcatType.title, color = ConcatColors.fg, modifier = Modifier.weight(1f))
+            Text(
+                "${locale.text("bkcut.material.table")} · ${shown.size} ▾",
+                style = ConcatType.title,
+                color = ConcatColors.fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(Radii.sm))
+                    .clickable { showTasksSheet = true }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+            )
+            TextButton(onClick = { wideGridMode = !wideGridMode }) {
+                Text(if (wideGridMode) "列表" else "横表", color = ConcatColors.fgMuted)
+            }
             TextButton(
-                enabled = ui.allWorks.isNotEmpty() && !exporting,
+                enabled = shown.isNotEmpty() && !filter.isTrash && !exporting,
                 onClick = {
+                    val target = if (selecting) chosenItems else shown
+                    if (target.isEmpty()) {
+                        toast("请先选择要导出的作品")
+                        return@TextButton
+                    }
                     exporting = true
                     scope.launch {
                         val msg = withContext(Dispatchers.IO) {
                             runCatching {
-                                MaterialWorkTable.exportCsvToDownloads(context.contentResolver, ui.allWorks.map { it.row })
-                                "已导出至 Download/BK CUT/"
+                                MaterialWorkTable.exportCsvToDownloads(context.contentResolver, target.map { it.row })
+                                "已导出 ${target.size} 条至 Download/BK CUT/"
                             }.getOrElse { "导出失败：${it.message}" }
                         }
                         exporting = false
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        toast(msg)
                     }
                 },
             ) {
@@ -282,29 +478,53 @@ fun MaterialTableScreen(
             }
         }
 
+        // Action row: Import / Share / Backfill
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             GhostButton(locale.text("bkcut.material.importList"), onClick = { importPicker.launch(arrayOf("*/*")) }, height = 36.dp)
-            GhostButton(locale.text("bkcut.material.shareList"), enabled = ui.allWorks.isNotEmpty(), onClick = onOpenShare, height = 36.dp)
+            GhostButton(
+                locale.text("bkcut.material.shareList"),
+                enabled = shown.isNotEmpty() && !filter.isTrash,
+                onClick = {
+                    val target = if (selecting) chosenItems else shown
+                    if (target.isEmpty()) toast("请先选择要分享的作品")
+                    else onOpenShare(target.map { it.key })
+                },
+                height = 36.dp,
+            )
             val backfillLabel = when {
-                pausingBackfill -> "正在完成当前条目"
+                selecting -> if (filter.isTrash) "管理所选" else "下载所选"
+                filter.isTrash -> "回收站"
+                pausingBackfill -> "正在暂停…"
                 runningBackfill -> locale.text("bkcut.material.pauseBackfill")
-                ui.pendingQueueKeys.isNotEmpty() -> locale.text("bkcut.material.resumeBackfill", ui.pendingQueueKeys.size.toString())
+                scopedPendingKeys.isNotEmpty() -> locale.text("bkcut.material.resumeBackfill", scopedPendingKeys.size.toString())
                 missingWorks.isNotEmpty() -> "${locale.text("bkcut.material.backfill")} ${missingWorks.size}"
                 else -> locale.text("bkcut.material.backfill")
             }
             AccentButton(
                 backfillLabel,
-                enabled = !pausingBackfill && (runningBackfill || ui.pendingQueueKeys.isNotEmpty() || missingWorks.isNotEmpty()),
+                enabled = if (selecting) chosenItems.isNotEmpty()
+                else !filter.isTrash && !pausingBackfill && (runningBackfill || scopedPendingKeys.isNotEmpty() || missingWorks.isNotEmpty()),
                 height = 36.dp,
+                modifier = Modifier.weight(1f),
                 onClick = {
-                    if (runningBackfill) {
+                    if (selecting) {
+                        if (filter.isTrash) cleanTarget = chosenItems to true
+                        else {
+                            downloadBatch(chosenItems)
+                            selecting = false
+                            selectedKeys = emptySet()
+                        }
+                    } else if (runningBackfill) {
                         MaterialTransferService.pause(context, pendingGroups)
                     } else {
-                        if (ui.pendingQueueKeys.isEmpty()) store.enqueueMissingKeys(missingWorks.map { it.key })
-                        MaterialTransferService.startBackfill(context)
+                        val targetKeys = scopedPendingKeys.ifEmpty { missingWorks.map { it.key } }
+                        if (targetKeys.isNotEmpty()) {
+                            store.enqueueMissingKeys(targetKeys)
+                            MaterialTransferService.startBackfill(context, targetKeys)
+                        }
                     }
                 },
             )
@@ -315,88 +535,333 @@ fun MaterialTableScreen(
                 ui.statusText.ifBlank { ui.lastResult },
                 style = ConcatType.caption,
                 color = ConcatColors.fgMuted,
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = 4.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showTasksSheet = true }
+                    .padding(horizontal = Spacing.lg, vertical = 2.dp),
             )
         }
 
-        DownloadQueueButton(store)
+        // Shared WorkBoard header (1:1 0.9.26 TableActivity)
+        Box(Modifier.fillMaxWidth().padding(horizontal = Spacing.md)) {
+            MaterialWorkBoardHeader(
+                filter = filter,
+                resultCount = shown.size,
+                pendingLinkCount = pendingLinkCount,
+                selecting = selecting,
+                onSelectQuick = { qIdx ->
+                    filter = if (qIdx == MaterialFilterState.QUICK_TRASH) MaterialFilterState(quick = qIdx) else filter.copy(quick = qIdx)
+                    selectedKeys = emptySet()
+                },
+                onOpenPendingLinks = { showPendingLinksSheet = true },
+                onResetAll = {
+                    filter = MaterialFilterState()
+                    selectedKeys = emptySet()
+                },
+                onOpenSort = { showSortSheet = true },
+                onOpenFilter = { showFilterSheet = true },
+                onEnterSelection = { selecting = true },
+            )
+        }
 
-        // Horizontally scrollable 40-column table
-        val hScroll = rememberScrollState()
-        Column(Modifier.weight(1f).fillMaxWidth().horizontalScroll(hScroll)) {
-            Row(Modifier.background(ConcatColors.launchRaised).padding(vertical = 10.dp)) {
-                MaterialWorkTable.COLUMNS.forEachIndexed { idx, col ->
-                    Text(
-                        col,
-                        style = ConcatType.label,
-                        color = ConcatColors.fgMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(colWidth(idx)).padding(horizontal = 10.dp),
-                    )
+        // Content: Default 0.9.26 vertical summary list OR toggleable 40-column horizontal grid (Decision 6A)
+        if (wideGridMode) {
+            val hScroll = rememberScrollState()
+            Column(Modifier.weight(1f).fillMaxWidth().horizontalScroll(hScroll)) {
+                Row(Modifier.background(ConcatColors.launchRaised).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (selecting) Spacer(Modifier.width(48.dp))
+                    MaterialWorkTable.COLUMNS.forEachIndexed { idx, col ->
+                        Text(
+                            col,
+                            style = ConcatType.label,
+                            color = ConcatColors.fgMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(colWidth(idx)).padding(horizontal = 10.dp),
+                        )
+                    }
+                }
+                LazyColumn(Modifier.weight(1f)) {
+                    items(shown, key = { it.key }) { item ->
+                        val isChecked = item.key in selectedKeys
+                        Row(
+                            Modifier
+                                .background(if (isChecked) ConcatColors.accentSoft else Color.Transparent)
+                                .border(0.5.dp, ConcatColors.line)
+                                .combinedClickable(
+                                    onClick = {
+                                        if (selecting) selectedKeys = if (isChecked) selectedKeys - item.key else selectedKeys + item.key
+                                        else if (filter.isTrash) cleanTarget = listOf(item) to true
+                                        else detailItem = item
+                                    },
+                                    onLongClick = {
+                                        selecting = true
+                                        selectedKeys = if (isChecked) selectedKeys - item.key else selectedKeys + item.key
+                                    },
+                                )
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (selecting) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = {
+                                        selectedKeys = if (it) selectedKeys + item.key else selectedKeys - item.key
+                                    },
+                                )
+                            }
+                            MaterialWorkTable.COLUMNS.indices.forEach { idx ->
+                                Text(
+                                    if (MaterialWorkTable.KEYS[idx] == "state") jobsByKey[item.key]?.status
+                                        ?: MaterialWorkTable.cell(item.row, idx) else MaterialWorkTable.cell(item.row, idx),
+                                    style = ConcatType.body,
+                                    color = ConcatColors.fg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.width(colWidth(idx)).padding(horizontal = 10.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            LazyColumn(Modifier.weight(1f)) {
-                items(ui.allWorks, key = { it.key }) { item ->
+        } else {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = Spacing.md, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(shown, key = { it.key }) { item ->
+                    val isChecked = item.key in selectedKeys
+                    val thumbFile = item.thumbFile ?: item.coverFile
+                    val bmp = rememberBoundedImageBitmap(thumbFile?.absolutePath, 160)
+                    val (_, fullState) = item.statusBadge(jobsByKey[item.key])
                     Row(
                         Modifier
-                            .border(0.5.dp, ConcatColors.line)
-                            .clickable { detailItem = item }
-                            .padding(vertical = 10.dp),
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radii.md))
+                            .background(if (isChecked) ConcatColors.accentSoft else ConcatColors.launchPanel)
+                            .border(1.dp, if (isChecked) ConcatColors.accent else ConcatColors.line, RoundedCornerShape(Radii.md))
+                            .combinedClickable(
+                                onClick = {
+                                    if (selecting) selectedKeys = if (isChecked) selectedKeys - item.key else selectedKeys + item.key
+                                    else if (filter.isTrash) cleanTarget = listOf(item) to true
+                                    else detailItem = item
+                                },
+                                onLongClick = {
+                                    selecting = true
+                                    selectedKeys = if (isChecked) selectedKeys - item.key else selectedKeys + item.key
+                                },
+                            )
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MaterialWorkTable.COLUMNS.indices.forEach { idx ->
+                        Checkbox(
+                            checked = isChecked,
+                            onCheckedChange = {
+                                selecting = true
+                                selectedKeys = if (it) selectedKeys + item.key else selectedKeys - item.key
+                            },
+                        )
+                        Box(
+                            Modifier
+                                .width(40.dp)
+                                .height(54.dp)
+                                .clip(RoundedCornerShape(Radii.xs))
+                                .background(ConcatColors.launchRaised),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (bmp != null) Image(bmp, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            else ConcatIcon(ConcatIcons.Film, tint = ConcatColors.fgDim, size = 16.dp)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
-                                if (MaterialWorkTable.KEYS[idx] == "state") byWork[item.key]?.status
-                                    ?: MaterialWorkTable.cell(item.row, idx) else MaterialWorkTable.cell(item.row, idx),
+                                (if (item.favorite) "★ " else "") + item.title,
                                 style = ConcatType.body,
                                 color = ConcatColors.fg,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${item.author} · ♥ ${MaterialItem.formatMetric(item.likes)} · $fullState",
+                                style = ConcatType.caption,
+                                color = ConcatColors.fgMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.width(colWidth(idx)).padding(horizontal = 10.dp),
                             )
                         }
                     }
                 }
             }
         }
+
+        if (selecting) {
+            MaterialSelectionBar(
+                totalCount = shown.size,
+                selectedCount = chosenItems.size,
+                isTrash = filter.isTrash,
+                restricted = filter.restricted,
+                onToggleSelectAll = {
+                    selectedKeys = if (chosenItems.size == shown.size && shown.isNotEmpty()) emptySet()
+                    else shown.mapTo(hashSetOf()) { it.key }
+                },
+                onOpenBatchActions = { showBatchToolsSheet = true },
+                onPrimaryAction = {
+                    if (chosenItems.isEmpty()) return@MaterialSelectionBar
+                    if (filter.isTrash) cleanTarget = chosenItems to true
+                    else {
+                        downloadBatch(chosenItems)
+                        selecting = false
+                        selectedKeys = emptySet()
+                    }
+                },
+                onCancel = {
+                    selecting = false
+                    selectedKeys = emptySet()
+                },
+            )
+        }
     }
 
+    // Unified Detail ActionSheet (40 columns + personal fields + sources + download/browser/manage)
     detailItem?.let { selected ->
         val item = store.itemByKey(selected.key) ?: selected
-        val task = byWork[item.key]
+        val task = jobsByKey[item.key]
         val sb = StringBuilder()
         for (i in MaterialWorkTable.KEYS.indices) {
             val v = MaterialWorkTable.cell(item.row, i)
-            if (v.isNotEmpty()) sb.append(MaterialWorkTable.COLUMNS[i]).append("：").append(v).append("\n")
+            if (v.isNotEmpty()) sb.append(MaterialWorkTable.COLUMNS[i]).append("   ").append(v).append("\n\n")
         }
-        AlertDialog(
-            onDismissRequest = { detailItem = null },
-            containerColor = ConcatColors.launchRaised,
-            title = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = ConcatType.title) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    task?.let { Text(it.status, style = ConcatType.body, color = ConcatColors.accent) }
-                    if (task?.live != true && task?.ready == null && !item.downloaded && !item.isAlbum && item.row.optString("mediaType") !in
-                        setOf("单图", "图集", "图文", "轮播") && !item.row.optString("url").contains("/note/")) {
-                        GhostButton("浏览器识别", onClick = {
-                            detailItem = null
-                            onBrowser(item.site.canonicalWorkUrl(item.workId))
-                        }, height = 36.dp)
+        for ((field, name) in listOf(
+            "label" to "个人标签", "category" to "分类", "note" to "笔记",
+            "previewStatus" to "预览", "previewReason" to "补全说明", "failure" to "失败原因",
+        )) {
+            val v = item.personal.optString(field)
+            if (v.isNotEmpty()) sb.append(name).append("   ").append(v).append("\n\n")
+        }
+        val sources = Origins.read(item.personal)
+        sources.forEachIndexed { idx, src ->
+            sb.append("来源 ").append(idx + 1).append(" · ").append(Origins.describe(src, true)).append("\n\n")
+        }
+        val canBrowser = !filter.isTrash && task?.live != true && task?.ready == null && !item.downloaded && !item.isAlbum &&
+            item.site != MaterialSite.LOCAL && item.row.optString("mediaType") !in setOf("单图", "图集", "图文", "轮播") &&
+            !item.row.optString("url").contains("/note/")
+        MaterialActionSheet(title = "作品详情", subtitle = item.title, onDismiss = { detailItem = null }) {
+            if (!filter.isTrash && !item.downloaded && task?.live != true && task?.ready == null && item.site != MaterialSite.LOCAL) {
+                SheetOptionRow(if (filter.restricted) "联网下载此条" else "下载此条", icon = ConcatIcons.Import, accent = true) {
+                    if (task != null && task.retryable) MaterialTransferService.retry(context, listOf(task))
+                    else MaterialTransferService.submitLink(context, MaterialWorkTable.cleanWorkUrl(item.row))
+                    detailItem = null
+                }
+            }
+            if (canBrowser) {
+                SheetOptionRow("浏览器识别", icon = ConcatIcons.Search) {
+                    detailItem = null
+                    onBrowser(item.site.canonicalWorkUrl(item.workId))
+                }
+            }
+            if (!filter.isTrash) {
+                SheetOptionRow("整理标签和分类", icon = ConcatIcons.Tag) {
+                    detailItem = null
+                    labelEditItems = listOf(item)
+                }
+            }
+            SheetOptionRow(if (filter.isTrash) "管理回收站项目" else "清理或移入回收站", icon = ConcatIcons.Trash, danger = true) {
+                detailItem = null
+                cleanTarget = listOf(item) to filter.isTrash
+            }
+            SheetDivider()
+            SheetNote(sb.toString().trim())
+        }
+    }
+
+    if (showSortSheet) {
+        MaterialSortSheet(filter.sort, filter.asc, { s, a -> filter = filter.copy(sort = s, asc = a) }) { showSortSheet = false }
+    }
+    if (showFilterSheet) {
+        MaterialFilterSheet(
+            current = filter,
+            allWorks = ui.allWorks,
+            trash = ui.trash,
+            jobsByKey = jobsByKey,
+            speechMatchedKeys = speechMatchedKeys,
+            onApply = { filter = it; selectedKeys = emptySet() },
+            onReset = { filter = MaterialFilterState(); selectedKeys = emptySet() },
+            onDismiss = { showFilterSheet = false },
+        )
+    }
+    if (showTasksSheet) {
+        MaterialTaskCenterDialog(store = store, scopedWorks = shown) { showTasksSheet = false }
+    }
+    if (showPendingLinksSheet) {
+        MaterialPendingLinksSheet(
+            store = store,
+            onDismiss = { showPendingLinksSheet = false },
+            onOpenProfileProbe = onOpenProfileProbe,
+            onOpenBrowser = onBrowser,
+            onToast = ::toast,
+        )
+    }
+    if (showBatchToolsSheet && chosenItems.isNotEmpty()) {
+        MaterialBatchToolsSheet(
+            items = chosenItems,
+            restricted = filter.restricted,
+            isTrash = filter.isTrash,
+            onDismiss = { showBatchToolsSheet = false },
+            onDownloadSelected = { downloadBatch(chosenItems); selecting = false; selectedKeys = emptySet() },
+            onCompleteMetadata = { force ->
+                scope.launch {
+                    val msg = withContext(Dispatchers.IO) { store.refreshMetadata(chosenItems, force, false) }
+                    toast(msg)
+                }
+                selecting = false; selectedKeys = emptySet()
+            },
+            onToggleFavorite = { star ->
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) { runCatching { store.organize(chosenItems, star = star) } }
+                    res.onSuccess {
+                        toast(if (star) "已收藏" else "已取消收藏")
+                        selecting = false; selectedKeys = emptySet()
+                    }.onFailure { err ->
+                        toast(err.message ?: "收藏操作失败")
                     }
-                    Text(sb.toString(), style = ConcatType.caption, color = ConcatColors.fgMuted)
                 }
             },
-            dismissButton = if (!item.downloaded && task?.live != true && task?.ready == null) {
+            onOpenLabels = { labelEditItems = chosenItems },
+            onShareSelected = { onOpenShare(chosenItems.map { it.key }); selecting = false; selectedKeys = emptySet() },
+            onSendToQuickCut = onSendToQuickCut?.let { cb ->
                 {
-                    TextButton(onClick = {
-                        if (task != null) MaterialTransferService.retry(context, listOf(task))
-                        else MaterialTransferService.submitLink(context, MaterialWorkTable.cleanWorkUrl(item.row))
-                        detailItem = null
-                    }) { Text("下载此条", color = ConcatColors.accent) }
+                    val paths = chosenItems.flatMap { it.editableMediaPaths }
+                    if (paths.isNotEmpty()) {
+                        cb(paths, chosenItems.firstOrNull()?.studyDraft?.ifBlank { chosenItems.first().originalCaption }, null)
+                        selecting = false; selectedKeys = emptySet()
+                    } else toast("所选作品暂无已下载原片")
                 }
-            } else null,
-            confirmButton = { TextButton(onClick = { detailItem = null }) { Text(locale.text("bkcut.mobile.ok")) } },
+            },
+            onSendToEdit = onSendToEdit?.let { cb ->
+                {
+                    val paths = chosenItems.flatMap { it.editableMediaPaths }
+                    if (paths.isNotEmpty()) {
+                        cb(paths, null)
+                        selecting = false; selectedKeys = emptySet()
+                    } else toast("所选作品暂无已下载原片")
+                }
+            },
+            onOpenClean = { cleanTarget = chosenItems to filter.isTrash },
         )
+    }
+    labelEditItems?.let { items ->
+        MaterialLabelEditSheet(items, store, { labelEditItems = null }) {
+            toast(it); selecting = false; selectedKeys = emptySet()
+        }
+    }
+    cleanTarget?.let { (items, isTrashList) ->
+        MaterialCleanSheet(items, isTrashList, store, { cleanTarget = null }) {
+            toast(it); selecting = false; selectedKeys = emptySet()
+        }
     }
 }
 
@@ -419,19 +884,18 @@ fun MaterialShareListScreen(
     val scope = rememberCoroutineScope()
 
     var siteScope by remember { mutableStateOf(route.siteFilter) }
-    val candidates = remember(ui.allWorks, route, siteScope) {
+    val selectedKeySet = remember(route.selectedKeys) { route.selectedKeys.toSet() }
+    val candidates = remember(ui.allWorks, route, siteScope, selectedKeySet) {
         ui.allWorks.filter { item ->
-            when {
-                route.singleKey.isNotEmpty() -> item.key == route.singleKey
-                route.creatorKey.isNotEmpty() -> item.creatorKey == route.creatorKey
-                siteScope.isNotEmpty() -> item.site.code == siteScope
-                else -> true
-            }
+            (selectedKeySet.isEmpty() || item.key in selectedKeySet) &&
+                (route.singleKey.isEmpty() || item.key == route.singleKey) &&
+                (route.creatorKey.isEmpty() || item.creatorKey == route.creatorKey) &&
+                (siteScope.isEmpty() || item.site.code == siteScope)
         }
     }
-    val checked = remember(candidates) {
+    val checked = remember(candidates, selectedKeySet) {
         mutableStateListOf<String>().apply {
-            candidates.filter { it.downloaded || route.singleKey.isNotEmpty() }.forEach { add(it.key) }
+            candidates.filter { selectedKeySet.isNotEmpty() || it.downloaded || route.singleKey.isNotEmpty() }.forEach { add(it.key) }
         }
     }
     var busy by remember { mutableStateOf(false) }
@@ -583,9 +1047,14 @@ fun MaterialImportListScreen(
                         onClick = {
                             committing = true
                             scope.launch {
-                                withContext(Dispatchers.IO) { store.commitImport(p.parsed, queueMissing = false) }
-                                committing = false
-                                onDone(true)
+                                try {
+                                    withContext(Dispatchers.IO) { store.commitImport(p.parsed, queueMissing = false) }
+                                    onDone(true)
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, e.message ?: "导入失败", Toast.LENGTH_LONG).show()
+                                } finally {
+                                    committing = false
+                                }
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -597,10 +1066,15 @@ fun MaterialImportListScreen(
                             onClick = {
                                 committing = true
                                 scope.launch {
-                                    val queued = withContext(Dispatchers.IO) { store.commitImport(p.parsed, queueMissing = true) }
-                                    if (queued.isNotEmpty()) MaterialTransferService.startBackfill(context, queued)
-                                    committing = false
-                                    onDone(true)
+                                    try {
+                                        val queued = withContext(Dispatchers.IO) { store.commitImport(p.parsed, queueMissing = true) }
+                                        if (queued.isNotEmpty()) MaterialTransferService.startBackfill(context, queued)
+                                        onDone(true)
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, e.message ?: "导入失败", Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        committing = false
+                                    }
                                 }
                             },
                             modifier = Modifier.weight(1.3f),

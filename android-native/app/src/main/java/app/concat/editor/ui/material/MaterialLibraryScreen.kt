@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.concat.editor.ui.material
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -9,10 +10,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,8 +43,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +52,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +64,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,16 +73,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.concat.editor.concat
+import app.concat.editor.material.DownloadJob
+import app.concat.editor.material.DownloadPhase
 import app.concat.editor.material.MaterialBubbleService
+import app.concat.editor.material.MaterialDiagnostics
+import app.concat.editor.material.MaterialFilterState
 import app.concat.editor.material.MaterialItem
 import app.concat.editor.material.MaterialSite
 import app.concat.editor.material.MaterialSourceParser
 import app.concat.editor.material.MaterialTransferService
+import app.concat.editor.material.MaterialWorkTable
+import app.concat.editor.material.PlatformSession
+import app.concat.editor.material.organize
 import app.concat.editor.settings.LocalMobileLocale
 import app.concat.editor.ui.components.AccentButton
-import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
+import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.components.ToolPanel
 import app.concat.editor.ui.icons.ConcatIcons
@@ -86,19 +97,49 @@ import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
 /** Sub-routes owned by the Material Library workspace (hides bottom nav when non-null). */
 sealed interface MaterialRoute {
-    data class Analysis(val key: String, val model: String = "", val at: Long = -1) : MaterialRoute
-    data class Feed(val startKey: String, val siteFilter: String = "", val creatorKey: String = "", val byLikes: Boolean = false) : MaterialRoute
+    data class Analysis(
+        val key: String = "",
+        val model: String = "",
+        val at: Long = -1,
+        val initialTab: Int = 0, // 0 = 提取文案, 1 = 镜头分割
+        val localUri: Uri? = null,
+    ) : MaterialRoute
+
+    data class Feed(
+        val startKey: String,
+        val siteFilter: String = "",
+        val creatorKey: String = "",
+        val byLikes: Boolean = false,
+        val filter: MaterialFilterState? = null,
+        val speechMatchedKeys: Set<String> = emptySet(),
+        val speechExcludedKeys: Set<String> = emptySet(),
+    ) : MaterialRoute
+
     data class Creator(val creatorKey: String, val anchorKey: String) : MaterialRoute
     data class ProfileProbe(val url: String) : MaterialRoute
     data class Login(val site: MaterialSite) : MaterialRoute
     data class Browser(val link: String) : MaterialRoute
-    data object WorkTable : MaterialRoute
-    data class ShareList(val singleKey: String = "", val creatorKey: String = "", val siteFilter: String = "") : MaterialRoute
+    data class WorkTable(
+        val initialFilter: MaterialFilterState? = null,
+        val startSelecting: Boolean = false,
+    ) : MaterialRoute
+
+    data class ShareList(
+        val singleKey: String = "",
+        val creatorKey: String = "",
+        val siteFilter: String = "",
+        val selectedKeys: List<String> = emptyList(),
+    ) : MaterialRoute
+
     data class ImportList(val uri: Uri) : MaterialRoute
 }
 
@@ -115,6 +156,8 @@ internal fun decodeBoundedImageBitmap(path: String, maxDim: Int = 1440): ImageBi
     BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
 }.getOrNull()
 
+private enum class PendingEditorTarget { EDIT, QUICK_CUT }
+
 @Composable
 fun MaterialLibraryScreen(
     incomingLink: String?,
@@ -124,36 +167,99 @@ fun MaterialLibraryScreen(
     onSendToEdit: (List<String>, String?) -> Unit,
 ) {
     val context = LocalContext.current
-    val store = context.concat.materials
+    val app = context.concat
+    val store = app.materials
     val ui by store.state.collectAsStateWithLifecycle()
+    val jobs by store.downloads.jobs.collectAsStateWithLifecycle()
     val locale = LocalMobileLocale.current
+    val scope = rememberCoroutineScope()
+    val config = LocalConfiguration.current
+    val narrowScreen = config.screenWidthDp < 330
 
-    var catalog by remember { mutableStateOf<String?>(null) }
-    if (catalog != null) {
-        CatalogScreen(catalog.orEmpty(), { catalog = null }, { onOpenRoute(MaterialRoute.Feed(startKey = it)) })
-        return
+    val prefs = remember { context.getSharedPreferences("bkcut-material-ui", Context.MODE_PRIVATE) }
+    var tilesMode by rememberSaveable { mutableStateOf(prefs.getBoolean("tiles", false)) }
+    fun toggleTiles() {
+        tilesMode = !tilesMode
+        prefs.edit().putBoolean("tiles", tilesMode).apply()
     }
+
     var linkText by rememberSaveable { mutableStateOf("") }
-    var siteFilter by rememberSaveable { mutableStateOf("") } // "", "DY", "KS", "XHS", "IG", "AUDIO"
-    var speechSearch by remember { mutableStateOf(false) }
-    if (speechSearch) MaterialSpeechSearch(
-        onBack = { speechSearch = false },
-        onHit = { speechSearch = false; onOpenRoute(it) },
-    )
-    var topMenuOpen by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf(MaterialFilterState()) }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedKeys by remember { mutableStateOf(emptySet<String>()) }
+
+    // Pending auto-open into Editor / QuickCut after on-demand download finishes
+    var pendingAutoAction by remember { mutableStateOf<Pair<String, PendingEditorTarget>?>(null) }
+    var pendingAutoSeenLive by remember(pendingAutoAction) { mutableStateOf(false) }
+
+    // Speech search hits synchronized with FilterPanel query terms (supports multi-word AND + exclude OR)
+    var speechHits by remember { mutableStateOf<Map<String, Triple<String, Long, String>>>(emptyMap()) }
+    var speechMatchedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var speechExcludedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(filter.q, filter.include, filter.exclude, ui.downloadedWorks.size) {
+        if (!filter.searchesSpeech) {
+            speechHits = emptyMap()
+            speechMatchedKeys = emptySet()
+            speechExcludedKeys = emptySet()
+            return@LaunchedEffect
+        }
+        delay(180)
+        val (snippets, matched, excluded) = querySpeechFilterMatches(
+            app.api,
+            ui.downloadedWorks,
+            "${filter.q} ${filter.include}",
+            filter.exclude,
+        )
+        speechHits = snippets
+        speechMatchedKeys = matched
+        speechExcludedKeys = excluded
+    }
+
+    // Auto-continue handled below after jobsByKey is computed.
+
+    // Sheets & modal states
+    var showLibraryTools by remember { mutableStateOf(false) }
+    var showSortSheet by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var showTasksSheet by remember { mutableStateOf(false) }
+    var showStorageSheet by remember { mutableStateOf(false) }
+    var showPendingLinksSheet by remember { mutableStateOf(false) }
+    var showAccountsSheet by remember { mutableStateOf(false) }
+    var showBatchIntakeSheet by remember { mutableStateOf(false) }
+    var showPersonalBackupSheet by remember { mutableStateOf(false) }
+    var showBatchToolsSheet by remember { mutableStateOf(false) }
+
+    var workToolsItem by remember { mutableStateOf<MaterialItem?>(null) }
+    var labelEditItems by remember { mutableStateOf<List<MaterialItem>?>(null) }
+    var cleanTarget by remember { mutableStateOf<Pair<List<MaterialItem>, Boolean>?>(null) }
     var album by remember { mutableStateOf<MaterialItem?>(null) }
     var audio by remember { mutableStateOf<MaterialItem?>(null) }
-    album?.let { m ->
-        AlbumPages(m, { album = null }, { onSendToEdit(it, null) },
-            { onSendToQuickCut(it, m.studyDraft.ifBlank { m.originalCaption }, null) })
-    }
-    audio?.let { m -> ExtractedAudio(m, { audio = null }) { onSendToQuickCut(emptyList(), null, it) } }
-    var accountDialog by remember { mutableStateOf(false) }
     var coverPreview by remember { mutableStateOf<Pair<String, File>?>(null) }
     var detailItem by remember { mutableStateOf<MaterialItem?>(null) }
+    var emptyTrashConfirm by remember { mutableStateOf(false) }
+
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onOpenRoute(MaterialRoute.ImportList(uri))
+    }
+    val localVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            onOpenRoute(MaterialRoute.Analysis(localUri = uri, initialTab = 0))
+        }
+    }
+    val saveLogLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
+                        it.write(store.buildDiagnosticsText())
+                    }
+                }.isSuccess
+            }
+            toast(if (ok) "日志已保存" else "日志保存失败")
+        }
     }
 
     LaunchedEffect(incomingLink) {
@@ -171,6 +277,60 @@ fun MaterialLibraryScreen(
         }
     }
 
+    val jobsByKey = remember(jobs) {
+        jobs.values.filter { it.key.isNotBlank() }.associateBy { it.key }
+    }
+    val pendingLinkCount = remember(jobs) {
+        jobs.values.count { it.key.isBlank() || it.phase == DownloadPhase.FAILED || it.phase == DownloadPhase.INTERRUPTED || it.phase == DownloadPhase.PAUSED }
+    }
+
+    // Auto-continue into Editor / QuickCut once an on-demand download completes, or cancel if it fails/stops
+    LaunchedEffect(ui.downloadedWorks, jobsByKey, pendingAutoAction) {
+        val pending = pendingAutoAction ?: return@LaunchedEffect
+        val ready = ui.downloadedWorks.firstOrNull { it.key == pending.first && it.downloaded }
+        if (ready != null) {
+            pendingAutoAction = null
+            val paths = ready.editableMediaPaths
+            if (paths.isNotEmpty()) {
+                if (pending.second == PendingEditorTarget.EDIT) {
+                    onSendToEdit(paths, null)
+                } else {
+                    onSendToQuickCut(paths, ready.studyDraft.ifBlank { ready.originalCaption }, null)
+                }
+            }
+            return@LaunchedEffect
+        }
+        val job = jobsByKey[pending.first]
+        if (job?.live == true) {
+            pendingAutoSeenLive = true
+        } else if (
+            job?.phase == DownloadPhase.FAILED ||
+            job?.phase == DownloadPhase.PAUSED ||
+            job?.phase == DownloadPhase.INTERRUPTED ||
+            (pendingAutoSeenLive && job == null)
+        ) {
+            pendingAutoAction = null
+        }
+    }
+
+    val filtered = remember(ui.allWorks, ui.trash, jobsByKey, filter, speechMatchedKeys, speechExcludedKeys) {
+        filter.apply(ui.allWorks, ui.trash, jobsByKey, speechMatchedKeys, speechExcludedKeys)
+    }
+
+    // Keep selection coherent with visible items
+    LaunchedEffect(filtered) {
+        if (selectedKeys.isNotEmpty()) {
+            val valid = filtered.mapTo(hashSetOf()) { it.key }
+            val next = selectedKeys.filterTo(hashSetOf()) { it in valid }
+            if (next.size != selectedKeys.size) selectedKeys = next
+        }
+    }
+
+    BackHandler(enabled = selecting) {
+        selecting = false
+        selectedKeys = emptySet()
+    }
+
     val isProfileInput = remember(linkText) {
         val trimmed = linkText.trim()
         trimmed.isNotEmpty() && runCatching { MaterialSourceParser(trimmed).isProfile }.getOrDefault(false)
@@ -179,7 +339,7 @@ fun MaterialLibraryScreen(
     fun submitLink() {
         val candidate = linkText.trim().ifEmpty { store.readClipboardText() }
         if (candidate.isBlank()) {
-            Toast.makeText(context, locale.text("bkcut.material.linkHint"), Toast.LENGTH_SHORT).show()
+            toast(locale.text("bkcut.material.linkHint"))
             return
         }
         val parsed = runCatching { MaterialSourceParser(candidate) }.getOrNull()
@@ -209,354 +369,867 @@ fun MaterialLibraryScreen(
         }
     }
 
-    val filtered = remember(ui.downloadedWorks, ui.extractedAudios, siteFilter) {
-        when (siteFilter) {
-            "" -> ui.downloadedWorks
-            "AUDIO" -> ui.extractedAudios
-            else -> ui.downloadedWorks.filter { it.site.code == siteFilter }
+    fun downloadItems(items: List<MaterialItem>, singleDirect: Boolean = false, silent: Boolean = false): Boolean {
+        val downloadable = items.filter { !it.downloaded && it.site != MaterialSite.LOCAL }
+        if (downloadable.isEmpty()) {
+            if (!silent) toast("没有可下载的作品")
+            return false
+        }
+        if (singleDirect && downloadable.size == 1) {
+            val item = downloadable.first()
+            val existingJob = jobsByKey[item.key]
+            if (existingJob?.live == true) {
+                return true
+            }
+            if (existingJob != null && existingJob.retryable) {
+                MaterialTransferService.retry(context, listOf(existingJob))
+                if (!silent) toast("已开始重试下载")
+                return true
+            }
+            val url = MaterialWorkTable.cleanWorkUrl(item.row)
+            if (url.isNotBlank()) {
+                val ok = MaterialTransferService.submitLink(context, url)
+                if (ok && !silent) toast("已开始下载原片")
+                return ok
+            }
+        }
+        val keys = downloadable.mapNotNull { m ->
+            if (MaterialWorkTable.cleanWorkUrl(m.row).isNotBlank()) m.key else null
+        }
+        if (keys.isEmpty()) {
+            toast("缺少可下载链接")
+            return false
+        }
+        store.enqueueMissingKeys(keys)
+        MaterialTransferService.startBackfill(context, keys)
+        if (!silent) toast("已提交 ${keys.size} 条下载任务")
+        return true
+    }
+
+    fun sendToEditorOrDownload(item: MaterialItem, target: PendingEditorTarget, audioMode: Boolean = false) {
+        if (audioMode && item.audioLocalPath.isNotEmpty()) {
+            if (target == PendingEditorTarget.QUICK_CUT) onSendToQuickCut(emptyList(), null, item.audioLocalPath)
+            else onSendToEdit(listOf(item.audioLocalPath), null)
+            return
+        }
+        if (item.downloaded && item.editableMediaPaths.isNotEmpty()) {
+            if (target == PendingEditorTarget.QUICK_CUT) {
+                onSendToQuickCut(item.editableMediaPaths, item.studyDraft.ifBlank { item.originalCaption }, null)
+            } else {
+                onSendToEdit(item.editableMediaPaths, null)
+            }
+            return
+        }
+        if (item.site == MaterialSite.LOCAL) {
+            toast("本地原片不可用")
+            return
+        }
+        if (downloadItems(listOf(item), singleDirect = true, silent = true)) {
+            pendingAutoAction = item.key to target
+            toast(if (target == PendingEditorTarget.EDIT) "原片未下载，正在下载完成后自动进入剪辑…" else "原片未下载，正在下载完成后自动送快剪…")
+        }
+    }
+
+    fun runMetadataRefresh(items: List<MaterialItem>, forceRefresh: Boolean, restoreCover: Boolean) {
+        toast("正在联网获取资料…")
+        scope.launch {
+            val msg = withContext(Dispatchers.IO) { store.refreshMetadata(items, forceRefresh, restoreCover) }
+            toast(msg)
         }
     }
 
     Column(
         Modifier
             .fillMaxSize()
-            .background(ConcatColors.page)
-            .padding(horizontal = Spacing.lg),
+            .background(ConcatColors.page),
     ) {
-        // Top Header Bar
-        Row(
-            Modifier.fillMaxWidth().padding(top = Spacing.md, bottom = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                locale.text("bkcut.material.title"),
-                style = ConcatType.display,
-                color = ConcatColors.fg,
-                modifier = Modifier.weight(1f),
-            )
-            IconAction(
-                ConcatIcons.Dopesheet,
-                locale.text("bkcut.material.table"),
-                onClick = { onOpenRoute(MaterialRoute.WorkTable) },
-            )
-            IconAction(
-                ConcatIcons.Frame,
-                locale.text(if (ui.overlayActive) "bkcut.material.overlayOn" else "bkcut.material.overlayOff"),
-                onClick = ::toggleOverlay,
-                tint = if (ui.overlayActive) ConcatColors.accent else ConcatColors.fg,
-            )
-            Box {
-                IconAction(ConcatIcons.More, locale.text("phone.more"), onClick = { topMenuOpen = true })
-                DropdownMenu(
-                    expanded = topMenuOpen,
-                    onDismissRequest = { topMenuOpen = false },
-                    containerColor = ConcatColors.launchRaised,
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("素材管理 · 回收站") },
-                        leadingIcon = { ConcatIcon(ConcatIcons.Dopesheet, size = 18.dp) },
-                        onClick = { topMenuOpen = false; catalog = "" },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("全库口播搜索") },
-                        leadingIcon = { ConcatIcon(ConcatIcons.Book, size = 18.dp) },
-                        onClick = { topMenuOpen = false; speechSearch = true },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(locale.text("bkcut.material.importList")) },
-                        leadingIcon = { ConcatIcon(ConcatIcons.Import, size = 18.dp) },
-                        onClick = {
-                            topMenuOpen = false
-                            importPicker.launch(arrayOf("*/*"))
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(locale.text("bkcut.material.shareList")) },
-                        leadingIcon = { ConcatIcon(ConcatIcons.Export, size = 18.dp) },
-                        onClick = {
-                            topMenuOpen = false
-                            onOpenRoute(MaterialRoute.ShareList(siteFilter = if (siteFilter == "AUDIO") "" else siteFilter))
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(locale.text("bkcut.material.accounts")) },
-                        leadingIcon = { ConcatIcon(ConcatIcons.Lock, size = 18.dp) },
-                        onClick = {
-                            topMenuOpen = false
-                            accountDialog = true
-                        },
-                    )
-                }
-            }
-        }
-
-        // Link Capture Row
-        Row(
-            Modifier.fillMaxWidth().padding(top = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            BasicTextField(
-                value = linkText,
-                onValueChange = { linkText = it.take(8192) },
-                singleLine = true,
-                textStyle = ConcatType.body.copy(color = ConcatColors.fg),
-                cursorBrush = SolidColor(ConcatColors.accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { submitLink() }),
-                modifier = Modifier.weight(1f),
-                decorationBox = { field ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(Radii.md))
-                            .background(ConcatColors.launchField)
-                            .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.md))
-                            .padding(horizontal = Spacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ConcatIcon(ConcatIcons.Link, tint = ConcatColors.fgDim, size = 17.dp)
-                        Spacer(Modifier.width(Spacing.sm))
-                        Box(Modifier.weight(1f)) {
-                            if (linkText.isEmpty()) {
-                                Text(
-                                    locale.text("bkcut.material.linkHint"),
-                                    style = ConcatType.body,
-                                    color = ConcatColors.fgDim,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            field()
-                        }
-                    }
-                },
-            )
-            val buttonLabel = when {
-                linkText.isBlank() -> locale.text("bkcut.material.pasteDownload")
-                isProfileInput -> locale.text("bkcut.material.probeProfile")
-                else -> locale.text("bkcut.material.download")
-            }
-            AccentButton(buttonLabel, onClick = ::submitLink, height = 44.dp)
-        }
-
-        // Progress line & compact status
-        if (ui.busy || ui.statusText.isNotBlank()) {
-            Spacer(Modifier.height(Spacing.sm))
-            if (ui.progressPercent in 0..100) {
-                LinearProgressIndicator(
-                    progress = { ui.progressPercent / 100f },
-                    modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(CircleShape),
-                    color = ConcatColors.accent,
-                    trackColor = ConcatColors.raised,
-                )
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(CircleShape),
-                    color = ConcatColors.accent,
-                    trackColor = ConcatColors.raised,
-                )
-            }
-            if (ui.statusText.isNotBlank()) {
+        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.lg)) {
+            // 1. Top Header Bar (1:1 0.9.26: Title + Dual/Single Toggle + WorkTable + Overlay + More)
+            Row(
+                Modifier.fillMaxWidth().padding(top = Spacing.md, bottom = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    ui.statusText,
-                    style = ConcatType.caption,
-                    color = ConcatColors.fgMuted,
+                    locale.text("bkcut.material.title"),
+                    style = ConcatType.display,
+                    color = ConcatColors.fg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.weight(1f),
                 )
-            }
-        }
-
-        if (!ui.busy && ui.lastResult.isNotBlank()) {
-            Text(
-                ui.lastResult,
-                style = ConcatType.caption,
-                color = ConcatColors.fgMuted,
-                modifier = Modifier.padding(top = Spacing.sm),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            ui.browserRetry?.let { link ->
-                GhostButton("浏览器识别", onClick = { onOpenRoute(MaterialRoute.Browser(link)) }, height = 36.dp)
-            }
-        }
-
-        DownloadQueueButton(store)
-
-        // Platform filter chips
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(vertical = Spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            val chips = listOf(
-                "" to locale.text("bkcut.material.all"),
-                MaterialSite.DY.code to locale.text("bkcut.material.douyin"),
-                MaterialSite.KS.code to locale.text("bkcut.material.kuaishou"),
-                MaterialSite.XHS.code to locale.text("bkcut.material.xhs"),
-                MaterialSite.IG.code to locale.text("bkcut.material.instagram"),
-                "AUDIO" to locale.text("bkcut.material.audioOnly"),
-            )
-            for ((code, label) in chips) {
-                ChoiceChip(label, selected = siteFilter == code, onClick = { siteFilter = code })
-            }
-        }
-
-        // List of downloaded materials
-        if (filtered.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(locale.text("bkcut.material.empty"), style = ConcatType.body, color = ConcatColors.fgDim)
-            }
-        } else {
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = Spacing.xl),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                items(filtered, key = { it.key }) { item ->
-                    MaterialItemRow(
-                        item = item,
-                        audioMode = siteFilter == "AUDIO",
-                        onAnalyze = { onOpenRoute(MaterialRoute.Analysis(item.key)) },
-                        onOpenFeed = {
-                            onOpenRoute(MaterialRoute.Feed(item.key, siteFilter = if (siteFilter == "AUDIO") "" else siteFilter))
-                        },
-                        onOpenCreator = {
-                            if (item.hasKnownCreator) onOpenRoute(MaterialRoute.Creator(item.creatorKey, item.key))
-                        },
-                        onQuickCut = {
-                            if (siteFilter == "AUDIO" && item.audioLocalPath.isNotEmpty()) {
-                                onSendToQuickCut(emptyList(), null, item.audioLocalPath)
-                            } else {
-                                onSendToQuickCut(item.editableMediaPaths, item.studyDraft.ifBlank { item.originalCaption }, null)
-                            }
-                        },
-                        onSendToEdit = {
-                            val paths = if (siteFilter == "AUDIO" && item.audioLocalPath.isNotEmpty()) {
-                                listOf(item.audioLocalPath)
-                            } else item.editableMediaPaths
-                            onSendToEdit(paths, null)
-                        },
-                        onToggleFavorite = { store.toggleFavorite(item.key) },
-                        onPickPages = { album = item },
-                        onExtractAudio = {
-                            if (item.audioLocalPath.isNotEmpty()) audio = item
-                            else MaterialTransferService.startAudioExtract(context, item.key)
-                        },
-                        onShareItem = { onOpenRoute(MaterialRoute.ShareList(singleKey = item.key)) },
-                        onViewCover = { item.coverFile?.let { f -> coverPreview = item.title to f } },
-                        onShowDetails = { detailItem = item },
-                        onDelete = { catalog = item.key },
+                if (!narrowScreen) {
+                    IconAction(
+                        if (tilesMode) ConcatIcons.Rows else ConcatIcons.Slot,
+                        if (tilesMode) "切换单列" else "切换双列",
+                        onClick = ::toggleTiles,
                     )
                 }
+                IconAction(
+                    ConcatIcons.Dopesheet,
+                    locale.text("bkcut.material.table"),
+                    onClick = { onOpenRoute(MaterialRoute.WorkTable(initialFilter = filter)) },
+                )
+                IconAction(
+                    ConcatIcons.Frame,
+                    locale.text(if (ui.overlayActive) "bkcut.material.overlayOn" else "bkcut.material.overlayOff"),
+                    onClick = ::toggleOverlay,
+                    tint = if (ui.overlayActive) ConcatColors.accent else ConcatColors.fg,
+                )
+                IconAction(
+                    ConcatIcons.More,
+                    "素材工具",
+                    onClick = { showLibraryTools = true },
+                )
             }
-        }
-    }
 
-    if (accountDialog) {
-        AlertDialog(
-            onDismissRequest = { accountDialog = false },
-            containerColor = ConcatColors.launchRaised,
-            title = { Text(locale.text("bkcut.material.accounts"), style = ConcatType.title) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (site in MaterialSite.entries.filterNot { it == MaterialSite.LOCAL }) {
-                        val loggedIn = app.concat.editor.material.PlatformSession.hasSession(site)
+            // 2. Link Capture Row
+            Row(
+                Modifier.fillMaxWidth().padding(top = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                BasicTextField(
+                    value = linkText,
+                    onValueChange = { linkText = it.take(8192) },
+                    singleLine = true,
+                    textStyle = ConcatType.body.copy(color = ConcatColors.fg),
+                    cursorBrush = SolidColor(ConcatColors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { submitLink() }),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { field ->
                         Row(
                             Modifier
                                 .fillMaxWidth()
+                                .height(44.dp)
                                 .clip(RoundedCornerShape(Radii.md))
-                                .clickable {
-                                    accountDialog = false
-                                    onOpenRoute(MaterialRoute.Login(site))
-                                }
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                .background(ConcatColors.launchField)
+                                .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.md))
+                                .padding(horizontal = Spacing.md),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(site.labelZh, style = ConcatType.body, color = ConcatColors.fg, modifier = Modifier.weight(1f))
-                            Text(
-                                if (loggedIn) "已登录" else "登录",
-                                style = ConcatType.label,
-                                color = if (loggedIn) ConcatColors.accent else ConcatColors.fgDim,
-                            )
+                            ConcatIcon(ConcatIcons.Link, tint = ConcatColors.fgDim, size = 17.dp)
+                            Spacer(Modifier.width(Spacing.sm))
+                            Box(Modifier.weight(1f)) {
+                                if (linkText.isEmpty()) {
+                                    Text(
+                                        locale.text("bkcut.material.linkHint"),
+                                        style = ConcatType.body,
+                                        color = ConcatColors.fgDim,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                field()
+                            }
                         }
+                    },
+                )
+                val buttonLabel = when {
+                    linkText.isBlank() -> locale.text("bkcut.material.pasteDownload")
+                    isProfileInput -> locale.text("bkcut.material.probeProfile")
+                    else -> locale.text("bkcut.material.download")
+                }
+                AccentButton(buttonLabel, onClick = ::submitLink, height = 44.dp)
+            }
+
+            // 3. Slim 3dp Transfer Progress Line + compact status / browser retry
+            if (ui.busy) {
+                Spacer(Modifier.height(6.dp))
+                if (ui.progressPercent in 0..100) {
+                    LinearProgressIndicator(
+                        progress = { ui.progressPercent / 100f },
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                        color = ConcatColors.accent,
+                        trackColor = ConcatColors.raised,
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                        color = ConcatColors.accent,
+                        trackColor = ConcatColors.raised,
+                    )
+                }
+                if (ui.statusText.isNotBlank()) {
+                    Text(
+                        ui.statusText,
+                        style = ConcatType.caption,
+                        color = ConcatColors.fgMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            } else if (ui.browserRetry != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        ui.lastResult.ifBlank { "链接解析受限" },
+                        style = ConcatType.caption,
+                        color = ConcatColors.fgMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GhostButton("浏览器识别", onClick = { onOpenRoute(MaterialRoute.Browser(ui.browserRetry!!)) }, height = 32.dp)
+                }
+            }
+
+            // 4. Dynamic Task Banner (Decision 5A: hidden when idle)
+            DownloadQueueButton(store = store, scopedWorks = filtered, alwaysVisible = false)
+
+            // 5. Platform Tabs (Decision 2A: strictly 5 original platforms)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val platforms = listOf(
+                    "" to locale.text("bkcut.material.all"),
+                    MaterialSite.DY.code to locale.text("bkcut.material.douyin"),
+                    MaterialSite.KS.code to locale.text("bkcut.material.kuaishou"),
+                    MaterialSite.XHS.code to locale.text("bkcut.material.xhs"),
+                    MaterialSite.IG.code to locale.text("bkcut.material.instagram"),
+                )
+                for ((code, label) in platforms) {
+                    val selected = filter.site == code && filter.sites.isEmpty()
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(Radii.sm))
+                            .clickable {
+                                filter = filter.copy(site = code, sites = emptySet())
+                                if (selectedKeys.isNotEmpty()) {
+                                    selectedKeys = emptySet()
+                                    toast("筛选范围已变，选择已清空")
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            style = ConcatType.heading.copy(
+                                fontSize = 14.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) ConcatColors.accent else ConcatColors.fgMuted,
+                            maxLines = 1,
+                        )
                     }
                 }
+            }
+
+            // 6. WorkBoard Header (Quick scopes incl. "已分离音频" + "待解析", Count / Sort / Search-Filter / Multi-select)
+            MaterialWorkBoardHeader(
+                filter = filter,
+                resultCount = filtered.size,
+                pendingLinkCount = pendingLinkCount,
+                selecting = selecting,
+                onSelectQuick = { qIdx ->
+                    filter = if (qIdx == MaterialFilterState.QUICK_TRASH) {
+                        MaterialFilterState(quick = qIdx)
+                    } else {
+                        filter.copy(quick = qIdx)
+                    }
+                    selectedKeys = emptySet()
+                },
+                onOpenPendingLinks = { showPendingLinksSheet = true },
+                onResetAll = {
+                    filter = MaterialFilterState()
+                    selectedKeys = emptySet()
+                },
+                onOpenSort = { showSortSheet = true },
+                onOpenFilter = { showFilterSheet = true },
+                onEnterSelection = { selecting = true },
+            )
+
+            // 7. Works List / 2-Column Cover Grid
+            if (filtered.isEmpty()) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clickable(enabled = filter.activeFilterCount() > 0 || filter.quick != 0 || filter.site.isNotEmpty()) {
+                            filter = MaterialFilterState()
+                            selectedKeys = emptySet()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (filter.activeFilterCount() > 0 || filter.quick != 0 || filter.site.isNotEmpty()) "暂无匹配作品 · 点此重置全部"
+                        else locale.text("bkcut.material.empty"),
+                        style = ConcatType.body,
+                        color = ConcatColors.fgDim,
+                    )
+                }
+            } else if (tilesMode) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = Spacing.xl),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(filtered, key = { it.key }) { item ->
+                        val job = jobsByKey[item.key]
+                        val hit = speechHits[item.key]
+                        MaterialTileCard(
+                            item = item,
+                            job = job,
+                            audioMode = filter.isAudioScope,
+                            selecting = selecting,
+                            checked = item.key in selectedKeys,
+                            speechSnippet = hit?.third,
+                            onClick = {
+                                if (selecting) {
+                                    selectedKeys = if (item.key in selectedKeys) selectedKeys - item.key else selectedKeys + item.key
+                                } else if (filter.isTrash) {
+                                    cleanTarget = listOf(item) to true
+                                } else {
+                                    onOpenRoute(
+                                        MaterialRoute.Feed(
+                                            startKey = item.key,
+                                            siteFilter = filter.site,
+                                            filter = filter,
+                                            speechMatchedKeys = speechMatchedKeys,
+                                            speechExcludedKeys = speechExcludedKeys,
+                                        ),
+                                    )
+                                }
+                            },
+                            onLongClick = {
+                                selecting = true
+                                selectedKeys = if (item.key in selectedKeys) selectedKeys - item.key else selectedKeys + item.key
+                            },
+                            onOpenCreator = {
+                                if (!selecting && !filter.isTrash && item.hasKnownCreator) {
+                                    onOpenRoute(MaterialRoute.Creator(item.creatorKey, item.key))
+                                }
+                            },
+                            onOpenMore = {
+                                if (filter.isTrash) cleanTarget = listOf(item) to true
+                                else workToolsItem = item
+                            },
+                            onJumpSpeechHit = hit?.let { (model, at, _) ->
+                                { onOpenRoute(MaterialRoute.Analysis(key = item.key, model = model, at = at, initialTab = 0)) }
+                            },
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = Spacing.xl),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    items(filtered, key = { it.key }) { item ->
+                        val job = jobsByKey[item.key]
+                        val hit = speechHits[item.key]
+                        MaterialItemRow(
+                            item = item,
+                            job = job,
+                            audioMode = filter.isAudioScope,
+                            selecting = selecting,
+                            checked = item.key in selectedKeys,
+                            speechSnippet = hit?.third,
+                            onClick = {
+                                if (selecting) {
+                                    selectedKeys = if (item.key in selectedKeys) selectedKeys - item.key else selectedKeys + item.key
+                                } else if (filter.isTrash) {
+                                    cleanTarget = listOf(item) to true
+                                } else {
+                                    onOpenRoute(
+                                        MaterialRoute.Feed(
+                                            startKey = item.key,
+                                            siteFilter = filter.site,
+                                            filter = filter,
+                                            speechMatchedKeys = speechMatchedKeys,
+                                            speechExcludedKeys = speechExcludedKeys,
+                                        ),
+                                    )
+                                }
+                            },
+                            onLongClick = {
+                                selecting = true
+                                selectedKeys = if (item.key in selectedKeys) selectedKeys - item.key else selectedKeys + item.key
+                            },
+                            onOpenCreator = {
+                                if (!selecting && !filter.isTrash && item.hasKnownCreator) {
+                                    onOpenRoute(MaterialRoute.Creator(item.creatorKey, item.key))
+                                }
+                            },
+                            onQuickCut = if (filter.isTrash) null else {
+                                { sendToEditorOrDownload(item, PendingEditorTarget.QUICK_CUT, audioMode = filter.isAudioScope) }
+                            },
+                            onOpenMore = {
+                                if (filter.isTrash) cleanTarget = listOf(item) to true
+                                else workToolsItem = item
+                            },
+                            onJumpSpeechHit = hit?.let { (model, at, _) ->
+                                { onOpenRoute(MaterialRoute.Analysis(key = item.key, model = model, at = at, initialTab = 0)) }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // 8. Bottom Multi-Selection Bar (outside padding for edge-to-edge bar like 0.9.26)
+        if (selecting) {
+            val chosenItems = remember(filtered, selectedKeys) { filtered.filter { it.key in selectedKeys } }
+            MaterialSelectionBar(
+                totalCount = filtered.size,
+                selectedCount = chosenItems.size,
+                isTrash = filter.isTrash,
+                restricted = filter.restricted,
+                onToggleSelectAll = {
+                    selectedKeys = if (chosenItems.size == filtered.size && filtered.isNotEmpty()) emptySet()
+                    else filtered.mapTo(hashSetOf()) { it.key }
+                },
+                onOpenBatchActions = { showBatchToolsSheet = true },
+                onPrimaryAction = {
+                    if (chosenItems.isEmpty()) return@MaterialSelectionBar
+                    if (filter.isTrash) {
+                        cleanTarget = chosenItems to true
+                    } else {
+                        downloadItems(chosenItems, singleDirect = false)
+                        selecting = false
+                        selectedKeys = emptySet()
+                    }
+                },
+                onCancel = {
+                    selecting = false
+                    selectedKeys = emptySet()
+                },
+            )
+        }
+    }
+
+    // --- Unified Bottom ActionSheets ---
+
+    // Home "素材工具" Sheet (0.9.26 parity + Decision 7A merged batch intake & .bkmat backup)
+    if (showLibraryTools) {
+        MaterialActionSheet(title = "素材工具", onDismiss = { showLibraryTools = false }) {
+            SheetShortcutRow(
+                listOf(
+                    SheetShortcut(ConcatIcons.Import, "导入清单") {
+                        showLibraryTools = false
+                        importPicker.launch(arrayOf("*/*"))
+                    },
+                    if (filter.isTrash) {
+                        SheetShortcut(ConcatIcons.Trash, "清空回收站") {
+                            showLibraryTools = false
+                            if (ui.trash.isEmpty()) toast("回收站为空")
+                            else emptyTrashConfirm = true
+                        }
+                    } else {
+                        SheetShortcut(ConcatIcons.Export, "分享清单") {
+                            showLibraryTools = false
+                            val scopeKeys = if (selecting && selectedKeys.isNotEmpty()) selectedKeys.toList() else filtered.map { it.key }
+                            if (scopeKeys.isEmpty()) toast("当前没有可分享的作品")
+                            else onOpenRoute(MaterialRoute.ShareList(siteFilter = filter.site, selectedKeys = scopeKeys))
+                        }
+                    },
+                    SheetShortcut(ConcatIcons.Film, "分析视频") {
+                        showLibraryTools = false
+                        localVideoPicker.launch(arrayOf("video/*"))
+                    },
+                    SheetShortcut(ConcatIcons.Lock, "平台账号") {
+                        showLibraryTools = false
+                        showAccountsSheet = true
+                    },
+                ),
+            )
+            SheetDivider()
+            if (narrowScreen) {
+                SheetOptionRow(if (tilesMode) "切换单列" else "切换双列", icon = if (tilesMode) ConcatIcons.Rows else ConcatIcons.Slot) {
+                    showLibraryTools = false
+                    toggleTiles()
+                }
+            }
+            if (!filter.isTrash) {
+                SheetOptionRow("任务详情", icon = ConcatIcons.Rows, detail = if (jobs.isNotEmpty()) "当前 ${jobs.size} 条任务" else null) {
+                    showLibraryTools = false
+                    showTasksSheet = true
+                }
+            }
+            SheetOptionRow("待解析与博主主页", icon = ConcatIcons.Link, detail = if (pendingLinkCount > 0) "待处理 $pendingLinkCount 条" else null) {
+                showLibraryTools = false
+                showPendingLinksSheet = true
+            }
+            SheetOptionRow("存储管理", icon = ConcatIcons.Folder) {
+                showLibraryTools = false
+                showStorageSheet = true
+            }
+            SheetDivider()
+            // Decision 7A: BK CUT batch paste & .bkmat personal backup merged here
+            SheetOptionRow("批量粘贴链接与旧库导入", icon = ConcatIcons.Copy, detail = "一次收录多条链接，或导入 CSV / 旧库") {
+                showLibraryTools = false
+                showBatchIntakeSheet = true
+            }
+            SheetOptionRow("个人备份迁移 (.bkmat)", icon = ConcatIcons.Book, detail = "含原件、标签与私人学习稿") {
+                showLibraryTools = false
+                if (filter.isTrash) {
+                    toast("请先退出回收站后再进行个人备份迁移")
+                } else {
+                    showPersonalBackupSheet = true
+                }
+            }
+            SheetDivider()
+            SheetOptionRow(
+                label = "导出日志",
+                detail = "点按另存为文件，长按直接分享",
+                icon = ConcatIcons.Export,
+                onLongClick = {
+                    showLibraryTools = false
+                    scope.launch {
+                        val intent = withContext(Dispatchers.IO) { runCatching { store.buildDiagnosticsShareIntent() }.getOrNull() }
+                        if (intent != null) context.startActivity(intent) else toast("生成日志失败")
+                    }
+                },
+            ) {
+                showLibraryTools = false
+                saveLogLauncher.launch("BK-CUT-material-log.txt")
+            }
+            SheetOptionRow("标记日志起点", icon = ConcatIcons.Tag) {
+                showLibraryTools = false
+                val stamp = MaterialDiagnostics.mark()
+                toast("已标记日志起点 · $stamp")
+            }
+        }
+    }
+
+    if (showSortSheet) {
+        MaterialSortSheet(
+            currentSort = filter.sort,
+            currentAsc = filter.asc,
+            onSelect = { s, a -> filter = filter.copy(sort = s, asc = a) },
+            onDismiss = { showSortSheet = false },
+        )
+    }
+
+    if (showFilterSheet) {
+        MaterialFilterSheet(
+            current = filter,
+            allWorks = ui.allWorks,
+            trash = ui.trash,
+            jobsByKey = jobsByKey,
+            speechMatchedKeys = speechMatchedKeys,
+            onApply = { next ->
+                filter = next
+                selectedKeys = emptySet()
             },
-            confirmButton = {
-                TextButton(onClick = { accountDialog = false }) { Text(locale.text("common.cancel")) }
+            onReset = {
+                filter = MaterialFilterState()
+                selectedKeys = emptySet()
+            },
+            onDismiss = { showFilterSheet = false },
+        )
+    }
+
+    if (showTasksSheet) {
+        MaterialTaskCenterDialog(
+            store = store,
+            scopedWorks = filtered,
+            onDismiss = { showTasksSheet = false },
+        )
+    }
+
+    if (showStorageSheet) {
+        MaterialStorageSheet(
+            store = store,
+            onDismiss = { showStorageSheet = false },
+            onToast = ::toast,
+        )
+    }
+
+    if (showPendingLinksSheet) {
+        MaterialPendingLinksSheet(
+            store = store,
+            onDismiss = { showPendingLinksSheet = false },
+            onOpenProfileProbe = { onOpenRoute(MaterialRoute.ProfileProbe(it)) },
+            onOpenBrowser = { onOpenRoute(MaterialRoute.Browser(it)) },
+            onToast = ::toast,
+        )
+    }
+
+    if (showBatchIntakeSheet) {
+        MaterialBatchIntakeSheet(
+            store = store,
+            onDismiss = { showBatchIntakeSheet = false },
+            onDone = ::toast,
+        )
+    }
+
+    if (showPersonalBackupSheet) {
+        val exportScope = remember(filtered, selectedKeys, selecting, filter, ui.allWorks) {
+            when {
+                filter.isTrash -> emptyList()
+                selecting && selectedKeys.isNotEmpty() -> filtered.filter { it.key in selectedKeys }
+                filter == MaterialFilterState() -> ui.allWorks
+                else -> filtered
+            }
+        }
+        MaterialPersonalBackupSheet(
+            items = exportScope,
+            store = store,
+            onDismiss = { showPersonalBackupSheet = false },
+            onDone = ::toast,
+        )
+    }
+
+    if (showBatchToolsSheet) {
+        val chosen = remember(filtered, selectedKeys) { filtered.filter { it.key in selectedKeys } }
+        if (chosen.isEmpty()) {
+            showBatchToolsSheet = false
+        } else {
+            MaterialBatchToolsSheet(
+                items = chosen,
+                restricted = filter.restricted,
+                isTrash = filter.isTrash,
+                onDismiss = { showBatchToolsSheet = false },
+                onDownloadSelected = {
+                    downloadItems(chosen)
+                    selecting = false
+                    selectedKeys = emptySet()
+                },
+                onCompleteMetadata = { force ->
+                    runMetadataRefresh(chosen, forceRefresh = force, restoreCover = false)
+                    selecting = false
+                    selectedKeys = emptySet()
+                },
+                onToggleFavorite = { star ->
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) { runCatching { store.organize(chosen, star = star) } }
+                        res.onSuccess {
+                            toast(if (star) "已收藏 ${chosen.size} 条" else "已取消收藏")
+                            selecting = false
+                            selectedKeys = emptySet()
+                        }.onFailure { err ->
+                            toast(err.message ?: "收藏操作失败")
+                        }
+                    }
+                },
+                onOpenLabels = { labelEditItems = chosen },
+                onShareSelected = {
+                    onOpenRoute(MaterialRoute.ShareList(selectedKeys = chosen.map { it.key }))
+                    selecting = false
+                    selectedKeys = emptySet()
+                },
+                onSendToQuickCut = {
+                    val paths = chosen.flatMap { it.editableMediaPaths }
+                    if (paths.isNotEmpty()) {
+                        onSendToQuickCut(paths, chosen.firstOrNull()?.studyDraft?.ifBlank { chosen.first().originalCaption }, null)
+                        selecting = false
+                        selectedKeys = emptySet()
+                    } else toast("所选作品暂无已下载原片")
+                },
+                onSendToEdit = {
+                    val paths = chosen.flatMap { it.editableMediaPaths }
+                    if (paths.isNotEmpty()) {
+                        onSendToEdit(paths, null)
+                        selecting = false
+                        selectedKeys = emptySet()
+                    } else toast("所选作品暂无已下载原片")
+                },
+                onOpenClean = { cleanTarget = chosen to filter.isTrash },
+            )
+        }
+    }
+
+    workToolsItem?.let { current ->
+        val live = store.itemByKey(current.key)
+        if (live == null) {
+            LaunchedEffect(current.key) {
+                workToolsItem = null
+                toast("作品已变化，请重新打开")
+            }
+        } else {
+            MaterialWorkToolsSheet(
+                item = live,
+                job = jobsByKey[live.key],
+                restricted = filter.restricted,
+                onDismiss = { workToolsItem = null },
+                onToggleFavorite = { scope.launch(Dispatchers.IO) { store.toggleFavorite(live.key) } },
+                onOpenLabels = { labelEditItems = listOf(live) },
+                onShareItem = { onOpenRoute(MaterialRoute.ShareList(singleKey = live.key)) },
+                onOpenSource = {
+                    val url = MaterialWorkTable.cleanWorkUrl(live.row)
+                    if (url.isBlank()) toast("无可用来源链接")
+                    else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        .onFailure { toast("没有可用浏览器") }
+                },
+                onOneTapEdit = { sendToEditorOrDownload(live, PendingEditorTarget.EDIT, audioMode = filter.isAudioScope) },
+                onSendToQuickCut = { sendToEditorOrDownload(live, PendingEditorTarget.QUICK_CUT, audioMode = filter.isAudioScope) },
+                onDownloadOrTask = {
+                    val j = jobsByKey[live.key]
+                    if (j?.live == true || j?.ready != null) showTasksSheet = true
+                    else downloadItems(listOf(live), singleDirect = true)
+                },
+                onPickAlbumPages = { album = live },
+                onAnalyzeSpeech = { onOpenRoute(MaterialRoute.Analysis(key = live.key, initialTab = 0)) },
+                onAnalyzeShots = { onOpenRoute(MaterialRoute.Analysis(key = live.key, initialTab = 1)) },
+                onExtractOrOpenAudio = {
+                    if (live.audioLocalPath.isNotEmpty()) audio = live
+                    else MaterialTransferService.startAudioExtract(context, live.key)
+                },
+                onOpenBrowser = { onOpenRoute(MaterialRoute.Browser(live.site.canonicalWorkUrl(live.workId))) },
+                onOpenCreator = { onOpenRoute(MaterialRoute.Creator(live.creatorKey, live.key)) },
+                onViewCover = { (live.coverFile ?: live.thumbFile)?.let { f -> coverPreview = live.title to f } },
+                onShowDetails = { detailItem = live },
+                onCompleteMetadata = { force, restore -> runMetadataRefresh(listOf(live), force, restore) },
+                onOpenClean = { cleanTarget = listOf(live) to false },
+            )
+        }
+    }
+
+    labelEditItems?.let { items ->
+        MaterialLabelEditSheet(
+            items = items,
+            store = store,
+            onDismiss = { labelEditItems = null },
+            onDone = {
+                toast(it)
+                if (selecting) {
+                    selecting = false
+                    selectedKeys = emptySet()
+                }
             },
         )
     }
 
-    coverPreview?.let { (title, file) ->
-        val bmp = remember(file.absolutePath) { decodeBoundedImageBitmap(file.absolutePath, 1440) }
-        AlertDialog(
-            onDismissRequest = { coverPreview = null },
-            containerColor = ConcatColors.launchRaised,
-            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = ConcatType.heading) },
-            text = {
-                if (bmp != null) {
-                    Image(bmp, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp))
+    cleanTarget?.let { (items, isTrashList) ->
+        MaterialCleanSheet(
+            items = items,
+            isTrash = isTrashList,
+            store = store,
+            onDismiss = { cleanTarget = null },
+            onDone = {
+                toast(it)
+                if (selecting) {
+                    selecting = false
+                    selectedKeys = emptySet()
                 }
             },
-            confirmButton = { TextButton(onClick = { coverPreview = null }) { Text(locale.text("bkcut.mobile.ok")) } },
         )
+    }
+
+    if (emptyTrashConfirm) {
+        MaterialCleanSheet(
+            items = ui.trash,
+            isTrash = true,
+            store = store,
+            onDismiss = { emptyTrashConfirm = false },
+            onDone = ::toast,
+        )
+    }
+
+    if (showAccountsSheet) {
+        val accountSessions by produceState<Map<MaterialSite, Boolean>>(initialValue = emptyMap(), showAccountsSheet) {
+            value = withContext(Dispatchers.IO) {
+                MaterialSite.entries.filterNot { it == MaterialSite.LOCAL }.associateWith { PlatformSession.hasSession(it) }
+            }
+        }
+        MaterialActionSheet(title = locale.text("bkcut.material.accounts"), onDismiss = { showAccountsSheet = false }) {
+            for (site in MaterialSite.entries.filterNot { it == MaterialSite.LOCAL }) {
+                val loggedIn = accountSessions[site] == true
+                SheetOptionRow(
+                    label = site.labelZh,
+                    detail = if (loggedIn) "已登录" else "未登录 · 点击登录",
+                    icon = ConcatIcons.Lock,
+                    accent = loggedIn,
+                ) {
+                    showAccountsSheet = false
+                    onOpenRoute(MaterialRoute.Login(site))
+                }
+            }
+        }
+    }
+
+    album?.let { m ->
+        AlbumPages(
+            m,
+            { album = null },
+            { onSendToEdit(it, null) },
+            { onSendToQuickCut(it, m.studyDraft.ifBlank { m.originalCaption }, null) },
+        )
+    }
+    audio?.let { m -> ExtractedAudio(m, { audio = null }) { onSendToQuickCut(emptyList(), null, it) } }
+
+    coverPreview?.let { (title, file) ->
+        val bmp = rememberBoundedImageBitmap(file.absolutePath, 1440)
+        MaterialActionSheet(title = title, onDismiss = { coverPreview = null }) {
+            if (bmp != null) {
+                Image(
+                    bmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(Radii.md)),
+                )
+            } else {
+                SheetNote("封面图片不可用")
+            }
+        }
     }
 
     detailItem?.let { item ->
-        val summary = String.format(
-            Locale.CHINA,
-            "%s · %s\n%d × %d · %s · %.1f MiB\n\n%s",
-            item.author, item.site.labelZh, item.width, item.height,
-            item.durationBadge, item.bytes / 1048576.0, item.originalCaption.ifBlank { item.title },
-        )
-        AlertDialog(
-            onDismissRequest = { detailItem = null },
-            containerColor = ConcatColors.launchRaised,
-            title = { Text(locale.text("bkcut.material.details"), style = ConcatType.title) },
-            text = { Text(summary, style = ConcatType.body, color = ConcatColors.fgMuted) },
-            confirmButton = { TextButton(onClick = { detailItem = null }) { Text(locale.text("bkcut.mobile.ok")) } },
-        )
+        val summary = buildString {
+            append(item.author).append(" · ").append(item.site.labelZh)
+            if (item.width > 0 && item.height > 0) append("\n${item.width} × ${item.height}")
+            val (_, fullBadge) = item.statusBadge(jobsByKey[item.key])
+            append(" · ").append(fullBadge)
+            if (item.bytes > 0L) append(String.format(Locale.CHINA, " · %.1f MiB", item.bytes / 1048576.0))
+            val lbl = item.personal.optString("label")
+            val cat = item.personal.optString("category")
+            val note = item.personal.optString("note")
+            if (lbl.isNotBlank() || cat.isNotBlank()) append("\n分类/标签：$cat $lbl".trimEnd())
+            if (note.isNotBlank()) append("\n笔记：$note")
+            append("\n\n").append(item.originalCaption.ifBlank { item.title })
+        }
+        MaterialActionSheet(title = locale.text("bkcut.material.details"), onDismiss = { detailItem = null }) {
+            SheetNote(summary)
+        }
     }
 }
 
+/**
+ * Single-column row card (Decision 1A): keeps compact "送快剪" + "•••" on right,
+ * title shows ★ / ☑ / ☐ prefix matching 0.9.26, and compact status badge on poster.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MaterialItemRow(
     item: MaterialItem,
+    job: DownloadJob?,
     audioMode: Boolean,
-    onAnalyze: () -> Unit,
-    onOpenFeed: () -> Unit,
+    selecting: Boolean,
+    checked: Boolean,
+    speechSnippet: String?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onOpenCreator: () -> Unit,
-    onQuickCut: () -> Unit,
-    onSendToEdit: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onPickPages: () -> Unit,
-    onExtractAudio: () -> Unit,
-    onShareItem: () -> Unit,
-    onViewCover: () -> Unit,
-    onShowDetails: () -> Unit,
-    onDelete: () -> Unit,
+    onQuickCut: (() -> Unit)?,
+    onOpenMore: () -> Unit,
+    onJumpSpeechHit: (() -> Unit)?,
 ) {
     val locale = LocalMobileLocale.current
-    var menu by remember { mutableStateOf(false) }
-    val thumb: ImageBitmap? = remember(item.thumbFile?.absolutePath, item.thumbFile?.lastModified()) {
-        item.thumbFile?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() }.getOrNull() }
-    }
+    val thumbFile = item.thumbFile ?: item.coverFile
+    val thumb: ImageBitmap? = rememberBoundedImageBitmap(thumbFile?.absolutePath, 240)
+    val (shortBadge, _) = item.statusBadge(job)
 
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radii.lg))
-            .background(ConcatColors.launchPanel)
-            .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.lg))
-            .clickable(onClick = onOpenFeed)
-            .padding(Spacing.md),
+            .background(if (checked) ConcatColors.accentSoft else ConcatColors.launchPanel)
+            .border(1.dp, if (checked) ConcatColors.accent else ConcatColors.line, RoundedCornerShape(Radii.lg))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = Spacing.md, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // 3:4 portrait thumbnail
@@ -576,9 +1249,11 @@ private fun MaterialItemRow(
                 ConcatIcon(ConcatIcons.Film, tint = ConcatColors.fgDim, size = 22.dp)
             }
             Text(
-                if (audioMode) "M4A" else item.durationBadge,
+                if (audioMode) "M4A" else shortBadge,
                 style = ConcatType.badge,
                 color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(3.dp)
@@ -590,114 +1265,178 @@ private fun MaterialItemRow(
 
         Spacer(Modifier.width(Spacing.md))
 
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            val prefix = when {
+                selecting -> if (checked) "☑  " else "☐  "
+                item.favorite -> "★  "
+                else -> ""
+            }
             Text(
-                item.title,
+                prefix + item.title,
                 style = ConcatType.heading.copy(fontSize = 14.sp),
                 color = ConcatColors.fg,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             val meta = buildString {
-                append("@").append(item.author)
+                append(item.author)
                 append(" · ").append(item.site.labelZh)
-                if (item.likes >= 0L) append(" · ").append(MaterialItem.formatMetric(item.likes))
+                if (item.likes >= 0L) append(" · ♥ ").append(MaterialItem.formatMetric(item.likes))
             }
             Text(
                 meta,
                 style = ConcatType.caption,
-                color = if (item.hasKnownCreator) ConcatColors.fgMuted else ConcatColors.fgDim,
+                color = if (!selecting && item.hasKnownCreator) ConcatColors.accent else ConcatColors.fgDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(enabled = item.hasKnownCreator, onClick = onOpenCreator),
+                modifier = Modifier.clickable(enabled = !selecting && item.hasKnownCreator, onClick = onOpenCreator),
             )
-            if (!audioMode && item.localFile != null && item.width > 0 && item.height > 0) {
-                Text("${item.width} × ${item.height}", style = ConcatType.caption, color = ConcatColors.fgMuted)
+            if (!speechSnippet.isNullOrBlank() && onJumpSpeechHit != null) {
+                Text(
+                    "口播命中：$speechSnippet",
+                    style = ConcatType.caption,
+                    color = ConcatColors.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(onClick = onJumpSpeechHit),
+                )
             }
         }
 
-        Spacer(Modifier.width(Spacing.sm))
-
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, ConcatColors.accent, RoundedCornerShape(14.dp))
-                    .clickable(onClick = onQuickCut)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(locale.text("bkcut.material.toQuickCut"), style = ConcatType.caption, color = ConcatColors.accent)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconAction(
-                    ConcatIcons.MaskStar,
-                    locale.text(if (item.favorite) "bkcut.material.unfavorite" else "bkcut.material.favorite"),
-                    onClick = onToggleFavorite,
-                    tint = if (item.favorite) ConcatColors.accent else ConcatColors.fgDim,
-                    size = 16.dp,
-                    box = 30.dp,
-                )
-                Box {
-                    IconAction(ConcatIcons.More, locale.text("phone.more"), onClick = { menu = true }, tint = ConcatColors.fgDim, size = 16.dp, box = 30.dp)
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ConcatColors.launchRaised) {
-                        if (item.isAlbum && item.downloaded) {
-                            DropdownMenuItem(
-                                text = { Text("图集选页 · 导出原件") },
-                                leadingIcon = { ConcatIcon(ConcatIcons.Image, size = 18.dp) },
-                                onClick = { menu = false; onPickPages() },
-                            )
-                        }
-                        if (!item.isAlbum && item.primaryMediaPath != null) {
-                            DropdownMenuItem(
-                                text = { Text("提取文案 · 镜头分割") },
-                                leadingIcon = { ConcatIcon(ConcatIcons.Book, size = 18.dp) },
-                                onClick = { menu = false; onAnalyze() },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(locale.text("bkcut.material.toEdit")) },
-                            leadingIcon = { ConcatIcon(ConcatIcons.Razor, size = 18.dp) },
-                            onClick = { menu = false; onSendToEdit() },
-                        )
-                        if (item.hasKnownCreator) {
-                            DropdownMenuItem(
-                                text = { Text(locale.text("bkcut.material.creatorHome")) },
-                                leadingIcon = { ConcatIcon(ConcatIcons.Book, size = 18.dp) },
-                                onClick = { menu = false; onOpenCreator() },
-                            )
-                        }
-                        if (!item.isAlbum) {
-                            DropdownMenuItem(
-                                text = { Text(locale.text(if (item.audioLocalPath.isEmpty()) "bkcut.material.extractAudio" else "bkcut.material.openAudio")) },
-                                leadingIcon = { ConcatIcon(ConcatIcons.Music, size = 18.dp) },
-                                onClick = { menu = false; onExtractAudio() },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(locale.text("bkcut.material.shareList")) },
-                            leadingIcon = { ConcatIcon(ConcatIcons.Export, size = 18.dp) },
-                            onClick = { menu = false; onShareItem() },
-                        )
-                        if (item.coverFile != null) {
-                            DropdownMenuItem(
-                                text = { Text(locale.text("bkcut.material.viewCover")) },
-                                leadingIcon = { ConcatIcon(ConcatIcons.Image, size = 18.dp) },
-                                onClick = { menu = false; onViewCover() },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(locale.text("bkcut.material.details")) },
-                            leadingIcon = { ConcatIcon(ConcatIcons.Info, size = 18.dp) },
-                            onClick = { menu = false; onShowDetails() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(locale.text("bkcut.material.deleteItem"), color = ConcatColors.danger) },
-                            leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) },
-                            onClick = { menu = false; onDelete() },
-                        )
+        if (!selecting) {
+            Spacer(Modifier.width(Spacing.xs))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (onQuickCut != null) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, ConcatColors.accent, RoundedCornerShape(14.dp))
+                            .clickable(onClick = onQuickCut)
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    ) {
+                        Text(locale.text("bkcut.material.toQuickCut"), style = ConcatType.caption, color = ConcatColors.accent)
                     }
                 }
+                IconAction(
+                    ConcatIcons.More,
+                    "更多操作",
+                    onClick = onOpenMore,
+                    tint = ConcatColors.fgDim,
+                    size = 18.dp,
+                    box = 34.dp,
+                )
             }
+        }
+    }
+}
+
+/**
+ * 2-column cover tile card matching 0.9.26 video_tile.xml (Decision 1A: clean cover + top-right "•••",
+ * QuickCut/Edit inside the unified WorkToolsSheet).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MaterialTileCard(
+    item: MaterialItem,
+    job: DownloadJob?,
+    audioMode: Boolean,
+    selecting: Boolean,
+    checked: Boolean,
+    speechSnippet: String?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onOpenCreator: () -> Unit,
+    onOpenMore: () -> Unit,
+    onJumpSpeechHit: (() -> Unit)?,
+) {
+    val thumbFile = item.coverFile ?: item.thumbFile
+    val thumb: ImageBitmap? = rememberBoundedImageBitmap(thumbFile?.absolutePath, 640)
+    val (shortBadge, _) = item.statusBadge(job)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radii.lg))
+            .background(if (checked) ConcatColors.accentSoft else ConcatColors.launchPanel)
+            .border(1.dp, if (checked) ConcatColors.accent else ConcatColors.line, RoundedCornerShape(Radii.lg))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(6.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.8f) // 4:5 matching 0.9.26 width*5/4
+                .clip(RoundedCornerShape(Radii.md))
+                .background(ConcatColors.launchRaised),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (audioMode) {
+                ConcatIcon(ConcatIcons.Waveform, tint = ConcatColors.accent, size = 32.dp)
+            } else if (thumb != null) {
+                Image(thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                ConcatIcon(ConcatIcons.Film, tint = ConcatColors.fgDim, size = 28.dp)
+            }
+            if (!selecting) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x8A181922))
+                        .clickable(onClick = onOpenMore),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ConcatIcon(ConcatIcons.More, tint = Color.White, size = 16.dp)
+                }
+            }
+            Text(
+                if (audioMode) "M4A" else shortBadge,
+                style = ConcatType.badge,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(Radii.xs))
+                    .background(Color.Black.copy(alpha = 0.68f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        val prefix = when {
+            selecting -> if (checked) "☑ " else "☐ "
+            item.favorite -> "★ "
+            else -> ""
+        }
+        Text(
+            prefix + item.title,
+            style = ConcatType.heading.copy(fontSize = 13.sp),
+            color = ConcatColors.fg,
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "${item.author} · ${item.site.labelZh}",
+            style = ConcatType.caption,
+            color = if (!selecting && item.hasKnownCreator) ConcatColors.accent else ConcatColors.fgDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clickable(enabled = !selecting && item.hasKnownCreator, onClick = onOpenCreator),
+        )
+        if (!speechSnippet.isNullOrBlank() && onJumpSpeechHit != null) {
+            Text(
+                "口播：$speechSnippet",
+                style = ConcatType.caption,
+                color = ConcatColors.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp).clickable(onClick = onJumpSpeechHit),
+            )
         }
     }
 }
@@ -707,6 +1446,15 @@ private fun MaterialItemRow(
  * for selecting downloaded materials, extracted M4A audio, or jumping straight to Gallery / Files,
  * with inline link paste-and-download right inside the editor.
  */
+@Composable
+private fun pickerThumbnail(path: String?, pixels: Int): ImageBitmap? {
+    val bitmap by produceState<ImageBitmap?>(null, path, pixels) {
+        value = null
+        if (path != null) value = withContext(Dispatchers.IO) { decodeBoundedImageBitmap(path, pixels) }
+    }
+    return bitmap
+}
+
 @Composable
 fun MaterialPickerPanel(
     replacing: Boolean = false,
@@ -725,27 +1473,33 @@ fun MaterialPickerPanel(
     var inlineLink by remember { mutableStateOf("") }
     val selectedKeys = remember { mutableStateListOf<String>() }
     var gallery by remember { mutableStateOf<List<String>>(emptyList()) }
+    val pickerScope = rememberCoroutineScope()
+    var resolving by remember { mutableStateOf(false) }
     if (gallery.isNotEmpty()) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { gallery = emptyList() },
             title = { Text("选择一张素材") },
             text = {
-                androidx.compose.foundation.lazy.LazyColumn {
+                LazyColumn {
                     items(gallery.size) { i ->
                         val path = gallery[i]
-                        Row(Modifier.fillMaxWidth().clickable {
-                            gallery = emptyList()
-                            onClose()
-                            onConfirmFiles(listOf(path))
-                        }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            remember(path) { decodeBoundedImageBitmap(path, 160) }?.let {
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                gallery = emptyList()
+                                onClose()
+                                onConfirmFiles(listOf(path))
+                            }.padding(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            pickerThumbnail(path, 160)?.let {
                                 Image(it, null, Modifier.size(60.dp), contentScale = ContentScale.Crop)
                             }
-                            Text("  ${i + 1} · ${java.io.File(path).name}", maxLines = 1)
+                            Text("  ${i + 1} · ${File(path).name}", maxLines = 1)
                         }
                     }
                 }
-            }, confirmButton = {},
+            },
+            confirmButton = {},
         )
     }
 
@@ -798,7 +1552,6 @@ fun MaterialPickerPanel(
             }
         },
     ) {
-        // Inline paste link to download while editing
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -867,7 +1620,6 @@ fun MaterialPickerPanel(
             }
         }
 
-        // Filter chips
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -886,7 +1638,6 @@ fun MaterialPickerPanel(
             }
         }
 
-        // 3-column selectable grid
         if (items.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
                 Text(locale.text("bkcut.material.empty"), style = ConcatType.body, color = ConcatColors.fgDim)
@@ -900,11 +1651,15 @@ fun MaterialPickerPanel(
             ) {
                 items(items, key = { it.key + siteFilter }) { item ->
                     val token = "${if (siteFilter == "AUDIO") "A:" else "M:"}${item.key}"
-                    val hasTarget = if (siteFilter == "AUDIO") item.audioLocalPath.isNotEmpty() else item.editableMediaPaths.isNotEmpty()
-                    val selIndex = selectedKeys.indexOf(token)
-                    val thumb = remember(item.thumbFile?.absolutePath) {
-                        item.thumbFile?.let { decodeBoundedImageBitmap(it.absolutePath, 480) }
+                    val audio = siteFilter == "AUDIO"
+                    val hasTarget by produceState(false, item, audio) {
+                        value = withContext(Dispatchers.IO) {
+                            if (audio) item.audioLocalPath.isNotEmpty()
+                            else item.localFile?.isFile == true || item.albumFiles.any { it.isFile }
+                        }
                     }
+                    val selIndex = selectedKeys.indexOf(token)
+                    val thumb = if (audio) null else pickerThumbnail(item.thumbFile?.absolutePath, 480)
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -916,7 +1671,7 @@ fun MaterialPickerPanel(
                                 color = if (selIndex >= 0) ConcatColors.accent else ConcatColors.line,
                                 shape = RoundedCornerShape(Radii.md),
                             )
-                            .clickable(enabled = hasTarget) {
+                            .clickable(enabled = hasTarget && !resolving) {
                                 if (selIndex >= 0) selectedKeys.removeAt(selIndex) else {
                                     if (replacing) selectedKeys.clear()
                                     selectedKeys.add(token)
@@ -970,7 +1725,6 @@ fun MaterialPickerPanel(
             }
         }
 
-        // Bottom Confirm Row
         Row(
             Modifier.fillMaxWidth().padding(top = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
@@ -983,22 +1737,28 @@ fun MaterialPickerPanel(
             )
             AccentButton(
                 if (replacing) "确认替换" else locale.text("bkcut.material.addToTrack", selectedKeys.size.toString()),
-                enabled = selectedKeys.isNotEmpty(),
+                enabled = selectedKeys.isNotEmpty() && !resolving,
                 height = 38.dp,
                 onClick = {
-                    val byKey = ui.downloadedWorks.associateBy { it.key }
-                    val chosen = selectedKeys.flatMap { token ->
-                        val isAudio = token.startsWith("A:")
-                        val k = token.substring(2)
-                        val item = byKey[k] ?: return@flatMap emptyList()
-                        if (isAudio) listOfNotNull(item.audioLocalPath.takeIf { it.isNotEmpty() })
-                        else item.editableMediaPaths
+                    val tokens = selectedKeys.toList()
+                    val works = ui.downloadedWorks
+                    resolving = true
+                    pickerScope.launch {
+                        val chosen = withContext(Dispatchers.IO) {
+                            val byKey = works.associateBy { it.key }
+                            tokens.flatMap { token ->
+                                val item = byKey[token.substring(2)] ?: return@flatMap emptyList()
+                                if (token.startsWith("A:")) listOfNotNull(item.audioLocalPath.takeIf { it.isNotEmpty() })
+                                else item.editableMediaPaths
+                            }
+                        }
+                        resolving = false
+                        if (replacing && chosen.size > 1) gallery = chosen
+                        else if (chosen.isNotEmpty()) {
+                            onClose()
+                            onConfirmFiles(chosen)
+                        } else Toast.makeText(context, "素材文件不可用", Toast.LENGTH_SHORT).show()
                     }
-                    if (replacing && chosen.size > 1) gallery = chosen
-                    else if (chosen.isNotEmpty()) {
-                        onClose()
-                        onConfirmFiles(chosen)
-                    } else Toast.makeText(context, "素材文件不可用", Toast.LENGTH_SHORT).show()
                 },
             )
         }

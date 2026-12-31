@@ -1,0 +1,72 @@
+[dual2]
+INSTRUMENTATION_STATUS: progress=first.raw exact PCM 192000 bytes
+INSTRUMENTATION_STATUS: progress=window.raw exact PCM 176000 bytes
+INSTRUMENTATION_STATUS: progress=curve and nonexistent stream blocked
+INSTRUMENTATION_STATUS: progress=changed stream blocked, 2x max placement error 1.6653345369377348E-16 s
+INSTRUMENTATION_STATUS: progress=deleted record, both titles preserved on reopen
+INSTRUMENTATION_RESULT: result=PASS
+
+[faults2]
+INSTRUMENTATION_STATUS: progress=same name distinct pins, wrong certificate blocked, disable and default sent no jobs
+INSTRUMENTATION_STATUS: progress=same job/result id isolated, draft persisted
+INSTRUMENTATION_STATUS: progress=truncated GET and lost ACK recovered without resubmission
+INSTRUMENTATION_STATUS: progress=fixture 17505 结果无效
+INSTRUMENTATION_STATUS: progress=fixture 17506 仅全文
+INSTRUMENTATION_STATUS: progress=fixture 17507 结果无效
+INSTRUMENTATION_STATUS: progress=fixture 17508 结果无效
+INSTRUMENTATION_RESULT: result=PASS
+
+[qa-restore]
+INSTRUMENTATION_STATUS: progress=cold restart restored both results and draft, account isolated, default and expired text removed
+INSTRUMENTATION_RESULT: result=PASS
+
+[qa-kill]
+INSTRUMENTATION_STATUS: progress=process ready for force-stop with partial result
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+
+[qa-fetch]
+INSTRUMENTATION_STATUS: progress=after actual process termination orphan removed and original job downloaded
+INSTRUMENTATION_RESULT: result=PASS
+
+[qa-bin]
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+
+[qa-track]
+INSTRUMENTATION_STATUS: progress=reopened 已入库 with 0 clips
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+
+[qa-save]
+INSTRUMENTATION_STATUS: progress=reopened 待保存 with 0 clips
+INSTRUMENTATION_STATUS: progress=process deaths at bin and placement, blocked project write, retry: original job and one clip
+INSTRUMENTATION_RESULT: result=PASS
+
+[real2]
+INSTRUMENTATION_STATUS: progress=real TTS, individual cancellation, project isolation, duplicate filename protected, retry succeeded
+INSTRUMENTATION_RESULT: result=PASS
+
+[nsd3]
+INSTRUMENTATION_STATUS: progress=NSD 1 1404 ms
+INSTRUMENTATION_STATUS: progress=NSD 2 1176 ms
+INSTRUMENTATION_STATUS: progress=NSD 3 705 ms
+INSTRUMENTATION_STATUS: progress=NSD 4 710 ms
+INSTRUMENTATION_STATUS: progress=NSD 5 688 ms
+INSTRUMENTATION_STATUS: progress=NSD 6 773 ms
+INSTRUMENTATION_STATUS: progress=NSD 7 709 ms
+INSTRUMENTATION_STATUS: progress=NSD 8 738 ms
+INSTRUMENTATION_STATUS: progress=NSD 9 696 ms
+INSTRUMENTATION_STATUS: progress=NSD 10 728 ms
+INSTRUMENTATION_RESULT: result=PASS
+
+[offline2]
+INSTRUMENTATION_STATUS: progress=desktop offline: 无法建立安全连接，请检查电脑是否开启协同、网络和端口
+INSTRUMENTATION_RESULT: result=PASS
+
+[guard2]
+INSTRUMENTATION_STATUS: progress=reverse linear mapping rejected before upload
+INSTRUMENTATION_STATUS: progress=corrupt media blocked
+INSTRUMENTATION_STATUS: progress=over 1000 seconds rejected before extraction
+INSTRUMENTATION_RESULT: result=PASS
+
+[qa-minute]
+INSTRUMENTATION_STATUS: progress=minute: 10 segments, last end 57.31 seconds
+INSTRUMENTATION_RESULT: result=PASS

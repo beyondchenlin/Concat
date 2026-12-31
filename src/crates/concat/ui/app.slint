@@ -514,6 +514,7 @@ export component App inherits Window {
     callback settings-default-project-width-changed(value: float);
     callback settings-default-project-height-changed(value: float);
     callback settings-default-project-rate-changed(value: float);
+    callback phone-service();
     callback settings-server-enabled-changed(on: bool);
     callback settings-server-host-edited(text: string);
     callback settings-server-port-edited(port: int);
@@ -1202,6 +1203,7 @@ export component App inherits Window {
         default-project-width-changed(value) => { root.settings-default-project-width-changed(value); }
         default-project-height-changed(value) => { root.settings-default-project-height-changed(value); }
         default-project-rate-changed(value) => { root.settings-default-project-rate-changed(value); }
+        phone-service => { root.phone-service(); }
         server-enabled-changed(on) => { root.settings-server-enabled-changed(on); }
         server-host-edited(text) => { root.settings-server-host-edited(text); }
         server-port-edited(port) => { root.settings-server-port-edited(port); }

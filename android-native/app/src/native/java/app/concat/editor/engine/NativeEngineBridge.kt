@@ -149,6 +149,9 @@ private class NativePreview(private val preview: Preview) : PreviewBridge {
         }
     }
 
+    override fun previewDraft(command: String?): String =
+        access.readOr("[]") { preview.previewText(command) }
+
     override fun play() = access.runIfOpen { preview.play() }
     override fun pause() = access.runIfOpen { preview.pause() }
     override fun seek(seconds: Double) = access.runIfOpen { preview.seek(seconds) }

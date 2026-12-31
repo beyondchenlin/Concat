@@ -115,6 +115,78 @@ actual speaker differs. Clips were synthesized with the corresponding manifest w
 trimmed and loudness-normalized. Keep sample IDs and portrait indexes stable
 across the original 4×4 sheet and the two 5×5 sheets.
 
+The first available featured voice (normally Xiaoxiao, ID 47) is the initial
+selection when the saved role is unavailable. Each of the 53 roles has its own short Mandarin
+script in `VoiceCatalog.kt`. Shared roles use the same line across models. Users
+can search by name, scene, gender or words in the sample, and tap “用这句”
+to put a preview line into an empty draft. A nonempty draft is never replaced.
+Use the model and role that will render the user's text for each preview.
+
+| Role ID | Mandarin preview |
+| --- | --- |
+| 47 | 今天带你去海边看日落。 |
+| 1011 | 一分钟教你拍出好看的夜景。 |
+| 1003 | 忙了一天，坐下来歇一会儿吧。 |
+| 49 | 天刚亮，渔船就出海了。 |
+| 45 | 用你的声音，让更多人听见你。 |
+| 50 | 能一起撑伞不？这雨突然就大了！ |
+| 1016 | 那天晚上，整条街只亮着一盏灯。 |
+| 1002 | 快看，第一朵花开了！ |
+
+The lines for roles 45 and 50 draw on the [Jimeng audio guide](https://jimeng.jianying.com/tutorials/seedaudio-1-5)
+and [Volcengine voice direction examples](https://docs.volcengine.com/docs/doubao-voice/doubao-text-to-speech-20-capability-introduction?lang=zh).
+All 150 role clips are local syntheses at 24 kHz mono, with a target of
+−17 LUFS and Vorbis quality 6. Qwen 1.7B uses seed 73 for these previews
+except for 1016 and 1002, which use seed 42 as in Qwen 0.6B.
+
+The model picker includes a same-line comparison for NeuTTS Mini 1.
+The 24 files under `assets/neutts-samples` use the eight lines above, in
+order, with the built-in Mandarin voices Lin, Wei and Jun. They came from
+the [official Space](https://huggingface.co/spaces/neuphonic/neutts-mini-1)
+using Chinese, seed 42 and no reference audio. The Space used revision
+`61021873c4ed314c8a6a9d13406d60bba02b5036` of the demo code.
+We converted the 24 kHz mono WAVs to Vorbis quality 6 targeting −17 LUFS.
+The app plays these files locally and never sends editor text to the Space.
+Ordinary builds only play these previews. They include no NeuTTS weights or runtime.
+An isolated debug build with a working NeuTTS bundle selects it by default.
+Explicit engine and voice selections take priority. Builds without the bundle
+keep their existing RAM-based recommendations and three ModelScope manifests.
+The three built-in voices (6000–6002) remain available. Optional profiles
+6100–6144 appear only with matching private pack files. For each enabled ID
+include `voice-ID.mtv` and its UTF-8 `voice-ID.txt` transcript in the staged
+`assets/neutts` directory and its SHA-256 index, and a matching audition at
+`assets/neutts-samples/voice-ID.ogg`. Keep private assets out of the repository.
+The first available optional profile is the initial voice. The full private
+catalog has 45 optional profiles and 3 stock voices. A profile name does
+not imply a verified match to a vendor's specific model release.
+
+Qwen sampling defaults to the original settings. The A and B presets use
+temperatures 0.70 and 0.80, both with top-p 0.92 and subtalker temperature
+0.80. Selection is saved per model and applies to typed input only. Changing
+presets invalidates the in-memory generated audio cache. The NeuTTS CLI receives private text
+via a temporary file, outputs 24 kHz float WAV and feeds the shared speed, pitch,
+preview and timeline path. The local pack contains model and runtime notices.
+
+For a private test, use the authorized `neuphonic/neutts-mini-1` snapshot
+`0d00c58515ae2063ef41a9781a64005a0bab6ed0`, the installed `neutts==2.1.0`
+package and the matching [runtime source](https://github.com/neuphonic/neutts/tree/v2.1.0)
+including the ggml submodule. On Linux with NDK r28c, CMake and Ninja, run
+
+```sh
+bash scripts/build-neutts-worker.sh "$SOURCE" arm64-v8a "$STAGE"
+python scripts/stage-neutts.py "$SNAPSHOT" "$PACKAGE" "$SOURCE" "$STAGE"
+./gradlew -Pabis=arm64-v8a -PbkcutIdentity=isolated -PneuTtsDir="$STAGE" :app:assembleDebug
+```
+
+Use absolute directories, with the stage outside version control. For emulator
+tests only, use a disposable source checkout and pass `x86_64` to the worker
+script. It selects portable CPU kernels and adapts the 2.1.0 feature check in
+that checkout to match the kernels compiled into the test binary. The first use
+copies approximately 93 MB of model, voice and text data into private storage
+and verifies the files against the packaged index. No HF credentials are packaged.
+Check section 5 of the [NeuTTS Open License 1.1](https://github.com/neuphonic/neutts/blob/main/LICENSE)
+before commercial use of model outputs.
+
 Kokoro blends read two rows from the verified multilingual voices.bin. The
 first 128 values of each vector use 75% source and 25% Mandarin, the last
 128 use 12.5% source and 87.5% Mandarin. The runtime creates a temporary

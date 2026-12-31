@@ -118,6 +118,13 @@ private fun Field(value: String, label: String, enabled: Boolean, type: Keyboard
 
 @Composable
 internal fun ModelConnectionsScreen(onBack: () -> Unit, model: ModelConnectionsViewModel = viewModel()) {
+    var network by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (network) {
+        Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
+            app.concat.editor.generation.NetworkPane(onBack={network=false})
+        }
+        return
+    }
     val s by model.state.collectAsStateWithLifecycle()
     val l = LocalMobileLocale.current
     val focus = LocalFocusManager.current
@@ -206,6 +213,9 @@ internal fun ModelConnectionsScreen(onBack: () -> Unit, model: ModelConnectionsV
         }
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { OutlinedButton(onClick = { network=true }, modifier = Modifier.fillMaxWidth()) {
+                Text("网络服务 · 局域网电脑与任务记录")
+            } }
             if (s.version == null || s.needsReload) {
                 item { OutlinedButton(onClick = { leave { model.reload() } }, enabled = !s.busy,
                     modifier = Modifier.fillMaxWidth()) { Text(l.text("modelSettings.reload")) } }

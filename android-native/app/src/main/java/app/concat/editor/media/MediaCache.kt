@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.concat.editor.api.ConcatApi
 import app.concat.editor.api.Peaks
+import app.concat.editor.ui.material.decodeBoundedImageBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** One strip as asked for: the file, the stretch of it, how many pictures and how tall. */
-data class StripKey(val file: String, val from: Double, val to: Double, val count: Int, val height: Int) {
+data class StripKey(val file: String, val from: Double, val to: Double, val count: Int, val height: Int, val still: Boolean = false) {
     /** The same strip at any count: what stands in while the right count loads. */
     val range get() = RangeKey(file, from, to, height)
 }
@@ -59,6 +60,12 @@ class MediaCache(private val api: ConcatApi, private val scope: CoroutineScope) 
     private val gate = Semaphore(1)
 
     private suspend fun load(key: StripKey): TimelineStrip? = withContext(Dispatchers.Default) {
+        // A still has no duration to sample. Reuse one bounded tile across all trim lengths.
+        if (key.still) {
+            decodeBoundedImageBitmap(key.file, key.height * 2)?.let {
+                return@withContext TimelineStrip(it, 1)
+            }
+        }
         val bytes = api.mediaFilmstrip(key.file, key.from, key.to, key.count, key.height)
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { TimelineStrip(it.asImageBitmap(), key.count) }
     }

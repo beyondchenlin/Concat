@@ -92,6 +92,8 @@ private data class DragPreview(
     /** Display row: -1 above the lanes (a new top lane), `rows` below them. */
     val row: Int,
     val snappedAt: Double?,
+    val ripple: Boolean = false,
+    val scrollPx: Float = 0f,
 )
 
 /** One lane on screen: which track, where, how tall, and whether it is the main one. */
@@ -188,7 +190,7 @@ fun Timeline(
     transportActive: Boolean,
     onSelect: (String?) -> Unit,
     onMove: (clipId: String, start: Double, target: LaneTarget) -> Unit,
-    onTrim: (clipId: String, edge: String, delta: Double) -> Unit,
+    onTrim: (clipId: String, edge: String, delta: Double, ripple: Boolean) -> Unit,
     onAddMedia: () -> Unit,
     onTransition: (nextClipId: String) -> Unit,
     onMuteTrack: (trackId: String, muted: Boolean) -> Unit,
@@ -262,17 +264,19 @@ fun Timeline(
                 val handlePx = 16.dp.toPx()
 
                 /** The nearest snap point to any of [times] within reach, as (point, which time). */
-                fun snap(times: List<Double>, exclude: String, scale: Float, playhead: Double): Pair<Double, Int>? {
+                fun snap(times: List<Double>, exclude: String, scale: Float, playhead: Double, rippleFrom: Clip? = null): Pair<Double, Int>? {
                     val points = ArrayList<Double>()
                     points += playhead
                     points += 0.0
                     for (clip in currentView.clips) {
                         if (clip.id == exclude) continue
+                        if (rippleFrom != null && followsTrim(currentView, clip, rippleFrom)) continue
                         points += clip.start
                         points += clip.end
                     }
                     var best: Pair<Double, Int>? = null
-                    var bestDistance = snapPx / scale.toDouble()
+                    // At overview scale 10dp can swallow two seconds of a five-second shot.
+                    var bestDistance = (if (rippleFrom != null) 3.dp.toPx() else snapPx) / scale.toDouble()
                     times.forEachIndexed { which, time ->
                         for (point in points) {
                             val distance = abs(point - time)
@@ -328,32 +332,54 @@ fun Timeline(
                         if (chosen != null && edge != null) {
                             down.consume()
                             val row = layout.rowOfTrack(chosen.trackId)
-                            val (low, high) = trimRange(view, chosen, edge)
+                            val (low, high, ripple) = trimRange(view, chosen, edge)
                             var delta = 0.0
                             var dragging = false
                             var lastSnap: Double? = null
                             var atLimit = false
+                            var finger = down.position.x
+                            var scrollPx = 0f
+                            val scrollEdge = size.width - 28.dp.toPx()
+                            var lastTick = android.os.SystemClock.uptimeMillis()
                             while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                change.consume()
-                                if (!dragging && abs(change.position.x - down.position.x) < viewConfiguration.touchSlop) continue
+                                // A fitted single shot ends close to the screen edge. Keep scrolling
+                                // under a stationary finger so a long source is reachable in one drag.
+                                val scrolling = ripple && dragging && finger > scrollEdge && delta < high
+                                val event = if (scrolling) withTimeoutOrNull(16L) { awaitPointerEvent() } else awaitPointerEvent()
+                                val now = android.os.SystemClock.uptimeMillis()
+                                if (scrolling) {
+                                    val strength = ((finger - scrollEdge) / (size.width - scrollEdge)).coerceIn(0f, 1f)
+                                    val speed = min(160.dp.toPx(), scale * 8f)
+                                    scrollPx += strength * speed * (now - lastTick).coerceAtMost(50L) / 1000f
+                                }
+                                lastTick = now
+                                var released = false
+                                if (event != null) {
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    released = !change.pressed
+                                    change.consume()
+                                    finger = change.position.x
+                                }
+                                if (!dragging && abs(finger - down.position.x) < viewConfiguration.touchSlop) {
+                                    if (released) break
+                                    continue
+                                }
                                 dragging = true
-                                val wanted = ((change.position.x - down.position.x) / scale).toDouble()
+                                val wanted = ((finger - down.position.x + scrollPx) / scale).toDouble()
                                 val raw = wanted.coerceIn(low, high)
                                 val limited = wanted != raw
                                 if (limited && !atLimit) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 atLimit = limited
                                 val moving = if (edge == "start") chosen.start + raw else chosen.end + raw
-                                val snapped = snap(listOf(moving), chosen.id, scale, playhead)
+                                val snapped = if (limited) null else snap(listOf(moving), chosen.id, scale, playhead, chosen.takeIf { ripple })
                                 if (snapped != null && snapped.first != lastSnap) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 lastSnap = snapped?.first
                                 delta = snapped?.let { (point, _) -> (point - if (edge == "start") chosen.start else chosen.end).coerceIn(low, high) } ?: raw
+                                if (released) break
                                 drag = if (edge == "start") {
                                     DragPreview(chosen.id, chosen.start + delta, chosen.duration - delta, row, snapped?.first)
                                 } else {
-                                    DragPreview(chosen.id, chosen.start, chosen.duration + delta, row, snapped?.first)
+                                    DragPreview(chosen.id, chosen.start, chosen.duration + delta, row, snapped?.first, ripple, scrollPx)
                                 }
                             }
                             drag = null
@@ -361,7 +387,7 @@ fun Timeline(
                                 scrub(downTime.coerceIn(0.0, view.duration))
                                 choose(hit.id)
                             }
-                            if (abs(delta) > 1e-4) trim(chosen.id, edge, delta)
+                            if (abs(delta) > 1e-4) trim(chosen.id, edge, delta, ripple)
                             return@awaitEachGesture
                         }
 
@@ -500,6 +526,7 @@ fun Timeline(
                             }
                         }
                     } finally {
+                        drag = null
                         scope.launch { knob.animateTo(0f, Motion.knob()) }
                     }
                 }
@@ -508,14 +535,18 @@ fun Timeline(
         val layout = layoutLanes(view, size.height, scrollY, this, selected)
         val axis = TimelineAxis(size.width, density, layout.main?.height ?: 0f, view.duration)
         val scale = axis.scale(pxPerSecond)
-        val centre = axis.head(position, scale)
+        val moving = drag
+        val centre = axis.head(position, scale) - (moving?.scrollPx ?: 0f)
         fun x(seconds: Double) = centre + ((seconds - position) * scale).toFloat()
         // Read so a strip or an outline landing draws the timeline again.
         media.version
 
         drawRect(ConcatColors.page)
         val main = layout.main
-        val moving = drag
+        val shown = if (moving != null && moving.ripple) {
+            val original = view.clip(moving.clipId)
+            if (original != null) ripplePreview(view, original, moving.duration) else view
+        } else view
 
         clipRect(top = RULER.toPx()) {
             // Lanes, then their clips.
@@ -528,16 +559,17 @@ fun Timeline(
                 )
             }
             for (row in layout.rows) {
-                for (clip in view.clips) {
+                for (clip in shown.clips) {
                     if (clip.trackId != row.trackId) continue
                     val beingMoved = moving?.clipId == clip.id
+                    if (beingMoved && moving?.ripple == true) continue
                     drawClip(
                         measurer, glyphs, media, projectPath, view, clip, x(clip.start), x(clip.end), row, locale,
                         alpha = if (beingMoved) 0.3f else 1f,
                     )
                 }
             }
-            if (main != null) drawMainExtras(measurer, words, glyphs, media, view, main, selected, cover, locale, ::x)
+            if (main != null) drawMainExtras(measurer, words, glyphs, media, shown, main, selected, cover, locale, ::x)
 
             // The selection: a thick lime frame and chunky white handles.
             val chosen = view.clip(selected)
@@ -675,9 +707,10 @@ private fun buttonAt(
     }
     if (at.y < main.top - reach || at.y > main.bottom + reach) return null
     val end = clips.maxOfOrNull { it.end } ?: 0.0
-    val plusLeft = x(end) + 12.dp.toPx()
-    if (at.x in (plusLeft - reach)..(plusLeft + PLUS.toPx() + reach)) return TimelineButton.Add
-    val coverRight = x(0.0) - 12.dp.toPx()
+    val plusLeft = x(end) + SIDE_GAP.toPx()
+    val addReach = if (selected != null && selected == clips.lastOrNull()?.id) 0f else reach
+    if (at.x in (plusLeft - addReach)..(plusLeft + PLUS.toPx() + reach)) return TimelineButton.Add
+    val coverRight = x(0.0) - SIDE_GAP.toPx()
     val coverLeft = coverRight - main.height
     if (at.x in coverLeft..coverRight) return TimelineButton.Cover
     val muteRight = coverLeft - 10.dp.toPx()
@@ -694,28 +727,66 @@ private fun showCut(a: Clip, b: Clip, selected: String?, x: (Double) -> Float, d
     abs(a.end - b.start) <= 1e-3 && a.id != selected && b.id != selected &&
         roomForCut(x(a.end) - x(a.start), x(b.end) - x(b.start), density)
 private val PLUS = 40.dp
+// Leave the full 14dp grip clear of the cover and "+" at either end.
+private val SIDE_GAP = 16.dp
 
-/**
- * How far an edge may go, in signed seconds: never shorter than a frame
- * at 60, never onto the neighbour on the lane, and for footage never past
- * what the file holds.
- */
-private fun trimRange(view: ProjectView, clip: Clip, edge: String): Pair<Double, Double> {
+internal data class TrimRange(val low: Double, val high: Double, val ripple: Boolean)
+
+/** Only seek if the user was watching a part of this shot that the edit removed. */
+internal fun trimmedPlayhead(before: Clip?, after: Clip?, at: Double): Double? {
+    if (before == null || after == null || after.duration >= before.duration) return null
+    if (before.kind != ClipKind.Video && before.kind != ClipKind.Image) return null
+    if (at < before.start || at > before.end || (at >= after.start && at < after.end)) return null
+    return after.start
+}
+
+internal fun isMainPicture(view: ProjectView, clip: Clip) =
+    (clip.kind == ClipKind.Video || clip.kind == ClipKind.Image) &&
+        view.tracks.getOrNull(mainTrackIndex(view))?.id == clip.trackId
+
+// The native ripple links other lanes only when editing the bottom document lane.
+private fun followsTrim(view: ProjectView, other: Clip, clip: Clip) =
+    other.id != clip.id && other.start >= clip.end - 1e-9 &&
+        (other.trackId == clip.trackId || (view.linkage && view.tracks.firstOrNull()?.id == clip.trackId))
+
+internal fun ripplePreview(view: ProjectView, clip: Clip, duration: Double): ProjectView {
+    val delta = duration - clip.duration
+    // Each linked lane can move left only up to its preceding, stationary clip.
+    val shifts = if (delta >= 0.0) emptyMap() else view.clips.groupBy { it.trackId }.mapValues { (_, lane) ->
+        val first = lane.filter { followsTrim(view, it, clip) }.minOfOrNull { it.start } ?: return@mapValues 0.0
+        val floor = lane.filter { it.id != clip.id && it.start < first }.maxOfOrNull { it.end } ?: 0.0
+        max(delta, min(0.0, floor - first))
+    }
+    return view.copy(clips = view.clips.map {
+        when {
+            it.id == clip.id -> it.copy(duration = duration)
+            followsTrim(view, it, clip) -> it.copy(start = it.start + (shifts[it.trackId] ?: delta))
+            else -> it
+        }
+    })
+}
+
+/** Signed seconds. Only the tail of a main-track picture pushes/pulls later shots. */
+internal fun trimRange(view: ProjectView, clip: Clip, edge: String): TrimRange {
     val lane = view.clips.filter { it.trackId == clip.trackId && it.id != clip.id }
     val footage = clip.kind == ClipKind.Video || clip.kind == ClipKind.Audio
     val mediaLength = view.mediaOf(clip)?.duration
+    val removable = (clip.duration - MIN_LENGTH).coerceAtLeast(0.0)
     return if (edge == "start") {
         val previousEnd = lane.filter { it.end <= clip.start + 1e-6 }.maxOfOrNull { it.end } ?: 0.0
         var low = previousEnd - clip.start
-        if (footage) low = max(low, -clip.sourceStart / clip.speed.coerceAtLeast(1e-6))
-        low to (clip.duration - MIN_LENGTH)
+        if (footage) low = max(low, -(clip.headRoom ?: (clip.sourceStart / clip.speed.coerceAtLeast(1e-6))))
+        TrimRange(min(0.0, low), removable, ripple = false)
     } else {
-        val nextStart = lane.filter { it.start >= clip.end - 1e-6 }.minOfOrNull { it.start }
+        val ripple = isMainPicture(view, clip)
+        val nextStart = if (ripple) null else lane.filter { it.start >= clip.end - 1e-9 }.minOfOrNull { it.start }
         var high = (nextStart ?: Double.MAX_VALUE) - clip.end
-        if (footage && mediaLength != null) {
+        if (footage && clip.tailRoom != null) {
+            high = min(high, clip.tailRoom)
+        } else if (footage && mediaLength != null) {
             high = min(high, (mediaLength - clip.sourceStart) / clip.speed.coerceAtLeast(1e-6) - clip.duration)
         }
-        -(clip.duration - MIN_LENGTH) to max(0.0, high)
+        TrimRange(-removable, max(0.0, high), ripple)
     }
 }
 
@@ -872,11 +943,12 @@ private fun DrawScope.drawBadge(measurer: TextMeasurer, text: String, at: Offset
 private fun DrawScope.drawFilmstrip(media: MediaCache, file: String, clip: Clip, box: Rect, alpha: Float) {
     val tile = box.height
     val tilesWanted = ceil(box.width / tile).toInt().coerceAtLeast(1)
-    val count = MediaCache.bucket(tilesWanted).coerceAtMost(60)
-    val from = if (clip.kind == ClipKind.Image) 0.0 else clip.sourceStart
+    val still = clip.kind == ClipKind.Image
+    val count = if (still) 1 else MediaCache.bucket(tilesWanted).coerceAtMost(60)
+    val from = if (still) 0.0 else clip.sourceStart
     // A single tile needs only the cut frame. Reuse it for the cover as well.
-    val to = if (count == 1 || clip.kind == ClipKind.Image) from else clip.sourceStart + clip.duration * clip.speed
-    val key = StripKey(file, round2(from), round2(to), count, tile.roundToInt().coerceIn(16, 240))
+    val to = if (count == 1) from else clip.sourceStart + clip.duration * clip.speed
+    val key = StripKey(file, round2(from), round2(to), count, tile.roundToInt().coerceIn(16, 240), still)
     val loaded = media.strip(key) ?: return
     val strip = loaded.bitmap
     val stripCount = loaded.count
@@ -959,16 +1031,17 @@ private fun DrawScope.drawSelection(measurer: TextMeasurer, clip: Clip, left: Fl
     drawLine(grip, Offset(left - handle / 2f, mid - gripHalf), Offset(left - handle / 2f, mid + gripHalf), 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
     drawLine(grip, Offset(right + handle / 2f, mid - gripHalf), Offset(right + handle / 2f, mid + gripHalf), 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
 
-    // The duration badge, at the bottom left inside the clip (on screen).
-    if (right - left > 34.dp.toPx()) {
+    // In a fitted sequence the shot may be narrower than its duration.
+    if (row.height >= 40.dp.toPx() && (row.main || right - left > 34.dp.toPx())) {
         val laid = measurer.measure(secondsLabel(clip.duration), TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
         val pad = 4.dp.toPx()
-        val bx = max(left + 4.dp.toPx(), 4.dp.toPx()).coerceAtMost(right - laid.size.width - pad * 2 - 4.dp.toPx())
-        val by = row.bottom - laid.size.height - 5.dp.toPx()
-        if (row.height >= 40.dp.toPx()) {
-            drawRoundRect(Color.Black.copy(alpha = 0.65f * alpha), Offset(bx, by), Size(laid.size.width + pad * 2, laid.size.height + 2.dp.toPx()), CornerRadius(4.dp.toPx()))
-            drawText(laid, topLeft = Offset(bx + pad, by + 1.dp.toPx()), alpha = alpha)
-        }
+        val width = laid.size.width + pad * 2
+        val narrow = right - left < width + pad * 2
+        val bx = (if (narrow) (left + right - width) / 2 else left + pad)
+            .coerceIn(0f, (size.width - width).coerceAtLeast(0f))
+        val by = (if (narrow) row.top else row.bottom) - laid.size.height - 5.dp.toPx()
+        drawRoundRect(Color.Black.copy(alpha = 0.75f * alpha), Offset(bx, by), Size(width, laid.size.height + 2.dp.toPx()), CornerRadius(4.dp.toPx()))
+        drawText(laid, topLeft = Offset(bx + pad, by + 1.dp.toPx()), alpha = alpha)
     }
 }
 
@@ -991,7 +1064,7 @@ private fun DrawScope.drawMainExtras(
     val clips = view.clips.filter { it.trackId == main.trackId }.sortedBy { it.start }
 
     // The cover: the one the project names, or a square of the first frame; labelled.
-    val coverRight = x(0.0) - 12.dp.toPx()
+    val coverRight = x(0.0) - SIDE_GAP.toPx()
     val side = main.height
     val coverLeft = coverRight - side
     if (coverRight > 0) {
@@ -1055,7 +1128,7 @@ private fun DrawScope.drawMainExtras(
 
     // "+" after the last clip: more media.
     val end = clips.maxOfOrNull { it.end } ?: 0.0
-    val plusLeft = x(end) + 12.dp.toPx()
+    val plusLeft = x(end) + SIDE_GAP.toPx()
     if (plusLeft < size.width) {
         val s = PLUS.toPx()
         drawRoundRect(Color.White, Offset(plusLeft, main.centre - s / 2), Size(s, s), CornerRadius(8.dp.toPx()))

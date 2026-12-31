@@ -1,0 +1,632 @@
+BK CUT isolated performance, Android 15/16 x86_64 and Windows win-x64, 2026-12-31
+prior APK BB81287663D19755144BC1BA44098F657C81291E07F7B04099E3DABE7394BB28
+revised APK 2105A78ED60011E01C288C6BB6B861750C7CF574D1C8536D3678A4288785E25A
+second iteration APK 8F6DCF833CDE90AB6CBE35D841BA1C1A17E521FF66E29AD2ECC88E8909661B1A
+delivery APK 51572ADEA9A8ED3973CD4DF98830B480C6BC569AC096AB78BA766BE008B809E1
+ART speed-profile. Unit tests 116 failures 0 errors 0 skipped 0.
+before = initial high load. prior = prior matched run. revised = first iteration. final = second iteration. delivery = tested release of this patch.
+API 35 prior at boot: focus event timeout 5003 ms. UI waited in RenderProxy::setStopped / RenderThread in EglManager::initialize.
+Initial Windows test fixture hit IOException (shared action file) and exited. Full rerun after fix follows.
+Staged runtimeconfig and Loopback: System.GC.Server=false
+Cold verification: verify-boot-nav first line = am TotalTime (ms), text-only check missed Settings content-desc, continued in verify-boot-rest. late-delivery35 first online assertion failed, continued in cold-history35. Stats units ms: count min median max. Windows: count first max last.
+oldflaps 10 4419 4503.5 4775
+oldflapssystemMs 10 4328 4409.5 4670
+oldflapsverifyMs 10 80 96.0 135
+oldrestarts 10 2179 2230.5 2703
+oldrestartslistener ms 11 725 735 748
+newflaps 10 4338 4420.5 4811
+newflapssystemMs 10 4299 4356.5 4736
+newflapsverifyMs 10 39 74.5 92
+newrestarts 10 858 961.5 995
+newrestartslistener ms 11 730 739 757
+prior 35
+first_frame_ms 4 769.0 912.5 1004.0
+home_observed_ms 4 4585.0 4598.5 4769.0
+max_ui_ms 4 52.5 61.0 109.8
+history_ms 3 14.6 23.1 109.8
+network_ms 4 16.1 17.85 18.6
+settings_ms 4 52.5 61.0 65.2
+revised 35
+first_frame_ms 4 763.0 892.5 920.0
+home_observed_ms 4 4120.0 4351.0 4565.0
+max_ui_ms 4 46.5 50.1 54.1
+history_ms 4 12.7 21.1 30.5
+network_ms 4 14.3 15.2 31.8
+settings_ms 4 46.5 50.1 54.1
+final 35
+first_frame_ms 4 969.0 1053.0 1124.0
+home_observed_ms 4 4475.0 4814.0 5137.0
+max_ui_ms 4 46.5 61.95 88.5
+history_ms 4 18.9 27.75 38.0
+network_ms 4 15.4 23.3 29.7
+settings_ms 4 46.5 58.35 74.5
+delivery 35
+first_frame_ms 4 907.0 953.0 1027.0
+home_observed_ms 4 4383.0 4807.0 5005.0
+max_ui_ms 4 41.2 54.1 68.1
+history_ms 4 12.9 14.5 21.2
+network_ms 4 17.0 23.35 32.3
+settings_ms 4 41.1 52.1 57.8
+prior 36
+first_frame_ms 4 816.0 1048.5 1117.0
+home_observed_ms 4 4509.0 4786.0 4859.0
+max_ui_ms 4 29.1 34.15 100.4
+history_ms 4 3.9 6.4 10.7
+network_ms 4 16.1 26.1 33.3
+settings_ms 4 29.1 31.15 100.4
+revised 36
+first_frame_ms 4 909.0 1018.5 1149.0
+home_observed_ms 4 4684.0 4884.5 5391.0
+max_ui_ms 4 39.5 49.1 58.0
+history_ms 4 3.5 6.1 7.4
+network_ms 4 15.5 17.05 19.0
+settings_ms 4 39.5 49.1 58.0
+final 36
+first_frame_ms 4 772.0 968.5 973.0
+home_observed_ms 4 4277.0 4772.0 4817.0
+max_ui_ms 4 28.5 34.4 44.5
+history_ms 4 3.4 4.1 8.2
+network_ms 4 14.4 21.2 23.5
+settings_ms 4 25.4 30.7 44.5
+delivery 36
+first_frame_ms 4 1019.0 1092.0 1529.0
+home_observed_ms 4 4551.0 4941.5 5860.0
+max_ui_ms 4 30.5 43.85 50.3
+history_ms 4 3.2 3.35 3.7
+network_ms 4 17.8 18.3 25.0
+settings_ms 4 30.5 43.85 50.3
+handles 42 547 822 658
+privateKiB 42 18472 29532 26972
+managedKiB 42 3072 8923 1459
+gen0 42 0 78 78
+gen2 42 0 1 1
+
+[retest]
+Listening on loopback.
+Ready. ASR True, TTS True
+sample handles=547 privateKiB=18472 managedKiB=3072 gen0=0 gen2=0
+sample handles=684 privateKiB=29376 managedKiB=2196 gen0=2 gen2=0
+sample handles=661 privateKiB=29532 managedKiB=1865 gen0=4 gen2=1
+sample handles=662 privateKiB=27448 managedKiB=4407 gen0=6 gen2=1
+sample handles=648 privateKiB=27068 managedKiB=1205 gen0=8 gen2=1
+sample handles=648 privateKiB=26240 managedKiB=977 gen0=10 gen2=1
+sample handles=641 privateKiB=26240 managedKiB=3600 gen0=12 gen2=1
+sample handles=625 privateKiB=27228 managedKiB=3213 gen0=14 gen2=1
+sample handles=588 privateKiB=27852 managedKiB=2360 gen0=16 gen2=1
+sample handles=802 privateKiB=26488 managedKiB=5939 gen0=17 gen2=1
+sample handles=786 privateKiB=26432 managedKiB=5680 gen0=19 gen2=1
+sample handles=775 privateKiB=26608 managedKiB=8316 gen0=21 gen2=1
+sample handles=769 privateKiB=26596 managedKiB=8059 gen0=23 gen2=1
+sample handles=781 privateKiB=26496 managedKiB=7753 gen0=25 gen2=1
+sample handles=778 privateKiB=26504 managedKiB=7355 gen0=27 gen2=1
+sample handles=721 privateKiB=26528 managedKiB=3509 gen0=29 gen2=1
+sample handles=713 privateKiB=26528 managedKiB=6186 gen0=31 gen2=1
+sample handles=710 privateKiB=26404 managedKiB=5938 gen0=33 gen2=1
+sample handles=716 privateKiB=26400 managedKiB=5653 gen0=35 gen2=1
+sample handles=695 privateKiB=26360 managedKiB=2369 gen0=37 gen2=1
+sample handles=693 privateKiB=26736 managedKiB=4936 gen0=39 gen2=1
+sample handles=692 privateKiB=26596 managedKiB=5079 gen0=39 gen2=1
+sample handles=644 privateKiB=26152 managedKiB=4224 gen0=41 gen2=1
+sample handles=634 privateKiB=26572 managedKiB=996 gen0=43 gen2=1
+sample handles=636 privateKiB=26564 managedKiB=3806 gen0=45 gen2=1
+sample handles=622 privateKiB=26608 managedKiB=596 gen0=47 gen2=1
+sample handles=622 privateKiB=26616 managedKiB=3145 gen0=49 gen2=1
+sample handles=607 privateKiB=27680 managedKiB=2756 gen0=51 gen2=1
+sample handles=814 privateKiB=27480 managedKiB=5962 gen0=52 gen2=1
+sample handles=822 privateKiB=27448 managedKiB=8923 gen0=54 gen2=1
+sample handles=821 privateKiB=27200 managedKiB=8687 gen0=56 gen2=1
+sample handles=808 privateKiB=27736 managedKiB=5374 gen0=58 gen2=1
+sample handles=774 privateKiB=27176 managedKiB=8018 gen0=60 gen2=1
+sample handles=755 privateKiB=27160 managedKiB=4621 gen0=62 gen2=1
+sample handles=748 privateKiB=27140 managedKiB=6978 gen0=64 gen2=1
+sample handles=742 privateKiB=26740 managedKiB=6641 gen0=66 gen2=1
+sample handles=735 privateKiB=26776 managedKiB=6426 gen0=68 gen2=1
+sample handles=725 privateKiB=26780 managedKiB=3215 gen0=70 gen2=1
+sample handles=707 privateKiB=26780 managedKiB=2725 gen0=72 gen2=1
+sample handles=696 privateKiB=26780 managedKiB=2338 gen0=74 gen2=1
+sample handles=669 privateKiB=26976 managedKiB=1675 gen0=76 gen2=1
+sample handles=658 privateKiB=26972 managedKiB=1459 gen0=78 gen2=1
+
+[retestA]
+PASS: 10000 capability responses, compare host measurements separately
+
+[retestB]
+PASS: 10000 capability responses, compare host measurements separately
+
+[active]
+PASS: live revocation cleared ready, running and queued jobs, unrelated queued job delivered
+
+[old-restarts]
+listener ms= 736
+DROP 1
+stop ms= 140
+RESTORE 1
+listener ms= 734
+ONLINE 1 ms=2225
+DROP 2
+stop ms= 155
+RESTORE 2
+listener ms= 729
+ONLINE 2 ms=2215
+DROP 3
+stop ms= 288
+RESTORE 3
+listener ms= 748
+ONLINE 3 ms=2703
+DROP 4
+stop ms= 215
+RESTORE 4
+listener ms= 735
+ONLINE 4 ms=2317
+DROP 5
+stop ms= 77
+RESTORE 5
+listener ms= 728
+ONLINE 5 ms=2179
+DROP 6
+stop ms= 234
+RESTORE 6
+listener ms= 742
+ONLINE 6 ms=2662
+DROP 7
+stop ms= 207
+RESTORE 7
+listener ms= 736
+ONLINE 7 ms=2236
+DROP 8
+stop ms= 208
+RESTORE 8
+listener ms= 737
+ONLINE 8 ms=2196
+DROP 9
+stop ms= 210
+RESTORE 9
+listener ms= 729
+ONLINE 9 ms=2251
+DROP 10
+stop ms= 178
+RESTORE 10
+listener ms= 725
+ONLINE 10 ms=2191
+PASS: ten restarts, within 5s: 10
+stop ms= 274
+
+[new-restarts]
+listener ms= 735
+DROP 1
+stop ms= 476
+RESTORE 1
+listener ms= 739
+ONLINE 1 ms=958
+DROP 2
+stop ms= 148
+RESTORE 2
+listener ms= 739
+ONLINE 2 ms=995
+DROP 3
+stop ms= 78
+RESTORE 3
+listener ms= 749
+ONLINE 3 ms=973
+DROP 4
+stop ms= 144
+RESTORE 4
+listener ms= 740
+ONLINE 4 ms=995
+DROP 5
+stop ms= 229
+RESTORE 5
+listener ms= 738
+ONLINE 5 ms=918
+DROP 6
+stop ms= 214
+RESTORE 6
+listener ms= 738
+ONLINE 6 ms=949
+DROP 7
+stop ms= 218
+RESTORE 7
+listener ms= 730
+ONLINE 7 ms=965
+DROP 8
+stop ms= 108
+RESTORE 8
+listener ms= 739
+ONLINE 8 ms=858
+DROP 9
+stop ms= 277
+RESTORE 9
+listener ms= 757
+ONLINE 9 ms=957
+DROP 10
+stop ms= 144
+RESTORE 10
+listener ms= 732
+ONLINE 10 ms=989
+PASS: ten restarts, within 5s: 10
+stop ms= 173
+
+[old-flaps]
+DROP 1
+RESTORE 1
+LINK 1 systemMs=4508 verifyMs=135
+ONLINE 1 ms=4643
+DROP 2
+RESTORE 2
+LINK 2 systemMs=4412 verifyMs=117
+ONLINE 2 ms=4529
+DROP 3
+RESTORE 3
+LINK 3 systemMs=4431 verifyMs=96
+ONLINE 3 ms=4527
+DROP 4
+RESTORE 4
+LINK 4 systemMs=4390 verifyMs=96
+ONLINE 4 ms=4486
+DROP 5
+RESTORE 5
+LINK 5 systemMs=4670 verifyMs=105
+ONLINE 5 ms=4775
+DROP 6
+RESTORE 6
+LINK 6 systemMs=4407 verifyMs=80
+ONLINE 6 ms=4487
+DROP 7
+RESTORE 7
+LINK 7 systemMs=4419 verifyMs=101
+ONLINE 7 ms=4520
+DROP 8
+RESTORE 8
+LINK 8 systemMs=4372 verifyMs=91
+ONLINE 8 ms=4463
+DROP 9
+RESTORE 9
+LINK 9 systemMs=4328 verifyMs=91
+ONLINE 9 ms=4419
+DROP 10
+RESTORE 10
+LINK 10 systemMs=4392 verifyMs=83
+ONLINE 10 ms=4475
+PASS: ten recoveries, within 5s including Wi-Fi startup: 10
+
+[new-flaps]
+DROP 1
+RESTORE 1
+LINK 1 systemMs=4474 verifyMs=92
+ONLINE 1 ms=4566
+DROP 2
+RESTORE 2
+LINK 2 systemMs=4736 verifyMs=75
+ONLINE 2 ms=4811
+DROP 3
+RESTORE 3
+LINK 3 systemMs=4378 verifyMs=78
+ONLINE 3 ms=4456
+DROP 4
+RESTORE 4
+LINK 4 systemMs=4382 verifyMs=51
+ONLINE 4 ms=4433
+DROP 5
+RESTORE 5
+LINK 5 systemMs=4337 verifyMs=64
+ONLINE 5 ms=4401
+DROP 6
+RESTORE 6
+LINK 6 systemMs=4340 verifyMs=76
+ONLINE 6 ms=4416
+DROP 7
+RESTORE 7
+LINK 7 systemMs=4343 verifyMs=74
+ONLINE 7 ms=4417
+DROP 8
+RESTORE 8
+LINK 8 systemMs=4364 verifyMs=40
+ONLINE 8 ms=4404
+DROP 9
+RESTORE 9
+LINK 9 systemMs=4349 verifyMs=75
+ONLINE 9 ms=4424
+DROP 10
+RESTORE 10
+LINK 10 systemMs=4299 verifyMs=39
+ONLINE 10 ms=4338
+PASS: ten recoveries, within 5s including Wi-Fi startup: 10
+
+[recovery]
+4.43 INSTRUMENTATION_STATUS: progress=OFFLINE start host now
+5.35 INSTRUMENTATION_STATUS: progress=RECONNECTED without opening a panel or submitting
+45.99 INSTRUMENTATION_STATUS: progress=VERIFIED catalog became available
+47.7 INSTRUMENTATION_STATUS: progress=ADMITTED disable Wi-Fi and mobile data now
+49.12 INSTRUMENTATION_STATUS: progress=WAITING restore connectivity now
+72.33 INSTRUMENTATION_STATUS: progress=RECOVERED same job, no automatic placement, begin relay
+75.79 INSTRUMENTATION_STATUS: progress=MOVED verified new address [relay]
+78.93 INSTRUMENTATION_STATUS: progress=disabled and enabled, original authorization preserved
+78.94 INSTRUMENTATION_RESULT: result=PASS
+
+[before35]
+first_frame_ms=3275 home_observed_ms=28389
+me_ms=276.5 settings_ms=506.0 network_ms=75.9
+history_ms=33.2
+gap=1.0 frames=15 max_ui_ms=506.0 network=True history=True online=True webview=False anr=True crash=False same_pid=True
+first_frame_ms=1437 home_observed_ms=5178
+me_ms=83.1 settings_ms=68.6 network_ms=18.4
+history_ms=13.1
+gap=1.0 frames=21 max_ui_ms=83.1 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1209 home_observed_ms=5241
+me_ms=14.0 settings_ms=62.7 network_ms=19.1
+history_ms=16.6
+gap=1.0 frames=20 max_ui_ms=62.7 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[before36]
+first_frame_ms=16791 home_observed_ms=28499
+me_ms=248.7 settings_ms=162.2 network_ms=87.8
+history_ms=NA
+gap=1.0 frames=18 max_ui_ms=248.7 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1830 home_observed_ms=6273
+me_ms=77.9 settings_ms=177.7 network_ms=178.6
+history_ms=10.7
+gap=1.0 frames=17 max_ui_ms=178.6 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1354 home_observed_ms=5451
+me_ms=38.0 settings_ms=33.6 network_ms=17.1
+history_ms=6.9
+gap=1.0 frames=22 max_ui_ms=38.0 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[prior35]
+first_frame_ms=769 home_observed_ms=4590
+me_ms=33.6 settings_ms=65.2 network_ms=18.3
+history_ms=109.8
+gap=1.0 frames=21 max_ui_ms=109.8 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1004 home_observed_ms=4607
+me_ms=30.0 settings_ms=64.5 network_ms=16.1
+history_ms=14.6
+gap=1.0 frames=25 max_ui_ms=64.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=889 home_observed_ms=4585
+me_ms=48.3 settings_ms=52.5 network_ms=17.4
+history_ms=NA
+gap=1.0 frames=24 max_ui_ms=52.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=936 home_observed_ms=4769
+me_ms=30.6 settings_ms=57.5 network_ms=18.6
+history_ms=23.1
+gap=1.0 frames=24 max_ui_ms=57.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[prior36]
+first_frame_ms=816 home_observed_ms=4799
+me_ms=57.1 settings_ms=100.4 network_ms=31.4
+history_ms=10.7
+gap=1.0 frames=20 max_ui_ms=100.4 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1092 home_observed_ms=4509
+me_ms=38.9 settings_ms=32.9 network_ms=33.3
+history_ms=8.0
+gap=1.0 frames=26 max_ui_ms=38.9 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1117 home_observed_ms=4859
+me_ms=22.1 settings_ms=29.4 network_ms=16.1
+history_ms=4.8
+gap=1.0 frames=24 max_ui_ms=29.4 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1005 home_observed_ms=4773
+me_ms=18.1 settings_ms=29.1 network_ms=20.8
+history_ms=3.9
+gap=1.0 frames=24 max_ui_ms=29.1 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[revised35]
+first_frame_ms=763 home_observed_ms=4539
+me_ms=25.0 settings_ms=46.5 network_ms=31.8
+history_ms=13.6
+gap=1.0 frames=19 max_ui_ms=46.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=885 home_observed_ms=4120
+me_ms=37.4 settings_ms=48.3 network_ms=15.7
+history_ms=30.5
+gap=1.0 frames=21 max_ui_ms=48.3 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=920 home_observed_ms=4565
+me_ms=44.2 settings_ms=54.1 network_ms=14.7
+history_ms=12.7
+gap=1.0 frames=21 max_ui_ms=54.1 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=900 home_observed_ms=4163
+me_ms=23.9 settings_ms=51.9 network_ms=14.3
+history_ms=28.6
+gap=1.0 frames=22 max_ui_ms=51.9 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[revised36]
+first_frame_ms=1107 home_observed_ms=5391
+me_ms=36.1 settings_ms=53.1 network_ms=19.0
+history_ms=3.5
+gap=1.0 frames=21 max_ui_ms=53.1 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=909 home_observed_ms=4684
+me_ms=35.5 settings_ms=45.1 network_ms=17.4
+history_ms=6.9
+gap=1.0 frames=21 max_ui_ms=45.1 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=930 home_observed_ms=4817
+me_ms=29.8 settings_ms=39.5 network_ms=16.7
+history_ms=5.3
+gap=1.0 frames=22 max_ui_ms=39.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1149 home_observed_ms=4952
+me_ms=41.7 settings_ms=58.0 network_ms=15.5
+history_ms=7.4
+gap=1.0 frames=21 max_ui_ms=58.0 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[ui36]
+START UI pid=6713 minutes=1
+UI reconnect=1 observedMs=10791
+cycle=1 seconds=47 pssKiB=84707 rssKiB=196848 history=empty same_pid=True online=True
+cycle=2 seconds=63 pssKiB=90813 rssKiB=203552 history=empty same_pid=True online=True
+PASS: cycles=2 outages=1 pid=6713
+
+[final35]
+first_frame_ms=969 home_observed_ms=5137
+me_ms=73.5 settings_ms=74.5 network_ms=29.7
+history_ms=32.9
+gap=1.0 frames=17 max_ui_ms=74.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1071 home_observed_ms=4810
+me_ms=36.5 settings_ms=46.5 network_ms=15.4
+history_ms=18.9
+gap=1.0 frames=23 max_ui_ms=46.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1124 home_observed_ms=4475
+me_ms=45.8 settings_ms=49.4 network_ms=24.4
+history_ms=22.6
+gap=1.0 frames=21 max_ui_ms=49.4 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1035 home_observed_ms=4818
+me_ms=88.5 settings_ms=67.3 network_ms=22.2
+history_ms=38.0
+gap=1.0 frames=18 max_ui_ms=88.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[final36]
+first_frame_ms=772 home_observed_ms=4277
+me_ms=37.2 settings_ms=44.5 network_ms=19.8
+history_ms=3.4
+gap=1.0 frames=21 max_ui_ms=44.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=965 home_observed_ms=4817
+me_ms=35.9 settings_ms=25.4 network_ms=22.6
+history_ms=3.8
+gap=1.0 frames=23 max_ui_ms=35.9 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=972 home_observed_ms=4782
+me_ms=32.1 settings_ms=32.9 network_ms=23.5
+history_ms=8.2
+gap=1.0 frames=22 max_ui_ms=32.9 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=973 home_observed_ms=4762
+me_ms=21.4 settings_ms=28.5 network_ms=14.4
+history_ms=4.4
+gap=1.0 frames=21 max_ui_ms=28.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[switch]
+switch ready
+toggle changed
+PASS: switch loaded, toggled and restored
+
+[stress35]
+RuntimeError: Expected the Chinese projects home on the isolated emulator
+
+[reboot-activity]
+
+12-31 14:53:52.019  1655  1655 I BKCutStartup: event=activity.onCreate.enter elapsedRealtimeNanos=109486901800 tid=1655
+12-31 14:53:52.713  1655  1655 I BKCutStartup: event=native.bootstrap.begin elapsedRealtimeNanos=110180907600 tid=1655
+12-31 14:54:02.927  1655  1655 I BKCutStartup: event=activity.onCreate.enter elapsedRealtimeNanos=120395064000 tid=1655
+12-31 14:54:03.070  1655  1655 I BKCutStartup: event=native.bootstrap.begin elapsedRealtimeNanos=120538526200 tid=1655
+12-31 14:54:47.627  1655  1655 I BKCutStartup: event=native.bootstrap.result elapsedRealtimeNanos=165094916200 tid=1655
+12-31 14:54:58.554  1655  2023 I BKCutStartup: event=language.read.begin elapsedRealtimeNanos=176022278100 tid=2023
+12-31 14:54:59.279  1655  2023 I BKCutStartup: event=language.read.end elapsedRealtimeNanos=176746537600 tid=2023
+12-31 14:54:59.284  1655  2022 I BKCutStartup: event=engine.initialize.begin elapsedRealtimeNanos=176752615300 tid=2022
+12-31 14:54:59.379  1655  1655 I BKCutStartup: event=content.install.begin elapsedRealtimeNanos=176847729400 tid=1655
+12-31 14:54:59.477  1655  2022 I BKCutStartup: event=engine.nativeApi.begin elapsedRealtimeNanos=176945314700 tid=2022
+12-31 14:55:03.374  1655  2022 I BKCutStartup: event=engine.nativeApi.end elapsedRealtimeNanos=180842226400 tid=2022
+12-31 14:55:04.880  1655  1655 I BKCutStartup: event=content.install.end elapsedRealtimeNanos=182348629400 tid=1655
+12-31 14:55:04.959  1655  2022 I BKCutStartup: event=engine.initialize.end elapsedRealtimeNanos=182427035200 tid=2022
+12-31 14:55:07.603  1655  1655 I BKCutStartup: event=projects.home.loaded elapsedRealtimeNanos=185071549900 tid=1655
+12-31 14:55:07.604  1655  1655 I BKCutStartup: event=activity.fullyDrawn elapsedRealtimeNanos=185072505200 tid=1655
+
+
+[late35]
+me_ms=76.6 settings_ms=449.2 network_ms=45.5
+history_ms=45.0
+PASS: same PID after home wait timeout, online, history, no app ANR/crash, max_ui_ms 449.2
+
+[voice-prior35]
+
+12-31 14:55:30.498  1655  1655 I BKCutStartup: event=phone.voice.initialize.begin elapsedRealtimeNanos=207966630000 tid=1655
+12-31 14:55:37.330  1655  1655 I BKCutStartup: event=phone.voice.ready elapsedRealtimeNanos=214798827900 tid=1655
+
+
+[voice-prior36]
+
+12-31 14:50:16.610  8070  8070 I BKCutStartup: event=phone.voice.initialize.begin elapsedRealtimeNanos=1449720011300 tid=8070
+12-31 14:50:17.476  8070  8070 I BKCutStartup: event=phone.voice.ready elapsedRealtimeNanos=1450585203500 tid=8070
+
+
+[sustain]
+START UI pid=8070 minutes=1
+UI reconnect=1 observedMs=5514
+cycle=1 seconds=33 pssKiB=84532 rssKiB=196732 history=empty same_pid=True online=True
+cycle=2 seconds=49 pssKiB=90317 rssKiB=203236 history=empty same_pid=True online=True
+cycle=3 seconds=65 pssKiB=90355 rssKiB=203284 history=empty same_pid=True online=True
+PASS: cycles=3 outages=1 pid=8070
+
+[delivery35]
+first_frame_ms=907 home_observed_ms=5005
+me_ms=38.6 settings_ms=57.8 network_ms=32.3
+history_ms=15.5
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=19 max_ui_ms=57.8 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=965 home_observed_ms=4383
+me_ms=41.2 settings_ms=41.1 network_ms=19.1
+history_ms=13.5
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=19 max_ui_ms=41.2 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=941 home_observed_ms=4819
+me_ms=68.1 settings_ms=53.8 network_ms=17.0
+history_ms=12.9
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=16 max_ui_ms=68.1 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1027 home_observed_ms=4795
+me_ms=24.2 settings_ms=50.4 network_ms=27.6
+history_ms=21.2
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=21 max_ui_ms=50.4 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[delivery36]
+first_frame_ms=1020 home_observed_ms=5860
+me_ms=26.3 settings_ms=47.0 network_ms=17.8
+history_ms=3.4
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=21 max_ui_ms=47.0 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1019 home_observed_ms=4802
+me_ms=28.2 settings_ms=40.7 network_ms=25.0
+history_ms=3.7
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=19 max_ui_ms=40.7 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1164 home_observed_ms=4551
+me_ms=20.8 settings_ms=50.3 network_ms=18.8
+history_ms=3.3
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=18 max_ui_ms=50.3 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+first_frame_ms=1529 home_observed_ms=5081
+me_ms=25.1 settings_ms=30.5 network_ms=17.8
+history_ms=3.2
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=20 max_ui_ms=30.5 network=True history=True online=True webview=False anr=False crash=False same_pid=True
+
+[voice-after]
+PASS: LAN and return to settings did not start local voice
+switch ready
+toggle changed
+PASS: switch loaded, toggled and restored
+PASS: opening read-aloud models started local voice and reached ready in same process
+
+[deliverycold35]
+first_frame_ms=2331 home_observed_ms=12689
+me_ms=NA settings_ms=97.3 network_ms=5.3
+direct_phone_voice_started=False trace_present=True
+gap=1.0 frames=15 max_ui_ms=97.3 network=False history=None online=False webview=False anr=False crash=False same_pid=True
+
+[delivery-cold-events]
+12-31 15:02:53.425  1482  1482 I BKCutStartup: event=activity.onCreate.enter elapsedRealtimeNanos=58591492800 tid=1482
+12-31 15:02:54.548  1482  1482 I BKCutStartup: event=native.bootstrap.begin elapsedRealtimeNanos=59715107400 tid=1482
+12-31 15:02:55.043  1482  1482 I BKCutStartup: event=activity.onCreate.enter elapsedRealtimeNanos=60209699500 tid=1482
+12-31 15:02:55.197  1482  1482 I BKCutStartup: event=native.bootstrap.begin elapsedRealtimeNanos=60363244400 tid=1482
+12-31 15:02:58.655  1482  1482 I BKCutStartup: event=native.bootstrap.result elapsedRealtimeNanos=63821307600 tid=1482
+12-31 15:03:02.332  1482  1482 I BKCutStartup: event=activity.fullyDrawn elapsedRealtimeNanos=67499233300 tid=1482
+12-31 15:03:02.922  1482  1482 I BKCutStartup: event=activity.onCreate.enter elapsedRealtimeNanos=68089054800 tid=1482
+12-31 15:03:03.055  1482  1482 I BKCutStartup: event=native.bootstrap.begin elapsedRealtimeNanos=68221601000 tid=1482
+12-31 15:03:03.057  1482  1482 I BKCutStartup: event=native.bootstrap.result elapsedRealtimeNanos=68223514200 tid=1482
+12-31 15:03:03.183  1482  1482 I BKCutStartup: event=activity.fullyDrawn elapsedRealtimeNanos=68350092600 tid=1482
+
+[late-delivery35]
+me_ms=93.6 settings_ms=64.6 network_ms=49.2
+
+[cold-history35]
+history_ms=26.1
+PASS: same PID, after initial offline observation, online, history, no app ANR/crash, history_ms 26.1
+
+[verify-boot-nav]
+2764
+me focus True expected_label True wait_s 9.17
+me_ms=33.1
+settings focus True expected_label False wait_s 35.5
+
+[verify-boot-rest]
+settings focus True expected_label_or_description True
+settings_ms=84.7
+network focus True expected_label_or_description True
+network_ms=26.5
+history focus True expected_label_or_description True
+online True
+history_ms=29.8
+activity creates 3 phone voice False
+PASS focused pages, history, same PID, no app ANR/crash, max_ui_ms 84.7

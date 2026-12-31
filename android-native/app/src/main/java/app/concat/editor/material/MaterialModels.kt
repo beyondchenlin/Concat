@@ -185,10 +185,10 @@ data class MaterialItem(
     val audioLocalPath: String get() = row.optString("audioPath").takeIf { it.isNotBlank() && File(it).let { f -> f.isFile && f.length() > 0 } }.orEmpty()
     val isAlbum: Boolean get() = albumFiles.isNotEmpty() || row.optInt("pageCount", 0) > 0
     val pageCount: Int get() = albumFiles.size.takeIf { it > 0 } ?: row.optInt("pageCount", 0)
-    val likes: Long get() = row.optLong("likes", -1L)
-    val views: Long get() = row.optLong("views", -1L)
-    val comments: Long get() = row.optLong("comments", -1L)
-    val favoritesCount: Long get() = row.optLong("favorites", -1L)
+    val likes: Long get() = parseCount(row, "likes")
+    val views: Long get() = parseCount(row, "views")
+    val comments: Long get() = parseCount(row, "comments")
+    val favoritesCount: Long get() = parseCount(row, "favorites")
     val savedAt: Long get() = row.optLong("time", row.optLong("observed", 0L))
 
     /** Stable creator identity key: never merge different accounts by display nickname alone. */
@@ -234,7 +234,66 @@ data class MaterialItem(
             return String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60)
         }
 
+    val hasPreview: Boolean get() = coverFile?.isFile == true || thumbFile?.isFile == true
+    val isClearedMedia: Boolean get() = personal.has("noMedia")
+    val isClearedCover: Boolean get() = personal.has("noCover")
+    val isOffline: Boolean get() = personal.has("offline")
+    val hasDeclaredMedia: Boolean
+        get() = row.optString("file").isNotBlank() || (row.optJSONArray("album")?.length() ?: 0) > 0
+    val isMissingOriginal: Boolean
+        get() = !downloaded && !isClearedMedia && hasDeclaredMedia
+
+    /** 0.9.26 compact status/duration badge for library cards (full label kept for accessibility). */
+    internal fun statusBadge(job: DownloadJob?): Pair<String, String> {
+        if (downloaded) return durationBadge to durationBadge
+        if (job != null) {
+            return when (job.phase) {
+                DownloadPhase.RUNNING -> {
+                    val full = if (job.percent >= 0) "下载中 ${job.percent}%" else "下载中"
+                    val short = if (job.percent >= 0) "${job.percent}%" else "下载中"
+                    short to full
+                }
+                DownloadPhase.QUEUED -> "排队中" to "排队中"
+                DownloadPhase.PAUSED -> "暂停" to "已暂停"
+                DownloadPhase.INTERRUPTED -> "待继续" to "下载中断"
+                DownloadPhase.FAILED -> "失败" to "下载失败"
+                DownloadPhase.PUBLISHING -> "待确认" to "待核对原片"
+            }
+        }
+        if (isClearedMedia) return "已清理" to "已清理原片"
+        if (personal.has("review")) return "待确认" to "升级后待确认"
+        if (personal.optString("failure").isNotBlank()) return "失败" to "下载失败"
+        if (isMissingOriginal) return "异常" to "文件缺失或不完整"
+        return "待下载" to "待下载"
+    }
+
     companion object {
+        private val COUNT_RE = Regex("^([0-9]+(?:\\.[0-9]+)?)([万亿wWkKmM])?\\+?$")
+
+        /** Parses raw integers or formatted platform metrics ("1.2万", "10k", "2.5w", "100+", "1,234"). */
+        fun parseCount(row: JSONObject, field: String): Long {
+            val raw = row.opt(field) ?: return -1L
+            if (raw == JSONObject.NULL) return -1L
+            if (raw is Number) {
+                val v = raw.toLong()
+                return if (v >= 0L) v else -1L
+            }
+            val clean = raw.toString().trim().replace(",", "").replace("，", "").replace(" ", "")
+            if (clean.isEmpty()) return -1L
+            clean.toLongOrNull()?.let { return if (it >= 0L) it else -1L }
+            val m = COUNT_RE.matchEntire(clean) ?: return -1L
+            val base = m.groupValues[1].toDoubleOrNull() ?: return -1L
+            val mult = when (m.groupValues[2]) {
+                "万", "w", "W" -> 10_000.0
+                "亿" -> 100_000_000.0
+                "k", "K" -> 1_000.0
+                "m", "M" -> 1_000_000.0
+                else -> 1.0
+            }
+            val res = (base * mult).toLong()
+            return if (res >= 0L) res else -1L
+        }
+
         fun formatMetric(value: Long): String {
             if (value < 0L) return "—"
             if (value >= 100_000_000L) return String.format(Locale.CHINA, "%.1f亿", value / 100_000_000.0)
@@ -374,6 +433,22 @@ object MaterialDiagnostics {
         // Transport exceptions may contain signed URLs or server response bodies.
         val reason = if (error is MaterialReasonException || error is MaterialInvalidMediaException) error.message else null
         event("$kind.error", error.javaClass.simpleName + reason?.let { ": " + it.take(160) }.orEmpty())
+    }
+
+    fun mark(): String {
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date())
+        event("mark", "=== DIAGNOSTIC MARK $stamp ===")
+        return stamp
+    }
+
+    @Synchronized
+    fun readRecent(maxBytes: Int = 512 * 1024): String {
+        val file = logFile ?: return ""
+        if (!file.isFile) return ""
+        return runCatching {
+            val all = file.readText()
+            if (all.length <= maxBytes) all else all.takeLast(maxBytes)
+        }.getOrDefault("")
     }
 }
 

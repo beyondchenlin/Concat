@@ -55,6 +55,18 @@ pub fn clips_of(
     only: Option<&[ItemId]>,
     project_dir: Option<&Path>,
 ) -> Vec<ExportClip> {
+    indexed_clips(model, sequence, only, project_dir, |_, _| {})
+}
+
+/// Like [`clips_of`], also report where each item landed. Items without
+/// a rendered clip (e.g. titles painted separately by the host) are skipped.
+pub fn indexed_clips(
+    model: &Model,
+    sequence: SequenceId,
+    only: Option<&[ItemId]>,
+    project_dir: Option<&Path>,
+    mut record: impl FnMut(ItemId, usize),
+) -> Vec<ExportClip> {
     let wanted = |id: ItemId| only.is_none_or(|only| only.contains(&id));
     let lanes: Vec<LaneId> = model.lanes.index().of(sequence).map(|(id, _)| id).collect();
     let Some(seq) = model.sequences.get(sequence) else {
@@ -92,6 +104,7 @@ pub fn clips_of(
                 clip.hidden |= !lane.visible;
                 clip.muted |= lane.muted;
                 clip.backdrop = backdrop.filter(|_| clip.kind.is_visual());
+                record(id, out.len());
                 out.push(clip);
             }
         }

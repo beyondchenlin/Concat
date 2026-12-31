@@ -60,7 +60,7 @@ internal fun cleanSpeechScratch(root: File) {
         if (take.matches(file.name) && !java.nio.file.Files.isSymbolicLink(file.toPath()) && file.isFile) file.delete()
     }
     val temporary = Regex("""(?:render|qwen)-[0-9]+""")
-    val artifact = Regex("""requests\.json|load\.log|part(?:-[0-9]+)?\.wav|mix\.bin""")
+    val artifact = Regex("""input.txt|requests\.json|load\.log|part(?:-[0-9]+)?\.wav|mix\.bin""")
     for (model in SpeechModel.entries) {
         val dir = File(root, model.id)
         if (java.nio.file.Files.isSymbolicLink(dir.toPath())) continue
@@ -88,6 +88,7 @@ class LocalSpeech(private val context: Context) {
     private val probeLock = Mutex()
     private var gpuDetected: Boolean? = null
     private var cacheUsesGpu = false
+    private var cachedSampling = QwenSampling.DEFAULT
     // Access and handoff to the first uncached batch are serialized with render/delete.
     private var pending: QwenWorker? = null
     private fun worker(gpu: Boolean) = if (gpu) gpuWorker else File(context.applicationInfo.nativeLibraryDir, "libbkqwen.so")
@@ -100,7 +101,7 @@ class LocalSpeech(private val context: Context) {
 
     internal suspend fun preload(model: SpeechModel, gpu: Boolean, onReady: () -> Unit = {}) =
         withContext(Dispatchers.IO) {
-            if (model == SpeechModel.KOKORO || (gpu && !gpuAvailable())) return@withContext
+            if (!model.isQwen || (gpu && !gpuAvailable())) return@withContext
             var owned: QwenWorker? = null
             try {
                 // Give the previous selection a moment to stop its worker. Never queue
@@ -159,12 +160,13 @@ class LocalSpeech(private val context: Context) {
 
     fun recommendation(): SpeechModel {
         val ram = memory()
-        return SpeechModel.recommend(ram.totalMem shr 20, ram.availMem shr 20, cores, activity.isLowRamDevice, qwenSupported)
+        return SpeechModel.recommend(ram.totalMem shr 20, ram.availMem shr 20, cores, activity.isLowRamDevice,
+            qwenSupported, hasNeu)
     }
 
     private val parts by lazy {
         val catalog = JSONObject(context.assets.open("tts-models.json").bufferedReader().use { it.readText() })
-        SpeechModel.entries.filter { it == SpeechModel.KOKORO || qwenSupported }.associateWith { model ->
+        SpeechModel.downloads.filter { !it.isQwen || qwenSupported }.associateWith { model ->
             val items = catalog.getJSONArray(model.id)
             List(items.length()) { index ->
                 val item = items.getJSONObject(index)
@@ -175,9 +177,24 @@ class LocalSpeech(private val context: Context) {
         }
     }
 
+    private val neuWorker get() = File(context.applicationInfo.nativeLibraryDir, "libbkneu.so")
+    private class NeuPack(val index: Map<String, String>, val extras: List<VoiceProfile>)
+    private val neuPack by lazy {
+        if (!neuWorker.canExecute()) null else try {
+            val index = NeuWorker.readIndex(context.assets)
+            val samples = context.assets.list("neutts-samples").orEmpty().toSet()
+            NeuPack(index, VoiceCatalog.availableReplicas(index.keys, samples))
+        } catch (e: Exception) {
+            android.util.Log.w("LocalSpeech", "Skipping invalid optional NeuTTS pack", e)
+            null
+        }
+    }
+    private val hasNeu get() = neuPack != null
+
     private fun folder(model: SpeechModel) = File(root, model.id)
     private fun stamp(files: List<Part>) = files.joinToString("\n") { it.path + " " + it.sha256 }
     private fun installed(model: SpeechModel): Boolean {
+        if (model == SpeechModel.NEU) return hasNeu
         val files = parts.getValue(model)
         val dir = folder(model)
         val marker = File(dir, ".ready")
@@ -191,6 +208,7 @@ class LocalSpeech(private val context: Context) {
             val hint = when (model) {
                 SpeechModel.KOKORO -> if (zh) "轻量 · 8 款原声 + 36 款混合音色" else "Light · 8 original + 36 blended voices"
                 SpeechModel.Q06 -> if (zh) "均衡 · 9 款原声 + 44 款混合音色" else "Balanced · 9 originals + 44 blends"
+                SpeechModel.NEU -> error("Bundled model")
                 SpeechModel.Q17 -> if (zh) "高性能手机 · 9 款原声 + 44 款混合音色" else "High-end · 9 originals + 44 blends"
             }
             val prefix = if (model != recommended) "" else if (zh) "本机推荐 · " else "Recommended · "
@@ -198,14 +216,19 @@ class LocalSpeech(private val context: Context) {
             ModelInfo(model.id, model.label, prefix + hint, model.family, false, files.sumOf { it.bytes }, ready,
                 model == recommended, if (ready) 0L else files.sumOf { File(folder(model), it.path).length() })
         }
-        info.copy(speech = models + info.speech, voices = info.voices + SpeechModel.voices(zh))
+        val voices = VoiceCatalog.items(zh, neuPack?.extras.orEmpty()).filter { hasNeu || it.family != SpeechModel.NEU.family }
+        val count = voices.count { it.family == SpeechModel.NEU.family }
+        val bundled = if (hasNeu) listOf(ModelInfo(SpeechModel.NEU.id, SpeechModel.NEU.label,
+            if (zh) "本机推荐 · 内置 $count 款中文音色 · CPU 离线生成" else "Recommended · $count Mandarin voices · Offline CPU",
+            SpeechModel.NEU.family, false, 0L, true, recommended == SpeechModel.NEU)) else emptyList()
+        info.copy(speech = bundled + models + info.speech, voices = info.voices + voices)
     }
 
     suspend fun delete(model: SpeechModel) = withContext(Dispatchers.IO) {
         changes.getValue(model).withLock {
             lock.withLock {
                 if (pending?.model == model) releasePending()
-                if (model != SpeechModel.KOKORO) qwenAudio.clear()
+                if (model.isQwen) qwenAudio.clear()
                 check(folder(model).deleteRecursively())
             }
         }
@@ -293,20 +316,26 @@ class LocalSpeech(private val context: Context) {
     suspend fun render(model: SpeechModel, voice: Int, text: String, speed: Float, pitch: Float,
                        output: File, zh: Boolean, useGpu: Boolean? = null, onFallback: () -> Unit = {},
                        onWarmStart: () -> Unit = {}, onExecution: (SpeechExecution) -> Unit = {},
+                       sampling: QwenSampling = QwenSampling.DEFAULT,
                        progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         lock.withLock {
             check(installed(model)) { if (zh) "请先下载模型" else "Download the model first" }
-            val requestGpu = model != SpeechModel.KOKORO && (useGpu ?: gpuAvailable())
+            val requestGpu = model.isQwen && (useGpu ?: gpuAvailable())
             renderWithFallback(requestGpu, onFallback) { gpu ->
                 pending?.let {
                     if (it.model != model || it.gpu != gpu || !it.alive || memory().lowMemory) releasePending()
                 }
                 if (gpu && !gpuAvailable()) throw QwenGpuFailure(IllegalStateException("Vulkan unavailable"))
-                if (model != SpeechModel.KOKORO && cacheUsesGpu != gpu) {
+                if (model.isQwen && (cacheUsesGpu != gpu || cachedSampling != sampling)) {
                     qwenAudio.clear()
                     cacheUsesGpu = gpu
+                    cachedSampling = sampling
                 }
-                val runtime = SpeechRuntime(folder(model), worker(gpu), cores.coerceIn(1, 4), qwenAudio, gpu, onExecution,
+                val program = if (model == SpeechModel.NEU) {
+                    NeuWorker.prepare(context.assets, folder(model), checkNotNull(neuPack).index)
+                    neuWorker
+                } else worker(gpu)
+                val runtime = SpeechRuntime(folder(model), program, cores.coerceIn(1, 4), qwenAudio, gpu, onExecution, sampling,
                     takeWarm = {
                         pending?.let { child ->
                             // Check pressure again at handoff. The resident weights already

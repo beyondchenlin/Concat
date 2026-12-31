@@ -206,7 +206,17 @@ android {
         buildConfig = true
     }
 
+    // Optional local research package. Public builds never read the gated snapshot.
+    val neuTtsDir = providers.gradleProperty("neuTtsDir").orNull?.let { file(it) }
+    if (neuTtsDir != null) {
+        check(isolatedIdentity && neuTtsDir.resolve("assets/neutts/index.json").isFile)
+        check(neuTtsDir.resolve("assets/neutts-licenses/LICENSE").isFile)
+    }
     sourceSets {
+        if (neuTtsDir != null) getByName("debug") {
+            assets.srcDir(neuTtsDir.resolve("assets"))
+            jniLibs.srcDir(neuTtsDir.resolve("jniLibs"))
+        }
         if (ttsProbe) getByName("androidTest").java.srcDir("src/ttsTest/java")
         if (downloadProbe) {
             getByName("androidTest").java.srcDir("src/downloadTest/java")
@@ -237,6 +247,8 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")
+    // The transitive 1.3.1 installer rejects the ART version on Android 15.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")

@@ -62,6 +62,8 @@ interface PreviewBridge {
 
     /** Reads the edit again: after every change sent through the API. */
     fun refresh()
+    /** Temporary slider or title edit. Returns painted bounds for titles. */
+    fun previewDraft(command: String?): String
     fun play()
     fun pause()
     fun seek(seconds: Double)
