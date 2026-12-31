@@ -3076,6 +3076,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         .on_text_edited(on_window!(|state, text: SharedString| {
             state.handle(Msg::Speech(SpeechMsg::TextEdited(text.to_string())));
         }));
+    app.global::<Speech>().on_preview_voice(on_window!(|state| {
+        state.handle(Msg::Speech(SpeechMsg::PreviewVoice));
+    }));
     app.global::<Speech>()
         .on_voice_changed(on_window!(|state, index: i32| {
             state.handle(Msg::Speech(SpeechMsg::VoiceChanged(index)));

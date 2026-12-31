@@ -1316,6 +1316,8 @@ impl SettingsPane {
                         },
                         note: if fast {
                             t("settings.fastCaptionsModelNote")
+                        } else if model.id == "sensevoice-small-int8" {
+                            "本地识别 · 中文和英文 · 自动字幕与文案".to_owned()
                         } else {
                             model.blurb.clone()
                         },
@@ -1356,7 +1358,7 @@ impl SettingsPane {
                         concat_speech::tts::Family::Pocket => {
                             (t("settings.voiceQuick"), t("settings.voiceQuickNote"))
                         }
-                        concat_speech::tts::Family::System => {
+                        concat_speech::tts::Family::NeuTts | concat_speech::tts::Family::System => {
                             (model.label.clone(), model.blurb.clone())
                         }
                     };
@@ -1367,7 +1369,10 @@ impl SettingsPane {
                         megabytes: model.size_bytes as f32 / 1_000_000.0,
                         accuracy: if model.id.contains("int8") { 4 } else { 5 },
                         installed: model.downloaded,
-                        active: chosen_voice.as_deref() == Some(model.id.as_str()),
+                        active: chosen_voice
+                            .as_deref()
+                            .unwrap_or(concat_speech::tts::NEU_ID)
+                            == model.id,
                         fetched,
                         unpacking,
                         failure: failed.get(&model.id).cloned(),

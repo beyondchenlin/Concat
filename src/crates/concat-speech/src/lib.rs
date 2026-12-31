@@ -22,11 +22,11 @@
 pub mod apart;
 #[cfg(feature = "beats")]
 pub mod beats;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", windows, test))]
 mod caption_segmentation;
 #[cfg(feature = "chatterbox")]
 pub mod chatterbox;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", windows, test))]
 pub mod chinese_transcribe;
 #[cfg(feature = "isolate")]
 pub mod isolate;
@@ -38,6 +38,8 @@ pub mod parakeet;
 pub mod pocket;
 pub mod transcribe;
 pub mod tts;
+#[cfg(windows)]
+mod windows_speech;
 #[cfg(feature = "isolate")]
 pub mod vocals;
 pub mod words;

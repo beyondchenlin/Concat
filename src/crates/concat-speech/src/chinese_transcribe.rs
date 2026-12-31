@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Android's local, timestamped Paraformer and SenseVoice backend.
+//! Local timestamped recognition for Android and Windows.
 //! All model files are pinned and checked before loading; never upload audio.
 use crate::caption_segmentation::{TimedUnit, restore_punctuation, segment, timed_units};
 use crate::transcribe::{ModelStatus, Segment, TranscribeRequest};

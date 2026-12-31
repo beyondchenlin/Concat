@@ -53,6 +53,8 @@ pub enum Family {
     Pocket,
     /// The phone's own text-to-speech engine, in the phone's voice.
     System,
+    /// Offline NeuTTS Mini 1 with packaged Mandarin voices.
+    NeuTts,
 }
 
 /// The phone's voice, as a model id: there is nothing to download, and the
@@ -69,9 +71,14 @@ pub const POCKET_ID: &str = "pocket-tts";
 /// none is chosen.
 pub const POCKET_FIRST: &str = "en";
 
+/// Windows offline voice model.
+pub const NEU_ID: &str = "neutts-mini-1";
+
 /// The family a model id belongs to.
 pub fn family_of(id: &str) -> Family {
-    if id == SYSTEM_ID {
+    if id == NEU_ID {
+        Family::NeuTts
+    } else if id == SYSTEM_ID {
         Family::System
     } else if id == KOKORO_ID {
         Family::Kokoro
@@ -117,6 +124,13 @@ struct KnownModel {
 
 /// The models the settings panel offers: the ones this build has.
 const KNOWN_MODELS: &[KnownModel] = &[
+    #[cfg(windows)]
+    KnownModel {
+        id: NEU_ID,
+        label: "NeuTTS Mini 1",
+        blurb: "内置 · 中文离线配音 · 48 个音色",
+        approx_bytes: 102_899_843,
+    },
     #[cfg(feature = "chatterbox")]
     KnownModel {
         id: crate::chatterbox::BUNDLE_ID,
@@ -268,6 +282,10 @@ fn kokoro_voice(voice: i32) -> Option<&'static str> {
 
 /// Which family a voice id belongs to.
 pub fn voice_family(voice: i32) -> Option<Family> {
+    #[cfg(windows)]
+    if crate::windows_speech::voice(voice).is_some() {
+        return Some(Family::NeuTts);
+    }
     if kokoro_voice(voice).is_some() {
         Some(Family::Kokoro)
     } else if CHATTERBOX_VOICES.iter().any(|(id, _, _)| *id == voice) {
@@ -283,6 +301,10 @@ pub fn voice_family(voice: i32) -> Option<Family> {
 
 /// The name of a voice, in either family.
 fn voice_name(voice: i32) -> Option<&'static str> {
+    #[cfg(windows)]
+    if let Some(name) = crate::windows_speech::voice(voice) {
+        return Some(name);
+    }
     kokoro_voice(voice).or_else(|| {
         CHATTERBOX_VOICES
             .iter()
@@ -321,10 +343,26 @@ fn model_dir(dirs: &AppDirs, id: &str) -> Result<PathBuf, String> {
     Ok(models_dir(dirs)?.join(id))
 }
 
+fn neu_ready() -> bool {
+    #[cfg(windows)]
+    return crate::windows_speech::neu_ready();
+    #[cfg(not(windows))]
+    false
+}
+
+fn neu_voices() -> Vec<VoiceInfo> {
+    #[cfg(windows)]
+    if neu_ready() {
+        return crate::windows_speech::voices();
+    }
+    Vec::new()
+}
+
 /// Whether a model is ready to read with: every one of Chatterbox's files
 /// in place, or a phone with a voice to offer.
 fn model_downloaded(dirs: &AppDirs, id: &str) -> bool {
     match family_of(id) {
+        Family::NeuTts => neu_ready(),
         Family::System => system_voice().is_some(),
         #[cfg(feature = "kokoro")]
         Family::Kokoro => model_dir(dirs, id).is_ok_and(|dir| crate::kokoro::installed(&dir)),
@@ -349,6 +387,9 @@ fn model_downloaded(dirs: &AppDirs, id: &str) -> bool {
 /// Whether this build offers a model at all: the phone's voice only where
 /// a phone handed one over.
 fn offered(id: &str) -> bool {
+    if id == NEU_ID {
+        return neu_ready();
+    }
     family_of(id) != Family::System || system_voice().is_some()
 }
 
@@ -562,8 +603,9 @@ impl Speech {
                     downloaded: model_downloaded(dirs, model.id),
                 })
                 .collect(),
-            voices: pocket_voices()
+            voices: neu_voices()
                 .into_iter()
+                .chain(pocket_voices())
                 .chain(
                     CHATTERBOX_VOICES
                         .iter()
@@ -610,7 +652,10 @@ impl Speech {
         let cancel = job.cancel_flag();
         let destination = model_dir(dirs, id)?;
         match family_of(id) {
-            Family::System => Ok(()),
+            Family::NeuTts if !neu_ready() => {
+                Err("Reinstall NeuTTS with the Windows package".into())
+            }
+            Family::System | Family::NeuTts => Ok(()),
             #[cfg(feature = "kokoro")]
             Family::Kokoro => crate::kokoro::download(&destination, cancel, &mut progress),
             #[cfg(not(feature = "kokoro"))]
@@ -654,6 +699,9 @@ impl Speech {
     /// Removes a downloaded model folder, unless the engine is speaking from
     /// it. The phone's voice is the phone's, and is not Concat's to remove.
     pub fn delete_model(&self, dirs: &AppDirs, id: &str) -> Result<(), String> {
+        if id == NEU_ID {
+            return Err("NeuTTS is included with the app".to_owned());
+        }
         if family_of(id) == Family::System {
             return Err("the phone's voice is part of the phone".to_owned());
         }
@@ -784,6 +832,23 @@ impl Speech {
             .unwrap_or(0);
         let voice_name = voice_name(request.voice).unwrap_or("voice");
         let file = out_dir.join(format!("speech-{voice_name}-{stamp}.wav"));
+
+        #[cfg(windows)]
+        if family == Family::NeuTts {
+            progress(JobStage::Loading);
+            let audio = crate::windows_speech::synthesize(
+                request.voice,
+                pieces(text, 64),
+                &cancel,
+                &mut progress,
+            )?;
+            let rate = (24000.0 * speed).round() as u32;
+            std::fs::write(&file, wav_bytes(&audio, rate)).map_err(|e| e.to_string())?;
+            return Ok(SpeakResult {
+                path: file.to_string_lossy().into_owned(),
+                duration: audio.len() as f64 / f64::from(rate),
+            });
+        }
 
         if family == Family::Kokoro {
             #[cfg(feature = "kokoro")]
