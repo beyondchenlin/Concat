@@ -335,6 +335,7 @@ fun MaterialCreatorScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MaterialTableScreen(
+    onVideo: (VideoRequest) -> Unit,
     initialFilter: MaterialFilterState? = null,
     startSelecting: Boolean = false,
     onBrowser: (String) -> Unit,
@@ -397,7 +398,7 @@ fun MaterialTableScreen(
     val shown = remember(ui.allWorks, ui.trash, jobsByKey, filter, speechMatchedKeys, speechExcludedKeys) {
         filter.apply(ui.allWorks, ui.trash, jobsByKey, speechMatchedKeys, speechExcludedKeys)
     }
-    val chosenItems = remember(shown, selectedKeys) { shown.filter { it.key in selectedKeys } }
+    val chosenItems = remember(shown, selectedKeys) { selectedKeys.mapNotNull(shown.associateBy { it.key }::get) }
     val missingWorks = remember(shown, filter) {
         if (filter.isTrash) emptyList() else shown.filter { !it.downloaded && it.site != MaterialSite.LOCAL && !it.isClearedMedia }
     }
@@ -706,7 +707,7 @@ fun MaterialTableScreen(
                 restricted = filter.restricted,
                 onToggleSelectAll = {
                     selectedKeys = if (chosenItems.size == shown.size && shown.isNotEmpty()) emptySet()
-                    else shown.mapTo(hashSetOf()) { it.key }
+                    else shown.mapTo(linkedSetOf()) { it.key }
                 },
                 onOpenBatchActions = { showBatchToolsSheet = true },
                 onPrimaryAction = {
@@ -836,7 +837,8 @@ fun MaterialTableScreen(
                 {
                     val paths = chosenItems.flatMap { it.editableMediaPaths }
                     if (paths.isNotEmpty()) {
-                        cb(paths, chosenItems.firstOrNull()?.studyDraft?.ifBlank { chosenItems.first().originalCaption }, null)
+                        if (chosenItems.none { it.isAlbum }) onVideo(VideoRequest(paths, VideoAction.QUICK))
+                        else cb(paths, chosenItems.firstOrNull()?.studyDraft?.ifBlank { chosenItems.first().originalCaption }, null)
                         selecting = false; selectedKeys = emptySet()
                     } else toast("所选作品暂无已下载原片")
                 }
@@ -845,7 +847,8 @@ fun MaterialTableScreen(
                 {
                     val paths = chosenItems.flatMap { it.editableMediaPaths }
                     if (paths.isNotEmpty()) {
-                        cb(paths, null)
+                        if (chosenItems.none { it.isAlbum }) onVideo(VideoRequest(paths, VideoAction.EDIT))
+                        else cb(paths, null)
                         selecting = false; selectedKeys = emptySet()
                     } else toast("所选作品暂无已下载原片")
                 }

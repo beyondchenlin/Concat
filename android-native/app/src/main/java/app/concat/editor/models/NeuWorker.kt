@@ -13,7 +13,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
-/** Only present in opt-in isolated builds. The official CLI runs in a cancellable child process. */
+/** Bundled in Beta and opt-in isolated builds. The official CLI runs in a cancellable child process. */
 internal object NeuWorker {
     fun parseIndex(manifest: String): Map<String, String> {
         val files = JSONObject(manifest)

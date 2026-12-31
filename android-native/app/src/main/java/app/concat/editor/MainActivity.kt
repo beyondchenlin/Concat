@@ -82,6 +82,10 @@ import app.concat.editor.ui.material.MaterialLibraryScreen
 import app.concat.editor.ui.material.MaterialLoginScreen
 import app.concat.editor.ui.material.MaterialProfileProbeScreen
 import app.concat.editor.ui.material.MaterialAnalysisScreen
+import app.concat.editor.ui.material.VideoAction
+import app.concat.editor.ui.material.VideoRequest
+import app.concat.editor.ui.material.VideoLaunch
+import app.concat.editor.ui.material.FeedResume
 import app.concat.editor.ui.material.MaterialRoute
 import app.concat.editor.ui.material.MaterialShareListScreen
 import app.concat.editor.ui.material.MaterialTableScreen
@@ -381,6 +385,18 @@ private fun WorkbenchShell(
         }
     }
 
+    var launchVideo by remember { mutableStateOf<VideoRequest?>(null) }
+    val feedResume = remember(materialBackStack.lastOrNull()) { FeedResume() }
+    fun startVideo(input: VideoRequest) {
+        if (launchVideo == null && open == null) launchVideo = input
+    }
+    launchVideo?.let { request ->
+        VideoLaunch(request, dismiss = { launchVideo = null }, retry = { launchVideo = it }) { project ->
+            launchVideo = null
+            openEditor(project, if (request.action == VideoAction.SPLIT) "split-video" else null)
+        }
+    }
+
     val path = open
     if (path != null) {
         EditorScreen(
@@ -416,6 +432,8 @@ private fun WorkbenchShell(
                 onProject = { path -> materialBackStack.clear(); openEditor(path) },
             )
             is MaterialRoute.Feed -> MaterialFeedScreen(
+                    onVideo = ::startVideo,
+                    resume = feedResume, preparing = launchVideo != null,
                 onAnalyze = { workKey, tabKind -> pushMaterialRoute(MaterialRoute.Analysis(key = workKey, initialTab = tabKind)) },
                 route = activeMaterialRoute,
                 onBack = ::popMaterialRoute,
@@ -469,6 +487,7 @@ private fun WorkbenchShell(
                 onLogin = { pushMaterialRoute(MaterialRoute.Login(it)) },
             )
             is MaterialRoute.WorkTable -> MaterialTableScreen(
+                    onVideo = ::startVideo,
                 initialFilter = activeMaterialRoute.initialFilter,
                 startSelecting = activeMaterialRoute.startSelecting,
                 onBrowser = { pushMaterialRoute(MaterialRoute.Browser(it)) },
@@ -545,6 +564,7 @@ private fun WorkbenchShell(
                     onBatchCreated = { activeTab = WorkbenchTab.Edit },
                 )
                 WorkbenchTab.Material -> MaterialLibraryScreen(
+                    onVideo = ::startVideo,
                     incomingLink = prefillMaterialLink,
                     onIncomingLinkConsumed = { prefillMaterialLink = null },
                     onOpenRoute = ::pushMaterialRoute,

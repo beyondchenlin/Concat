@@ -180,6 +180,39 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         factory = viewModelFactory { initializer { CatalogueViewModel(application) } },
     )
     val ui by model.ui.collectAsStateWithLifecycle()
+    var autoSplit by rememberSaveable(path, session) { mutableStateOf(startTool == "split-video") }
+    if (autoSplit && ui.view != null) {
+        var task by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+        var committing by remember(task) { mutableStateOf(false) }
+        var failure by remember(task) { mutableStateOf<String?>(null) }
+        LaunchedEffect(task) {
+            try {
+                model.splitOriginal(task) { committing = true }
+                autoSplit = false
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e.message ?: "识别失败"
+            }
+        }
+        fun cancelSplit() {
+            if (!committing || failure != null) {
+                autoSplit = false
+                model.cancelVideoSplit(task)
+            }
+        }
+        AlertDialog(onDismissRequest = ::cancelSplit, title = { Text("视频分割") },
+            text = { Column {
+                Text(failure ?: if (committing) "正在保存镜头…" else "原片已导入，正在识别镜头…")
+                if (failure == null) androidx.compose.material3.LinearProgressIndicator()
+            } },
+            confirmButton = { if (failure != null) TextButton(onClick = {
+                task = java.util.UUID.randomUUID().toString()
+            }) { Text("重试") } },
+            dismissButton = { if (!committing || failure != null) TextButton(onClick = ::cancelSplit) {
+                Text(if (failure != null) "继续剪原片" else "取消")
+            } })
+    }
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(Menu.Root) }
     var panel by remember {

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Check native code as packaged, including libraries contributed by AARs."""
+import hashlib
+import json
 import re
 import struct
 
@@ -67,3 +69,28 @@ def check_native(archive, badging, identity):
         if not REQUIRED.issubset(names) or names != inventory["arm64-v8a"]:
             raise ValueError(f"{abi}: incomplete or inconsistent native library inventory")
     return inventory
+
+def check_neutts(archive, abis):
+    """Verify the actual APK, including the separate private voice overlay."""
+    for abi in abis:
+        path = f"lib/{abi}/libbkneu.so"
+        check_elf(archive.read(path), abi, path)
+    index = json.loads(archive.read("assets/neutts/index.json"))
+    required = {"neutts-backbone-q8_0.gguf", "neutts-decoder-q8_0.gguf",
+                "data/zh_g2p.bin", "data/base/acronyms.txt"}
+    voices = ["lin", "wei", "jun"] + [f"voice-{i}" for i in range(6100, 6145)]
+    required.update(f"{voice}.{suffix}" for voice in voices for suffix in ("mtv", "txt"))
+    if not required.issubset(index):
+        raise ValueError("Missing NeuTTS resources or voice profiles")
+    for name, expected in index.items():
+        with archive.open("assets/neutts/" + name) as data:
+            actual = hashlib.file_digest(data, "sha256").hexdigest()
+        if actual != expected or actual == hashlib.sha256(b"").hexdigest():
+            raise ValueError(f"Invalid NeuTTS resource: {name}")
+    styles = ("bright", "dialogue", "documentary", "guide", "host", "podcast", "story", "travel")
+    samples = [f"{name}-{style}" for name in voices[:3] for style in styles]
+    for voice in samples + voices[3:]:
+        if archive.read(f"assets/neutts-samples/{voice}.ogg")[:4] != b"OggS":
+            raise ValueError(f"Invalid NeuTTS preview for {voice}")
+    if not archive.read("assets/neutts-licenses/LICENSE"):
+        raise ValueError("Missing NeuTTS license")

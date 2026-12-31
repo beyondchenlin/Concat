@@ -156,10 +156,11 @@ internal fun decodeBoundedImageBitmap(path: String, maxDim: Int = 1440): ImageBi
     BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
 }.getOrNull()
 
-private enum class PendingEditorTarget { EDIT, QUICK_CUT }
+
 
 @Composable
 fun MaterialLibraryScreen(
+    onVideo: (VideoRequest) -> Unit,
     incomingLink: String?,
     onIncomingLinkConsumed: () -> Unit,
     onOpenRoute: (MaterialRoute) -> Unit,
@@ -189,7 +190,7 @@ fun MaterialLibraryScreen(
     var selectedKeys by remember { mutableStateOf(emptySet<String>()) }
 
     // Pending auto-open into Editor / QuickCut after on-demand download finishes
-    var pendingAutoAction by remember { mutableStateOf<Pair<String, PendingEditorTarget>?>(null) }
+    var pendingAutoAction by remember { mutableStateOf<Pair<String, VideoAction>?>(null) }
     var pendingAutoSeenLive by remember(pendingAutoAction) { mutableStateOf(false) }
 
     // Speech search hits synchronized with FilterPanel query terms (supports multi-word AND + exclude OR)
@@ -284,6 +285,12 @@ fun MaterialLibraryScreen(
         jobs.values.count { it.key.isBlank() || it.phase == DownloadPhase.FAILED || it.phase == DownloadPhase.INTERRUPTED || it.phase == DownloadPhase.PAUSED }
     }
 
+    LaunchedEffect(workToolsItem?.key, selecting, filter) {
+        if (selecting || (workToolsItem != null && workToolsItem?.key != pendingAutoAction?.first)) {
+            pendingAutoAction = null
+        }
+    }
+
     // Auto-continue into Editor / QuickCut once an on-demand download completes, or cancel if it fails/stops
     LaunchedEffect(ui.downloadedWorks, jobsByKey, pendingAutoAction) {
         val pending = pendingAutoAction ?: return@LaunchedEffect
@@ -292,7 +299,9 @@ fun MaterialLibraryScreen(
             pendingAutoAction = null
             val paths = ready.editableMediaPaths
             if (paths.isNotEmpty()) {
-                if (pending.second == PendingEditorTarget.EDIT) {
+                if (!ready.isAlbum) {
+                    onVideo(VideoRequest(paths, pending.second, ready.key))
+                } else if (pending.second == VideoAction.EDIT) {
                     onSendToEdit(paths, null)
                 } else {
                     onSendToQuickCut(paths, ready.studyDraft.ifBlank { ready.originalCaption }, null)
@@ -320,8 +329,8 @@ fun MaterialLibraryScreen(
     // Keep selection coherent with visible items
     LaunchedEffect(filtered) {
         if (selectedKeys.isNotEmpty()) {
-            val valid = filtered.mapTo(hashSetOf()) { it.key }
-            val next = selectedKeys.filterTo(hashSetOf()) { it in valid }
+            val valid = filtered.mapTo(linkedSetOf()) { it.key }
+            val next = selectedKeys.filterTo(linkedSetOf()) { it in valid }
             if (next.size != selectedKeys.size) selectedKeys = next
         }
     }
@@ -406,14 +415,16 @@ fun MaterialLibraryScreen(
         return true
     }
 
-    fun sendToEditorOrDownload(item: MaterialItem, target: PendingEditorTarget, audioMode: Boolean = false) {
+    fun sendToEditorOrDownload(item: MaterialItem, target: VideoAction, audioMode: Boolean = false) {
+        pendingAutoAction = null
         if (audioMode && item.audioLocalPath.isNotEmpty()) {
-            if (target == PendingEditorTarget.QUICK_CUT) onSendToQuickCut(emptyList(), null, item.audioLocalPath)
+            if (target == VideoAction.QUICK) onSendToQuickCut(emptyList(), null, item.audioLocalPath)
             else onSendToEdit(listOf(item.audioLocalPath), null)
             return
         }
         if (item.downloaded && item.editableMediaPaths.isNotEmpty()) {
-            if (target == PendingEditorTarget.QUICK_CUT) {
+            if (!item.isAlbum) onVideo(VideoRequest(item.editableMediaPaths, target, item.key))
+            else if (target == VideoAction.QUICK) {
                 onSendToQuickCut(item.editableMediaPaths, item.studyDraft.ifBlank { item.originalCaption }, null)
             } else {
                 onSendToEdit(item.editableMediaPaths, null)
@@ -426,7 +437,7 @@ fun MaterialLibraryScreen(
         }
         if (downloadItems(listOf(item), singleDirect = true, silent = true)) {
             pendingAutoAction = item.key to target
-            toast(if (target == PendingEditorTarget.EDIT) "原片未下载，正在下载完成后自动进入剪辑…" else "原片未下载，正在下载完成后自动送快剪…")
+            toast("正在下载原片，完成后自动执行「${target.title}」")
         }
     }
 
@@ -764,7 +775,7 @@ fun MaterialLibraryScreen(
                                 }
                             },
                             onQuickCut = if (filter.isTrash) null else {
-                                { sendToEditorOrDownload(item, PendingEditorTarget.QUICK_CUT, audioMode = filter.isAudioScope) }
+                                { sendToEditorOrDownload(item, VideoAction.QUICK, audioMode = filter.isAudioScope) }
                             },
                             onOpenMore = {
                                 if (filter.isTrash) cleanTarget = listOf(item) to true
@@ -781,7 +792,7 @@ fun MaterialLibraryScreen(
 
         // 8. Bottom Multi-Selection Bar (outside padding for edge-to-edge bar like 0.9.26)
         if (selecting) {
-            val chosenItems = remember(filtered, selectedKeys) { filtered.filter { it.key in selectedKeys } }
+            val chosenItems = remember(filtered, selectedKeys) { selectedKeys.mapNotNull(filtered.associateBy { it.key }::get) }
             MaterialSelectionBar(
                 totalCount = filtered.size,
                 selectedCount = chosenItems.size,
@@ -789,7 +800,7 @@ fun MaterialLibraryScreen(
                 restricted = filter.restricted,
                 onToggleSelectAll = {
                     selectedKeys = if (chosenItems.size == filtered.size && filtered.isNotEmpty()) emptySet()
-                    else filtered.mapTo(hashSetOf()) { it.key }
+                    else filtered.mapTo(linkedSetOf()) { it.key }
                 },
                 onOpenBatchActions = { showBatchToolsSheet = true },
                 onPrimaryAction = {
@@ -970,7 +981,7 @@ fun MaterialLibraryScreen(
         val exportScope = remember(filtered, selectedKeys, selecting, filter, ui.allWorks) {
             when {
                 filter.isTrash -> emptyList()
-                selecting && selectedKeys.isNotEmpty() -> filtered.filter { it.key in selectedKeys }
+                selecting && selectedKeys.isNotEmpty() -> selectedKeys.mapNotNull(filtered.associateBy { it.key }::get)
                 filter == MaterialFilterState() -> ui.allWorks
                 else -> filtered
             }
@@ -984,7 +995,7 @@ fun MaterialLibraryScreen(
     }
 
     if (showBatchToolsSheet) {
-        val chosen = remember(filtered, selectedKeys) { filtered.filter { it.key in selectedKeys } }
+        val chosen = remember(filtered, selectedKeys) { selectedKeys.mapNotNull(filtered.associateBy { it.key }::get) }
         if (chosen.isEmpty()) {
             showBatchToolsSheet = false
         } else {
@@ -1024,7 +1035,8 @@ fun MaterialLibraryScreen(
                 onSendToQuickCut = {
                     val paths = chosen.flatMap { it.editableMediaPaths }
                     if (paths.isNotEmpty()) {
-                        onSendToQuickCut(paths, chosen.firstOrNull()?.studyDraft?.ifBlank { chosen.first().originalCaption }, null)
+                        if (chosen.none { it.isAlbum }) onVideo(VideoRequest(paths, VideoAction.QUICK))
+                        else onSendToQuickCut(paths, chosen.firstOrNull()?.studyDraft?.ifBlank { chosen.first().originalCaption }, null)
                         selecting = false
                         selectedKeys = emptySet()
                     } else toast("所选作品暂无已下载原片")
@@ -1032,7 +1044,8 @@ fun MaterialLibraryScreen(
                 onSendToEdit = {
                     val paths = chosen.flatMap { it.editableMediaPaths }
                     if (paths.isNotEmpty()) {
-                        onSendToEdit(paths, null)
+                        if (chosen.none { it.isAlbum }) onVideo(VideoRequest(paths, VideoAction.EDIT))
+                        else onSendToEdit(paths, null)
                         selecting = false
                         selectedKeys = emptySet()
                     } else toast("所选作品暂无已下载原片")
@@ -1064,8 +1077,8 @@ fun MaterialLibraryScreen(
                     else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         .onFailure { toast("没有可用浏览器") }
                 },
-                onOneTapEdit = { sendToEditorOrDownload(live, PendingEditorTarget.EDIT, audioMode = filter.isAudioScope) },
-                onSendToQuickCut = { sendToEditorOrDownload(live, PendingEditorTarget.QUICK_CUT, audioMode = filter.isAudioScope) },
+                audioMode = filter.isAudioScope,
+                onEdit = { sendToEditorOrDownload(live, it, audioMode = filter.isAudioScope) },
                 onDownloadOrTask = {
                     val j = jobsByKey[live.key]
                     if (j?.live == true || j?.ready != null) showTasksSheet = true

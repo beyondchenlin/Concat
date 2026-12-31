@@ -1033,7 +1033,14 @@ impl Transcriber {
             .collect();
         #[cfg(target_os = "android")]
         if crate::chinese_transcribe::available() {
-            models.insert(0, crate::chinese_transcribe::status(&dir));
+            models.insert(
+                0,
+                crate::chinese_transcribe::status(&dir, crate::chinese_transcribe::ID),
+            );
+            models.push(crate::chinese_transcribe::status(
+                &dir,
+                crate::chinese_transcribe::SENSE,
+            ));
         }
         Ok(TranscriberStatus {
             models_dir: dir.to_string_lossy().into_owned(),
@@ -1056,12 +1063,13 @@ impl Transcriber {
         let job = self.downloads.begin("model download")?;
         let _lease = model_lease(dirs, "speech-download")?;
         #[cfg(target_os = "android")]
-        if id == crate::chinese_transcribe::ID {
+        if crate::chinese_transcribe::supports(id) {
             let _held = self
                 .model
                 .try_lock()
                 .map_err(|_| "a transcription is running".to_owned())?;
             return crate::chinese_transcribe::download(
+                id,
                 &models_dir(dirs)?,
                 job.cancel_flag(),
                 &mut progress,
@@ -1124,12 +1132,12 @@ impl Transcriber {
     pub fn delete_model(&self, dirs: &AppDirs, id: &str) -> Result<(), String> {
         let _lease = model_lease(dirs, "speech-delete")?;
         #[cfg(target_os = "android")]
-        if id == crate::chinese_transcribe::ID {
+        if crate::chinese_transcribe::supports(id) {
             let _held = self
                 .model
                 .try_lock()
                 .map_err(|_| "a transcription or model download is running".to_owned())?;
-            return crate::chinese_transcribe::delete(&models_dir(dirs)?);
+            return crate::chinese_transcribe::delete(&models_dir(dirs)?, id);
         }
         #[cfg(feature = "parakeet")]
         if id == crate::parakeet::ID {
@@ -1216,7 +1224,8 @@ impl Transcriber {
         let chinese_dir = models_dir(dirs)?;
         #[cfg(target_os = "android")]
         let chinese_ready = asked == Some("zh")
-            && crate::chinese_transcribe::status(&chinese_dir).downloaded
+            && crate::chinese_transcribe::status(&chinese_dir, crate::chinese_transcribe::ID)
+                .downloaded
             && crate::chinese_transcribe::available();
 
         #[cfg(target_os = "android")]
@@ -1227,7 +1236,9 @@ impl Transcriber {
                 .map_err(|_| "a model operation is running".to_owned())?;
             *held = None; // Release cached Whisper weights before Paraformer.
             let mut request = request.clone();
-            request.model_id = crate::chinese_transcribe::ID.into();
+            if request.model_id != crate::chinese_transcribe::SENSE {
+                request.model_id = crate::chinese_transcribe::ID.into();
+            }
             request.language = asked.map(str::to_owned);
             return crate::chinese_transcribe::run(
                 dirs,
@@ -1363,7 +1374,9 @@ impl Transcriber {
             drop(reel);
             drop(samples);
             let mut request = request.clone();
-            request.model_id = crate::chinese_transcribe::ID.into();
+            if request.model_id != crate::chinese_transcribe::SENSE {
+                request.model_id = crate::chinese_transcribe::ID.into();
+            }
             request.language = language.map(str::to_owned);
             return crate::chinese_transcribe::run(
                 dirs,
@@ -1660,7 +1673,7 @@ fn language_name(code: Option<&str>) -> &'static str {
 /// takes priority whenever the verified local Android model is installed.
 #[cfg(any(target_os = "android", test))]
 fn chinese_selected(model: &str, language: Option<&str>, ready: bool) -> bool {
-    model == crate::chinese_transcribe::ID || (ready && language == Some("zh"))
+    crate::chinese_transcribe::supports(model) || (ready && language == Some("zh"))
 }
 
 /// Whether model `id` is the fast model.
@@ -2176,6 +2189,11 @@ mod tests {
     #[test]
     fn chinese_model_has_priority_only_for_supported_selected_or_detected_language() {
         let local = crate::chinese_transcribe::ID;
+        assert!(chinese_selected(
+            crate::chinese_transcribe::SENSE,
+            None,
+            false
+        ));
         assert!(chinese_selected(local, Some("zh"), false));
         assert!(chinese_selected("small", Some("zh"), true));
         assert!(!chinese_selected("small", Some("zh"), false));

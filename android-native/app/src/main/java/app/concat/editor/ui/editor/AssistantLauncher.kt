@@ -69,8 +69,7 @@ internal fun AssistantLauncher(
     val open by rememberUpdatedState(onOpen)
     Box(
         Modifier.absoluteOffset { IntOffset(x.roundToInt(), y.roundToInt()) }
-            .size(size).clip(CircleShape).background(ConcatColors.raised)
-            .border(1.dp, ConcatColors.accent, CircleShape)
+            .size(size) // Keep the full drag and tap target around the smaller badge.
             .testTag("bkcut.assistant.launcher")
             .semantics {
                 contentDescription = label
@@ -124,6 +123,12 @@ internal fun AssistantLauncher(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text("AI", color = ConcatColors.accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Box(
+            Modifier.size(minOf(size, 42.dp)).clip(CircleShape).background(ConcatColors.raised)
+                .border(1.dp, ConcatColors.accent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("AI", color = ConcatColors.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
     }
 }

@@ -55,7 +55,11 @@ Stage the pinned speech runtime before building:
 python android-native/stage-sherpa-runtime.py <verified-archive.tar.bz2>
 The archive URL and hashes are in android-native/sherpa-onnx-v1.12.20.json.
 A missing or modified runtime is a build error. Weights are downloaded on
-demand, and the existing Whisper models remain selectable.
+demand, and the existing Whisper models remain selectable. The experimental
+SenseVoice Small INT8 entry uses the same Sherpa runtime and pinned model
+downloads. Select it in caption settings, the editor, or material analysis.
+Its recognition timestamps must pass the normal token and window checks.
+Paraformer remains the default for Chinese pending comparative device tests.
 
 ## Offline Chinese text to speech
 
@@ -147,8 +151,13 @@ using Chinese, seed 42 and no reference audio. The Space used revision
 `61021873c4ed314c8a6a9d13406d60bba02b5036` of the demo code.
 We converted the 24 kHz mono WAVs to Vorbis quality 6 targeting −17 LUFS.
 The app plays these files locally and never sends editor text to the Space.
-Ordinary builds only play these previews. They include no NeuTTS weights or runtime.
-An isolated debug build with a working NeuTTS bundle selects it by default.
+Android Beta requires a complete NeuTTS bundle. Supply the external staging
+directory via the Gradle property neuTtsDir or the environment variable
+BK_CUT_NEUTTS_DIR. Include libbkneu.so for every selected ABI, all 45
+additional profiles, and their matching previews. The Beta pre-build and
+the APK release check both verify the resources. Use only authorized assets.
+Production release builds and isolated builds without a bundle play previews.
+Beta and isolated debug builds with a working bundle select it by default.
 Explicit engine and voice selections take priority. Builds without the bundle
 keep their existing RAM-based recommendations and three ModelScope manifests.
 The three built-in voices (6000–6002) remain available. Optional profiles

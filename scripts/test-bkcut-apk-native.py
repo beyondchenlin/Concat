@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import hashlib
 import io
+import json
 import struct
 import unittest
 import warnings
 import zipfile
 
-from bkcut_apk_native import check_native
+from bkcut_apk_native import check_native, check_neutts
 
 BETA = "com.beyondchenlin.bkcut.beta"
 ARM = "arm64-v8a"
@@ -48,6 +50,41 @@ class NativePackageTests(unittest.TestCase):
         self.assertEqual(set(verify(files)), {ARM, X86})
         arm = {path: data for path, data in files.items() if X86 not in path}
         self.assertEqual(set(verify(arm, (ARM,))), {ARM})
+
+    def test_neutts_full_pack(self):
+        files = {f"lib/{ARM}/libbkneu.so": library(183), f"lib/{X86}/libbkneu.so": library(62),
+                 "assets/neutts-licenses/LICENSE": b"license"}
+        profiles = ["lin", "wei", "jun"] + [f"voice-{i}" for i in range(6100, 6145)]
+        resources = ["neutts-backbone-q8_0.gguf", "neutts-decoder-q8_0.gguf",
+                     "data/zh_g2p.bin", "data/base/acronyms.txt"]
+        resources += [f"{name}.{ext}" for name in profiles for ext in ("mtv", "txt")]
+        index = {}
+        for name in resources:
+            data = name.encode()
+            index[name] = hashlib.sha256(data).hexdigest()
+            files["assets/neutts/" + name] = data
+        files["assets/neutts/index.json"] = json.dumps(index)
+        for name in profiles[:3]:
+            for style in ("bright", "dialogue", "documentary", "guide", "host", "podcast", "story", "travel"):
+                files[f"assets/neutts-samples/{name}-{style}.ogg"] = b"OggS"
+        for name in profiles[3:]:
+            files[f"assets/neutts-samples/{name}.ogg"] = b"OggS"
+
+        def check(pack):
+            with zipfile.ZipFile(io.BytesIO(), "w") as archive:
+                for name, data in pack.items():
+                    archive.writestr(name, data)
+                check_neutts(archive, (ARM, X86))
+
+        check(files)
+        for path in [f"lib/{X86}/libbkneu.so", "assets/neutts/lin.mtv",
+                     "assets/neutts-samples/jun-guide.ogg", "assets/neutts/data/zh_g2p.bin",
+                     "assets/neutts/voice-6144.txt", "assets/neutts-samples/voice-6100.ogg"]:
+            with self.subTest(path=path), self.assertRaises((KeyError, ValueError)):
+                check({**files, path: b"broken"})
+        del index["voice-6100.mtv"]
+        with self.assertRaises(ValueError):
+            check({**files, "assets/neutts/index.json": json.dumps(index)})
 
     def test_qwen_cpu_required_even_when_both_abis_match(self):
         files = inventory()

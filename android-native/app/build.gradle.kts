@@ -207,13 +207,48 @@ android {
     }
 
     // Optional local research package. Public builds never read the gated snapshot.
-    val neuTtsDir = providers.gradleProperty("neuTtsDir").orNull?.let { file(it) }
+    val neuTtsDir = providers.gradleProperty("neuTtsDir")
+        .orElse(providers.environmentVariable("BK_CUT_NEUTTS_DIR")).orNull?.let { file(it) }
     if (neuTtsDir != null) {
-        check(isolatedIdentity && neuTtsDir.resolve("assets/neutts/index.json").isFile)
+        check(neuTtsDir.resolve("assets/neutts/index.json").isFile)
         check(neuTtsDir.resolve("assets/neutts-licenses/LICENSE").isFile)
     }
+    if (betaIdentity) {
+        tasks.matching { it.name == "preBetaBuild" }.configureEach {
+            doFirst {
+                val dir = checkNotNull(neuTtsDir) { "Beta requires -PneuTtsDir or BK_CUT_NEUTTS_DIR (full offline pack)" }
+                val assets = dir.resolve("assets")
+                val model = assets.resolve("neutts")
+                val index = JsonSlurper().parse(model.resolve("index.json")) as Map<*, *>
+                val required = listOf("lin", "wei", "jun") + (6100..6144).map { "voice-$it" }
+                for (voice in required) {
+                    check(listOf("mtv", "txt").all { "$voice.$it" in index }) { "Missing NeuTTS voice $voice" }
+                    if (voice.startsWith("voice-")) check(assets.resolve("neutts-samples/$voice.ogg").length() > 0)
+                }
+                check(listOf("neutts-backbone-q8_0.gguf", "neutts-decoder-q8_0.gguf").all { it in index })
+                check(listOf("data/zh_g2p.bin", "data/base/acronyms.txt").all { it in index }) {
+                    "Missing NeuTTS pronunciation data"
+                }
+                for ((entry, expected) in index) {
+                    val input = model.resolve(entry.toString()).canonicalFile
+                    check(input.toPath().startsWith(model.canonicalFile.toPath()) && input.isFile && input.length() > 0)
+                    val hash = MessageDigest.getInstance("SHA-256")
+                    input.inputStream().use { stream ->
+                        val buf = ByteArray(131072)
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n < 0) break
+                            hash.update(buf, 0, n)
+                        }
+                    }
+                    check(hash.digest().joinToString("") { "%02x".format(it) } == expected) { "Damaged NeuTTS file $entry" }
+                }
+                for (abi in abis) check(dir.resolve("jniLibs/$abi/libbkneu.so").length() > 0) { "Missing NeuTTS for $abi" }
+            }
+        }
+    }
     sourceSets {
-        if (neuTtsDir != null) getByName("debug") {
+        if (neuTtsDir != null && (isolatedIdentity || betaIdentity)) getByName(if (betaIdentity) "beta" else "debug") {
             assets.srcDir(neuTtsDir.resolve("assets"))
             jniLibs.srcDir(neuTtsDir.resolve("jniLibs"))
         }
