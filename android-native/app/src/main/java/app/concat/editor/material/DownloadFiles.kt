@@ -19,7 +19,11 @@ internal class DownloadFiles(private val root: File, id: String) {
         if (!stage.isDirectory || stage.canonicalFile.parentFile != root.canonicalFile ||
             stage.canonicalFile.name != stage.name) return
         stage.listFiles()?.forEach {
-            if (it.name.matches(Regex("video[.]mp4|p(?:[1-9][0-9]?|100)[.](?:mp4|img)")) && it.isFile) it.delete()
+            if (it.isFile && (
+                it.name.matches(Regex("video[.]mp4|p(?:[1-9][0-9]?|100)[.](?:mp4|img)")) ||
+                it.name.startsWith("ytdlp_out.") ||
+                (it.name.startsWith("bkcut-cookies-") && it.name.endsWith(".txt"))
+            )) it.delete()
         }
         stage.delete()
     }

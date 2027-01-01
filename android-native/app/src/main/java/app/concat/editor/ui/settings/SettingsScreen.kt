@@ -3,6 +3,7 @@
 
 package app.concat.editor.ui.settings
 
+import app.concat.editor.settings.captionModelChoice
 import android.app.Activity
 import android.app.Application
 import android.content.ClipData
@@ -97,6 +98,7 @@ private enum class Page { Home, Appearance, Providers, Network, Captions, Speech
 fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     val locale = LocalMobileLocale.current
     val context = LocalContext.current
+    var captionChoice by remember { mutableStateOf(context.captionModelChoice) }
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     val back: () -> Unit = { if (page == Page.Home) onBack() else page = Page.Home }
     if (page == Page.Network) {
@@ -213,7 +215,12 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                     if (!models.loaded) item { Text(locale.text("mobile.loading"), color = Palette.muted) }
                     items(list, key = { it.id }) { info ->
                         ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) },
-                            onDelete = { deleting = info }, onPause = { model.models.pause(info.id) })
+                            onDelete = { deleting = info }, onPause = { model.models.pause(info.id) },
+                            selected = captionChoice == info.id,
+                            select = if (page == Page.Captions && info.downloaded) ({
+                                captionChoice = if (captionChoice == info.id) null else info.id
+                                context.captionModelChoice = captionChoice
+                            }) else null)
                     }
                 }
                 Page.Providers, Page.Network -> Unit
@@ -338,7 +345,8 @@ private fun About(label: String, value: String) {
 }
 
 @Composable
-private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, onDelete: () -> Unit, onPause: () -> Unit) {
+private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, onDelete: () -> Unit, onPause: () -> Unit,
+                     selected: Boolean, select: (() -> Unit)?) {
     val locale = LocalMobileLocale.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -356,6 +364,11 @@ private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, 
                 info.downloaded -> Text(locale.text("settings.modelReady"), color = Palette.muted, fontSize = 12.sp)
                 else -> androidx.compose.material3.FilledTonalButton(onClick = onDownload) { Text(locale.text("settings.download")) }
             }
+        }
+        if (select != null) TextButton(onClick = select) {
+            val zh = locale.code.startsWith("zh")
+            Text(if (selected) (if (zh) "✓ 已选用 · 恢复自动推荐" else "✓ Selected · Use automatic")
+                else (if (zh) "选用" else "Select"), color = if (selected) Palette.accent else Palette.text)
         }
         if (progress == null && info.partialBytes > 0) {
             TextButton(onClick = onDelete) {

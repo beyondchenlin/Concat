@@ -71,6 +71,28 @@ internal class MaterialAlbum(private val site: MaterialSite) {
                 val images = work.list("imageList", "image_list") ?: return
                 read(images) { item ->
                     val image = item as? JSONObject
+                    if (image?.optBoolean("livePhoto") == true) {
+                        val s = image.optJSONObject("stream")
+                        val urls = JSONArray()
+                        for (codec in listOf("h264", "h265", "av1")) {
+                            val list = s?.optJSONArray(codec) ?: continue
+                            for (i in 0 until minOf(8, list.length())) {
+                                val entry = list.optJSONObject(i) ?: continue
+                                val master = MaterialSourceParser.firstNonBlank(entry, "masterUrl", "master_url", "url")
+                                if (master.isNotBlank()) urls.put(master)
+                                for (bk in listOf("backupUrls", "backup_urls", "backupUrl", "backup_url")) {
+                                    when (val b = entry.opt(bk)) {
+                                        is JSONArray -> for (j in 0 until minOf(4, b.length())) urls.put(b.optString(j))
+                                        is String -> if (b.isNotBlank()) urls.put(b)
+                                    }
+                                }
+                            }
+                        }
+                        if (urls.length() > 0) {
+                            val livePage = page(urls, video = true)
+                            if (livePage.mirrors.isNotEmpty()) return@read livePage
+                        }
+                    }
                     val list = image?.list("infoList", "info_list")
                     val full = list?.let { sizes ->
                         (0 until minOf(64, sizes.length())).mapNotNull { sizes.optJSONObject(it) }

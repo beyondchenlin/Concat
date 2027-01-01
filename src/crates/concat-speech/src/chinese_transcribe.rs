@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Android's local, timestamped Paraformer and CT-Transformer backend.
+//! Local timestamped recognition for Android and Windows.
 //! All model files are pinned and checked before loading; never upload audio.
 use crate::caption_segmentation::{TimedUnit, restore_punctuation, segment, timed_units};
 use crate::transcribe::{ModelStatus, Segment, TranscribeRequest};
@@ -15,6 +15,7 @@ use std::sync::{
 };
 
 pub const ID: &str = "paraformer-zh-timed-int8";
+pub const SENSE: &str = "sensevoice-small-int8";
 const RATE: usize = 16_000;
 const BLOCK: usize = 24 * RATE;
 struct Asset {
@@ -43,6 +44,29 @@ const ASSETS: &[Asset] = &[
         url: "https://huggingface.co/lorneluo/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8/resolve/fc2be466e3c11927b306a31cdee23c9c38da44cc/model.int8.onnx",
     },
 ];
+const SENSE_ASSETS: &[Asset] = &[
+    Asset {
+        name: "sensevoice.int8.onnx",
+        bytes: 239233841,
+        digest: "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+        url: "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx",
+    },
+    Asset {
+        name: "sensevoice.tokens.txt",
+        bytes: 315894,
+        digest: "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+        url: "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/tokens.txt",
+    },
+];
+
+pub fn supports(id: &str) -> bool {
+    matches!(id, ID | SENSE)
+}
+
+fn assets(id: &str) -> &'static [Asset] {
+    if id == SENSE { SENSE_ASSETS } else { ASSETS }
+}
+
 #[derive(Deserialize)]
 pub struct Recognition {
     pub text: String,
@@ -76,8 +100,8 @@ pub fn available() -> bool {
         .get()
         .is_some_and(|backend| *READY.get_or_init(|| backend.available()))
 }
-fn root(whisper_dir: &Path) -> PathBuf {
-    whisper_dir.join(ID)
+fn root(whisper_dir: &Path, id: &str) -> PathBuf {
+    whisper_dir.join(if id == SENSE { SENSE } else { ID })
 }
 fn correct_size(p: &Path, a: &Asset) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == a.bytes)
@@ -85,19 +109,31 @@ fn correct_size(p: &Path, a: &Asset) -> bool {
 fn valid(p: &Path, a: &Asset) -> bool {
     correct_size(p, a) && models::verify(p, a.digest).is_ok()
 }
-fn total() -> u64 {
-    ASSETS.iter().map(|a| a.bytes).sum()
+fn total(id: &str) -> u64 {
+    assets(id).iter().map(|a| a.bytes).sum()
 }
-pub fn status(dir: &Path) -> ModelStatus {
-    let root = root(dir);
+pub fn status(dir: &Path, id: &str) -> ModelStatus {
+    let root = root(dir, id);
     ModelStatus {
-        id: ID.into(),
-        label: "Paraformer + CT-Transformer".into(),
-        blurb: "Chinese/English, offline, timed words and semantic punctuation.".into(),
+        id: id.into(),
+        label: if id == SENSE {
+            "SenseVoice Small"
+        } else {
+            "Paraformer + CT-Transformer"
+        }
+        .into(),
+        blurb: if id == SENSE {
+            "Offline multilingual recognition (experimental)"
+        } else {
+            "Chinese/English, offline, timed words and semantic punctuation."
+        }
+        .into(),
         english_only: false,
-        size_bytes: total(),
+        size_bytes: total(id),
         downloaded: root.join("verified-v1").is_file()
-            && ASSETS.iter().all(|a| correct_size(&root.join(a.name), a)),
+            && assets(id)
+                .iter()
+                .all(|a| correct_size(&root.join(a.name), a)),
     }
 }
 fn check_cancel(cancel: &AtomicBool) -> Result<(), Halt> {
@@ -108,6 +144,7 @@ fn check_cancel(cancel: &AtomicBool) -> Result<(), Halt> {
     }
 }
 pub fn download(
+    id: &str,
     dir: &Path,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(DownloadProgress),
@@ -115,14 +152,14 @@ pub fn download(
     if !available() {
         return Err("local Chinese speech runtime unavailable".into());
     }
-    let root = root(dir);
+    let root = root(dir, id);
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let receipt = root.join("verified-v1");
     if receipt.exists() {
         std::fs::remove_file(&receipt).map_err(|e| e.to_string())?;
     }
     let mut completed = 0;
-    for a in ASSETS {
+    for a in assets(id) {
         check_cancel(cancel)?;
         let destination = root.join(a.name);
         if !valid(&destination, a) {
@@ -132,9 +169,9 @@ pub fn download(
             let partial = root.join(format!("{}.part", a.name));
             let mut report = |p: DownloadProgress| {
                 progress(DownloadProgress {
-                    id: ID.into(),
+                    id: id.into(),
                     received: completed + p.received.min(a.bytes),
-                    total: total(),
+                    total: total(id),
                     unpacking: p.unpacking,
                     done: false,
                 })
@@ -143,7 +180,7 @@ pub fn download(
                 a.name,
                 a.url,
                 &partial,
-                ID,
+                id,
                 a.bytes,
                 a.digest,
                 cancel,
@@ -157,34 +194,33 @@ pub fn download(
         }
         completed += a.bytes;
         progress(DownloadProgress {
-            id: ID.into(),
+            id: id.into(),
             received: completed,
-            total: total(),
+            total: total(id),
             unpacking: false,
             done: false,
         });
     }
     check_cancel(cancel)?;
     let part = root.join("verified-v1.part");
-    std::fs::write(&part, b"paraformer-2023-09-14+ct-transformer-2024-04-12\n")
-        .map_err(|e| e.to_string())?;
+    std::fs::write(&part, id).map_err(|e| e.to_string())?;
     std::fs::rename(&part, &receipt).map_err(|e| e.to_string())?;
     progress(DownloadProgress {
-        id: ID.into(),
-        received: total(),
-        total: total(),
+        id: id.into(),
+        received: total(id),
+        total: total(id),
         unpacking: false,
         done: true,
     });
     Ok(())
 }
-pub fn delete(dir: &Path) -> Result<(), String> {
-    let root = root(dir);
+pub fn delete(dir: &Path, id: &str) -> Result<(), String> {
+    let root = root(dir, id);
     // Remove only this model's known files; leave any unrelated user data.
     let paths = std::iter::once("verified-v1".to_owned())
         .chain(std::iter::once("verified-v1.part".to_owned()))
         .chain(
-            ASSETS
+            assets(id)
                 .iter()
                 .flat_map(|a| [a.name.to_owned(), format!("{}.part", a.name)]),
         );
@@ -246,9 +282,10 @@ pub fn run(
     ) {
         return Err("this model supports Chinese and English; select a multilingual Whisper model for other languages".into());
     }
-    let root = root(model_dir);
+    let id = request.model_id.as_str();
+    let root = root(model_dir, id);
     progress(JobStage::Loading);
-    for a in ASSETS {
+    for a in assets(id) {
         check_cancel(cancel)?;
         if !valid(&root.join(a.name), a) {
             let _ = std::fs::remove_file(root.join("verified-v1"));
@@ -265,8 +302,8 @@ pub fn run(
         .unwrap_or(2);
     check_cancel(cancel)?;
     let mut recognizer = backend.recognizer(
-        &root.join(ASSETS[0].name),
-        &root.join(ASSETS[1].name),
+        &root.join(assets(id)[0].name),
+        &root.join(assets(id)[1].name),
         threads,
     )?;
     progress(JobStage::Reading);
@@ -357,15 +394,22 @@ pub fn run(
         return Ok(Vec::new());
     }
     check_cancel(cancel)?;
-    let mut punc = backend.punctuation(&root.join(ASSETS[2].name), threads)?;
+    let mut punc = assets(id)
+        .get(2)
+        .map(|a| backend.punctuation(&root.join(a.name), threads))
+        .transpose()?;
     let mut results = Vec::new();
     let length = phrases.len();
     for (i, units) in phrases.into_iter().enumerate() {
         check_cancel(cancel)?;
         let text: String = units.iter().map(|u| u.text.as_str()).collect();
-        let restored = punc.restore(&text)?;
-        check_cancel(cancel)?;
-        let units = restore_punctuation(&units, &restored)?;
+        let units = if let Some(punc) = &mut punc {
+            let restored = punc.restore(&text)?;
+            check_cancel(cancel)?;
+            restore_punctuation(&units, &restored)?
+        } else {
+            units
+        };
         for cue in segment(&units)? {
             results.push(cue_segment(cue));
         }
@@ -430,7 +474,8 @@ mod tests {
     }
     #[test]
     fn assets_are_complete() {
-        assert_eq!(total(), 318966172);
+        assert_eq!(total(ID), 318966172);
+        assert_eq!(total(SENSE), 239549735);
         assert!(
             ASSETS
                 .iter()

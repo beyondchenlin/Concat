@@ -1,11 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Check native code as packaged, including libraries contributed by AARs."""
+import hashlib
+import io
+import json
 import re
 import struct
+import zipfile
 
 MACHINES = {"arm64-v8a": 183, "x86_64": 62}
 REQUIRED = {"libconcat_mobile.so", "libc++_shared.so", "libonnxruntime.so",
             "libsherpa-onnx-jni.so", "libbkqwen.so"}
+# youtubedl-android packages its Python stdlib and FFmpeg runtime archives as .zip.so JNI entries.
+ZIP_PAYLOADS = {"libpython.zip.so", "libffmpeg.zip.so"}
 PAGE = 16384
 
 
@@ -57,7 +63,16 @@ def check_native(archive, badging, identity):
             raise ValueError(f"Duplicate native library: {path}")
         inventory[abi].add(name)
         data = archive.read(entry)
-        check_elf(data, abi, path)
+        if name in ZIP_PAYLOADS:
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as payload:
+                    bad = payload.testzip()
+                    if bad is not None or not payload.namelist():
+                        raise ValueError(f"{path}: corrupt zip payload ({bad})")
+            except zipfile.BadZipFile as exc:
+                raise ValueError(f"{path}: invalid zip payload") from exc
+        else:
+            check_elf(data, abi, path)
         if name == "libconcat_mobile.so":
             if identity.encode() not in data or b"com.beyondchenlin.bkcut.synctest" in data:
                 raise ValueError(f"{path}: wrong native identity")
@@ -67,3 +82,28 @@ def check_native(archive, badging, identity):
         if not REQUIRED.issubset(names) or names != inventory["arm64-v8a"]:
             raise ValueError(f"{abi}: incomplete or inconsistent native library inventory")
     return inventory
+
+def check_neutts(archive, abis):
+    """Verify the actual APK, including the separate private voice overlay."""
+    for abi in abis:
+        path = f"lib/{abi}/libbkneu.so"
+        check_elf(archive.read(path), abi, path)
+    index = json.loads(archive.read("assets/neutts/index.json"))
+    required = {"neutts-backbone-q8_0.gguf", "neutts-decoder-q8_0.gguf",
+                "data/zh_g2p.bin", "data/base/acronyms.txt"}
+    voices = ["lin", "wei", "jun"] + [f"voice-{i}" for i in range(6100, 6145)]
+    required.update(f"{voice}.{suffix}" for voice in voices for suffix in ("mtv", "txt"))
+    if not required.issubset(index):
+        raise ValueError("Missing NeuTTS resources or voice profiles")
+    for name, expected in index.items():
+        with archive.open("assets/neutts/" + name) as data:
+            actual = hashlib.file_digest(data, "sha256").hexdigest()
+        if actual != expected or actual == hashlib.sha256(b"").hexdigest():
+            raise ValueError(f"Invalid NeuTTS resource: {name}")
+    styles = ("bright", "dialogue", "documentary", "guide", "host", "podcast", "story", "travel")
+    samples = [f"{name}-{style}" for name in voices[:3] for style in styles]
+    for voice in samples + voices[3:]:
+        if archive.read(f"assets/neutts-samples/{voice}.ogg")[:4] != b"OggS":
+            raise ValueError(f"Invalid NeuTTS preview for {voice}")
+    if not archive.read("assets/neutts-licenses/LICENSE"):
+        raise ValueError("Missing NeuTTS license")

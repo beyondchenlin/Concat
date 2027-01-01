@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.concat.editor.ui.material
 
+import app.concat.editor.settings.captionModelChoice
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.SystemClock
@@ -11,6 +14,8 @@ import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -41,7 +47,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,8 +65,16 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -98,20 +111,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.UUID
 
 /**
- * Fullscreen vertical-swipe feed player aligned 1:1 with material-library-android 0.9.26:
+ * Fullscreen vertical-swipe material player:
  * - Supports 3-state works (downloaded video/album, cover preview, metadata-only) with inline download progress & retry
  * - Top bar right: compact mute icon + "工具" (Decision 3A) opening unified WorkToolsSheet
- * - Right rail: all 5 original items (avatar, likes, comments, favorites, copy) + lime "一键剪辑" (Decision 4A)
+ * - Right rail: scrollable author and metrics above fixed edit actions
  * - StudySheet: inline spoken transcript extraction/display inside "文案" tab + 2x3 metric grid in "数据" tab
  */
 @Composable
 fun MaterialFeedScreen(
+    onVideo: (VideoRequest) -> Unit,
+    resume: FeedResume, preparing: Boolean,
     route: MaterialRoute.Feed,
     onAnalyze: (key: String, initialTab: Int) -> Unit,
     onBack: () -> Unit,
@@ -159,7 +175,7 @@ fun MaterialFeedScreen(
         return
     }
     val initialIndex = remember(items, route.startKey) {
-        items.indexOfFirst { it.key == route.startKey }.coerceAtLeast(0)
+        items.indexOfFirst { it.key == (resume.key ?: route.startKey) }.coerceAtLeast(0)
     }
     val pagerState = rememberPagerState(initialPage = initialIndex) { items.size }
     var muted by remember { mutableStateOf(false) }
@@ -174,17 +190,19 @@ fun MaterialFeedScreen(
     var audio by remember { mutableStateOf<MaterialItem?>(null) }
 
     // Pending auto-continue into Editor / QuickCut after inline download finishes
-    var pendingAutoTarget by remember { mutableStateOf<Pair<String, Boolean>?>(null) } // key -> isQuickCut
+    var pendingAutoTarget by remember { mutableStateOf<Pair<String, VideoAction>?>(null) }
     var pendingAutoSeenLive by remember(pendingAutoTarget) { mutableStateOf(false) }
 
-    var currentPosMs by remember { mutableIntStateOf(0) }
+    var currentPosMs by remember { mutableIntStateOf(resume.position) }
+    var dragging by remember { mutableStateOf(false) }
     var currentSlideIndex by remember { mutableIntStateOf(0) }
 
     val curItem = items.getOrNull(pagerState.currentPage)?.let { byKey[it.key] ?: it }
+    var showSplitPopup by remember(curItem?.key) { mutableStateOf(false) }
 
     LaunchedEffect(pagerState.currentPage, curItem?.key) {
         currentSlideIndex = 0
-        currentPosMs = 0
+        if (curItem?.key != resume.key) currentPosMs = 0
         val pending = pendingAutoTarget
         if (pending != null && curItem != null && pending.first != curItem.key) {
             pendingAutoTarget = null
@@ -194,17 +212,24 @@ fun MaterialFeedScreen(
         }
     }
 
-    LaunchedEffect(ui.downloadedWorks, jobsByKey, pendingAutoTarget) {
+    fun send(item: MaterialItem, action: VideoAction) {
+        pendingAutoTarget = null
+        if (item.isAlbum) {
+            val copy = item.studyDraft.ifBlank { item.originalCaption }
+            if (action.quick) onSendToQuickCut(item.editableMediaPaths, copy, null)
+            else onOneTapEdit(item.editableMediaPaths, copy)
+        } else {
+            resume.key = item.key
+            resume.position = currentPosMs
+            onVideo(VideoRequest(item.editableMediaPaths, action, item.key))
+        }
+    }
+    LaunchedEffect(ui.downloadedWorks, jobsByKey, pendingAutoTarget, curItem?.key) {
         val pending = pendingAutoTarget ?: return@LaunchedEffect
         val ready = ui.downloadedWorks.firstOrNull { it.key == pending.first && it.downloaded }
         if (ready != null) {
             pendingAutoTarget = null
-            val paths = ready.editableMediaPaths
-            if (paths.isNotEmpty()) {
-                val copy = ready.studyDraft.ifBlank { ready.originalCaption }
-                if (pending.second) onSendToQuickCut(paths, copy, null)
-                else onOneTapEdit(paths, copy)
-            }
+            if (curItem?.key == pending.first && ready.editableMediaPaths.isNotEmpty()) send(ready, pending.second)
             return@LaunchedEffect
         }
         val job = jobsByKey[pending.first]
@@ -244,11 +269,9 @@ fun MaterialFeedScreen(
         return MaterialTransferService.submitLink(context, url)
     }
 
-    fun triggerEditOrQuick(item: MaterialItem, isQuickCut: Boolean) {
+    fun triggerEditOrQuick(item: MaterialItem, action: VideoAction) {
         if (item.downloaded && item.editableMediaPaths.isNotEmpty()) {
-            val copy = item.studyDraft.ifBlank { item.originalCaption }
-            if (isQuickCut) onSendToQuickCut(item.editableMediaPaths, copy, null)
-            else onOneTapEdit(item.editableMediaPaths, copy)
+            send(item, action)
             return
         }
         if (item.site == MaterialSite.LOCAL) {
@@ -256,18 +279,19 @@ fun MaterialFeedScreen(
             return
         }
         if (triggerInlineDownload(item, openTasksIfLive = false)) {
-            pendingAutoTarget = item.key to isQuickCut
-            toast(if (isQuickCut) "原片未下载，下载完成后将自动进入快剪…" else "原片未下载，下载完成后将自动进入剪辑…")
+            pendingAutoTarget = item.key to action
+            toast("原片下载后自动执行「${action.title}」")
         }
     }
 
-    val overlayActive = studyTab != null || showToolsSheet || showTasksSheet ||
+    val overlayActive = preparing || studyTab != null || showToolsSheet || showSplitPopup || showTasksSheet ||
         labelEditItem != null || cleanItem != null || coverPreview != null || detailItem != null ||
         album != null || audio != null || !lifecycleResumed
 
     BackHandler {
         when {
             studyTab != null -> studyTab = null
+            showSplitPopup -> showSplitPopup = false
             showToolsSheet -> showToolsSheet = false
             else -> onBack()
         }
@@ -276,7 +300,7 @@ fun MaterialFeedScreen(
     Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         VerticalPager(
             state = pagerState,
-            userScrollEnabled = !overlayActive,
+            userScrollEnabled = !overlayActive && !dragging,
             modifier = Modifier.fillMaxSize(),
         ) { pageIndex ->
             val rawItem = items[pageIndex]
@@ -298,7 +322,10 @@ fun MaterialFeedScreen(
                     else studyTab = 1
                 },
                 onRequestMedia = { triggerInlineDownload(liveItem) },
-                onOneTapEdit = { triggerEditOrQuick(liveItem, isQuickCut = false) },
+                resumeAt = resume.position.takeIf { resume.key == liveItem.key },
+                onDrag = { dragging = it },
+                onEditOriginal = { triggerEditOrQuick(liveItem, VideoAction.EDIT) },
+                onChooseSplit = { if (isCurrent) showSplitPopup = true },
             )
         }
 
@@ -388,10 +415,17 @@ fun MaterialFeedScreen(
                 },
                 onCreateEdit = {
                     studyTab = null
-                    triggerEditOrQuick(curItem, isQuickCut = false)
+                    triggerEditOrQuick(curItem, VideoAction.EDIT)
                 },
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+    }
+
+    if (showSplitPopup && curItem != null) {
+        MaterialSplitDialog(onDismiss = { showSplitPopup = false }) { action ->
+            showSplitPopup = false
+            triggerEditOrQuick(curItem, action)
         }
     }
 
@@ -411,12 +445,10 @@ fun MaterialFeedScreen(
                 else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                     .onFailure { toast("没有可用浏览器") }
             },
-            onOneTapEdit = { triggerEditOrQuick(curItem, isQuickCut = false) },
-            onSendToQuickCut = { triggerEditOrQuick(curItem, isQuickCut = true) },
+            onEdit = { triggerEditOrQuick(curItem, it) },
             onDownloadOrTask = { triggerInlineDownload(curItem) },
             onPickAlbumPages = { album = curItem },
             onAnalyzeSpeech = { onAnalyze(curItem.key, 0) },
-            onAnalyzeShots = { onAnalyze(curItem.key, 1) },
             onExtractOrOpenAudio = {
                 if (curItem.audioLocalPath.isNotEmpty()) audio = curItem
                 else MaterialTransferService.startAudioExtract(context, curItem.key)
@@ -487,6 +519,32 @@ fun MaterialFeedScreen(
     }
 }
 
+// A seek into the audio tail can leave a paused VideoView black. Read only the final
+// video GOP and use the latest presentation timestamp (B-frames can be reordered).
+private fun lastVideoFrame(path: String, durationMs: Int): Int {
+    val media = MediaExtractor()
+    return try {
+        media.setDataSource(path)
+        val video = (0 until media.trackCount).first {
+            media.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+        }
+        media.selectTrack(video)
+        media.seekTo(durationMs * 1000L - 1, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        var last = -1L
+        while (media.sampleTime >= 0) {
+            last = maxOf(last, media.sampleTime)
+            if (!media.advance()) break
+        }
+        check(last >= 0)
+        (last / 1000L).toInt().coerceIn(0, durationMs - 1)
+    } catch (_: Exception) {
+        (durationMs - 34).coerceAtLeast(0)
+    } finally {
+        media.release()
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun FeedPageContent(
     item: MaterialItem,
@@ -499,29 +557,42 @@ private fun FeedPageContent(
     onOpenStudy: (Int) -> Unit,
     onOpenCreator: () -> Unit,
     onRequestMedia: () -> Unit,
-    onOneTapEdit: () -> Unit,
+    resumeAt: Int?, onDrag: (Boolean) -> Unit,
+    onEditOriginal: () -> Unit,
+    onChooseSplit: () -> Unit,
 ) {
-    val locale = LocalMobileLocale.current
-    var paused by remember(item.key) { mutableStateOf(false) }
+    var paused by remember(item.key) { mutableStateOf(resumeAt != null) }
     var durationMs by remember(item.key) { mutableIntStateOf(item.durationMs.toInt().coerceAtLeast(0)) }
-    var posMs by remember(item.key) { mutableIntStateOf(0) }
+    var posMs by remember(item.key) { mutableIntStateOf(resumeAt ?: 0) }
     var scrubbing by remember(item.key, isCurrent) { mutableStateOf(false) }
+    var releaseMs by remember(item.key, durationMs) { mutableStateOf<Int?>(null) }
     var seekHoldUntil by remember(item.key) { mutableLongStateOf(0L) }
     var playerRef by remember(item.key) { mutableStateOf<MediaPlayer?>(null) }
     var videoViewRef by remember(item.key) { mutableStateOf<VideoView?>(null) }
 
+    var lastFrame by remember(item.key, durationMs) { mutableIntStateOf((durationMs - 34).coerceAtLeast(0)) }
+    val videoFile = item.localFile?.takeIf { !item.isAlbum && item.downloaded }
+    var frameReady by remember(videoFile, durationMs) { mutableStateOf(false) }
+    LaunchedEffect(videoFile, durationMs, isCurrent) {
+        if (videoFile != null && isCurrent && durationMs > 0 && !frameReady) {
+            val duration = durationMs
+            lastFrame = withContext(Dispatchers.IO) { lastVideoFrame(videoFile.path, duration) }
+            frameReady = true
+        }
+    }
     val latestMuted by rememberUpdatedState(muted)
     val latestIsCurrent by rememberUpdatedState(isCurrent)
-    val latestPaused by rememberUpdatedState(paused)
+    val latestPaused by rememberUpdatedState(paused || scrubbing)
+    val latestFrame by rememberUpdatedState(if (frameReady) lastFrame else null)
 
     LaunchedEffect(muted, playerRef) {
         val vol = if (muted) 0f else 1f
         runCatching { playerRef?.setVolume(vol, vol) }
     }
 
-    LaunchedEffect(isCurrent, paused, videoViewRef) {
+    LaunchedEffect(isCurrent, paused, videoViewRef, scrubbing) {
         val vv = videoViewRef ?: return@LaunchedEffect
-        if (isCurrent && !paused) {
+        if (isCurrent && !paused && !scrubbing) {
             if (!vv.isPlaying) runCatching { vv.start() }
         } else {
             if (vv.isPlaying) runCatching { vv.pause() }
@@ -626,7 +697,9 @@ private fun FeedPageContent(
                                 mp.isLooping = true
                                 val vol = if (latestMuted) 0f else 1f
                                 mp.setVolume(vol, vol)
-                                durationMs = mp.duration.coerceAtLeast(1)
+                                durationMs = mp.duration.coerceAtLeast(0)
+                                val limit = latestFrame ?: (durationMs - 34).coerceAtLeast(0)
+                                if (posMs > 0 || latestPaused) mp.seekTo(minOf(posMs, limit).toLong(), MediaPlayer.SEEK_CLOSEST)
                                 if (latestIsCurrent && !latestPaused) start()
                             }
                             videoViewRef = this
@@ -674,14 +747,16 @@ private fun FeedPageContent(
             }
         }
 
-        // Bottom author, caption, inline download button (when not local), and seekbar
-        // Drawn before right interaction rail so the lime CTA is never dimmed by the gradient scrim.
+        val seekHeight = if (item.downloaded && !item.isAlbum && durationMs > 0) 48.dp else 0.dp
+        // Author and caption avoid the right rail. The seekbar below gets the full safe width.
+        // Draw the scrim behind the rail so the actions stay legible.
         Column(
             Modifier
                 .align(Alignment.BottomStart)
+                .padding(bottom = seekHeight)
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f))))
-                .padding(start = Spacing.lg, end = 76.dp, top = 28.dp, bottom = Spacing.sm),
+                .padding(start = Spacing.lg, end = 92.dp, top = 28.dp, bottom = Spacing.sm),
         ) {
             val authorName = item.row.optString("author").trim()
             if (authorName.isNotEmpty()) {
@@ -782,104 +857,132 @@ private fun FeedPageContent(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-            } else if (item.downloaded && !item.isAlbum && durationMs > 0) {
+            }
+        }
+        if (item.downloaded && !item.isAlbum && durationMs > 0) {
+            DisposableEffect(item.key, isCurrent) {
+                onDispose { if (scrubbing) onDrag(false) }
+            }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp).padding(horizontal = 6.dp)) {
+                if (scrubbing) {
+                    fun time(ms: Int) = "%02d:%02d".format(ms / 60000, ms / 1000 % 60)
+                    Text(time(posMs) + " / " + time(durationMs), color = Color.White,
+                        style = ConcatType.caption, modifier = Modifier.align(Alignment.TopCenter))
+                }
                 Slider(
                     value = posMs.toFloat().coerceIn(0f, durationMs.toFloat()),
-                    onValueChange = { target ->
+                    onValueChange = {
+                        onDrag(true)
                         scrubbing = true
-                        posMs = target.toInt()
+                        posMs = it.toInt()
                     },
                     onValueChangeFinished = {
-                        val target = posMs
+                        posMs = releaseMs ?: posMs
+                        releaseMs = null
+                        val target = minOf(posMs, lastFrame)
                         seekHoldUntil = SystemClock.elapsedRealtime() + 600L
                         runCatching {
-                            playerRef?.seekTo(target.toLong(), MediaPlayer.SEEK_CLOSEST)
-                                ?: videoViewRef?.seekTo(target)
+                            playerRef?.seekTo(target.toLong(), MediaPlayer.SEEK_CLOSEST) ?: videoViewRef?.seekTo(target)
                         }
                         onPositionChange(target)
                         scrubbing = false
+                        onDrag(false)
                     },
                     valueRange = 0f..durationMs.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = ConcatColors.accent,
-                        activeTrackColor = ConcatColors.accent,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(28.dp),
+                    thumb = { Box(Modifier.size(12.dp).background(ConcatColors.accent, CircleShape)) },
+                    track = {
+                        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f))) {
+                            Box(Modifier.fillMaxWidth((posMs.toFloat() / durationMs).coerceIn(0f, 1f))
+                                .height(4.dp).background(ConcatColors.accent))
+                        }
+                    },
+                    // Slider may skip the last move on a busy decoder. Observe the up
+                    // coordinate without consuming gestures or replacing accessibility actions.
+                    modifier = Modifier.fillMaxSize().pointerInput(item.key, durationMs) {
+                        val inset = 6.dp.toPx()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            releaseMs = null
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!pointer.pressed) {
+                                    val span = (size.width - 2 * inset).coerceAtLeast(1f)
+                                    val fraction = ((pointer.position.x - inset) / span).coerceIn(0f, 1f)
+                                    releaseMs = (fraction * durationMs).toInt()
+                                    break
+                                }
+                            }
+                        }
+                    },
                 )
             }
         }
 
-        // Right interaction rail (Decision 4A: all 5 original items + lime "一键剪辑", vertically scrollable on compact screens)
+        // Keep the video actions visible when metrics scroll on compact screens.
         Column(
             Modifier
                 .align(Alignment.BottomEnd)
-                .padding(top = 60.dp, end = 8.dp, bottom = 68.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(top = 56.dp, end = 4.dp, bottom = seekHeight + 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            // 1. Creator badge
-            val avatarBmp = rememberBoundedImageBitmap(item.avatarFile?.absolutePath, 192)
-            Box(
-                Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(ConcatColors.launchRaised)
-                    .border(1.5.dp, Color.White, CircleShape)
-                    .clickable(onClick = onOpenCreator),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (avatarBmp != null) {
-                    Image(avatarBmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    Text(item.author.take(1), style = ConcatType.title, color = Color.White)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                val avatarBmp = rememberBoundedImageBitmap(item.avatarFile?.absolutePath, 192)
+                Box(Modifier.size(48.dp).clickable(onClick = onOpenCreator), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(ConcatColors.launchRaised)
+                            .border(1.dp, Color.White, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (avatarBmp != null) {
+                            Image(avatarBmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Text(item.author.take(1), style = ConcatType.heading, color = Color.White)
+                        }
+                    }
                 }
-            }
 
-            // 2. Likes -> Data tab
-            RailMetric(ConcatIcons.MaskHeart, MaterialItem.formatMetric(item.likes), onClick = { onOpenStudy(1) })
-            // 3. Comments -> Data tab (restored from 0.9.26)
-            RailMetric(ConcatIcons.Info, MaterialItem.formatMetric(item.comments), onClick = { onOpenStudy(1) })
-            // 4. Favorites count -> Data tab (original 0.9.26 parity; local star is in top-right "工具")
-            RailMetric(
-                ConcatIcons.MaskStar,
-                MaterialItem.formatMetric(item.favoritesCount),
-                tint = if (item.favorite) ConcatColors.accent else Color.White,
-                onClick = { onOpenStudy(1) },
-            )
-            // 5. Copy / Speech -> Copy tab
-            RailMetric(ConcatIcons.Book, locale.text("bkcut.material.studyCopy"), onClick = { onOpenStudy(0) })
-
-            // 6. Signature BK CUT lime CTA: 1-tap Edit
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onOneTapEdit)) {
-                Box(
-                    Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(ConcatColors.accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ConcatIcon(ConcatIcons.Razor, tint = ConcatColors.onAccent, size = 22.dp)
-                }
-                Spacer(Modifier.height(3.dp))
-                Text(locale.text("bkcut.material.oneTapEdit"), style = ConcatType.caption, color = Color.White)
+                RailAction(ConcatIcons.MaskHeart, "点赞") { onOpenStudy(1) }
+                RailAction(CommentIcon, "评论") { onOpenStudy(1) }
+                RailAction(ConcatIcons.MaskStar, "收藏") { onOpenStudy(1) }
+                RailAction(ConcatIcons.Book, "文案") { onOpenStudy(0) }
             }
+            RailAction(ConcatIcons.Razor, VideoAction.EDIT.title, onEditOriginal)
+            if (!item.isAlbum) RailAction(ConcatIcons.Split, "分割", onChooseSplit)
         }
     }
 }
 
+private val CommentIcon by lazy {
+    ImageVector.Builder("comments", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            pathData = addPathNodes("M21 11.5a9 9 0 0 1-9 9 10 10 0 0 1-4.3-1L3 21l1.5-4.5A9 9 0 1 1 21 11.5Z M8 12h.1 M12 12h.1 M16 12h.1"),
+            stroke = SolidColor(Color.Black), strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+        )
+    }.build()
+}
+
 @Composable
-private fun RailMetric(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    tint: Color = Color.White,
-    onClick: () -> Unit,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onClick)) {
-        ConcatIcon(icon, tint = tint, size = 25.dp)
+private fun RailAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier.width(72.dp).heightIn(min = 48.dp).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box {
+            // Follow the glyph contour so light frames stay legible without a button background.
+            ConcatIcon(icon, Modifier.offset(y = 1.dp).blur(1.dp), tint = Color.Black.copy(alpha = 0.55f), size = 24.dp)
+            ConcatIcon(icon, tint = Color.White, size = 24.dp)
+        }
         Spacer(Modifier.height(2.dp))
-        Text(label, style = ConcatType.caption, color = Color.White, maxLines = 1)
+        Text(label, style = ConcatType.caption.copy(shadow = Shadow(Color.Black, blurRadius = 4f)),
+            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -960,15 +1063,20 @@ private fun MaterialStudySheet(
         speechNotice = if (extract) "正在提取视频口播…" else ""
         scope.launch {
             try {
-                val res = app.api.request(
-                    JSONObject()
+                val query = JSONObject()
                         .put("method", "material.analyze")
                         .put("path", media)
                         .put("work", item.key)
                         .put("action", if (extract) "speech" else "read")
                         .put("task", token)
-                        .put("model", speechModel),
-                ) as JSONObject
+                        .put("model", speechModel)
+                var res = app.api.request(query) as JSONObject
+                val installed = res.optJSONArray("models") ?: JSONArray()
+                val preferred = context.captionModelChoice
+                if (!extract && preferred != null && preferred != res.optString("model") &&
+                    (0 until installed.length()).any { installed.getString(it) == preferred }) {
+                    res = app.api.request(query.put("model", preferred)) as JSONObject
+                }
                 if (speechTaskId != token) return@launch
                 speechModel = res.optString("model", speechModel)
                 val arr = res.optJSONArray("lines")
@@ -1178,11 +1286,12 @@ private fun MaterialStudySheet(
                             draft = ((if (draft.isBlank()) "" else "$draft\n") + "[$stamp] ").take(20_000)
                         }
                         if (!item.isAlbum && item.downloaded) {
-                            SmallPill("镜头分割", accent = false) {
+                            SmallPill("高级选镜", accent = false) {
                                 scope.launch {
                                     if (draft != savedDraft) {
                                         val ok = withContext(Dispatchers.IO) { store.saveStudyDraft(item.key, draft) }
-                                        if (ok) savedDraft = draft
+                                        if (!ok) return@launch
+                                        savedDraft = draft
                                     }
                                     onAnalyze(1)
                                 }

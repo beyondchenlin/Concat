@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.net.Uri
 import android.view.WindowManager
 import android.webkit.WebResourceError
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -80,6 +81,7 @@ import app.concat.editor.material.DownloadKind
 import app.concat.editor.material.DownloadPhase
 import app.concat.editor.material.MaterialProfileScan
 import app.concat.editor.material.MaterialDiagnostics
+import app.concat.editor.material.PlatformSession
 import app.concat.editor.material.MaterialTransferService
 import app.concat.editor.material.MaterialWorkTable
 import app.concat.editor.material.Origins
@@ -335,6 +337,7 @@ fun MaterialCreatorScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MaterialTableScreen(
+    onVideo: (VideoRequest) -> Unit,
     initialFilter: MaterialFilterState? = null,
     startSelecting: Boolean = false,
     onBrowser: (String) -> Unit,
@@ -397,7 +400,7 @@ fun MaterialTableScreen(
     val shown = remember(ui.allWorks, ui.trash, jobsByKey, filter, speechMatchedKeys, speechExcludedKeys) {
         filter.apply(ui.allWorks, ui.trash, jobsByKey, speechMatchedKeys, speechExcludedKeys)
     }
-    val chosenItems = remember(shown, selectedKeys) { shown.filter { it.key in selectedKeys } }
+    val chosenItems = remember(shown, selectedKeys) { selectedKeys.mapNotNull(shown.associateBy { it.key }::get) }
     val missingWorks = remember(shown, filter) {
         if (filter.isTrash) emptyList() else shown.filter { !it.downloaded && it.site != MaterialSite.LOCAL && !it.isClearedMedia }
     }
@@ -706,7 +709,7 @@ fun MaterialTableScreen(
                 restricted = filter.restricted,
                 onToggleSelectAll = {
                     selectedKeys = if (chosenItems.size == shown.size && shown.isNotEmpty()) emptySet()
-                    else shown.mapTo(hashSetOf()) { it.key }
+                    else shown.mapTo(linkedSetOf()) { it.key }
                 },
                 onOpenBatchActions = { showBatchToolsSheet = true },
                 onPrimaryAction = {
@@ -836,7 +839,8 @@ fun MaterialTableScreen(
                 {
                     val paths = chosenItems.flatMap { it.editableMediaPaths }
                     if (paths.isNotEmpty()) {
-                        cb(paths, chosenItems.firstOrNull()?.studyDraft?.ifBlank { chosenItems.first().originalCaption }, null)
+                        if (chosenItems.none { it.isAlbum }) onVideo(VideoRequest(paths, VideoAction.QUICK))
+                        else cb(paths, chosenItems.firstOrNull()?.studyDraft?.ifBlank { chosenItems.first().originalCaption }, null)
                         selecting = false; selectedKeys = emptySet()
                     } else toast("所选作品暂无已下载原片")
                 }
@@ -845,7 +849,8 @@ fun MaterialTableScreen(
                 {
                     val paths = chosenItems.flatMap { it.editableMediaPaths }
                     if (paths.isNotEmpty()) {
-                        cb(paths, null)
+                        if (chosenItems.none { it.isAlbum }) onVideo(VideoRequest(paths, VideoAction.EDIT))
+                        else cb(paths, null)
                         selecting = false; selectedKeys = emptySet()
                     } else toast("所选作品暂无已下载原片")
                 }
@@ -1109,7 +1114,7 @@ fun MaterialProfileProbeScreen(
     var pageFailed by remember(profileUrl) { mutableStateOf(false) }
     var limitUntil by remember { mutableStateOf(0L) }
     var rateLimited by remember { mutableStateOf(false) }
-    var desktopMode by remember { mutableStateOf(site.defaultDesktopWeb) }
+    var desktopMode by remember(site) { mutableStateOf(context.desktopWeb(site)) }
     var showResults by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("正在读取${site.labelZh}主页") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -1207,6 +1212,7 @@ fun MaterialProfileProbeScreen(
                 scanning = false
                 pageFailed = false
                 desktopMode = !desktopMode
+                context.saveDesktopWeb(site, desktopMode)
                 webViewRef?.let { configureWebView(it, desktopMode); it.loadUrl(profileUrl) }
             }) {
                 Text(if (desktopMode) "电脑版" else "手机版", color = ConcatColors.fgMuted)
@@ -1352,21 +1358,41 @@ fun MaterialLoginScreen(
 ) {
     val context = LocalContext.current
     val locale = LocalMobileLocale.current
-    var hostLabel by remember { mutableStateOf(site.labelZh) }
+    var hostLabel by remember(site) { mutableStateOf(site.labelZh) }
     var loginWebView by remember { mutableStateOf<WebView?>(null) }
     var retryAt by remember(site) { mutableStateOf<Long?>(null) }
+    var desktop by remember(site) { mutableStateOf(context.desktopWeb(site)) }
+    var entry by remember(site) { mutableStateOf(site.loginPage) }
+    var pageLoading by remember(site) { mutableStateOf(false) }
+    var status by remember(site) {
+        mutableStateOf(
+            if (desktop) "正在加载电脑版登录页…（默认扫码，可切手机号/验证码登录）"
+            else "正在加载登录页…",
+        )
+    }
+    fun load(url: String, mode: Boolean = desktop) {
+        val wait = (retryAt ?: 0L) - android.os.SystemClock.elapsedRealtime()
+        if (wait > 0) {
+            Toast.makeText(context, "${(wait+999L)/1000L} 秒后可重载", Toast.LENGTH_SHORT).show()
+            return
+        }
+        desktop = mode
+        context.saveDesktopWeb(site, mode)
+        entry = url
+        loginWebView?.let {
+            it.stopLoading()
+            configureWebView(it, mode)
+            it.loadUrl(url)
+        }
+    }
 
     DisposableEffect(Unit) {
         val window = (context as? Activity)?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            loginWebView?.apply {
-                stopLoading()
-                loadUrl("about:blank")
-                destroy()
-            }
-            loginWebView = null
+            MaterialDiagnostics.event("login.close", "${site.code} session=${PlatformSession.hasSession(site)}")
+            context.concat.scope.launch(Dispatchers.IO) { CookieManager.getInstance().flush() }
         }
     }
 
@@ -1376,31 +1402,36 @@ fun MaterialLoginScreen(
         Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             IconAction(ConcatIcons.ChevronLeft, locale.text("mobile.back"), onClick = onDone)
             Text(hostLabel, style = ConcatType.heading, color = ConcatColors.fg, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            retryAt?.let { time ->
-                TextButton(onClick = {
-                    val wait = time - android.os.SystemClock.elapsedRealtime()
-                    if (wait > 0) {
-                        Toast.makeText(context, "请检查网络，"+((wait+999L)/1000L)+" 秒后可重载", Toast.LENGTH_SHORT).show()
-                    } else {
-                        retryAt = null
-                        loginWebView?.loadUrl(site.loginOrigin)
-                    }
-                }) { Text("重载",color = ConcatColors.accent) }
-            }
+            TextButton(onClick = { load(entry) }) { Text("重载",color = ConcatColors.accent) }
             TextButton(onClick = onDone) { Text(locale.text("bkcut.mobile.done"), color = ConcatColors.accent) }
         }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ChoiceChip("电脑版", desktop, { if (!desktop) load(entry, true) })
+            ChoiceChip("手机版", !desktop, { if (desktop) load(entry, false) })
+            if (site.homePage != site.loginPage) GhostButton(
+                if (entry == site.loginPage) "从主页登录" else "返回登录页",
+                { load(if (entry == site.loginPage) site.homePage else site.loginPage) }, height = 32.dp)
+        }
+        Text(status, Modifier.padding(Spacing.sm), style = ConcatType.caption, color = ConcatColors.fgMuted)
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
-                    configureWebView(this, site.defaultDesktopWeb)
+                    configureWebView(this, desktop)
+                    CookieManager.getInstance().setAcceptCookie(true)
                     isSaveEnabled = false
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                             if (!request.isForMainFrame) return false
-                            val u = runCatching { URL(request.url.toString()) }.getOrNull() ?: return true
-                            val ok = MaterialSite.permitted(u, site.loginDomains)
+                            val raw = request.url.toString()
+                            if (!raw.startsWith("https://", ignoreCase = true)) {
+                                status = "已阻止跳转外部 App，请继续在网页内登录"
+                                return true
+                            }
+                            val u = runCatching { URL(raw) }.getOrNull()
+                            val ok = u != null && MaterialSite.permitted(u, site.loginDomains)
                             if (!ok && request.hasGesture()) {
-                                Toast.makeText(ctx, "仅支持在平台主站内登录", Toast.LENGTH_SHORT).show()
+                                status = "请在平台网页内登录，如提示打开 App 可切换电脑版"
                             }
                             return !ok
                         }
@@ -1408,17 +1439,41 @@ fun MaterialLoginScreen(
                         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                             val u = runCatching { URL(url) }.getOrNull()
                             if (u == null || !MaterialSite.permitted(u, site.loginDomains)) {
+                                pageLoading = false
                                 view.stopLoading()
-                                hostLabel = "跳转受限"
+                                status = "跳转受限，请使用平台站内登录"
                             } else {
                                 retryAt = null
+                                pageLoading = true
                                 hostLabel = u.host
+                                status = "正在加载网页…"
+                                MaterialDiagnostics.event("login.start", "${site.code} host=${u.host} desktop=$desktop webview=${WebView.getCurrentWebViewPackage()?.versionName}")
+                            }
+                        }
+
+                        override fun onPageFinished(view: WebView, url: String) {
+                            if (view.url != url || !pageLoading) return
+                            pageLoading = false
+                            // Return only a boolean. Never read account fields or send page content to the log.
+                            view.evaluateJavascript("""document.contentType === "application/json" ||
+                                Array.from(document.scripts).some(s => s.type === "application/json" &&
+                                s.textContent.includes('"pageID":"httpErrorPage"'))""") { failed ->
+                                if (view !== loginWebView || view.url != url) return@evaluateJavascript
+                                val session = PlatformSession.hasSession(site)
+                                MaterialDiagnostics.event("login.loaded", "${site.code} desktop=$desktop session=$session errorPage=$failed")
+                                status = when {
+                                    failed == "true" -> "平台返回错误页，请检查网络或切换入口后重试"
+                                    session -> "检测到登录记录，请在网页确认账号后点完成"
+                                    else -> "请在网页内登录，完成后点右上角「完成」"
+                                }
                             }
                         }
 
                         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                             if (!request.isForMainFrame) return
-                            hostLabel = describeWebError(error)
+                            pageLoading = false
+                            status = describeWebError(error) + "，请检查网络后重载"
+                            MaterialDiagnostics.event("login.error", "${site.code} desktop=$desktop code=${error.errorCode} $status")
                             retryAt = when (error.errorCode) {
                                 WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_HOST_LOOKUP,
                                 WebViewClient.ERROR_IO -> android.os.SystemClock.elapsedRealtime()+10_000L
@@ -1428,17 +1483,27 @@ fun MaterialLoginScreen(
 
                         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
                             if (!request.isForMainFrame) return
-                            retryAt = null
-                            hostLabel = when(errorResponse.statusCode) {
+                            retryAt = if (errorResponse.statusCode == 429) {
+                                val seconds = errorResponse.responseHeaders?.entries
+                                    ?.firstOrNull { it.key.equals("Retry-After", true) }?.value?.toLongOrNull()?.coerceIn(60,86400) ?: 60L
+                                android.os.SystemClock.elapsedRealtime() + seconds * 1000L
+                            } else null
+                            MaterialDiagnostics.event("login.http", "${site.code} desktop=$desktop code=${errorResponse.statusCode}")
+                            status = when(errorResponse.statusCode) {
                                 401,403 -> "平台要求登录或验证"
                                 429 -> "平台限流，已停止"
                                 else -> "页面不可用"
                             }
                         }
                     }
-                    loadUrl(site.loginOrigin)
                     loginWebView = this
+                    loadUrl(entry)
                 }
+            },
+            onRelease = { view ->
+                if (loginWebView === view) loginWebView = null
+                view.stopLoading()
+                view.destroy()
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
@@ -1447,6 +1512,10 @@ fun MaterialLoginScreen(
 
 @SuppressLint("SetJavaScriptEnabled")
 internal fun configureWebView(view: WebView, desktop: Boolean) {
+    CookieManager.getInstance().apply {
+        setAcceptCookie(true)
+        setAcceptThirdPartyCookies(view, true)
+    }
     view.settings.apply {
         allowFileAccess = false
         allowContentAccess = false
@@ -1460,10 +1529,21 @@ internal fun configureWebView(view: WebView, desktop: Boolean) {
         builtInZoomControls = true
         displayZoomControls = false
         val baseUa = WebSettings.getDefaultUserAgent(view.context)
-        userAgentString = if (desktop) {
-            baseUa.replaceFirst(Regex("\\(Linux;[^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile ", " ")
-        } else baseUa
+        val ua = if (desktop) PlatformSession.DEFAULT_DESKTOP_UA else browserAgent(baseUa, false)
+        if (desktop) PlatformSession.rememberDesktopAgent(ua)
+        userAgentString = ua
     }
+}
+
+internal fun browserAgent(base: String, desktop: Boolean): String =
+    if (!desktop) base else base.replaceFirst(Regex("\\(Linux;[^)]*\\)"), "(X11; Linux x86_64)")
+        .replace(" Mobile ", " ").replace(" Version/4.0 ", " ")
+
+internal fun android.content.Context.desktopWeb(site: MaterialSite): Boolean =
+    getSharedPreferences("material-web", 0).getBoolean(site.code, site.defaultDesktopWeb)
+
+private fun android.content.Context.saveDesktopWeb(site: MaterialSite, desktop: Boolean) {
+    getSharedPreferences("material-web", 0).edit().putBoolean(site.code, desktop).apply()
 }
 
 // Only return constant labels. Chromium may include the page URL in a description.

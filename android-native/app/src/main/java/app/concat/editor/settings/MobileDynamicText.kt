@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.concat.editor.settings
 
+/** Only explicit choices are persisted. Uninstalled or incompatible models fall back to the local ranking. */
+internal var android.content.Context.captionModelChoice: String?
+    get() = getSharedPreferences("local-caption-model", android.content.Context.MODE_PRIVATE).getString("chosen", null)
+    set(value) {
+        getSharedPreferences("local-caption-model", android.content.Context.MODE_PRIVATE).edit().putString("chosen", value).apply()
+    }
+
 // Map stable built-in identifiers only; unknown and user-provided text stays unchanged.
 
 fun MobileLocale.captionStageText(stage: String): String = when (stage) {
@@ -30,6 +37,7 @@ fun MobileLocale.exportStageText(stage: String): String = when (stage) {
 }
 
 fun MobileLocale.modelBlurbText(id: String, fallback: String): String = when (id) {
+    "sensevoice-small-int8" -> if (code.startsWith("zh")) "离线多语言识别，实验版。请校对分句和时间。" else fallback
     "paraformer-zh-timed-int8" -> when (code) {
         "zh-Hans" -> "本地识别中文和英文，逐字时间定位，自动标点与智能断句。"
         "zh-Hant" -> "本機辨識中文和英文，逐字時間定位，自動標點與智慧斷句。"
@@ -48,7 +56,7 @@ fun MobileLocale.modelBlurbText(id: String, fallback: String): String = when (id
 
 fun MobileLocale.modelLabelText(id: String, fallback: String): String = when (id) {
     "paraformer-zh-timed-int8" -> when (code) {
-        "zh-Hans" -> "国产中文精准字幕"
+        "zh-Hans" -> "Paraformer 中文 · 推荐"
         "zh-Hant" -> "國產中文精準字幕"
         else -> fallback
     }

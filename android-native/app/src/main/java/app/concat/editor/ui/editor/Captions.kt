@@ -3,6 +3,7 @@
 
 package app.concat.editor.ui.editor
 
+import app.concat.editor.settings.captionModelChoice
 import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -167,6 +168,7 @@ data class CaptionsUi(
 class CaptionsViewModel(application: Application, private val path: String) : AndroidViewModel(application) {
     private val api = application.concat.api
     private val _ui = MutableStateFlow(CaptionsUi(
+        model = application.captionModelChoice,
         language = if (api.locale.code.startsWith("zh", ignoreCase = true)) "zh" else null,
     ))
     private var source: CaptionSource? = null
@@ -213,7 +215,10 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     fun chooseClip(id: String) = _ui.update {
         if (it.step == CaptionsStep.Setup && !it.importing) it.copy(clipId = id) else it
     }
-    fun chooseModel(id: String) = _ui.update { it.copy(model = id) }
+    fun chooseModel(id: String, explicit: Boolean = false) {
+        if (explicit) getApplication<Application>().captionModelChoice = id
+        _ui.update { it.copy(model = id) }
+    }
     fun chooseLanguage(code: String?) = _ui.update { it.copy(language = code) }
     fun choosePlacement(value: String) = _ui.update { it.copy(placement = value) }
     fun chooseSize(value: String) = _ui.update { it.copy(size = value) }
@@ -361,11 +366,12 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
     }
     // English-only weights must never silently become the Chinese/default-auto model.
     val localChinese = "paraformer-zh-timed-int8"
+    val sense = "sensevoice-small-int8"
     val transcribers = models.info.transcribers.filter {
         (!it.englishOnly || ui.language == "en") &&
-            (it.id != localChinese || ui.language in listOf(null, "auto", "zh", "en"))
+            (it.id !in listOf(localChinese, sense) || ui.language in listOf(null, "auto", "zh", "en"))
     }.sortedWith(compareBy({ if (ui.language == "zh") when (it.id) {
-        localChinese -> 0; "small" -> 1; "base" -> 2; "tiny" -> 3; else -> 4
+        localChinese -> 0; sense -> 1; "small" -> 2; "base" -> 3; "tiny" -> 4; else -> 5
     } else 0 }, { it.sizeBytes }))
 
     // Timeline timestamps are absolute. Clip imports go through review above.
@@ -466,7 +472,7 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     OutlinedButton(onClick = { network=true }, enabled = !ui.importing, modifier=Modifier.fillMaxWidth()) {
                         Text("网络生成 · 局域网电脑")
                     }
-                    ModelPicker(transcribers, ui.model, models.downloads, { captions.chooseModel(it.id) }, store::download)
+                    ModelPicker(transcribers, ui.model, models.downloads, { captions.chooseModel(it.id, explicit = true) }, store::download)
                     SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("captions.placement"))
                     ChoiceChips(listOf("top", "middle", "bottom"), ui.placement, { locale.captionPlacementText(it) }, captions::choosePlacement)
                     SectionLabel(app.concat.editor.settings.LocalMobileLocale.current.text("common.size"))

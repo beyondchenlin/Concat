@@ -520,3 +520,14 @@ by Bill Cox provides time stretching and pitch adjustment under Apache
 License 2.0. The Kotlin TTS bindings use the Sherpa-ONNX version above.
 The separately downloaded Kokoro, eSpeak data, lexicons and Qwen3-TTS
 files are identified by ModelScope URL and SHA-256 in `assets/tts-models.json`.
+
+## Android fallback media downloader (youtubedl-android / yt-dlp / FFmpeg)
+
+BK CUT Android includes `io.github.junkfood02.youtubedl-android:library:0.18.1`
+and `io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1` (GPL-3.0-or-later,
+upstream: https://github.com/yausername/youtubedl-android) as a local fallback
+extractor when direct public-page parsing is unavailable. Its runtime bundles
+CPython (PSF License), FFmpeg (LGPL/GPL), and `yt-dlp` 2026.12.12 (Unlicense,
+upstream: https://github.com/yt-dlp/yt-dlp, packaged at `res/raw/ytdlp`).
+All material downloads, cookies, and temporary files remain strictly local on
+the user's device.

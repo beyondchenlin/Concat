@@ -64,7 +64,7 @@ pub struct Shots {
 
 impl Fact for Shots {
     const KIND: &'static str = "shots";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
 }
 
 /// Where the picture changes from one shot to the next.
@@ -379,6 +379,26 @@ impl Look {
         let total = (self.luma.data.len().max(1)) as f32;
         1.0 - shared as f32 / total
     }
+
+    // The detailed blocks can all belong to a single moving object on a
+    // plain background. Check the original (not contrast-normalized) image
+    // as well, including the plain pixels that block matching discards.
+    fn stable_background(&self, other: &Look, colour_distance: f32) -> bool {
+        if colour_distance > 0.25
+            || self.luma.width != other.luma.width
+            || self.luma.height != other.luma.height
+        {
+            return false;
+        }
+        let still = self
+            .luma
+            .data
+            .iter()
+            .zip(&other.luma.data)
+            .filter(|(a, b)| a.abs_diff(**b) <= 7)
+            .count();
+        still * 5 >= self.luma.data.len() * 3
+    }
 }
 
 /// What a comparison of two frames found.
@@ -607,6 +627,7 @@ pub(crate) struct Glimpse {
     change: f32,
     /// How unlike in colour the frame before is.
     colour: f32,
+    stable_background: bool,
     /// What moved in front of the camera since the frame before.
     motion: f32,
     /// How fast the camera moved, in widths a second.
@@ -743,6 +764,8 @@ impl Watch for Spotter {
                 let gap = (at - before.at).max(1e-3);
                 let width = look.luma.width.max(1) as f64;
                 glimpse.change = found.change;
+                glimpse.stable_background =
+                    glimpse.difference() >= CUT && look.stable_background(before, glimpse.colour);
                 glimpse.motion = found.motion;
                 glimpse.camera =
                     (f64::from(found.shift.0).hypot(f64::from(found.shift.1)) / width / gap) as f32;
@@ -825,7 +848,10 @@ impl Watch for Spotter {
             // moving backdrop - is a blend of its ends too, frame by frame;
             // a dissolve is told from it by detail that comes and goes.
             let ends = compare(l, &look, &mut self.scratch);
-            if ends.change >= CUT && ends.detailed {
+            if ends.change >= CUT
+                && ends.detailed
+                && !l.stable_background(&look, l.colour_distance(&look))
+            {
                 let glimpse = &mut self.glimpses[centre];
                 glimpse.blends[scale] = Some(ends.change);
                 glimpse.fit = Some(glimpse.fit.map_or(off, |fit| fit.min(off)));
@@ -1016,6 +1042,10 @@ fn decide(glimpses: &[Glimpse]) -> Vec<Cut> {
             continue;
         }
         let (kind, span) = fade_around(glimpses, index - 1, index);
+        // At the bottom of a fade even unrelated images can be nearly black.
+        if kind == Change::Cut && glimpse.stable_background {
+            continue;
+        }
         found.push(Found {
             cut: Cut {
                 at: glimpse.at,
@@ -1590,6 +1620,33 @@ mod tests {
         });
         let (shots, glimpses) = found(&file);
         matches(&shots, &glimpses, &[(1.5, Change::Cut)], 0.0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn moving_product_against_plain_wall_does_not_cut() {
+        let dir = folder("product");
+        let file = dir.join("product.mp4");
+        let product = Place::new(8, 112, 90).view(0., 0., 1., 112, 90);
+        let other = Place::new(9, 320, 180);
+        write(&file, 120, "veryfast", &mut |n| {
+            if n >= 90 {
+                return other.view(0., 0., 1., W, H);
+            }
+            let mut pixels = [165, 160, 155, 255].repeat((W * H) as usize);
+            let x = match n {
+                0..25 => 16,
+                25..55 => 178,
+                _ => 72,
+            };
+            for (y, row) in product.pixels().chunks_exact(112 * 4).enumerate() {
+                let offset = ((y + 40) * W as usize + x) * 4;
+                pixels[offset..offset + row.len()].copy_from_slice(row);
+            }
+            Frame::from_rgba(W, H, pixels).unwrap()
+        });
+        let (shots, glimpses) = found(&file);
+        matches(&shots, &glimpses, &[(3., Change::Cut)], 0.);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -28,3 +28,12 @@
 -keep class app.concat.editor.ChineseCaptionRuntime { *; }
 -keep class app.concat.editor.ChineseCaptionRecognizer { *; }
 -keep class app.concat.editor.ChineseCaptionPunctuation { *; }
+
+# Embedded yt-dlp + FFmpeg fallback runtime (youtubedl-android) and transitive JARs.
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.yausername.** { *; }
+-dontwarn com.yausername.**
+-dontwarn org.tukaani.xz.**
+-dontwarn java.beans.ConstructorProperties
+-dontwarn java.beans.Transient
+-dontwarn org.w3c.dom.bootstrap.DOMImplementationRegistry

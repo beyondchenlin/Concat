@@ -12,7 +12,7 @@ import subprocess
 import sys
 import zipfile
 
-from bkcut_apk_native import check_native
+from bkcut_apk_native import check_native, check_neutts
 
 
 def require(ok, message):
@@ -46,8 +46,9 @@ def main():
     with zipfile.ZipFile(apk) as archive:
         require("assets/licenses/BK-CUT-LICENSE.txt" in archive.namelist(), "Missing license")
         try:
-            check_native(archive, info, "com.beyondchenlin.bkcut.beta")
-        except ValueError as error:
+            inventory = check_native(archive, info, "com.beyondchenlin.bkcut.beta")
+            check_neutts(archive, inventory)
+        except (KeyError, ValueError) as error:
             raise SystemExit(str(error)) from error
     if args.stage == "publish":
         require(args.certificate and re.fullmatch("[a-f0-9]{64}", args.certificate), "Pin the beta certificate")

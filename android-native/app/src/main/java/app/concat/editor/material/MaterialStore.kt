@@ -262,12 +262,24 @@ class MaterialStore(internal val context: Context) {
 
     fun buildDiagnosticsText(): String = buildString {
         appendLine("BK CUT Material Diagnostics")
+        appendLine("本文件包含作品链接和分镜记录，分享前请确认接收方。")
+        appendLine("App: ${context.packageName} ${app.concat.editor.BuildConfig.VERSION_NAME} (${app.concat.editor.BuildConfig.VERSION_CODE})")
+        appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} SDK=${android.os.Build.VERSION.SDK_INT} ABI=${android.os.Build.SUPPORTED_ABIS.joinToString()}")
         appendLine("Exported: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(java.util.Date())}")
         appendLine("Works: ${_state.value.allWorks.size} (downloaded=${_state.value.downloadedWorks.size}, trash=${_state.value.trash.size})")
         appendLine("Active jobs: ${downloads.jobs.value.size}")
         appendLine()
         appendLine("=== TASK LEDGER ===")
         appendLine(ledger.value.export())
+        appendLine("=== PENDING JOBS ===")
+        for (job in downloads.jobs.value.values) {
+            appendLine("task=${traceId(job.trace)} attempt=${job.attempt} state=${job.phase} work=${job.key} url=${job.link}")
+        }
+        appendLine("=== SOURCE LINKS ===")
+        for (work in _state.value.allWorks) {
+            val url = MaterialWorkTable.cleanWorkUrl(work.row)
+            if (url.isNotEmpty()) appendLine("work=${work.key} url=$url downloaded=${work.downloaded}")
+        }
         val recent = MaterialDiagnostics.readRecent()
         if (recent.isNotBlank()) {
             appendLine()

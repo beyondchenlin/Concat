@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.concat.editor.models
 
+import app.concat.editor.ui.material.*
+import app.concat.editor.api.ApiEvent
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import android.app.Activity
 import android.app.Instrumentation
 import android.os.Bundle
@@ -34,6 +38,27 @@ class SpeechInstrumentation : Instrumentation() {
         try {
             check(targetContext.packageName == "com.beyondchenlin.bkcut.synctest")
             val local = targetContext.concat.localSpeech
+            if (args.getString("model") == "sense") {
+                runBlocking { withTimeout(120000) {
+                    val app = targetContext.concat
+                    ConcatNative.init(app, app.filesDir.absolutePath)
+                    app.prepareProfileStartup()
+                    val media = File(app.cacheDir, "asr-check.wav")
+                    val response = app.api.request(org.json.JSONObject()
+                        .put("method","material.analyze").put("task", java.util.UUID.randomUUID().toString())
+                        .put("path",media.path).put("action","speech").put("model","sensevoice-small-int8")) as org.json.JSONObject
+                    val lines = response.getJSONArray("lines")
+                    check(lines.length() > 0)
+                    result.putString("timed",lines.toString())
+                } }
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            if (args.getString("model") == "video") {
+                runBlocking { withTimeout(180000) { videoCheck(result) } }
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (args.getString("model") == "review-seeds") {
                 runBlocking { withTimeout(480000) { reviewSeeds(result) } }
                 finish(Activity.RESULT_OK, result)
@@ -126,6 +151,143 @@ class SpeechInstrumentation : Instrumentation() {
         } catch (e: Throwable) {
             result.putString("failure", e.stackTraceToString().take(1800))
             finish(Activity.RESULT_CANCELED, result)
+        }
+    }
+
+    private suspend fun videoCheck(result: Bundle) {
+        val app = targetContext.concat
+        ConcatNative.init(app, app.filesDir.absolutePath)
+        app.prepareProfileStartup()
+        val raw = File(app.cacheDir, "timeline-check.mp4")
+        app.assets.open("quickcut/day.mp4").use { input -> raw.outputStream().use { input.copyTo(it) } }
+        val api = app.api
+        fun task() = java.util.UUID.randomUUID().toString()
+        if (args.getString("motion") == "true") {
+            val store = app.materials
+            val product = File(app.cacheDir, "product.mp4")
+            val eof = File(app.cacheDir, "eof.mp4")
+            check(product.isFile && eof.isFile)
+            for (action in listOf(VideoAction.SPLIT_QUICK, VideoAction.SPLIT_ADVANCED)) {
+                val built = app.buildVideoProject(VideoRequest(listOf(product.path), action), task())
+                val saved = api.open(built.path)
+                try {
+                    result.putInt("motion_${action.name}", saved.clips.size)
+                    saved.verifyVideo(2, 4.0)
+                    check(kotlin.math.abs(saved.clips.maxOf { it.start } - 3.0) < 0.05)
+                } finally { api.close(built.path, false) }
+            }
+            val built = app.buildVideoProject(VideoRequest(listOf(eof.path), VideoAction.SPLIT_QUICK), task())
+            val saved = api.open(built.path)
+            try {
+                saved.verifyVideo(2, 89.722)
+                check(kotlin.math.abs(saved.duration - saved.media.single().duration!!) < 0.000001)
+                result.putDouble("eofSeconds", saved.duration)
+            } finally { api.close(built.path, false) }
+            val reverse = app.buildVideoProject(VideoRequest(listOf(eof.path), VideoAction.EDIT), task(),
+                listOf(Shot(3000, 89722), Shot(0, 3000)))
+            val reordered = api.open(reverse.path)
+            try {
+                reordered.verifyVideo(2, 89.7)
+                check(reordered.clips.minBy { it.start }.sourceStart == 3.0)
+                result.putDouble("reorderedSeconds", reordered.duration)
+            } finally { api.close(reverse.path, false) }
+            val log = store.buildDiagnosticsText()
+            check("detector=TransNetV2" in log && "intervals_ms=" in log && "video.saved" in log)
+            result.putBoolean("logged", true)
+        }
+        val shots = (0 until 24).map { Shot(it * 320L, (it + 1) * 320L) }
+        for (action in listOf(VideoAction.EDIT, VideoAction.QUICK, VideoAction.SPLIT_QUICK)) {
+            val request = VideoRequest(listOf(raw.path), action)
+            val built = app.buildVideoProject(request, task())
+            val view = api.open(built.path)
+            view.verifyVideo(if (action == VideoAction.SPLIT_QUICK) view.clips.size else 1, 8.0)
+            if (action.quick) check(view.tracks.size == 5)
+            result.putInt(action.name, view.clips.size)
+            api.close(built.path, false)
+        }
+        val req = VideoRequest(listOf(raw.path), VideoAction.QUICK)
+        val picked = app.buildVideoProject(req, task(), shots.reversed())
+        val saved = api.open(picked.path)
+        saved.verifyVideo(24, 7.68)
+        check(kotlin.math.abs(saved.clips.minBy { it.start }.sourceStart - 7.36) < 0.001)
+        api.close(picked.path, false)
+        result.putInt("reopened", saved.clips.size)
+        // Advanced selection must preserve explicit layout. Simulate both interruption
+        // windows using only this probe's own project, including an existing card.
+        val custom = app.buildVideoProject(req, task(), shots.take(2), canvas = 640 to 360)
+        val customView = api.open(custom.path)
+        check(customView.width == 640 && customView.height == 360)
+        customView.verifyVideo(2, 0.64)
+        api.close(custom.path, false)
+        result.putBoolean("customCanvas", true)
+        val project = api.listProjects().first { it.path == custom.path }
+        val dir = File(custom.path)
+        val intent = File(app.projectsDir, "." + dir.name + ".video-import")
+        val marker = File(dir, ".video-import-pending")
+        val receipt = org.json.JSONObject().put("quick", true).put("name", dir.name)
+            .put("count", 3).put("seconds", 0.64)
+        check(File(dir, ".concat-card.json").isFile)
+        intent.writeText(receipt.toString())
+        check(!app.visibleVideoProject(project))
+        check(intent.renameTo(marker))
+        check(!app.visibleVideoProject(project))
+        marker.writeText(receipt.put("count", 2).toString())
+        check(app.visibleVideoProject(project) && !marker.exists())
+        check(app.quickProjects.entries.value.count { it.project.path == custom.path } == 1)
+        result.putBoolean("recovery", true)
+        val before = api.listProjects().map { it.path }.toSet()
+        check(runCatching { app.buildVideoProject(req, task(), listOf(Shot(0, 999000))) }.isFailure)
+        check(api.listProjects().none { it.path !in before && File(it.path).isDirectory })
+        check(runCatching {
+            app.buildVideoProject(req.copy(action = VideoAction.EDIT), task(), listOf(Shot(0, 999000)), append = custom.path)
+        }.isFailure)
+        api.open(custom.path).verifyVideo(2, 0.64)
+        api.close(custom.path, false)
+        result.putBoolean("appendRollback", true)
+        result.putBoolean("rollback", true)
+        val movie = File(app.cacheDir, "cuts.mp4")
+        if (movie.isFile) {
+            val multi = app.buildVideoProject(VideoRequest(listOf(movie.path, raw.path), VideoAction.QUICK), task())
+            api.open(multi.path).verifyVideo(2, 96.0)
+            api.close(multi.path, false)
+            result.putBoolean("multiple", true)
+            val quick = app.buildVideoProject(VideoRequest(listOf(movie.path), VideoAction.SPLIT_QUICK), task())
+            val split = api.open(quick.path)
+            split.verifyVideo(split.clips.size, 88.0)
+            if (args.getString("export") == "true") coroutineScope {
+                val output = File(app.cacheDir, "verified-cut.mp4")
+                val done = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    api.events.first { it is ApiEvent.Done || it is ApiEvent.Failed }
+                }
+                val job = api.exportRun(quick.path, output.path, 180, 320, 28, "ultrafast", 30)
+                val event = done.await()
+                check(event.job == job && event is ApiEvent.Done) { event.toString() }
+                result.putLong("exportBytes", output.length())
+            }
+            api.close(quick.path, false)
+            result.putInt("autoShots", split.clips.size)
+            if (args.getString("seed") == "true") {
+                val store = app.materials
+                val sample = File(store.mediaRoot, "timeline-probe.mp4")
+                movie.copyTo(sample, overwrite = true)
+                val item = org.json.JSONObject().put("title","画面切换和字幕同步测试，拖动进度条验证片尾。")
+                    .put("author","BK CUT").put("file",sample.name).put("bytes",sample.length()).put("duration",88000)
+                check(store.prefs.edit().putString("item:DY-3101",item.toString()).commit())
+            }
+            val plain = app.buildVideoProject(VideoRequest(listOf(movie.path), VideoAction.SPLIT), task())
+            withContext(Dispatchers.Main) {
+                val editor = EditorViewModel(app, plain.path)
+                editor.ui.first { it.view != null }
+                editor.splitOriginal(task()) {}
+                editor.ui.value.view!!.verifyVideo(split.clips.size, 88.0)
+                check(split.clips.size > 1) { "Test movie must contain scene changes" }
+                editor.undo()
+                editor.ui.first { it.view?.clips?.size == 1 }.view!!.verifyVideo(1, 88.0)
+                result.putBoolean("undo", true)
+                val closed = CompletableDeferred<Unit>()
+                editor.close { closed.complete(Unit) }
+                closed.await()
+            }
         }
     }
 

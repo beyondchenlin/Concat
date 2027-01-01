@@ -150,6 +150,10 @@ object MaterialWorkTable {
         val site = MaterialSite.fromCode(key.substringBefore('-')) ?: return ""
         val id = key.substringAfter('-', "")
         if (id.isEmpty()) return ""
+        if (site == MaterialSite.KS || site == MaterialSite.IG) {
+            val source = runCatching { MaterialSourceParser(row.optString("url")) }.getOrNull()
+            if (source?.workKey == key) return source.publicDownloadLink()
+        }
         val isAlbum = row.optString("mediaType") in setOf("单图", "图集") || row.optInt("pageCount", 0) > 0
         return site.canonicalWorkUrl(id, album = isAlbum)
     }

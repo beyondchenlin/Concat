@@ -14,12 +14,14 @@ internal enum class TaskEvent(val label: String, val receipt: Boolean = true) {
 internal fun taskReason(text: String) = when {
     text.isBlank() || text == "-" -> "-"
     "仅显示公开作品" in text -> "仅显示公开作品"
-    "验证" in text || "登录" in text -> "需登录或验证"
-    "频繁" in text || "限流" in text || "稍后" in text -> "平台限流"
-    "存储" in text || "空间" in text -> "检查存储"
-    "网络" in text || "连接" in text || "超时" in text -> "网络异常"
-    "主页已变化" in text || text == "主页变化" -> "主页变化"
+    "未提供可下载" in text || "未提供视频地址" in text || "未解析到媒体" in text -> "未解析到媒体"
+    "作品错误页" in text -> "作品错误页"
     "加载完成" in text || text == "加载超时" -> "加载超时"
+    "网络" in text || "连接" in text || "超时" in text -> "网络异常"
+    "HTTP 429" in text || "频繁" in text || "限流" in text || "要求稍后" in text -> "平台限流"
+    "验证" in text || "登录" in text || "HTTP 401" in text -> "需登录或验证"
+    "存储" in text || "空间" in text -> "检查存储"
+    "主页已变化" in text || text == "主页变化" -> "主页变化"
     "未发现" in text || "新增" in text -> "无新增"
     "页尾" in text -> "到达页尾"
     "50 条" in text || text == "达到上限" -> "达到上限"
@@ -35,16 +37,17 @@ internal data class ImportCounts(val added:Int,val merged:Int,val duplicates:Int
     fun summary() = "新增 $added · 合并 $merged · 重复 $duplicates · 跳过 $skipped · 待解析 $unresolved"
 }
 
+internal fun traceId(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+    .take(6).joinToString("") { (it.toInt() and 255).toString(16).padStart(2,'0') }
+
 internal data class TaskRecord(
     val batch: String, val trace: String, val site: String, val position: Int,
     val attempt: Int, val event: TaskEvent, val reason: String, val time: Long = System.currentTimeMillis(),
     val counts: ImportCounts? = null
 ) {
     fun encode() = JSONArray(listOf(batch,trace,site,position,attempt,event.name,taskReason(reason),time,counts?.encode()))
-    fun line() = listOf(time,digest(batch),digest(trace),site.takeIf { s -> MaterialSite.entries.any { it.code == s } }
+    fun line() = listOf(time,traceId(batch),traceId(trace),site.takeIf { s -> MaterialSite.entries.any { it.code == s } }
         ?: "ALL",position,attempt,event.label,taskReason(reason)).joinToString("\t")
-    private fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-        .take(6).joinToString("") { (it.toInt() and 255).toString(16).padStart(2,'0') }
 }
 
 internal data class TaskLedger(

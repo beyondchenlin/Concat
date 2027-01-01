@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.concat.editor.ui.material
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -44,11 +45,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +86,9 @@ import app.concat.editor.material.MaterialSite
 import app.concat.editor.material.MaterialSourceParser
 import app.concat.editor.material.MaterialTransferService
 import app.concat.editor.material.MaterialWorkTable
+import app.concat.editor.material.PlatformCookieCodec
 import app.concat.editor.material.PlatformSession
+import app.concat.editor.material.YtDlpFallbackEngine
 import app.concat.editor.material.organize
 import app.concat.editor.settings.LocalMobileLocale
 import app.concat.editor.ui.components.AccentButton
@@ -156,10 +161,11 @@ internal fun decodeBoundedImageBitmap(path: String, maxDim: Int = 1440): ImageBi
     BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
 }.getOrNull()
 
-private enum class PendingEditorTarget { EDIT, QUICK_CUT }
+
 
 @Composable
 fun MaterialLibraryScreen(
+    onVideo: (VideoRequest) -> Unit,
     incomingLink: String?,
     onIncomingLinkConsumed: () -> Unit,
     onOpenRoute: (MaterialRoute) -> Unit,
@@ -189,7 +195,7 @@ fun MaterialLibraryScreen(
     var selectedKeys by remember { mutableStateOf(emptySet<String>()) }
 
     // Pending auto-open into Editor / QuickCut after on-demand download finishes
-    var pendingAutoAction by remember { mutableStateOf<Pair<String, PendingEditorTarget>?>(null) }
+    var pendingAutoAction by remember { mutableStateOf<Pair<String, VideoAction>?>(null) }
     var pendingAutoSeenLive by remember(pendingAutoAction) { mutableStateOf(false) }
 
     // Speech search hits synchronized with FilterPanel query terms (supports multi-word AND + exclude OR)
@@ -284,6 +290,12 @@ fun MaterialLibraryScreen(
         jobs.values.count { it.key.isBlank() || it.phase == DownloadPhase.FAILED || it.phase == DownloadPhase.INTERRUPTED || it.phase == DownloadPhase.PAUSED }
     }
 
+    LaunchedEffect(workToolsItem?.key, selecting, filter) {
+        if (selecting || (workToolsItem != null && workToolsItem?.key != pendingAutoAction?.first)) {
+            pendingAutoAction = null
+        }
+    }
+
     // Auto-continue into Editor / QuickCut once an on-demand download completes, or cancel if it fails/stops
     LaunchedEffect(ui.downloadedWorks, jobsByKey, pendingAutoAction) {
         val pending = pendingAutoAction ?: return@LaunchedEffect
@@ -292,7 +304,9 @@ fun MaterialLibraryScreen(
             pendingAutoAction = null
             val paths = ready.editableMediaPaths
             if (paths.isNotEmpty()) {
-                if (pending.second == PendingEditorTarget.EDIT) {
+                if (!ready.isAlbum) {
+                    onVideo(VideoRequest(paths, pending.second, ready.key))
+                } else if (pending.second == VideoAction.EDIT) {
                     onSendToEdit(paths, null)
                 } else {
                     onSendToQuickCut(paths, ready.studyDraft.ifBlank { ready.originalCaption }, null)
@@ -320,8 +334,8 @@ fun MaterialLibraryScreen(
     // Keep selection coherent with visible items
     LaunchedEffect(filtered) {
         if (selectedKeys.isNotEmpty()) {
-            val valid = filtered.mapTo(hashSetOf()) { it.key }
-            val next = selectedKeys.filterTo(hashSetOf()) { it in valid }
+            val valid = filtered.mapTo(linkedSetOf()) { it.key }
+            val next = selectedKeys.filterTo(linkedSetOf()) { it in valid }
             if (next.size != selectedKeys.size) selectedKeys = next
         }
     }
@@ -406,14 +420,16 @@ fun MaterialLibraryScreen(
         return true
     }
 
-    fun sendToEditorOrDownload(item: MaterialItem, target: PendingEditorTarget, audioMode: Boolean = false) {
+    fun sendToEditorOrDownload(item: MaterialItem, target: VideoAction, audioMode: Boolean = false) {
+        pendingAutoAction = null
         if (audioMode && item.audioLocalPath.isNotEmpty()) {
-            if (target == PendingEditorTarget.QUICK_CUT) onSendToQuickCut(emptyList(), null, item.audioLocalPath)
+            if (target == VideoAction.QUICK) onSendToQuickCut(emptyList(), null, item.audioLocalPath)
             else onSendToEdit(listOf(item.audioLocalPath), null)
             return
         }
         if (item.downloaded && item.editableMediaPaths.isNotEmpty()) {
-            if (target == PendingEditorTarget.QUICK_CUT) {
+            if (!item.isAlbum) onVideo(VideoRequest(item.editableMediaPaths, target, item.key))
+            else if (target == VideoAction.QUICK) {
                 onSendToQuickCut(item.editableMediaPaths, item.studyDraft.ifBlank { item.originalCaption }, null)
             } else {
                 onSendToEdit(item.editableMediaPaths, null)
@@ -426,7 +442,7 @@ fun MaterialLibraryScreen(
         }
         if (downloadItems(listOf(item), singleDirect = true, silent = true)) {
             pendingAutoAction = item.key to target
-            toast(if (target == PendingEditorTarget.EDIT) "原片未下载，正在下载完成后自动进入剪辑…" else "原片未下载，正在下载完成后自动送快剪…")
+            toast("正在下载原片，完成后自动执行「${target.title}」")
         }
     }
 
@@ -763,8 +779,8 @@ fun MaterialLibraryScreen(
                                     onOpenRoute(MaterialRoute.Creator(item.creatorKey, item.key))
                                 }
                             },
-                            onQuickCut = if (filter.isTrash) null else {
-                                { sendToEditorOrDownload(item, PendingEditorTarget.QUICK_CUT, audioMode = filter.isAudioScope) }
+                            onEditOriginal = if (filter.isTrash) null else {
+                                { sendToEditorOrDownload(item, VideoAction.EDIT, audioMode = filter.isAudioScope) }
                             },
                             onOpenMore = {
                                 if (filter.isTrash) cleanTarget = listOf(item) to true
@@ -781,7 +797,7 @@ fun MaterialLibraryScreen(
 
         // 8. Bottom Multi-Selection Bar (outside padding for edge-to-edge bar like 0.9.26)
         if (selecting) {
-            val chosenItems = remember(filtered, selectedKeys) { filtered.filter { it.key in selectedKeys } }
+            val chosenItems = remember(filtered, selectedKeys) { selectedKeys.mapNotNull(filtered.associateBy { it.key }::get) }
             MaterialSelectionBar(
                 totalCount = filtered.size,
                 selectedCount = chosenItems.size,
@@ -789,7 +805,7 @@ fun MaterialLibraryScreen(
                 restricted = filter.restricted,
                 onToggleSelectAll = {
                     selectedKeys = if (chosenItems.size == filtered.size && filtered.isNotEmpty()) emptySet()
-                    else filtered.mapTo(hashSetOf()) { it.key }
+                    else filtered.mapTo(linkedSetOf()) { it.key }
                 },
                 onOpenBatchActions = { showBatchToolsSheet = true },
                 onPrimaryAction = {
@@ -883,7 +899,7 @@ fun MaterialLibraryScreen(
             SheetDivider()
             SheetOptionRow(
                 label = "导出日志",
-                detail = "点按另存为文件，长按直接分享",
+                detail = "含作品链接和分镜记录，点按保存，长按分享",
                 icon = ConcatIcons.Export,
                 onLongClick = {
                     showLibraryTools = false
@@ -970,7 +986,7 @@ fun MaterialLibraryScreen(
         val exportScope = remember(filtered, selectedKeys, selecting, filter, ui.allWorks) {
             when {
                 filter.isTrash -> emptyList()
-                selecting && selectedKeys.isNotEmpty() -> filtered.filter { it.key in selectedKeys }
+                selecting && selectedKeys.isNotEmpty() -> selectedKeys.mapNotNull(filtered.associateBy { it.key }::get)
                 filter == MaterialFilterState() -> ui.allWorks
                 else -> filtered
             }
@@ -984,7 +1000,7 @@ fun MaterialLibraryScreen(
     }
 
     if (showBatchToolsSheet) {
-        val chosen = remember(filtered, selectedKeys) { filtered.filter { it.key in selectedKeys } }
+        val chosen = remember(filtered, selectedKeys) { selectedKeys.mapNotNull(filtered.associateBy { it.key }::get) }
         if (chosen.isEmpty()) {
             showBatchToolsSheet = false
         } else {
@@ -1024,7 +1040,8 @@ fun MaterialLibraryScreen(
                 onSendToQuickCut = {
                     val paths = chosen.flatMap { it.editableMediaPaths }
                     if (paths.isNotEmpty()) {
-                        onSendToQuickCut(paths, chosen.firstOrNull()?.studyDraft?.ifBlank { chosen.first().originalCaption }, null)
+                        if (chosen.none { it.isAlbum }) onVideo(VideoRequest(paths, VideoAction.QUICK))
+                        else onSendToQuickCut(paths, chosen.firstOrNull()?.studyDraft?.ifBlank { chosen.first().originalCaption }, null)
                         selecting = false
                         selectedKeys = emptySet()
                     } else toast("所选作品暂无已下载原片")
@@ -1032,7 +1049,8 @@ fun MaterialLibraryScreen(
                 onSendToEdit = {
                     val paths = chosen.flatMap { it.editableMediaPaths }
                     if (paths.isNotEmpty()) {
-                        onSendToEdit(paths, null)
+                        if (chosen.none { it.isAlbum }) onVideo(VideoRequest(paths, VideoAction.EDIT))
+                        else onSendToEdit(paths, null)
                         selecting = false
                         selectedKeys = emptySet()
                     } else toast("所选作品暂无已下载原片")
@@ -1064,8 +1082,8 @@ fun MaterialLibraryScreen(
                     else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         .onFailure { toast("没有可用浏览器") }
                 },
-                onOneTapEdit = { sendToEditorOrDownload(live, PendingEditorTarget.EDIT, audioMode = filter.isAudioScope) },
-                onSendToQuickCut = { sendToEditorOrDownload(live, PendingEditorTarget.QUICK_CUT, audioMode = filter.isAudioScope) },
+                audioMode = filter.isAudioScope,
+                onEdit = { sendToEditorOrDownload(live, it, audioMode = filter.isAudioScope) },
                 onDownloadOrTask = {
                     val j = jobsByKey[live.key]
                     if (j?.live == true || j?.ready != null) showTasksSheet = true
@@ -1073,7 +1091,6 @@ fun MaterialLibraryScreen(
                 },
                 onPickAlbumPages = { album = live },
                 onAnalyzeSpeech = { onOpenRoute(MaterialRoute.Analysis(key = live.key, initialTab = 0)) },
-                onAnalyzeShots = { onOpenRoute(MaterialRoute.Analysis(key = live.key, initialTab = 1)) },
                 onExtractOrOpenAudio = {
                     if (live.audioLocalPath.isNotEmpty()) audio = live
                     else MaterialTransferService.startAudioExtract(context, live.key)
@@ -1129,26 +1146,159 @@ fun MaterialLibraryScreen(
         )
     }
 
+    var importCookieSite by remember { mutableStateOf<MaterialSite?>(null) }
+    var importCookieText by remember { mutableStateOf("") }
+    var importingCookies by remember { mutableStateOf(false) }
+    var accountsRefresh by remember { mutableIntStateOf(0) }
+    var updatingEngine by remember { mutableStateOf(false) }
+
     if (showAccountsSheet) {
-        val accountSessions by produceState<Map<MaterialSite, Boolean>>(initialValue = emptyMap(), showAccountsSheet) {
+        val accountSessions by produceState<Map<MaterialSite, Pair<Boolean, Boolean>>>(
+            initialValue = emptyMap(),
+            showAccountsSheet,
+            accountsRefresh,
+        ) {
             value = withContext(Dispatchers.IO) {
-                MaterialSite.entries.filterNot { it == MaterialSite.LOCAL }.associateWith { PlatformSession.hasSession(it) }
+                MaterialSite.entries.filterNot { it == MaterialSite.LOCAL }.associateWith { site ->
+                    PlatformSession.hasSession(site) to PlatformCookieCodec.hasAnyCookies(site)
+                }
             }
         }
         MaterialActionSheet(title = locale.text("bkcut.material.accounts"), onDismiss = { showAccountsSheet = false }) {
             for (site in MaterialSite.entries.filterNot { it == MaterialSite.LOCAL }) {
-                val loggedIn = accountSessions[site] == true
+                val (loggedIn, hasCookies) = accountSessions[site] ?: (false to false)
                 SheetOptionRow(
                     label = site.labelZh,
-                    detail = if (loggedIn) "已登录" else "未登录 · 点击登录",
+                    detail = if (loggedIn) "已检测到登录态 · 点击管理网页" else "未登录 · 点击打开电脑版登录",
                     icon = ConcatIcons.Lock,
                     accent = loggedIn,
                 ) {
                     showAccountsSheet = false
                     onOpenRoute(MaterialRoute.Login(site))
                 }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = Spacing.xl, end = Spacing.md, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    TextButton(
+                        onClick = {
+                            importCookieText = ""
+                            importCookieSite = site
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text("导入 Cookie", style = ConcatType.caption, color = ConcatColors.accent)
+                    }
+                    if (loggedIn || hasCookies) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { PlatformCookieCodec.clearSiteCookies(site) }
+                                    accountsRefresh++
+                                    toast("已清除${site.labelZh}登录记录")
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text("清除登录", style = ConcatType.caption, color = ConcatColors.danger)
+                        }
+                    }
+                }
+            }
+            SheetDivider()
+            SheetOptionRow(
+                label = if (updatingEngine) "正在更新解析引擎…" else "更新兜底解析引擎（yt-dlp）",
+                detail = "用于 Ins/小红书/抖音自动兜底与 1080p 合流",
+                icon = ConcatIcons.Import,
+                accent = false,
+            ) {
+                if (updatingEngine) return@SheetOptionRow
+                updatingEngine = true
+                val appCtx = context.applicationContext
+                appCtx.concat.scope.launch {
+                    val msg = withContext(Dispatchers.IO) {
+                        runCatching { YtDlpFallbackEngine.updateEngine(appCtx) }
+                            .getOrElse { it.message ?: "引擎更新失败，请检查网络" }
+                    }
+                    updatingEngine = false
+                    toast(msg)
+                }
             }
         }
+    }
+
+    importCookieSite?.let { site ->
+        fun closeImportDialog() {
+            importCookieSite = null
+            importCookieText = ""
+            importingCookies = false
+        }
+        AlertDialog(
+            onDismissRequest = { if (!importingCookies) closeImportDialog() },
+            containerColor = ConcatColors.launchRaised,
+            title = { Text("导入 ${site.labelZh} Cookie", style = ConcatType.title, color = ConcatColors.fg) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(
+                        "支持粘贴 Netscape cookies.txt 或浏览器请求头里的 Cookie 文本，仅写入${site.labelZh}官方域名。",
+                        style = ConcatType.caption,
+                        color = ConcatColors.fgMuted,
+                    )
+                    OutlinedTextField(
+                        value = importCookieText,
+                        onValueChange = { importCookieText = it },
+                        placeholder = { Text("粘贴 cookies.txt 或 name=value; ...", style = ConcatType.caption) },
+                        minLines = 3,
+                        maxLines = 6,
+                        enabled = !importingCookies,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(
+                        enabled = !importingCookies,
+                        onClick = {
+                            val clip = context.getSystemService(ClipboardManager::class.java)
+                                ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (clip.isNotBlank()) importCookieText = clip
+                            else toast("剪贴板为空")
+                        },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        Text("从剪贴板粘贴", style = ConcatType.caption, color = ConcatColors.accent)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !importingCookies,
+                    onClick = {
+                        val raw = importCookieText
+                        importingCookies = true
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching { PlatformCookieCodec.importIntoWebView(site, raw) }
+                            }
+                            importingCookies = false
+                            res.onSuccess { count ->
+                                closeImportDialog()
+                                accountsRefresh++
+                                toast("已导入 $count 条${site.labelZh} Cookie")
+                            }.onFailure { err ->
+                                toast(err.message ?: "Cookie 格式无效")
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (importingCookies) "导入中…" else "导入", color = ConcatColors.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !importingCookies, onClick = ::closeImportDialog) {
+                    Text(locale.text("common.cancel"), color = ConcatColors.fgMuted)
+                }
+            },
+        )
     }
 
     album?.let { m ->
@@ -1198,7 +1348,7 @@ fun MaterialLibraryScreen(
 }
 
 /**
- * Single-column row card (Decision 1A): keeps compact "送快剪" + "•••" on right,
+ * Single-column row card with a compact edit shortcut and overflow menu on the right,
  * title shows ★ / ☑ / ☐ prefix matching 0.9.26, and compact status badge on poster.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -1213,11 +1363,10 @@ private fun MaterialItemRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onOpenCreator: () -> Unit,
-    onQuickCut: (() -> Unit)?,
+    onEditOriginal: (() -> Unit)?,
     onOpenMore: () -> Unit,
     onJumpSpeechHit: (() -> Unit)?,
 ) {
-    val locale = LocalMobileLocale.current
     val thumbFile = item.thumbFile ?: item.coverFile
     val thumb: ImageBitmap? = rememberBoundedImageBitmap(thumbFile?.absolutePath, 240)
     val (shortBadge, _) = item.statusBadge(job)
@@ -1306,15 +1455,15 @@ private fun MaterialItemRow(
         if (!selecting) {
             Spacer(Modifier.width(Spacing.xs))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (onQuickCut != null) {
+                if (onEditOriginal != null) {
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(14.dp))
                             .border(1.dp, ConcatColors.accent, RoundedCornerShape(14.dp))
-                            .clickable(onClick = onQuickCut)
+                            .clickable(onClick = onEditOriginal)
                             .padding(horizontal = 9.dp, vertical = 3.dp),
                     ) {
-                        Text(locale.text("bkcut.material.toQuickCut"), style = ConcatType.caption, color = ConcatColors.accent)
+                        Text(VideoAction.EDIT.title, style = ConcatType.caption, color = ConcatColors.accent)
                     }
                 }
                 IconAction(

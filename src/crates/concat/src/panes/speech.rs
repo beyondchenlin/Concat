@@ -118,6 +118,7 @@ fn length_of(media: &Media) -> f64 {
 /// it has been timed: about what each took on a recent CPU.
 fn reading_pace(family: Family) -> f32 {
     match family {
+        Family::NeuTts => 0.3,
         Family::System => 0.1,
         Family::Kokoro => 0.3,
         Family::Chatterbox => 1.6,
@@ -128,6 +129,8 @@ fn reading_pace(family: Family) -> f32 {
 /// Everything that can happen to the speech sheet.
 #[derive(Clone, Debug)]
 pub enum SpeechMsg {
+    /// Audition the selected packaged voice without adding media.
+    PreviewVoice,
     /// The tray's Speak tool, or the menu.
     Open,
     /// The Audio page's Voices shelf: the sheet with that voice or style.
@@ -214,6 +217,7 @@ pub struct NewVoice {
 /// The speech sheet's state.
 #[derive(Default)]
 pub struct SpeechPane {
+    preview: Option<std::process::Child>,
     pub open: bool,
     /// The title the words came from, and where the sound lands. None
     /// reads a script of its own at the playhead.
@@ -322,7 +326,42 @@ impl SpeechPane {
     /// Applies one message. The studio is the rest of the window; while
     /// this runs the studio's copy of the pane is a blank it must not read.
     pub fn update(&mut self, msg: SpeechMsg, studio: &mut Studio) {
+        if matches!(
+            msg,
+            SpeechMsg::Close
+                | SpeechMsg::Begin
+                | SpeechMsg::Open
+                | SpeechMsg::VoiceChanged(_)
+                | SpeechMsg::ModelChanged(_)
+                | SpeechMsg::PreviewVoice
+        ) && let Some(mut child) = self.preview.take()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
         match msg {
+            SpeechMsg::PreviewVoice => {
+                #[cfg(windows)]
+                if self.family == Family::NeuTts
+                    && !self.running
+                    && let Some(id) = self.offered().get(self.voice).map(|v| v.id)
+                {
+                    use std::os::windows::process::CommandExt;
+                    let started = std::env::current_exe().and_then(|exe| {
+                        std::process::Command::new(
+                            exe.with_file_name("speech").join("bk-speech.exe"),
+                        )
+                        .arg("preview")
+                        .arg(id.to_string())
+                        .creation_flags(0x08000000)
+                        .spawn()
+                    });
+                    match started {
+                        Ok(child) => self.preview = Some(child),
+                        Err(e) => self.message = e.to_string(),
+                    }
+                }
+            }
             // A reading in progress is shown as it is when the panel is
             // asked for again: closing it never stopped the reading.
             SpeechMsg::Open if self.running => self.open = true,
@@ -367,6 +406,9 @@ impl SpeechPane {
                     .and_then(|id| self.language_of(id))
                     .or(language)
                     .or_else(|| self.default_language());
+                if self.family == Family::NeuTts {
+                    self.language = Some("zh".into());
+                }
                 self.voice = self.voice_row(wanted);
                 self.sample = self.default_sample(studio);
             }
@@ -515,6 +557,7 @@ impl SpeechPane {
                 }
                 self.voice = self.voice_row(chosen);
                 if self.sample_voice().is_none() {
+                    self.use_sample = false;
                     self.saved_voice = None;
                 }
             }
@@ -698,6 +741,9 @@ impl SpeechPane {
         // sample is a recording in one project, and is not.
         if !self.use_sample && saved.is_none() {
             studio.prefs.tts_voice = Some(voice);
+            if let Some(model) = installed(&studio.settings.voices).get(self.model) {
+                studio.prefs.tts_model = Some(model.id.clone());
+            }
             studio.prefs.save(&studio.host.dirs);
         }
         self.landing = self
@@ -824,7 +870,7 @@ impl SpeechPane {
     /// speakers.
     fn sample_voice(&self) -> Option<i32> {
         match self.family {
-            Family::System | Family::Kokoro => None,
+            Family::NeuTts | Family::System | Family::Kokoro => None,
             Family::Chatterbox => Some(CHATTERBOX_CLONE),
             Family::Pocket => concat_speech::tts::pocket_clone(
                 self.language
@@ -931,6 +977,7 @@ impl SpeechPane {
     fn voice_row(&self, wanted: Option<i32>) -> usize {
         let offered = self.offered();
         let default = match self.family {
+            Family::NeuTts => 6000,
             Family::System => DEFAULT_SYSTEM_VOICE,
             Family::Kokoro => DEFAULT_KOKORO_VOICE,
             Family::Chatterbox => DEFAULT_CHATTERBOX_VOICE,
@@ -1041,6 +1088,7 @@ impl SpeechPane {
         installed(&studio.settings.voices)
             .iter()
             .map(|model| match family_of(&model.id) {
+                Family::NeuTts => "NeuTTS Mini 1 · 中文 · 48 个音色".to_owned(),
                 Family::System => t("speech.builtInSpeakersFast"),
                 Family::Kokoro => t("speech.manyVoicesFast"),
                 Family::Chatterbox => t("speech.studioVoiceSlow"),
@@ -1122,6 +1170,7 @@ impl SpeechPane {
                 .map_or(-1, |row| row as i32),
             family: match self.family {
                 Family::System => 0,
+                Family::NeuTts => 4,
                 Family::Kokoro => 1,
                 Family::Chatterbox => 2,
                 Family::Pocket => 3,

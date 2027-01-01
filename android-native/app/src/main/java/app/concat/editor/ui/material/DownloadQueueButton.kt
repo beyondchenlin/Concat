@@ -103,16 +103,16 @@ internal fun MaterialTaskCenterDialog(
     val works = remember(ui.allWorks) { ui.allWorks.associateBy { it.key } }
     val ledger by store.taskLog.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val export = rememberLauncherForActivityResult(CreateDocument("text/tab-separated-values")) { uri ->
+    val export = rememberLauncherForActivityResult(CreateDocument("text/plain")) { uri ->
         if (uri != null) scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
                     checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
-                        it.write(ledger.export())
+                        it.write(store.buildDiagnosticsText())
                     }
                 }.isSuccess
             }
-            android.widget.Toast.makeText(context, if (ok) "已导出脱敏诊断日志" else "日志写入失败", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, if (ok) "已导出含作品链接的诊断日志" else "日志写入失败", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -175,7 +175,7 @@ internal fun MaterialTaskCenterDialog(
             Text(scopeStats, style = ConcatType.caption, color = ConcatColors.fgMuted)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 TaskLink(if (history) "返回任务" else "最近回执") { history = !history }
-                TaskLink("导出诊断") { export.launch("BK-CUT-tasks.tsv") }
+                TaskLink("导出诊断（含链接）") { export.launch("BK-CUT-material-log.txt") }
                 TaskLink("重置筛选") { site = ""; batch = ""; status = 0 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {

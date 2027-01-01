@@ -39,7 +39,7 @@ enum class MaterialSite(
         workRegex = Regex("^/(?:share/)?(?:video|note|slides)/(\\d{10,24})/?$"),
         profileRegex = Regex("^/(?:share/)?user/[^/]+/?$"),
         loginOrigin = "https://www.douyin.com/",
-        loginDomains = listOf("douyin.com"),
+        loginDomains = listOf("douyin.com", "bytedance.com"),
         defaultDesktopWeb = true,
     ),
     KS(
@@ -49,10 +49,10 @@ enum class MaterialSite(
         pageDomains = listOf("kuaishou.com", "chenzhongtech.com", "gifshow.com"),
         mediaDomains = listOf("kwaicdn.com", "kwimgs.com", "ndcimgs.com", "gifshow.com", "ksapisrv.com"),
         imageDomains = listOf("yximgs.com", "kwimgs.com", "kwaicdn.com"),
-        workRegex = Regex("^/(?:short-video|photo|fw/photo|f)/([\\w-]{5,80})/?$"),
+        workRegex = Regex("^/(?:short-video|photo|fw/photo|fw/long-video|f)/([\\w-]{5,80})/?$"),
         profileRegex = Regex("^/(?:profile|user|fw/user)/[^/]+/?$"),
         loginOrigin = "https://www.kuaishou.com/",
-        loginDomains = listOf("kuaishou.com"),
+        loginDomains = listOf("kuaishou.com", "gifshow.com"),
         defaultDesktopWeb = true,
     ),
     XHS(
@@ -66,7 +66,7 @@ enum class MaterialSite(
         profileRegex = Regex("^/user/profile/[^/]+/?$"),
         loginOrigin = "https://www.xiaohongshu.com/explore",
         loginDomains = listOf("xiaohongshu.com"),
-        defaultDesktopWeb = false,
+        defaultDesktopWeb = true,
     ),
     IG(
         code = "IG",
@@ -78,11 +78,31 @@ enum class MaterialSite(
         workRegex = Regex("^/(?:[^/]+/)?(?:reels?|p|tv)/([\\w-]{5,32})/?$"),
         profileRegex = Regex("^/(?!accounts/|explore/|direct/|reels/)[\\w.]{1,30}/?$"),
         loginOrigin = "https://www.instagram.com/accounts/login/",
-        loginDomains = listOf("instagram.com"),
-        defaultDesktopWeb = false,
+        loginDomains = listOf("instagram.com", "facebook.com", "meta.com"),
+        defaultDesktopWeb = true,
     ),
     LOCAL("LOCAL", "本地", "Local", emptyList(), emptyList(), emptyList(),
         Regex("(?!)"), Regex("(?!)"), "", emptyList(), false);
+
+    // The sign-in form can live on a different host from the content/session origin.
+    val loginPage: String get() = when (this) {
+        KS -> "https://passport.kuaishou.com/pc/account/login"
+        XHS -> "https://www.xiaohongshu.com/login"
+        else -> loginOrigin
+    }
+    val homePage: String get() = when (this) {
+        KS -> "https://www.kuaishou.com/new-reco"
+        IG -> "https://www.instagram.com/"
+        else -> loginOrigin
+    }
+    val cookieOrigins: List<String> get() = when (this) {
+        LOCAL -> emptyList()
+        DY -> listOf("https://www.douyin.com/", "https://douyin.com/")
+        KS -> listOf("https://www.kuaishou.com/", "https://kuaishou.com/", "https://passport.kuaishou.com/")
+        XHS -> listOf("https://www.xiaohongshu.com/", "https://xiaohongshu.com/")
+        IG -> listOf("https://www.instagram.com/", "https://instagram.com/", "https://i.instagram.com/")
+    }
+    val supportsYtDlp: Boolean get() = this == IG || this == XHS || this == DY
 
     fun extractWorkId(url: URL): String {
         val path = url.path ?: ""
@@ -377,15 +397,51 @@ object HtmlSnippet {
 
 /** Platform WebView CookieManager bridge scoped strictly to matching main HTTPS hosts. */
 object PlatformSession {
+    const val DEFAULT_DESKTOP_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    const val MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    @Volatile
+    private var activeDesktopUa: String = DEFAULT_DESKTOP_UA
+
+    fun rememberDesktopAgent(ua: String) {
+        val clean = ua.trim()
+        if (clean.startsWith("Mozilla/5.0") && !clean.contains('\r') && !clean.contains('\n') &&
+            !clean.contains(" Mobile ") && !clean.contains("; wv)")) {
+            activeDesktopUa = clean
+        }
+    }
+
+    fun desktopUserAgent(): String = activeDesktopUa
+
     fun hasSession(site: MaterialSite): Boolean {
         val cookie = runCatching { CookieManager.getInstance().getCookie(site.loginOrigin) }.getOrNull().orEmpty()
-        if (cookie.isBlank()) return false
+        return hasSessionCookie(site, cookie)
+    }
+
+    internal fun hasSessionCookie(site: MaterialSite, cookie: String): Boolean {
+        val pairs = linkedMapOf<String, String>()
+        for (part in cookie.split(';')) {
+            val eq = part.indexOf('=')
+            if (eq <= 0) continue
+            val k = part.substring(0, eq).trim()
+            val v = part.substring(eq + 1).trim()
+            if (k.isNotEmpty() && v.isNotEmpty()) pairs[k] = v
+        }
         return when (site) {
             MaterialSite.LOCAL -> false
-            MaterialSite.DY -> cookie.contains("sessionid") || cookie.contains("passport_csrf_token")
-            MaterialSite.KS -> cookie.contains("userId=") || cookie.contains("kuaishou.server.web_st")
-            MaterialSite.XHS -> cookie.contains("web_session=") || cookie.contains("a1=")
-            MaterialSite.IG -> cookie.contains("sessionid=") || cookie.contains("ds_user_id=")
+            MaterialSite.DY -> "sessionid" in pairs || "sessionid_ss" in pairs
+            MaterialSite.KS -> "kuaishou.server.web_st" in pairs || "kuaishou.server.web_ph" in pairs
+            MaterialSite.XHS -> {
+                if ("id_token" in pairs || "customer-sso-sid" in pairs) true
+                else {
+                    val ws = pairs["web_session"].orEmpty()
+                    // XHS sets guest web_session starting with 030037 before sign-in; authenticated sessions differ.
+                    ws.length >= 8 && !ws.startsWith("030037")
+                }
+            }
+            MaterialSite.IG -> "sessionid" in pairs
         }
     }
 
@@ -398,7 +454,17 @@ object PlatformSession {
     }
 }
 
-/** Privacy-safe bounded diagnostics logger merged into BK CUT log folder. */
+// Keep a reproducible work URL, never a login URL, session or signed CDN address.
+internal fun MaterialSourceParser.diagnosticLink(): String {
+    val fallback = publicDownloadLink()
+    if (fallback.isBlank() && !isProfile) return "[unresolved]"
+    val params = page.query.orEmpty().split('&').filter {
+        it.substringBefore('=') in setOf("avpt", "igsh", "igshid", "modal_id", "item_id", "photoId")
+    }
+    return "https://${page.host}${page.path}" + if (params.isEmpty()) "" else "?" + params.joinToString("&")
+}
+
+/** Local rolling logs. Only a user-initiated export leaves the app. */
 object MaterialDiagnostics {
     private val random = SecureRandom()
     @Volatile private var logFile: File? = null
@@ -424,15 +490,20 @@ object MaterialDiagnostics {
                 file.renameTo(prev)
             }
             val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT).format(Date())
-            val safe = detail.replace(Regex("[\r\n]+"), " ").take(400)
+            val safe = detail.replace(Regex("[\r\n]+"), " ").take(16384)
             file.appendText("$stamp [$kind] $safe\n")
         }
     }
 
     fun failure(kind: String, error: Throwable) {
         // Transport exceptions may contain signed URLs or server response bodies.
-        val reason = if (error is MaterialReasonException || error is MaterialInvalidMediaException) error.message else null
-        event("$kind.error", error.javaClass.simpleName + reason?.let { ": " + it.take(160) }.orEmpty())
+        val reason = when (error) {
+            is MaterialReasonException, is MaterialInvalidMediaException -> error.message
+            is app.concat.editor.api.ApiException -> error.message.replace(Regex("https?://\\S+"), "[url]")
+            else -> null
+        }
+        val frames = error.stackTrace.take(6).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+        event("$kind.error", "${error.javaClass.simpleName} ${reason.orEmpty()} at $frames")
     }
 
     fun mark(): String {
@@ -442,13 +513,10 @@ object MaterialDiagnostics {
     }
 
     @Synchronized
-    fun readRecent(maxBytes: Int = 512 * 1024): String {
+    fun readRecent(): String {
         val file = logFile ?: return ""
-        if (!file.isFile) return ""
-        return runCatching {
-            val all = file.readText()
-            if (all.length <= maxBytes) all else all.takeLast(maxBytes)
-        }.getOrDefault("")
+        return listOf(File(file.parentFile, "bkcut-material-events.prev.log"), file)
+            .filter { it.isFile }.joinToString("") { runCatching { it.readText() }.getOrDefault("") }
     }
 }
 

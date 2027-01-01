@@ -259,6 +259,7 @@ export global Speech {
     /// every pane goes, from its switcher, and Rust hears that as the dock.
     callback closed();
     callback text-edited(text: string);
+    callback preview-voice();
     callback voice-changed(index: int);
     callback model-changed(index: int);
     callback language-changed(index: int);
@@ -467,6 +468,12 @@ export component SpeechForm inherits VerticalLayout {
                 placeholder: I18n.t("speech.none");
                 enabled: root.voices.length > 0;
                 changed(index) => { Speech.voice-changed(index); }
+            }
+            if root.data.family == 4 && root.data.voice-count > 0: Button {
+                label: "试听";
+                glyph: Glyph.play;
+                ghost: true;
+                clicked => { Speech.preview-voice(); }
             }
         }
 

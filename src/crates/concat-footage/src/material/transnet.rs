@@ -64,7 +64,19 @@ fn model(dirs: &AppDirs, job: &Job, progress: &impl Fn(f32)) -> Result<Vec<u8>, 
 pub(super) struct Bounds(pub Vec<i64>);
 impl Fact for Bounds {
     const KIND: &'static str = "transnetv2";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
+}
+
+// Compare the outer frames of a model transition, including across windows.
+// A foreground object can jump while most of the background stays in place.
+// Use RGB here so a genuine change of colour with similar luma still counts.
+fn same_background(before: &[u8], after: &[u8]) -> bool {
+    let still = before
+        .chunks_exact(3)
+        .zip(after.chunks_exact(3))
+        .filter(|(a, b)| (0..3).all(|c| a[c].abs_diff(b[c]) <= 10))
+        .count();
+    still * 5 >= (FRAME / 3) * 3
 }
 
 pub(super) fn find(
@@ -92,7 +104,7 @@ pub(super) fn find(
     let mut rgb = vec![0u8; 100 * FRAME];
     let mut stamps = [0i64; 100];
     let mut used = 25;
-    let mut transition = false;
+    let mut before = None;
     let mut cuts = vec![];
     let mut eof = false;
     loop {
@@ -142,11 +154,14 @@ pub(super) fn find(
         }
         let stop = used.min(75);
         for i in 25..stop {
-            let now = logits[i] > 0.;
-            if transition && !now {
+            let picture = |n: usize| &rgb[n * FRAME..(n + 1) * FRAME];
+            if logits[i] > 0. {
+                before.get_or_insert_with(|| picture(i - 2).to_vec());
+            } else if let Some(left) = before.take()
+                && !same_background(&left, picture(i + 2))
+            {
                 cuts.push(stamps[i]);
             }
-            transition = now;
         }
         progress(0.2 + 0.8 * (stamps[stop - 1] as f32 / duration as f32).clamp(0., 1.));
         if used <= 75 {
@@ -160,4 +175,20 @@ pub(super) fn find(
         return Err("未解码到视频画面".into());
     }
     Ok(Bounds(cuts))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn foreground_motion_and_full_frame_changes() {
+        let mut left = vec![150; FRAME];
+        let mut right = left.clone();
+        left[..FRAME / 6].fill(30);
+        right[FRAME / 2..FRAME / 2 + FRAME / 6].fill(30);
+        assert!(same_background(&left, &right));
+        assert!(!same_background(&left, &[20; FRAME]));
+        assert!(!same_background(&left, &[210, 120, 150].repeat(FRAME / 3)));
+    }
 }

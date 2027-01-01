@@ -183,7 +183,7 @@ internal fun TextPanel(
     onClose: () -> Unit,
 ) {
     val caption = existing?.caption == true
-    val style = existing?.text
+    val style = existing?.text ?: editor.initialTitle.takeIf { existing == null }
     val start = remember(existing?.id) { position }
     var preset by remember(existing?.id) { mutableStateOf(TextPreset.matching(style)) }
     var content by remember(existing?.id) { mutableStateOf(style?.optString("content") ?: "") }
@@ -197,7 +197,12 @@ internal fun TextPanel(
     LaunchedEffect(existing?.id) { if (active && existing == null) focus.requestFocus() }
     var tab by remember(existing?.id) { mutableStateOf("字体") }
     var extras by remember(existing?.id) {
-        mutableStateOf(JSONObject().apply { if (existing == null) put("fontFamily", TextFace.Regular.family) })
+        mutableStateOf(JSONObject().apply {
+            if (existing == null) {
+                put("fontFamily", style?.optString("fontFamily") ?: TextFace.Regular.family)
+                for (key in listOf("strokeWidth", "strokeColor", "align")) style?.opt(key)?.let { put(key, it) }
+            }
+        })
     }
     var smartWrap by remember(existing?.id) { mutableStateOf(false) }
     fun set(key: String, value: Any) {

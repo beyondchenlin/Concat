@@ -34,7 +34,11 @@ internal class MaterialVideoRoutes(private val site: MaterialSite) {
 
     private val entries = linkedMapOf<String, Candidate>()
     private val bySize = compareByDescending<Candidate> { it.pixels }.thenByDescending { it.bitrate }
-    private val priority = if (site == MaterialSite.DY) compareByDescending<Candidate> { it.grade }.then(bySize) else bySize
+    private val priority = when (site) {
+        MaterialSite.DY -> compareByDescending<Candidate> { it.grade }.then(bySize)
+        MaterialSite.XHS -> compareByDescending<Candidate> { it.kind == "xhs_origin" }.then(bySize)
+        else -> bySize
+    }
     val hasVideo get() = entries.isNotEmpty()
 
     fun add(candidate: Candidate) {

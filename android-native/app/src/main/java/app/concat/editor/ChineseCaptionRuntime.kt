@@ -19,13 +19,18 @@ object ChineseCaptionRuntime {
         false
     }
 
-    @JvmStatic fun openRecognizer(model: String, tokens: String, threads: Int) =
-        ChineseCaptionRecognizer(OfflineRecognizer(config = OfflineRecognizerConfig(
+    @JvmStatic fun openRecognizer(model: String, tokens: String, threads: Int): ChineseCaptionRecognizer {
+        val sense = model.endsWith("/sensevoice.int8.onnx")
+        return ChineseCaptionRecognizer(OfflineRecognizer(config = OfflineRecognizerConfig(
             featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
             modelConfig = OfflineModelConfig(
-                paraformer = OfflineParaformerModelConfig(model = model), tokens = tokens,
-                modelType = "paraformer", provider = "cpu", numThreads = threads.coerceIn(1,4),
+                paraformer = OfflineParaformerModelConfig(model = if (sense) "" else model),
+                senseVoice = if (sense)
+                    OfflineSenseVoiceModelConfig(model = model, language = "auto", useInverseTextNormalization = true)
+                    else OfflineSenseVoiceModelConfig(),
+                tokens = tokens, modelType = if (sense) "sense_voice" else "paraformer", provider = "cpu", numThreads = threads.coerceIn(1,4),
                 debug = false), decodingMethod = "greedy_search")))
+    }
 
     @JvmStatic fun openPunctuation(model: String, threads: Int) =
         ChineseCaptionPunctuation(OfflinePunctuation(config = OfflinePunctuationConfig(

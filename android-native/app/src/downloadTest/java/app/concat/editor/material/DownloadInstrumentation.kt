@@ -44,14 +44,71 @@ class DownloadInstrumentation : Instrumentation() {
             }
             val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val store = targetContext.concat.materials
+            val queue = store.downloads
+            if (phase == "cookie-e2e") {
+                val imported = PlatformCookieCodec.importIntoWebView(
+                    MaterialSite.IG,
+                    "# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t2147483647\tsessionid\temu_test_session\n.evil.com\tTRUE\t/\tTRUE\t0\tbad\tnope\n",
+                )
+                check(imported == 1) { "expected 1 imported cookie, got $imported" }
+                check(PlatformSession.hasSession(MaterialSite.IG)) { "expected IG session after import" }
+                val exportedFile = checkNotNull(PlatformCookieCodec.exportSiteCookiesFile(MaterialSite.IG, targetContext.cacheDir))
+                val text = try { exportedFile.readText() } finally { exportedFile.delete() }
+                check(text.contains("sessionid\temu_test_session") && !text.contains("evil.com")) { "unexpected export: $text" }
+                PlatformCookieCodec.clearSiteCookies(MaterialSite.IG)
+                check(!PlatformSession.hasSession(MaterialSite.IG)) { "expected IG session cleared" }
+                result.putString("status", "passed-cookie-e2e")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            if (phase == "scheme-b" || phase == "fallback-ab" || phase == "fallback-after-download-fail") {
+                val link = checkNotNull(sample) { "missing publicWork" }
+                val source = MaterialSourceParser(link)
+                val req = when (phase) {
+                    "scheme-b" -> DownloadRequest(source, forceYtDlp = true)
+                    "fallback-after-download-fail" -> {
+                        // Resolve succeeds in Scheme A -> DownloadFiles.prepare() runs -> candidate download returns 404 -> must discard stage and fall back cleanly to Scheme B!
+                        val clip = "https://instagram.fsac1-2.fna.fbcdn.net/broken-candidate.mp4"
+                        val html = """<script data-sjs>{"xig_polaris_media":{"if_not_gated_logged_out":{"code":"${source.workId}","video_versions":[{"url":"$clip"}]}}}</script>"""
+                        val failingDownloadA = MaterialSourceParser(link, { url ->
+                            if (url.toString() == clip) Reply(url, ByteArray(0), status = 404)
+                            else Reply(url, html.toByteArray())
+                        }, { false })
+                        DownloadRequest(failingDownloadA)
+                    }
+                    else -> {
+                        // Force Scheme A to fail with an empty HTML page so MaterialTransferService triggers Scheme B automatically.
+                        val failingA = MaterialSourceParser(link, { url ->
+                            Reply(url, "<html><body>empty-page-force-fallback</body></html>".toByteArray())
+                        }, { false })
+                        DownloadRequest(failingA)
+                    }
+                }
+                val job = queue.admit(DownloadKind.SINGLE, listOf(req)).single()
+                activity.startForegroundService(Intent(activity, MaterialTransferService::class.java)
+                    .putExtra("download_group", job.group))
+                val deadline = SystemClock.elapsedRealtime() + 240000
+                while (queue.jobs.value[job.id]?.live == true && SystemClock.elapsedRealtime() < deadline) {
+                    Thread.sleep(250)
+                }
+                val pending = queue.jobs.value[job.id]
+                check(pending == null) { pending?.status.orEmpty() }
+                val saved = checkNotNull(store.itemByKey(source.workKey))
+                check(saved.downloaded && saved.width > 0 && saved.height > 0 && saved.durationMs > 0)
+                val ver = YtDlpFallbackEngine.engineVersion(targetContext)
+                result.putString("status", "passed-$phase")
+                result.putString("engineVersion", ver)
+                result.putString("media", "${saved.key} ${saved.width}x${saved.height} ${saved.durationMs}ms ${saved.bytes}B author=${saved.author}")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (phase == "onnx-native" || phase == "onnx-translated") {
                 checkInference(phase == "onnx-translated")
                 result.putString("status", "passed-$phase")
                 finish(Activity.RESULT_OK, result)
                 return
             }
-            val store = targetContext.concat.materials
-            val queue = store.downloads
             sample?.let { link ->
                 val source = MaterialSourceParser(link)
                 check(source.publicDownloadLink() == link && !source.isProfile)
@@ -245,13 +302,14 @@ class DownloadInstrumentation : Instrumentation() {
         }
     }
 
-    private class Reply(url: URL, private val data: ByteArray) : HttpURLConnection(url) {
+    private class Reply(url: URL, private val data: ByteArray, private val status: Int = 200) : HttpURLConnection(url) {
         override fun connect() {}
         override fun disconnect() {}
         override fun usingProxy() = false
-        override fun getResponseCode() = 200
+        override fun getResponseCode() = status
         override fun getHeaderField(name: String?): String? = null
         override fun getContentLengthLong() = data.size.toLong()
         override fun getInputStream() = data.inputStream()
+        override fun getErrorStream() = data.inputStream()
     }
 }

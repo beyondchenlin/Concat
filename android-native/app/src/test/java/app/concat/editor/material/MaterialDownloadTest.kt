@@ -226,6 +226,28 @@ class MaterialDownloadTest {
         assertEquals("IG-realid123", p.workKey)
     }
 
+    @Test fun kuaishouLongVideoMatchesForwardedIdAndKeepsRetryRoute() {
+        val link = "https://v.kuaishou.com/AbcDefgh"
+        val clean = "https://v.m.chenzhongtech.com/fw/long-video/3xabcdefghi1234"
+        val target = "$clean?photoId=3xabcdefghi1234&shareToken=private"
+        val video = "https://txmov2.a.kwimgs.com/original.mp4"
+        responses[link] = Reply(status=302, location=target)
+        fun state(id: String) = Reply("""<script>window.INIT_STATE = {"data":{"photoId":"5199968940397630138",
+            "manifest":{"adaptationSet":[{"representation":[{"url":"https://a.kwaicdn.com/list.m3u8?test=1","height":720}]}]},
+            "share_info":"userId=a&photoId=$id","photoType":"VIDEO","mainMvUrls":[{"url":"$video"}]}}</script>""")
+        responses[target] = state("3xabcdefghi1234")
+        val p = parser("$link 点击链接，打开快手直接观看")
+        p.resolve()
+        assertEquals("KS-3xabcdefghi1234", p.workKey)
+        assertEquals(video, p.candidates().single().url)
+        assertEquals(clean, p.publicDownloadLink())
+        assertEquals(clean, p.browserLink)
+        assertEquals(clean, MaterialWorkTable.cleanWorkUrl(org.json.JSONObject().put("url", target)))
+        responses[target] = state("other123")
+        assertThrows(MaterialReasonException::class.java) { parser(link).resolve() }
+        assertThrows(MaterialReasonException::class.java) { parser("$clean?photoId=other123") }
+    }
+
     @Test fun kuaishouRetainsDirectAlternativeAndExcludesOtherPhotos() {
         val link = "https://www.kuaishou.com/short-video/abc123"
         val variants = (1..6).joinToString(",") { """{"url":"https://a.kwaicdn.com/$it","width":640,"height":$it}""" }
@@ -305,6 +327,51 @@ class MaterialDownloadTest {
         responses[page.url] = Reply(status = 429)
         assertThrows(MaterialReasonException::class.java) { p.downloadSlide(page, temp, 100) {} }
         assertEquals(page.url, requests.last().url.toString())
+    }
+
+    private val reel = "https://www.instagram.com/reel/Example1/"
+    private val embed = "https://i.instagram.com/api/v1/oembed/?url=https%3A%2F%2Fwww.instagram.com%2Fp%2FExample1%2F"
+    private val info = "https://i.instagram.com/api/v1/media/123456789_123/info/"
+
+    @Test fun instagramErrorPageResolvesViaPublicMetadataForTheSameReel() {
+        responses[reel] = Reply("""<script>{"pageID":"httpErrorPage"}</script>""")
+        responses[embed] = Reply("""{"media_id":"123456789_123","thumbnail_url":"https://a.cdninstagram.com/cover"}""")
+        val clip = "https://a.cdninstagram.com/video"
+        responses[info] = Reply("""{"items":[{"code":"Example1","pk":"123456789","media_type":2,
+            "video_versions":[{"url":"$clip","width":720,"height":1280}]}]}""")
+        responses[clip] = Reply(movie)
+        val p = parser(reel)
+        p.resolve()
+        assertEquals(reel, p.browserLink)
+        assertEquals(clip, p.candidates().single().url)
+        fetch(p)
+        assertEquals(movie, temp.readText())
+        assertEquals(listOf(reel, embed, info, clip), requests.map { it.url.toString() })
+        assertTrue(requests.drop(1).all { it.getRequestProperty("Cookie") == null })
+    }
+
+    @Test fun instagramNeverUsesForeignMediaOrMistakesPreviewForVideo() {
+        responses[reel] = Reply("""<script>{"pageID":"httpErrorPage"}</script>""")
+        responses[embed] = Reply("""{"media_id":"123456789_123"}""")
+        for (bad in listOf(Reply("""{"items":[{"code":"Other1","video_url":"https://a.cdninstagram.com/wrong"}]}"""),
+            Reply("""{"items":[{"code":"Example1","pk":98765,"video_url":"https://a.cdninstagram.com/wrong"}]}"""),
+            Reply("""{"status":"fail","status_code":"200"}"""), Reply(status=401), Reply(status=429),
+            Reply(status=302, location="https://example.org/other"))) {
+            responses[info] = bad
+            val p = parser(reel)
+            val ex = assertThrows(MaterialReasonException::class.java) { p.resolve() }
+            if (bad.status != 200) assertTrue(ex.pauseSite)
+            assertTrue(p.candidates().isEmpty() && p.slides.isEmpty())
+        }
+    }
+
+    @Test fun diagnosticsPreserveShareUrlAndSeparateFailureCauses() {
+        val link = reel + "?avpt=abc123=="
+        assertEquals(link, parser(link + "&sessionid=private&token=secret#fragment").diagnosticLink())
+        assertEquals("网络异常", taskReason("连接超时，请稍后再试"))
+        assertEquals("未解析到媒体", taskReason("页面未提供可下载的图片或视频，请检查平台登录状态和链接"))
+        assertEquals("平台限流", taskReason("作品页请求失败 HTTP 429"))
+        assertEquals("需登录或验证", taskReason("请先登录"))
     }
 
     @Test fun instagramMixedCarouselKeepsVideoAndChoosesLargestPhotoFirst() {

@@ -61,7 +61,7 @@
     const modal=dy&&a.pathname.replace(/\/$/,'')===location.pathname.replace(/\/$/,'') &&
       /^\d{10,24}$/.test(new URL(a.href).searchParams.get('modal_id')||'');
     const path = modal ? '/video/'+new URL(a.href).searchParams.get('modal_id') : a.pathname || '';
-    if(!/\/(video|note|slides|short-video|photo|explore|discovery\/item|reels?|p|tv)\/[^/]+\/?$/.test(path) &&
+    if(!/\/(video|note|slides|short-video|fw\/long-video|photo|explore|discovery\/item|reels?|p|tv)\/[^/]+\/?$/.test(path) &&
        !/^\/user\/profile\/[^/]+\/[a-f0-9]{16,32}\/?$/i.test(path)) continue;
     if(unique.has(path)) continue;
     const card = a.closest('li,section.note-item,.photo-card,.video-card,.feed-card,.work-card') || a;

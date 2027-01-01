@@ -77,6 +77,9 @@ internal data class DownloadJob(
 internal fun MaterialSourceParser.publicDownloadLink(): String {
     val path = page.path
     if (workKey.isNotBlank()) {
+        if (site == MaterialSite.KS && path.startsWith("/fw/long-video/")) {
+            return "https://v.m.chenzhongtech.com/fw/long-video/$workId"
+        }
         if (site == MaterialSite.IG && path.matches(Regex(".*/(?:reels?|tv)/.*"))) {
             val type = if (path.contains("/tv/")) "tv" else "reel"
             return "https://www.instagram.com/$type/$workId/"
@@ -87,7 +90,7 @@ internal fun MaterialSourceParser.publicDownloadLink(): String {
     val safe = when (host) {
         "v.kuaishou.com", "v.douyin.com" -> "/[A-Za-z0-9_-]{3,80}/?"
         "xhslink.com", "www.xhslink.com" -> "/(?:[a-z]/)?[A-Za-z0-9_-]{3,80}/?"
-        "www.instagram.com", "instagram.com" -> "/share/(?:reel/)?[A-Za-z0-9_-]{3,80}/?"
+        "www.instagram.com", "instagram.com" -> "/share/(?:(?:reel|p)/)?[A-Za-z0-9_-]{3,80}/?"
         else -> return ""
     }
     return if (path.matches(Regex(safe))) "https://$host$path" else ""
@@ -101,6 +104,7 @@ internal data class DownloadRequest(
     val position: Int? = null,
     val batch: String? = null,
     val origin: String = "",
+    val forceYtDlp: Boolean = false,
 )
 
 internal data class DownloadEdit(
@@ -175,7 +179,11 @@ internal class MaterialDownloads(
         if (accepted.isEmpty()) return emptyList()
         val jobs = accepted.keys.toList()
         change(DownloadEdit(put = jobs, remove = replaced))
-        for ((job, input) in accepted) requests[job.id] = input
+        for ((job, input) in accepted) {
+            requests[job.id] = input
+            MaterialDiagnostics.event("download.queued", "batch=${traceId(job.batch)} task=${traceId(job.trace)} " +
+                "attempt=${job.attempt+1} kind=${job.kind} work=${job.key} url=${input.source.diagnosticLink()}")
+        }
         return jobs
     }
 

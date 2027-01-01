@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package app.concat.editor.ui.material
 
+import app.concat.editor.settings.captionModelChoice
 import android.widget.VideoView
 import android.provider.DocumentsContract
 import androidx.activity.result.contract.ActivityResultContracts
@@ -124,61 +125,6 @@ private suspend fun ConcatApi.addShotStyle(path: String, setup: ShotSetup, copy:
             .createdId ?: error("无法创建文字轨道")
         apply(path, Commands.setClipTransform(id, 1.0, style.offsetX, style.offsetY, 0.0))
     }
-}
-
-private suspend fun ConcatApi.createShots(
-    root: String, mediaDir: File, source: String, result: JSONObject, picks: List<Int>,
-    existing: String?, quick: Boolean, work: String, setup: ShotSetup?, copy: String,
-): String = withContext(Dispatchers.IO + NonCancellable) {
-    require(setup?.track?.let { File(it.path).isFile } != false) { "配乐文件已离线，请更换方案或选择原片直剪" }
-    val rows = result.rows("shots")
-    require(picks.isNotEmpty() && picks.all { it in rows.indices }) { "请重新选择镜头" }
-    require(picks.size <= 1023) { "一次最多选择 1023 个镜头，请分批创建工程" }
-    // MaterialStore owns its downloads and can delete them. Keep one verified
-    // original in the editor's media directory, shared across all its cuts.
-    val original = File(source)
-    val suffix = original.extension.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,10}")) } ?: "mp4"
-    val safe = File(mediaDir, "study-${result.getString("stamp")}.$suffix")
-    if (!safe.isFile || safe.length() != original.length()) {
-        val temp = File.createTempFile("origin-", ".part", mediaDir)
-        try {
-            original.copyTo(temp, overwrite = true)
-            val verified = request(JSONObject().put("method", "material.analyze").put("action", "read")
-                .put("task", UUID.randomUUID().toString()).put("path", temp.absolutePath)
-                .put("stamp", result.getString("stamp"))) as JSONObject
-            check(verified.getString("stamp") == result.getString("stamp") && temp.renameTo(safe)) { "无法保存工程原片" }
-        } finally {
-            temp.delete()
-        }
-    }
-    val previous = existing?.let { open(it) }
-    val prefix = if (quick) "镜头快剪" else "镜头剪辑"
-    val path = existing ?: createProject(root, "$prefix-${System.currentTimeMillis()}",
-        setup?.width ?: result.getInt("width"), setup?.height ?: result.getInt("height"), 30)
-    var save = false
-    try {
-        val media = previous?.media?.firstOrNull { it.path == safe.absolutePath }?.id
-            ?: import(path, safe.absolutePath).createdId ?: error("无法导入原片")
-        val track = apply(path, Commands.addTrack(bottom = true)).createdId ?: error("无法创建轨道")
-        var start = 0L
-        val commands = JSONArray()
-        picks.forEach {
-            val s = rows[it]
-            commands.put(JSONObject().put("op", "addMediaClipExact").put("kind", "video")
-                .put("mediaId", media).put("trackId", track).put("start", (previous?.duration ?: 0.0) + start / 1000.0)
-                .put("sourceStart", s.start / 1000.0).put("sourceEnd", s.end / 1000.0))
-            start += s.end - s.start
-        }
-        apply(path, JSONObject().put("op", "batch").put("commands", commands))
-        if (setup != null) addShotStyle(path, setup, copy, start / 1000.0)
-        save = true
-    } finally {
-        close(path, save)
-    }
-    request(JSONObject().put("method", "material.analyze").put("action", "bind")
-        .put("task", UUID.randomUUID().toString()).put("project", path)
-        .put("work", work).put("path", safe.absolutePath))
-    path
 }
 
 @Composable
@@ -334,7 +280,17 @@ internal fun MaterialAnalysisScreen(
             .put("stamp", data.optString("stamp")).put("model", engine).put("index", index).put("text", text)
         scope.launch {
             try {
-                val result = app.api.request(request) as JSONObject
+                val result = app.api.analyzeMaterial(request)
+                if (action == "read" && initialModel.isEmpty() && data.length() == 0) {
+                    val preferred = context.captionModelChoice
+                    val installed = result.optJSONArray("models") ?: JSONArray()
+                    if (preferred != null && preferred != result.optString("model") &&
+                        (0 until installed.length()).any { installed.getString(it) == preferred }) {
+                        data = app.api.request(request.put("model", preferred)) as JSONObject
+                        notice = ""
+                        return@launch
+                    }
+                }
                 data = result
                 if (switch) {
                     val saved = picks
@@ -348,15 +304,20 @@ internal fun MaterialAnalysisScreen(
                         app.materials.itemByKey(effectiveWorkKey)?.studyDraft.orEmpty()
                             .ifBlank { item?.originalCaption.orEmpty().ifBlank { displayTitle } }
                     } else ""
-                    val path = app.api.createShots(app.projectsDir.absolutePath, app.mediaDir, source, result, picks,
-                        text.takeIf { action == "append" }, action == "quick", effectiveWorkKey,
-                        chosen.takeIf { action == "quick" },
-                        copyText)
-                    if (action == "quick") {
-                        val entry = app.api.listProjects().firstOrNull { it.path == path }
-                            ?: ProjectInfo(path, File(path).name, result.getInt("width"), result.getInt("height"), 30, 1, System.currentTimeMillis())
-                        app.quickProjects.add(entry)
+                    val setup = chosen.takeIf { action == "quick" }
+                    require(setup?.track?.let { File(it.path).isFile } != false) {
+                        "配乐文件已离线，请更换方案或选择原片直剪"
                     }
+                    val built = app.buildVideoProject(
+                        VideoRequest(listOf(source), if (action == "quick") VideoAction.QUICK else VideoAction.EDIT, effectiveWorkKey),
+                        task, result.selectedShots(picks), result.getString("stamp"), text.takeIf { action == "append" },
+                        canvas = setup?.let { it.width to it.height },
+                        decorate = if (setup == null) null else { path, duration ->
+                            app.api.addShotStyle(path, setup, copyText, duration)
+                        },
+                    )
+                    val path = built.path
+                    built.warning?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
                     onProject(path)
                 }
                 notice = if (action == "fix") "校对已保存" else ""
@@ -524,14 +485,20 @@ internal fun MaterialAnalysisScreen(
             ChoiceChip("提取文案", !shots, { shots = false; notice = "" }, enabled = !busy)
             ChoiceChip("镜头分割", shots, { shots = true; notice = "" }, enabled = !busy)
         }
+        if (shots) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceChip(VideoAction.SPLIT_QUICK.title, !advanced, { if (advanced) analyze("algorithm") }, Modifier.weight(1f), enabled = !busy)
+            ChoiceChip(VideoAction.SPLIT_ADVANCED.title, advanced, { if (!advanced) analyze("algorithm") }, Modifier.weight(1f), enabled = !busy)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (shots) GhostButton(if (advanced) "TransNetV2" else "快速分镜",
-                { analyze("algorithm") }, enabled = !busy)
             if (!shots) GhostButton(model.ifBlank { "未安装模型" }, {
                 val models = data.optJSONArray("models") ?: JSONArray()
                 val ids = List(models.length()) { models.getString(it) }
                 if (ids.size < 2) notice = "可在设置中安装其他字幕识别模型"
-                else analyze("read", engine = ids[(ids.indexOf(model) + 1) % ids.size])
+                else {
+                    val next = ids[(ids.indexOf(model) + 1) % ids.size]
+                    context.captionModelChoice = next
+                    analyze("read", engine = next)
+                }
             }, enabled = !busy)
             AccentButton(if (busy) "取消任务" else if (shots) "开始分割" else "开始提取",
                 { if (busy) cancel() else analyze(if (shots) "shots" else "speech") },
@@ -543,7 +510,7 @@ internal fun MaterialAnalysisScreen(
                 rows.isNotEmpty() && shots -> "共 ${rows.size} 个镜头，按点选顺序加入工程"
                 rows.isNotEmpty() -> "共 ${rows.size} 段口播，修改后请逐段保存"
                 shots && advanced -> "首次分割下载 TransNetV2 模型（31 MB），已下载后可离线使用"
-                shots -> "点击快速分镜可切换 TransNetV2，选好镜头后按顺序剪辑"
+                shots -> "普通分割根据画面变化识别镜头。动作较多时可改用高级分割。"
                 data.optBoolean("heard") -> "没有识别到口播"
                 model.isBlank() -> "请先在设置中安装字幕识别模型"
                 else -> "在本机提取口播，可逐段校对和导出字幕"

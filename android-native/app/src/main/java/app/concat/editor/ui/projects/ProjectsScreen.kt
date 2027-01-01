@@ -3,6 +3,7 @@
 
 package app.concat.editor.ui.projects
 
+import app.concat.editor.ui.material.visibleVideoProject
 import android.app.Application
 import android.content.Intent
 import app.concat.editor.R
@@ -156,7 +157,7 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                 val list = app.api.listProjects()
                 app.quickProjects.refresh(list)
                 val cards = withContext(Dispatchers.IO) {
-                    list.filter { File(it.path).isDirectory }.map(::ProjectEntry)
+                    list.filter { app.visibleVideoProject(it) }.map(::ProjectEntry)
                 }
                 _ui.update { it.copy(projects = cards, loading = false, fake = app.api.engine.isFake) }
             } catch (error: Exception) {

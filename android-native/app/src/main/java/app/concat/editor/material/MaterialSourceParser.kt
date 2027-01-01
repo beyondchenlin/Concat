@@ -57,6 +57,7 @@ class MaterialSourceParser internal constructor(
     private var optionalDetail = false
     private var rejectedMarked: Boolean = false
     private var visitedNodes: Int = 0
+    private var instagramErrorPage = false
 
     init {
         if (rawText.length > 8192) throw MaterialReasonException("请复制一条作品或主页链接")
@@ -88,14 +89,17 @@ class MaterialSourceParser internal constructor(
 
     internal val browserLink: String?
         get() = if (workId.isBlank() || slides.isNotEmpty() || album.incomplete || page.path.contains("/note/") ||
-            page.path.contains("/slides/")) null else site.canonicalWorkUrl(workId)
+            page.path.contains("/slides/")) null else publicDownloadLink()
 
     internal fun sameVideoPage(raw: String?): Boolean {
         if (raw.isNullOrBlank() || browserLink == null) return false
         return runCatching {
             val url = URL(raw)
             checkIdentity(url)
-            MaterialSite.permitted(url, site.pageDomains) && page.host.equals(url.host, true) &&
+            val sameHost = page.host.equals(url.host, true) ||
+                (site == MaterialSite.KS && page.host.endsWith("chenzhongtech.com", true) &&
+                    url.host.equals("www.kuaishou.com", true))
+            MaterialSite.permitted(url, site.pageDomains) && sameHost &&
                 site.workRegex.matches(url.path) && site.extractWorkId(url) == workId &&
                 !url.path.contains("/note/") && !url.path.contains("/slides/")
         }.getOrDefault(false)
@@ -130,6 +134,9 @@ class MaterialSourceParser internal constructor(
 
     private fun checkIdentity(url: URL) {
         val target = site.extractWorkId(url)
+        if (site == MaterialSite.KS && url.path.startsWith("/fw/long-video/") &&
+            url.parameters("photoId").any { it != target })
+            throw MaterialReasonException("作品编号冲突，已停止")
         if (site == MaterialSite.DY && url.parameters("modal_id").any { it.isEmpty() || it != target })
             throw MaterialReasonException("作品编号冲突，已停止")
         if ((workId.isNotEmpty() && target.isNotEmpty() && target != workId) ||
@@ -147,8 +154,61 @@ class MaterialSourceParser internal constructor(
         if (isProfile || slides.isNotEmpty()) return
         if (!routes.hasVideo && rejectedMarked) throw MaterialReasonException("平台只返回带水印版本，未保存")
         if (!routes.hasVideo || site == MaterialSite.DY) tryDetail(optional = routes.hasVideo)
+        if (site == MaterialSite.IG && !routes.hasVideo && slides.isEmpty()) {
+            if (rejectedMarked) throw MaterialReasonException("平台只返回带水印版本，未保存")
+            instagramLookup()
+        }
         if (slides.isEmpty() && !routes.hasVideo)
-            throw MaterialReasonException("页面未提供可下载的图片或视频，请检查平台登录状态和链接")
+            throw MaterialReasonException("页面未提供可下载的图片或视频，请尝试浏览器识别")
+    }
+
+    // Public lookups only. A thumbnail or a matching embed alone is never a video.
+    private fun instagramLookup() {
+        val id = workId
+        val post = "https://www.instagram.com/p/$id/"
+        val encoded = java.net.URLEncoder.encode(post, "UTF-8")
+        val embed = instagramJson("oembed", "https://i.instagram.com/api/v1/oembed/?url=$encoded")
+        val media = embed?.optString("media_id").orEmpty()
+        if (!media.matches(Regex("[0-9]{5,24}(?:_[0-9]{1,24})?"))) {
+            val reason = if (instagramErrorPage) "Ins 返回作品错误页" else "Ins 未提供视频地址"
+            throw MaterialReasonException("$reason，请打开浏览器识别并确认作品能播放")
+        }
+        val detail = instagramJson("media", "https://i.instagram.com/api/v1/media/$media/info/")
+        val items = detail?.optJSONArray("items")
+        val item = items?.takeIf { it.length() == 1 }?.optJSONObject(0)
+        if (item != null) {
+            val code = firstNonBlank(item, "shortcode", "code")
+            val pk = firstNonBlank(item, "pk", "id").substringBefore('_')
+            if (code != id || (pk.isNotBlank() && pk != media.substringBefore('_'))) {
+                throw MaterialReasonException("Ins 返回的作品编号不一致，已停止")
+            }
+            if (!isExcluded(item)) extractWorkObject(item, null)
+            if (album.incomplete) throw MaterialReasonException("平台未提供完整图集，未入库")
+            if (rejectedMarked && !routes.hasVideo) throw MaterialReasonException("平台只返回带水印版本，未保存")
+        }
+        MaterialDiagnostics.event("ig.result", "work=$workKey videos=${candidates().size} slides=${slides.size}")
+        if (!routes.hasVideo && slides.isEmpty())
+            throw MaterialReasonException("Ins 已找到作品，未提供视频地址。请用浏览器识别，按页面提示登录并播放")
+    }
+
+    private fun instagramJson(stage: String, address: String): JSONObject? {
+        val conn = open(URL(address), video = false, allowed = listOf("i.instagram.com"),
+            portrait = false, lookup = true)
+        val body = try { readBody(conn) } finally { conn.disconnect() }
+        val obj = try { JSONObject(body) } catch (_: JSONException) {
+            checkAccess(body)
+            MaterialDiagnostics.event("ig.$stage", "work=$workKey response=non-json")
+            return null
+        }
+        val message = obj.optString("message")
+        val gated = obj.optBoolean("require_login") || obj.has("challenge") ||
+            message in listOf("login_required", "challenge_required", "checkpoint_required")
+        val limited = message.contains("please wait", true) || message.contains("too many requests", true)
+        MaterialDiagnostics.event("ig.$stage", "work=$workKey gated=$gated limited=$limited " +
+            "mediaId=${obj.has("media_id")} items=${obj.optJSONArray("items")?.length() ?: 0}")
+        if (limited) throw MaterialReasonException("Ins 要求稍后重试", pauseSite = true)
+        if (gated) throw MaterialReasonException("Ins 要求登录或验证，请在平台账号中确认", pauseSite = true)
+        return obj
     }
 
     /** The canonical page may add renditions, but must never change the work or erase a usable route. */
@@ -184,33 +244,32 @@ class MaterialSourceParser internal constructor(
         return extra.routes.hasVideo || extra.slides.isNotEmpty()
     }
 
-    private fun readPage(onIdentified: () -> Unit = {}) {
-        val conn = open(page, video = false, allowed = site.pageDomains, portrait = false)
-        val html = try {
-            page = conn.url
-            conn.inputStream.use { input ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(32768)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    if (out.size() + n > 6 * 1024 * 1024) {
-                        if (optionalDetail) {
-                            checkAccess(out.toString("UTF-8"))
-                            throw IOException("Optional detail too large")
-                        }
-                        throw MaterialReasonException("页面过大，未继续解析")
+    private fun readBody(conn: HttpURLConnection): String =
+        conn.inputStream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(32768)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (out.size() + n > 6 * 1024 * 1024) {
+                    if (optionalDetail) {
+                        checkAccess(out.toString("UTF-8"))
+                        throw IOException("Optional detail too large")
                     }
-                    out.write(buf, 0, n)
+                    throw MaterialReasonException("页面过大，未继续解析")
                 }
-                MaterialDiagnostics.event("page.read", "${site.code} bytes=${out.size()}")
-                out.toString(StandardCharsets.UTF_8.name())
+                out.write(buf, 0, n)
             }
-        } finally {
-            conn.disconnect()
+            MaterialDiagnostics.event("page.read", "${site.code} bytes=${out.size()}")
+            out.toString(StandardCharsets.UTF_8.name())
         }
 
-        checkAccess(html)
+    private fun readPage(onIdentified: () -> Unit = {}) {
+        val conn = open(page, video = false, allowed = site.pageDomains, portrait = false)
+        page = conn.url
+        val html = try { readBody(conn) } finally { conn.disconnect() }
+
+        checkHardAccess(html)
         val path = page.path ?: ""
         if (path.startsWith("/404/") || path == "/404") {
             throw MaterialReasonException("作品页不可用（404），请重新复制完整分享链接")
@@ -230,32 +289,42 @@ class MaterialSourceParser internal constructor(
 
         onIdentified()
         val scripts = HtmlSnippet.scripts(html)
-        for (script in scripts) {
-            if (script.data.length > 5_000_000) continue
-            val raw = if (site == MaterialSite.DY && script.id == "RENDER_DATA" && script.data.startsWith("%")) {
-                try { URLDecoder.decode(script.data.replace("+", "%2B"), "UTF-8") }
-                catch (_: IllegalArgumentException) { continue }
-            } else script.data
-            val begin = if (raw.startsWith("[")) 0 else raw.indexOf('{')
-            if (begin < 0 || begin > 160) continue
-            val prefix = raw.substring(0, begin)
-            val interesting = prefix.isEmpty() ||
-                prefix.contains("ROUTER_DATA") ||
-                prefix.contains("INIT_STATE") ||
-                prefix.contains("INITIAL_STATE") ||
-                prefix.contains("APOLLO_STATE") ||
-                prefix.contains("_sharedData")
-            if (!interesting) continue
-            try {
-                val sanitized = raw.substring(begin).replace(Regex(":\\s*undefined\\s*([,}])"), ":null$1")
-                val data = JSONTokener(sanitized).nextValue()
-                scan(data, 0, null)
-            } catch (_: JSONException) {
+        if (site == MaterialSite.IG) {
+            instagramErrorPage = html.contains("\"pageID\":\"httpErrorPage\"") ||
+                html.contains("\"canonicalRouteName\":\"comet.igweb.PolarisErrorRoute\"")
+            extractInstagramPolarisScripts(scripts)
+        }
+        if (!ready()) {
+            for (script in scripts) {
+                if (script.data.length > 5_000_000) continue
+                val raw = if (site == MaterialSite.DY && script.id == "RENDER_DATA" && script.data.startsWith("%")) {
+                    try { URLDecoder.decode(script.data.replace("+", "%2B"), "UTF-8") }
+                    catch (_: IllegalArgumentException) { continue }
+                } else script.data
+                val begin = if (raw.startsWith("[")) 0 else raw.indexOf('{')
+                if (begin < 0 || begin > 160) continue
+                val prefix = raw.substring(0, begin)
+                val interesting = prefix.isEmpty() ||
+                    prefix.contains("ROUTER_DATA") ||
+                    prefix.contains("INIT_STATE") ||
+                    prefix.contains("INITIAL_STATE") ||
+                    prefix.contains("APOLLO_STATE") ||
+                    prefix.contains("_sharedData")
+                if (!interesting) continue
+                try {
+                    val sanitized = raw.substring(begin).replace(Regex(":\\s*undefined\\s*([,}])"), ":null$1")
+                    val data = JSONTokener(sanitized).nextValue()
+                    scan(data, 0, null)
+                } catch (_: JSONException) {
+                }
+                if (ready()) break
             }
-            if (ready()) break
         }
 
         val canonicalRaw = HtmlSnippet.canonicalUrl(html)
+        MaterialDiagnostics.event("page.parse", "work=$workKey scripts=${scripts.size} visited=$visitedNodes " +
+            "canonical=${canonicalRaw.isNotEmpty()} videos=${candidates().size} slides=${slides.size} " +
+            "errorPage=$instagramErrorPage signedIn=${signedIn(site)}")
         if (canonicalRaw.isNotEmpty()) {
             val canonUrl = runCatching { URL(page, canonicalRaw) }.getOrNull()
             if (canonUrl == null || !MaterialSite.permitted(canonUrl, site.pageDomains) || workId != site.extractWorkId(canonUrl)) {
@@ -280,6 +349,7 @@ class MaterialSourceParser internal constructor(
             val ogVideo = HtmlSnippet.metaProperty(html, "og:video:secure_url", "og:video:url", "og:video")
             if (ogVideo.isNotEmpty()) considerVideo(ogVideo, 0, 0, 0, "meta")
         }
+        if (!routes.hasVideo && slides.isEmpty()) checkSoftAccess(html)
 
         if (coverUrl.isEmpty()) coverUrl = slides.firstOrNull { !it.isVideo }?.url.orEmpty()
         if (title.isEmpty()) title = HtmlSnippet.title(html)
@@ -335,7 +405,7 @@ class MaterialSourceParser internal constructor(
     private fun downloadVideo(file: File, candidate: MaterialVideoRoutes.Candidate, onProgress: (Int) -> Unit): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val conn = open(URL(candidate.url), video = true, allowed = site.mediaDomains, portrait = false,
-            original = true, referer = candidate.referer)
+            original = true, referer = candidate.referer, synthesized = candidate.kind == "xhs_origin")
         var received = 0L
         var lastReport = 0L
         var lastPct = -1
@@ -482,16 +552,26 @@ class MaterialSourceParser internal constructor(
         return String(sample, 0, n)
     }
 
-    private fun checkAccess(html: String) {
+    private fun checkHardAccess(html: String) {
         val title = HtmlSnippet.title(html)
-        val visible = html.replace(SCRIPT_STYLE, " ").replace(TAG, " ").replace(SPACES, " ").trim()
-        if (GATE.containsMatchIn(title) || (visible.length <= 1200 && GATE.containsMatchIn(visible)) ||
-            LOGIN_TITLE.matches(title) || LOGIN_FORM.containsMatchIn(html))
+        if (GATE.containsMatchIn(title) || LOGIN_TITLE.matches(title) || LOGIN_FORM.containsMatchIn(html))
             throw MaterialReasonException("平台要求登录或验证，请在平台账号中确认", pauseSite = true)
     }
 
+    private fun checkSoftAccess(html: String) {
+        val visible = html.replace(SCRIPT_STYLE, " ").replace(TAG, " ").replace(SPACES, " ").trim()
+        if (visible.length <= 1200 && GATE.containsMatchIn(visible))
+            throw MaterialReasonException("平台要求登录或验证，请在平台账号中确认", pauseSite = true)
+    }
+
+    private fun checkAccess(html: String) {
+        checkHardAccess(html)
+        checkSoftAccess(html)
+    }
+
     private fun open(start: URL, video: Boolean, allowed: List<String>, portrait: Boolean,
-                     original: Boolean = false, referer: String = page.host): HttpURLConnection {
+                     original: Boolean = false, referer: String = page.host, lookup: Boolean = false,
+                     synthesized: Boolean = false): HttpURLConnection {
         var current = start
         var finalEdge = false
         val maxHops = if (portrait) 1 else 6
@@ -510,18 +590,41 @@ class MaterialSourceParser internal constructor(
             }
             val conn = connect(current)
             conn.instanceFollowRedirects = false
-            if (!video) PlatformSession.applyIfPermitted(site, current, conn)
+            val sendLookupSession = lookup && site == MaterialSite.IG && signedIn(site) && current.path.contains("/media/")
+            if ((!video && !lookup) || sendLookupSession) PlatformSession.applyIfPermitted(site, current, conn)
+            if (lookup) {
+                conn.setRequestProperty("Accept", "application/json")
+                if (sendLookupSession) conn.setRequestProperty("X-IG-App-ID", "936619743392459")
+            }
             conn.connectTimeout = if (portrait) 2500 else 12000
             conn.readTimeout = if (portrait) 2500 else 18000
             conn.setRequestProperty("Accept-Encoding", "identity")
-            conn.setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/129.0.0.0 Mobile Safari/537.36",
-            )
+            val useDesktop = (!lookup || sendLookupSession) && !isMobileShareHost(current)
+            conn.setRequestProperty("User-Agent", if (useDesktop) PlatformSession.desktopUserAgent() else PlatformSession.MOBILE_UA)
+            if (sendLookupSession) {
+                conn.setRequestProperty("Referer", "https://www.instagram.com/")
+            } else if (!video && !lookup && useDesktop) {
+                conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                conn.setRequestProperty("Accept-Language", "en-US,en;q=0.8,zh-CN;q=0.6")
+                conn.setRequestProperty("Sec-Fetch-Mode", "navigate")
+            }
             if (video) conn.setRequestProperty("Referer", "https://$referer/")
+            val stage = when {
+                lookup && current.path.contains("/oembed/") -> "oembed"
+                lookup -> "media"
+                original -> "original"
+                video -> "asset"
+                else -> "page"
+            }
+            val started = System.nanoTime()
+            val context = "${site.code} stage=$stage host=${current.host} redirect=$hop"
+            MaterialDiagnostics.event("http.start", context)
             try {
                 val code = conn.responseCode
-                MaterialDiagnostics.event("http", site.code + " status=$code redirect=$hop edge=$finalEdge original=$original")
+                MaterialDiagnostics.event("http", "$context status=$code elapsed_ms=${(System.nanoTime()-started)/1000000} edge=$finalEdge")
+                if (code == 429) throw MaterialReasonException("平台限流（HTTP 429），请稍后重试", pauseSite = true)
+                if (lookup && (code == 401 || code == 403 || code in 300..399))
+                    throw MaterialReasonException("Ins 未允许查看作品（HTTP $code），请在浏览器识别中确认登录", pauseSite = true)
                 if (conn.getHeaderField("Retry-After") != null && code != 200)
                     throw MaterialReasonException("平台要求稍后重试（HTTP $code）", pauseSite = true)
                 if (code in 300..399) {
@@ -536,6 +639,9 @@ class MaterialSourceParser internal constructor(
                         continue
                     }
                 }
+                if (synthesized && (code == 401 || code == 403 || code == 404 || code == 410)) {
+                    throw MaterialInvalidMediaException("无水印原片直链不可用（$code），尝试备选线路")
+                }
                 if (MaterialVideoRoutes.temporary(code) && (site == MaterialSite.DY && optionalDetail || video)) {
                     conn.errorStream?.bufferedReader()?.use { checkAccess(it.readChunk()) }
                     throw MaterialInvalidMediaException("媒体地址不可用（$code）")
@@ -546,11 +652,88 @@ class MaterialSourceParser internal constructor(
                 }
                 return conn
             } catch (e: IOException) {
+                MaterialDiagnostics.event("http.error", "$context type=${e.javaClass.simpleName} elapsed_ms=${(System.nanoTime()-started)/1000000}")
                 conn.disconnect()
                 throw e
             }
         }
         throw MaterialReasonException("链接跳转次数过多")
+    }
+
+    private fun isMobileShareHost(url: URL): Boolean {
+        val host = url.host.lowercase(Locale.ROOT)
+        return host == "v.douyin.com" || host == "v.kuaishou.com" ||
+            host.endsWith("iesdouyin.com") || host.endsWith("chenzhongtech.com")
+    }
+
+    /**
+     * Targeted extractor for Instagram's embedded Relay <script data-sjs> payloads
+     * (`xig_polaris_media`, `xdt_api__v1__media__shortcode__web_info`, `xdt_shortcode_media`).
+     * Visits every matching object across scripts and avoids the generic 40,000-node scan cap.
+     */
+    private fun extractInstagramPolarisScripts(scripts: List<HtmlSnippet.ScriptBlock>) {
+        fun acceptItem(item: JSONObject?, parent: JSONObject?, tag: String): Boolean {
+            if (item == null || !matchesWork(item) || isExcluded(item)) return false
+            extractWorkObject(item, parent)
+            if (routes.hasVideo || slides.isNotEmpty()) {
+                MaterialDiagnostics.event(tag, "work=$workKey videos=${candidates().size} slides=${slides.size}")
+                return true
+            }
+            return false
+        }
+        for (script in scripts) {
+            if (script.data.length > 5_000_000) continue
+            val hasPolaris = script.data.contains("\"xig_polaris_media\"")
+            val hasWebInfo = script.data.contains("\"xdt_api__v1__media__shortcode__web_info\"")
+            val hasShortcode = script.data.contains("\"xdt_shortcode_media\"")
+            if (!hasPolaris && !hasWebInfo && !hasShortcode) continue
+            val parsed = try {
+                JSONTokener(script.data).nextValue()
+            } catch (_: JSONException) {
+                continue
+            }
+            if (hasPolaris) {
+                val matched = visitNamedObjects(parsed, "xig_polaris_media", 0) { polaris ->
+                    acceptItem(polaris.optJSONObject("if_not_gated_logged_out") ?: polaris, polaris, "ig.polaris")
+                }
+                if (matched) return
+            }
+            if (hasWebInfo) {
+                val matched = visitNamedObjects(parsed, "xdt_api__v1__media__shortcode__web_info", 0) { webInfo ->
+                    val items = webInfo.optJSONArray("items") ?: return@visitNamedObjects false
+                    for (i in 0 until items.length()) {
+                        if (acceptItem(items.optJSONObject(i), webInfo, "ig.webinfo")) return@visitNamedObjects true
+                    }
+                    false
+                }
+                if (matched) return
+            }
+            if (hasShortcode) {
+                val matched = visitNamedObjects(parsed, "xdt_shortcode_media", 0) { media ->
+                    acceptItem(media, null, "ig.shortcode")
+                }
+                if (matched) return
+            }
+        }
+    }
+
+    private fun visitNamedObjects(node: Any?, targetKey: String, depth: Int, onFound: (JSONObject) -> Boolean): Boolean {
+        if (node == null || depth > 32) return false
+        when (node) {
+            is JSONObject -> {
+                node.optJSONObject(targetKey)?.let { if (onFound(it)) return true }
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    if (visitNamedObjects(node.opt(keys.next()), targetKey, depth + 1, onFound)) return true
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    if (visitNamedObjects(node.opt(i), targetKey, depth + 1, onFound)) return true
+                }
+            }
+        }
+        return false
     }
 
     private fun ready() = visitedNodes >= 40_000 || slides.isNotEmpty() ||
@@ -565,7 +748,7 @@ class MaterialSourceParser internal constructor(
             MaterialSite.IG -> firstNonBlank(obj, "shortcode", "code", "id")
         }
         if (workId == key) return true
-        if (site == MaterialSite.KS && (page.path ?: "").startsWith("/fw/photo/") &&
+        if (site == MaterialSite.KS && (page.path.startsWith("/fw/photo/") || page.path.startsWith("/fw/long-video/")) &&
             obj.optString("photoId").matches(Regex("[0-9]{10,24}")) &&
             (obj.has("mainMvUrls") || obj.has("photoType") || obj.has("ext_params"))) {
             val ref = obj.optString("share_info")
@@ -636,25 +819,36 @@ class MaterialSourceParser internal constructor(
             MaterialSite.DY -> o.optJSONObject("video")?.let(::douyinVideo)
             MaterialSite.KS -> {
                 o.optJSONArray("coverUrls")?.optJSONObject(0)?.optString("url")?.let(::considerImage)
+                considerImage(firstNonBlank(o, "coverUrl", "webpCoverUrl"))
+                fun parseAdaptationSets(container: JSONObject?) {
+                    container?.optJSONArray("adaptationSet")?.let { sets ->
+                        for (k in 0 until sets.length()) {
+                            val set = sets.optJSONObject(k)
+                            if (set != null && !isExcluded(set)) parseVariants(set.optJSONArray("representation"))
+                        }
+                    }
+                }
                 var manifest = o.optJSONObject("manifest")
                 if (manifest == null && o.opt("manifest") is String) {
                     val text = o.optString("manifest")
                     if (text.length < 1_000_000) manifest = runCatching { JSONObject(text) }.getOrNull()
                 }
-                manifest?.optJSONArray("adaptationSet")?.let { sets ->
-                    for (k in 0 until sets.length()) {
-                        val set = sets.optJSONObject(k)
-                        if (set != null && !isExcluded(set)) parseVariants(set.optJSONArray("representation"))
-                    }
+                parseAdaptationSets(manifest)
+                val videoRes = o.optJSONObject("videoResource")?.optJSONObject("json")
+                if (videoRes != null) {
+                    parseAdaptationSets(videoRes.optJSONObject("h264"))
+                    parseAdaptationSets(videoRes.optJSONObject("hevc"))
                 }
                 if (!isExcluded(o)) {
-                    for (name in listOf("mainMvUrls", "photoUrl", "playUrl")) {
+                    for (name in listOf("mainMvUrls", "photoUrl", "photoH265Url", "playUrl", "videoUrl")) {
                         collectAddresses(o.opt(name), 0, 0, 0, "direct")
                     }
                 }
             }
             MaterialSite.IG -> {
                 considerImage(firstNonBlank(o, "display_url", "thumbnail_src"))
+                o.optJSONObject("image_versions2")?.optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optString("url")?.let(::considerImage)
                 parseVariants(o.optJSONArray("video_versions"))
                 considerVideo(firstNonBlank(o, "video_url", "videoUrl"), 0, 0, 0, "ig")
             }
@@ -662,7 +856,13 @@ class MaterialSourceParser internal constructor(
                 o.optJSONArray("imageList")?.optJSONObject(0)?.let { img ->
                     considerImage(firstNonBlank(img, "urlDefault", "url", "urlPre"))
                 }
-                val stream = o.optJSONObject("video")?.optJSONObject("media")?.optJSONObject("stream")
+                val videoObj = o.optJSONObject("video")
+                val originKey = videoObj?.optJSONObject("consumer")?.let { firstNonBlank(it, "originVideoKey") }.orEmpty()
+                if (originKey.isNotEmpty() && !originKey.contains("..") && !originKey.contains("://") &&
+                    originKey.matches(Regex("[A-Za-z0-9_./-]{4,300}"))) {
+                    considerVideo("https://sns-video-bd.xhscdn.com/${originKey.trimStart('/')}", 0, 0, 0, "xhs_origin", hint = 1080)
+                }
+                val stream = videoObj?.optJSONObject("media")?.optJSONObject("stream")
                 if (stream != null) {
                     for (codec in listOf("h264", "h265", "av1")) {
                         parseVariants(stream.optJSONArray(codec))
@@ -687,7 +887,7 @@ class MaterialSourceParser internal constructor(
                 for (j in 0 until choices.length()) considerVideo(choices.optString(j), w, h, b, "variant")
             }
             considerVideo(u, w, h, b, "variant")
-            if (site == MaterialSite.KS) {
+            if (site == MaterialSite.KS || site == MaterialSite.XHS) {
                 for (name in listOf("backupUrl", "backupUrls", "backup_url", "backup_urls")) {
                     collectAddresses(f.opt(name), w, h, b, "backup")
                 }
@@ -721,6 +921,11 @@ class MaterialSourceParser internal constructor(
             }
             u
         }.getOrNull() ?: return
+        // Long-video manifests often list multiple HLS playlists ahead of the complete MP4.
+        if (site == MaterialSite.KS && normalized.path.endsWith(".m3u8", ignoreCase = true)) {
+            MaterialDiagnostics.event("download.skip", "KS source=$kind reason=playlist")
+            return
+        }
         if (isWatermarked(normalized)) {
             rejectedMarked = true
             return

@@ -84,9 +84,7 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
 
-/**
- * Unified Work Tools bottom sheet shared by Home card "•••" and Feed top-right "工具" (0.9.26 parity + BK CUT editor links).
- */
+/** Shared by the library card overflow menu and the player tools. */
 @Composable
 internal fun MaterialWorkToolsSheet(
     item: MaterialItem,
@@ -97,12 +95,11 @@ internal fun MaterialWorkToolsSheet(
     onOpenLabels: () -> Unit,
     onShareItem: () -> Unit,
     onOpenSource: () -> Unit,
-    onOneTapEdit: () -> Unit,
-    onSendToQuickCut: () -> Unit,
+    audioMode: Boolean = false,
+    onEdit: (VideoAction) -> Unit,
     onDownloadOrTask: () -> Unit,
     onPickAlbumPages: () -> Unit,
     onAnalyzeSpeech: () -> Unit,
-    onAnalyzeShots: () -> Unit,
     onExtractOrOpenAudio: () -> Unit,
     onOpenBrowser: () -> Unit,
     onOpenCreator: () -> Unit,
@@ -122,7 +119,15 @@ internal fun MaterialWorkToolsSheet(
         restricted -> "联网下载原片"
         else -> "下载原片"
     }
-    MaterialActionSheet(title = "作品工具", subtitle = item.title, onDismiss = onDismiss) {
+    var more by remember(item.key) { mutableStateOf(false) }
+    var choosingSplit by remember(item.key, audioMode, item.isAlbum) { mutableStateOf(false) }
+    fun edit(action: VideoAction, icon: androidx.compose.ui.graphics.vector.ImageVector,
+             primary: Boolean = false, label: String = action.title) =
+        SheetShortcut(icon, label, active = action.quick && !primary, accentBg = primary) {
+            onDismiss()
+            onEdit(action)
+        }
+    MaterialActionSheet(title = if (item.downloaded) "作品工具  ·  已下载" else "作品工具", subtitle = item.title, onDismiss = onDismiss) {
         // 1:1 original top 4 shortcuts
         SheetShortcutRow(
             listOf(
@@ -133,7 +138,7 @@ internal fun MaterialWorkToolsSheet(
                 ) {
                     onDismiss(); onToggleFavorite()
                 },
-                SheetShortcut(ConcatIcons.Tag, "标签和分类") {
+                SheetShortcut(ConcatIcons.Tag, "标签分类") {
                     onDismiss(); onOpenLabels()
                 },
                 SheetShortcut(ConcatIcons.Export, "分享清单") {
@@ -144,98 +149,54 @@ internal fun MaterialWorkToolsSheet(
                 },
             ),
         )
-        // BK CUT editor/quickcut linkage shortcuts
-        SheetShortcutRow(
-            listOf(
-                SheetShortcut(
-                    ConcatIcons.Razor,
-                    when {
-                        !item.downloaded -> "下载并剪辑"
-                        locale.code == "zh-Hans" -> "一键剪辑"
-                        else -> locale.text("bkcut.material.toEdit")
-                    },
-                    accentBg = true,
-                ) {
-                    onDismiss(); onOneTapEdit()
-                },
-                SheetShortcut(
-                    ConcatIcons.Sparkle,
-                    if (item.downloaded) "送快剪" else "下载并快剪",
-                    active = true,
-                ) {
-                    onDismiss(); onSendToQuickCut()
-                },
-            ),
-        )
-        SheetDivider()
-
-        if (!item.downloaded) {
-            SheetOptionRow(downloadLabel, icon = ConcatIcons.Import, accent = true) {
-                onDismiss(); onDownloadOrTask()
-            }
+        if (item.isAlbum || audioMode) {
+            SheetShortcutRow(listOf(edit(VideoAction.EDIT, ConcatIcons.Razor, true),
+                edit(VideoAction.QUICK, ConcatIcons.Sparkle, label = "送快剪")))
         } else {
-            SheetOptionRow(
-                if (item.isAlbum) "图文原片 · 已下载" else "视频原片 · 已下载",
-                icon = ConcatIcons.Check,
-                enabled = false,
-                onClick = null,
-            )
+            SheetShortcutRow(listOf(
+                edit(VideoAction.EDIT, ConcatIcons.Film, primary = true),
+                SheetShortcut(ConcatIcons.Split, "分割", active = true) { choosingSplit = true },
+            ))
         }
-        if (item.isAlbum && item.downloaded) {
-            SheetOptionRow("图集选页 · 导出原件", icon = ConcatIcons.Image) {
-                onDismiss(); onPickAlbumPages()
-            }
+        if (!item.downloaded) SheetOptionRow(downloadLabel, icon = ConcatIcons.Import, accent = true) {
+            onDismiss(); onDownloadOrTask()
         }
-        if (!item.isAlbum && item.downloaded) {
-            SheetOptionRow("提取文案", icon = ConcatIcons.Book) {
-                onDismiss(); onAnalyzeSpeech()
-            }
-            SheetOptionRow("镜头分割", icon = ConcatIcons.Split) {
-                onDismiss(); onAnalyzeShots()
-            }
-        }
-        if ((item.downloaded || item.audioLocalPath.isNotEmpty()) && !item.isAlbum) {
-            SheetOptionRow(
-                if (item.audioLocalPath.isEmpty()) "分离音频" else "打开音频",
-                icon = ConcatIcons.Music,
-            ) {
-                onDismiss(); onExtractOrOpenAudio()
-            }
-        }
-        if (canBrowser) {
-            SheetOptionRow("浏览器识别", icon = ConcatIcons.Search) {
-                onDismiss(); onOpenBrowser()
-            }
-        }
-        if (item.hasKnownCreator) {
-            SheetOptionRow("博主主页", icon = ConcatIcons.MaskCircle) {
-                onDismiss(); onOpenCreator()
-            }
-        }
-        if (item.hasPreview) {
-            SheetOptionRow(locale.text("bkcut.material.viewCover"), icon = ConcatIcons.Image) {
-                onDismiss(); onViewCover()
-            }
-        }
-        SheetOptionRow("作品详情", icon = ConcatIcons.Info) {
-            onDismiss(); onShowDetails()
-        }
-
         SheetDivider()
-        if (item.site != MaterialSite.LOCAL) {
-            val restoreCover = item.isClearedCover
-            SheetOptionRow(if (restoreCover) "重新获取封面" else "补全资料", icon = ConcatIcons.Sparkle) {
-                onDismiss(); onCompleteMetadata(restoreCover, restoreCover)
+        val actions = buildList {
+            if (item.isAlbum && item.downloaded) add(SheetShortcut(ConcatIcons.Image, "图集选页") { onDismiss(); onPickAlbumPages() })
+            if (!item.isAlbum && item.downloaded) add(SheetShortcut(ConcatIcons.Book, "提取文案") { onDismiss(); onAnalyzeSpeech() })
+            if (!item.isAlbum && (item.downloaded || item.audioLocalPath.isNotEmpty())) {
+                add(SheetShortcut(ConcatIcons.Music, if (item.audioLocalPath.isEmpty()) "分离音频" else "打开音频") {
+                    onDismiss(); onExtractOrOpenAudio()
+                })
             }
-            if (!restoreCover) {
-                SheetOptionRow("刷新资料", icon = ConcatIcons.Reset) {
-                    onDismiss(); onCompleteMetadata(true, false)
-                }
+            if (item.hasPreview) add(SheetShortcut(ConcatIcons.Image, locale.text("bkcut.material.viewCover")) { onDismiss(); onViewCover() })
+            if (item.hasKnownCreator) add(SheetShortcut(ConcatIcons.MaskCircle, "博主主页") { onDismiss(); onOpenCreator() })
+            add(SheetShortcut(ConcatIcons.Info, "作品详情") { onDismiss(); onShowDetails() })
+            if (item.site != MaterialSite.LOCAL) {
+                val restore = item.isClearedCover
+                add(SheetShortcut(ConcatIcons.Sparkle, if (restore) "重新获取封面" else "补全资料") {
+                    onDismiss(); onCompleteMetadata(restore, restore)
+                })
             }
-            SheetDivider()
+            if (canBrowser) add(SheetShortcut(ConcatIcons.Search, "浏览器识别") { onDismiss(); onOpenBrowser() })
         }
-        SheetOptionRow("清理", icon = ConcatIcons.Trash, danger = true) {
-            onDismiss(); onOpenClean()
+        for (row in actions.chunked(if (actions.size == 4) 2 else 3)) SheetShortcutRow(row)
+        SheetDivider()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { more = !more }) { Text(if (more) "收起管理" else "更多管理", color = ConcatColors.fg) }
+        }
+        if (more) {
+            if (item.site != MaterialSite.LOCAL && !item.isClearedCover)
+                SheetOptionRow("刷新资料", icon = ConcatIcons.Reset) { onDismiss(); onCompleteMetadata(true, false) }
+            SheetOptionRow("清理", icon = ConcatIcons.Trash, danger = true) { onDismiss(); onOpenClean() }
+        }
+    }
+    if (choosingSplit) {
+        MaterialSplitDialog(onDismiss = { choosingSplit = false }) { action ->
+            choosingSplit = false
+            onDismiss()
+            onEdit(action)
         }
     }
 }
@@ -257,10 +218,13 @@ internal fun MaterialBatchToolsSheet(
     onOpenClean: () -> Unit,
 ) {
     val allStar = items.isNotEmpty() && items.all { it.favorite }
-    val downloadedCount = items.count { it.downloaded }
+    val downloadedCount = items.count { it.downloaded && it.editableMediaPaths.isNotEmpty() }
     MaterialActionSheet(title = "已选 ${items.size} 条", onDismiss = onDismiss) {
         if (!isTrash) {
-            if (downloadedCount > 0 && (onSendToEdit != null || onSendToQuickCut != null)) {
+            if (downloadedCount < items.size) {
+                SheetNote("还有 ${items.size - downloadedCount} 条原片不可用，请下载所选或返回调整选择")
+            }
+            if (downloadedCount == items.size && downloadedCount > 0 && (onSendToEdit != null || onSendToQuickCut != null)) {
                 val shortcuts = buildList {
                     if (onSendToEdit != null) {
                         add(SheetShortcut(ConcatIcons.Razor, "批量剪辑 ($downloadedCount)", accentBg = true) {

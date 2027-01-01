@@ -15,6 +15,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+internal const val QUICK_WIDTH = 1080
+internal const val QUICK_HEIGHT = 1920
+
+internal fun quickTextStyle(text: String, big: Boolean) =
+    Commands.textStyle(text, if (big) 0.057 else 0.033, if (big) "#ffdf62" else "#ffffff", fontWeight = 900.0)
+        .put("fontFamily", "BK Heavy").put("strokeWidth", if (big) 0.005 else 0.003)
+        .put("strokeColor", "#172432").put("align", "center")
+
 data class QuickEntry(val project: ProjectInfo, val pinned: Boolean = false, val favorite: Boolean = false)
 
 internal fun readQuickEntries(raw: String): List<QuickEntry> {
@@ -143,7 +151,7 @@ class QuickProjects(private val app: ConcatApplication) {
         }
         val name = pending?.name ?: generateSequence(1) { it + 1 }.map { if (it == 1) title else "$title $it" }
             .first { !File(app.projectsDir, it).exists() }
-        val path = pending?.absolutePath ?: api.createProject(app.projectsDir.absolutePath, name, 1080, 1920, 30)
+        val path = pending?.absolutePath ?: api.createProject(app.projectsDir.absolutePath, name, QUICK_WIDTH, QUICK_HEIGHT, 30)
         try {
             if (pending == null) check(prefs.edit().putString(sample.pending, path).commit())
             val current = api.open(path)
@@ -167,11 +175,7 @@ class QuickProjects(private val app: ConcatApplication) {
                 val sound = api.apply(path, Commands.addClip(media(file), lane(true), 0.0, false))
                 if (file == audio.last()) api.apply(path, Commands.updateClip(checkNotNull(sound.createdId), JSONObject().put("volume", 0.18)))
             }
-            fun sampleStyle(text: String, big: Boolean) =
-                Commands.textStyle(text, if (big) 0.057 else 0.033, if (big) "#ffdf62" else "#ffffff", fontWeight = 900.0)
-                    .put("fontFamily", "BK Heavy").put("strokeWidth", if (big) 0.005 else 0.003)
-                    .put("strokeColor", "#172432").put("align", "center")
-            val title = api.apply(path, Commands.addTextClip(0.0, sampleStyle("晴日漫游", true), duration, lane(false)))
+            val title = api.apply(path, Commands.addTextClip(0.0, quickTextStyle("晴日漫游", true), duration, lane(false)))
             api.apply(path, Commands.setClipTransform(checkNotNull(title.createdId), 1.0, 0.0, -0.26, 0.0))
             val firstCut = if (seven) 10.0 else 2.4
             val secondCut = if (seven) 25.0 else 4.6
@@ -183,7 +187,7 @@ class QuickProjects(private val app: ConcatApplication) {
                 .put(cue("再改一改标题，分享你的故事", secondCut, duration))
             val placed = api.apply(path, JSONObject().put("op", "placeCaptions")
                 .put("cues", cues)
-                .put("look", JSONObject().put("style", sampleStyle("", false)).put("offsetY", 0.28)))
+                .put("look", JSONObject().put("style", quickTextStyle("", false)).put("offsetY", 0.28)))
             check(placed.clips.count { it.caption } == 3) { "示例字幕创建失败" }
             runCatching {
                 // The initial frames are known. Avoid opening two GPU preview
@@ -199,7 +203,7 @@ class QuickProjects(private val app: ConcatApplication) {
             runCatching { api.close(path, save = false) }
             throw e
         }
-        val entry = QuickEntry(ProjectInfo(path, name, 1080, 1920, 30, 1, 0))
+        val entry = QuickEntry(ProjectInfo(path, name, QUICK_WIDTH, QUICK_HEIGHT, 30, 1, 0))
         update(installed = sample) { (it + entry).distinctBy { row -> row.project.path } }
     }
 }

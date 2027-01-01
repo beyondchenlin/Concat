@@ -814,9 +814,9 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
 @Composable
 private fun NeuSamples(zh: Boolean, ui: SpeechUi, available: Boolean, stop: () -> Unit, play: (NeuPreview) -> Unit) {
     var line by remember { mutableStateOf(NeuPreview.Line.TRAVEL) }
-    Text(if (available) (if (zh) "NeuTTS · 同句对比" else "NeuTTS · Compare speakers") else "NeuTTS Mini 1", color = Palette.text, fontWeight = FontWeight.Bold,
+    Text(if (available) (if (zh) "NeuTTS · 预制样音对比" else "NeuTTS · Recorded samples") else "NeuTTS Mini 1", color = Palette.text, fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(top = 12.dp))
-    if (!available) Text(if (zh) "仅试听预制样音，暂不支持本机生成。" else "Recorded previews only. On-device synthesis is unavailable.",
+    if (!available) Text(if (zh) "本安装包未检测到可用的 NeuTTS 引擎或模型。以下为预制样音。" else "Recorded previews only. On-device synthesis is unavailable.",
         color = Palette.muted, fontSize = 12.sp)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(line.text, color = Palette.text, modifier = Modifier.weight(1f), fontSize = 14.sp)

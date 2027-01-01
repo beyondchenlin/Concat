@@ -85,6 +85,7 @@ class MaterialTransferService : Service() {
             var source: MaterialSourceParser? = null
             try {
                 val request = queue.begin(job.id) ?: continue
+                MaterialDiagnostics.event("download.start", "task=${traceId(job.trace)} attempt=${job.attempt+1} url=${job.link}")
                 val parser = request.source
                 source = parser
                 val label = if (jobs.size == 1) parser.site.labelZh else
@@ -101,28 +102,67 @@ class MaterialTransferService : Service() {
                     skipped++
                     continue
                 }
-                if (request.player != null) parser.selectPlayer(request.player, store.itemByKey(parser.workKey))
-                else parser.resolve { queue.bind(job.id, parser) }
-                if (parser.isProfile) {
-                    queue.complete(job.id)
-                    store.setPendingProfile(parser.page.toString())
-                    result = "已识别博主主页"
-                    continue
+                val elapsed = if (request.forceYtDlp && request.player == null && parser.site.supportsYtDlp && !parser.isProfile) {
+                    if (parser.workKey.isNotEmpty()) queue.bind(job.id, parser)
+                    progress("$label · 正在通过内置引擎（yt-dlp）解析…", -1)
+                    downloadViaYtDlp(store, parser, job.id, label, ::progress)
+                } else {
+                    try {
+                        if (request.player != null) parser.selectPlayer(request.player, store.itemByKey(parser.workKey))
+                        else parser.resolve { queue.bind(job.id, parser) }
+                        if (parser.isProfile) {
+                            queue.complete(job.id)
+                            store.setPendingProfile(parser.page.toString())
+                            result = "已识别博主主页"
+                            continue
+                        }
+                        queue.bind(job.id, parser)
+                        if (store.itemByKey(parser.workKey)?.hasCompleteOriginal() == true) {
+                            queue.complete(job.id, parser.workKey)
+                            result = "原片已在素材库中"
+                            streak.remove(parser.site)
+                            skipped++
+                            continue
+                        }
+                        downloadResolved(store, parser, job.id, label, ::progress)
+                    } catch (primaryError: Exception) {
+                        if (request.player != null || parser.isProfile || parser.slides.isNotEmpty() ||
+                            !YtDlpFallbackEngine.shouldTrigger(parser.site, primaryError)) {
+                            throw primaryError
+                        }
+                        // Clean any leftover Scheme A stage directory before Scheme B prepares a fresh stage.
+                        DownloadFiles(store.mediaRoot, job.id).discardStage()
+                        MaterialDiagnostics.event(
+                            "ytdlp.fallback",
+                            "task=${traceId(job.trace)} site=${parser.site.code} work=${parser.workKey} cause=${primaryError.javaClass.simpleName}",
+                        )
+                        if (parser.workKey.isNotEmpty()) queue.bind(job.id, parser)
+                        if (parser.workKey.isNotEmpty() && store.itemByKey(parser.workKey)?.hasCompleteOriginal() == true) {
+                            queue.complete(job.id, parser.workKey)
+                            result = "原片已在素材库中"
+                            streak.remove(parser.site)
+                            skipped++
+                            continue
+                        }
+                        progress("$label · 切换内置引擎（yt-dlp）兜底解析…", -1)
+                        try {
+                            downloadViaYtDlp(store, parser, job.id, label, ::progress)
+                        } catch (fallbackError: Exception) {
+                            val primaryPause = primaryError is MaterialReasonException && primaryError.pauseSite
+                            if (primaryPause && fallbackError is MaterialReasonException && !fallbackError.pauseSite) {
+                                throw MaterialReasonException(fallbackError.message ?: primaryError.message.orEmpty(), pauseSite = true)
+                            }
+                            throw fallbackError
+                        }
+                    }
                 }
-                queue.bind(job.id, parser)
-                if (store.itemByKey(parser.workKey)?.hasCompleteOriginal() == true) {
-                    queue.complete(job.id, parser.workKey)
-                    result = "原片已在素材库中"
-                    streak.remove(parser.site)
-                    skipped++
-                    continue
-                }
-                val elapsed = downloadResolved(store, parser, job.id, label, ::progress)
+                val finalKey = queue.jobs.value[job.id]?.key ?: parser.workKey
+                MaterialDiagnostics.event("download.done", "task=${traceId(job.trace)} work=$finalKey elapsed_ms=$elapsed")
                 result = "已收录 ${parser.site.labelZh}作品 · ${(elapsed / 100) / 10.0}s"
                 streak.remove(parser.site)
                 saved++
             } catch (e: Exception) {
-                MaterialDiagnostics.failure("download.item", e)
+                MaterialDiagnostics.failure("download.item.${traceId(job.trace)}", e)
                 result = describe(e)
                 val current = queue.jobs.value[job.id]
                 if (current == null) {
@@ -201,7 +241,8 @@ class MaterialTransferService : Service() {
         info.put("author", parser.author)
         info.put("site", parser.site.labelZh)
         info.put("id", parser.workId)
-        info.put("url", parser.site.canonicalWorkUrl(parser.workId, album = parser.slides.isNotEmpty()))
+        info.put("url", if (parser.site == MaterialSite.KS || parser.site == MaterialSite.IG) parser.publicDownloadLink()
+            else parser.site.canonicalWorkUrl(parser.workId, album = parser.slides.isNotEmpty()))
 
         // Image caches are optional. Keep the prior image on download,
         // decode or write failure, including when it came from a package.
@@ -214,77 +255,177 @@ class MaterialTransferService : Service() {
 
         val files = DownloadFiles(dir, id)
         files.prepare()
-        if (parser.slides.isNotEmpty()) {
-            // Album / single image / mixed carousel
-            var budget = MaterialSourceParser.MAX_WORK_BYTES
-            val albumMeta = JSONArray()
-            val downloadedFiles = ArrayList<File>()
-            var totalBytes = 0L
-            var imgCount = 0
-            try {
-                for ((idx, slide) in parser.slides.withIndex()) {
-                    val pct = ((idx * 100) / parser.slides.size).coerceIn(0, 99)
-                    report("$prefixLabel · 图集 ${idx + 1}/${parser.slides.size}", pct)
-                    val ext = if (slide.isVideo) "mp4" else "img"
-                    val f = File(files.stage, "p${idx + 1}.$ext")
-                    downloadedFiles.add(f)
-                    val bytes = parser.downloadSlide(slide, f, budget) { page ->
-                        if (slide.isVideo) verifyVideo(page, JSONObject()) else verifyImage(page)
+        try {
+            if (parser.slides.isNotEmpty()) {
+                // Album / single image / mixed carousel
+                var budget = MaterialSourceParser.MAX_WORK_BYTES
+                val albumMeta = JSONArray()
+                val downloadedFiles = ArrayList<File>()
+                var totalBytes = 0L
+                var imgCount = 0
+                try {
+                    for ((idx, slide) in parser.slides.withIndex()) {
+                        val pct = ((idx * 100) / parser.slides.size).coerceIn(0, 99)
+                        report("$prefixLabel · 图集 ${idx + 1}/${parser.slides.size}", pct)
+                        val ext = if (slide.isVideo) "mp4" else "img"
+                        val f = File(files.stage, "p${idx + 1}.$ext")
+                        downloadedFiles.add(f)
+                        val bytes = parser.downloadSlide(slide, f, budget) { page ->
+                            if (slide.isVideo) verifyVideo(page, JSONObject()) else verifyImage(page)
+                        }
+                        if (!slide.isVideo) imgCount++
+                        budget -= bytes
+                        totalBytes += bytes
+                        albumMeta.put(JSONObject().put("file", "${files.target.name}/${f.name}").put("video", slide.isVideo).put("bytes", bytes))
                     }
-                    if (!slide.isVideo) imgCount++
-                    budget -= bytes
-                    totalBytes += bytes
-                    albumMeta.put(JSONObject().put("file", "${files.target.name}/${f.name}").put("video", slide.isVideo).put("bytes", bytes))
+                } catch (e: Exception) {
+                    downloadedFiles.forEach { it.delete() }
+                    throw e
                 }
-            } catch (e: Exception) {
-                downloadedFiles.forEach { it.delete() }
-                throw e
-            }
-            if (downloadedFiles.isNotEmpty()) {
-                cache("thumb") { thumb ->
-                    if (parser.slides[0].isVideo) store.writeThumbnailFromVideo(downloadedFiles[0], thumb)
-                    else store.writeThumbnailFromImage(downloadedFiles[0], thumb)
+                if (downloadedFiles.isNotEmpty()) {
+                    cache("thumb") { thumb ->
+                        if (parser.slides[0].isVideo) store.writeThumbnailFromVideo(downloadedFiles[0], thumb)
+                        else store.writeThumbnailFromImage(downloadedFiles[0], thumb)
+                    }
                 }
+                info.put("album", albumMeta)
+                info.put("bytes", totalBytes)
+                info.put("mediaType", if (parser.slides.size == 1 && !parser.slides[0].isVideo) "单图" else "图集")
+                info.put("imageCount", imgCount)
+                info.put("pageCount", parser.slides.size)
+            } else {
+                // Video work
+                val temp = File(files.stage, "video.mp4")
+                val sha = parser.downloadVerified(temp, { attempt, total, pct ->
+                    val route = if (total > 1) " · 线路 $attempt/$total" else ""
+                    val progress = if (pct >= 0) " · $pct%" else ""
+                    report("$prefixLabel$route$progress", pct)
+                }) { file ->
+                    report("$prefixLabel · 正在验证视频", -1)
+                    verifyVideo(file, info)
+                }
+                info.put("file", "${files.target.name}/${temp.name}")
+                info.put("bytes", temp.length())
+                info.put("sha256", sha)
+                info.put("mediaType", "视频")
+                info.put("pageCount", 0)
+                info.put("imageCount", 0)
+                cache("thumb") { store.writeThumbnailFromVideo(temp, it) }
             }
-            info.put("album", albumMeta)
-            info.put("bytes", totalBytes)
-            info.put("mediaType", if (parser.slides.size == 1 && !parser.slides[0].isVideo) "单图" else "图集")
-            info.put("imageCount", imgCount)
-            info.put("pageCount", parser.slides.size)
-        } else {
-            // Video work
-            val temp = File(files.stage, "video.mp4")
-            val sha = parser.downloadVerified(temp, { attempt, total, pct ->
-                val route = if (total > 1) " · 线路 $attempt/$total" else ""
+
+            // Best-effort cover & creator avatar cache
+            if (parser.coverUrl.isNotEmpty()) {
+                val saved = cache("cover") { coverFile ->
+                    val index = parser.slides.indexOfFirst { !it.isVideo && parser.coverUrl in it.mirrors }
+                    if (index >= 0) {
+                        val image = File(files.stage, "p${index + 1}.img")
+                        store.writeThumbnailFromImage(image, coverFile)
+                    } else parser.downloadSmallImage(parser.coverUrl, coverFile, portrait = false)
+                }
+                if (saved) info.put("cover", "$key.cover")
+            }
+            if (parser.avatarUrl.isNotEmpty()) {
+                cache("avatar") { parser.downloadSmallImage(parser.avatarUrl, it, portrait = true) }
+            }
+        } catch (e: Exception) {
+            files.discardStage()
+            throw e
+        }
+        val elapsed = SystemClock.elapsedRealtime() - started
+        info.put("time", System.currentTimeMillis())
+        info.put("elapsed", elapsed)
+        store.downloads.publish(id, key, info)
+        return elapsed
+    }
+
+    private fun downloadViaYtDlp(
+        store: MaterialStore,
+        parser: MaterialSourceParser,
+        id: String,
+        prefixLabel: String,
+        report: (String, Int) -> Unit,
+    ): Long {
+        val started = SystemClock.elapsedRealtime()
+        val dir = store.mediaRoot
+        val files = DownloadFiles(dir, id)
+        files.discardStage()
+        files.prepare()
+        val temp = File(files.stage, "video.mp4")
+        val targetLink = parser.publicDownloadLink().ifBlank { parser.page.toString() }
+        val info = JSONObject(parser.facts.toString())
+        val resolvedParser: MaterialSourceParser
+        val key: String
+        try {
+            val outcome = YtDlpFallbackEngine.downloadVideo(
+                context = applicationContext,
+                site = parser.site,
+                link = targetLink,
+                stageDir = files.stage,
+                targetFile = temp,
+            ) { pct ->
                 val progress = if (pct >= 0) " · $pct%" else ""
-                report("$prefixLabel$route$progress", pct)
-            }) { file ->
-                report("$prefixLabel · 正在验证视频", -1)
-                verifyVideo(file, info)
+                report("$prefixLabel · 内置引擎$progress", pct)
             }
+
+            // Short links may reach Scheme B before workId was resolved; derive canonical identity from yt-dlp info.
+            resolvedParser = if (parser.workKey.isNotEmpty()) {
+                parser
+            } else {
+                val candidateUrl = outcome.webpageUrl.takeIf { it.isNotBlank() }
+                    ?: outcome.extractedId.takeIf { it.isNotBlank() }?.let { parser.site.canonicalWorkUrl(it, album = false) }
+                    ?: throw MaterialReasonException("未能识别作品编号，请粘贴完整作品链接后重试")
+                val derived = runCatching { MaterialSourceParser(candidateUrl) }.getOrNull()
+                    ?.takeIf { it.site == parser.site && it.workKey.isNotEmpty() }
+                    ?: throw MaterialReasonException("未能确认作品编号，请粘贴完整作品链接后重试")
+                store.downloads.bind(id, derived)
+                derived
+            }
+            key = resolvedParser.workKey
+            if (store.itemByKey(key)?.hasCompleteOriginal() == true) {
+                files.discardStage()
+                store.downloads.complete(id, key)
+                return SystemClock.elapsedRealtime() - started
+            }
+
+            report("$prefixLabel · 正在验证视频", -1)
+            verifyVideo(temp, info)
+
+            info.put("title", outcome.title.ifBlank { resolvedParser.title.ifBlank { "${resolvedParser.site.labelZh}作品" } })
+            info.put("author", outcome.author.ifBlank { resolvedParser.author.ifBlank { "未识别博主" } })
+            if (outcome.description.isNotBlank()) info.put("description", outcome.description)
+            if (outcome.uploaderId.isNotBlank()) info.put("authorId", outcome.uploaderId)
+            if (outcome.likes >= 0L) info.put("likes", outcome.likes)
+            if (outcome.comments >= 0L) info.put("comments", outcome.comments)
+            if (outcome.views >= 0L) info.put("views", outcome.views)
+            info.put("site", resolvedParser.site.labelZh)
+            info.put("id", resolvedParser.workId)
+            info.put("url", if (resolvedParser.site == MaterialSite.KS || resolvedParser.site == MaterialSite.IG) resolvedParser.publicDownloadLink()
+                else resolvedParser.site.canonicalWorkUrl(resolvedParser.workId, album = false))
             info.put("file", "${files.target.name}/${temp.name}")
             info.put("bytes", temp.length())
-            info.put("sha256", sha)
+            info.put("sha256", outcome.sha256)
             info.put("mediaType", "视频")
             info.put("pageCount", 0)
             info.put("imageCount", 0)
+
+            fun cache(kind: String, write: (File) -> Unit): Boolean = runCatching {
+                PersonalPackage.replaceImage(dir, key, info, kind) { file ->
+                    write(file)
+                    verifyImage(file)
+                }
+            }.isSuccess
+
             cache("thumb") { store.writeThumbnailFromVideo(temp, it) }
+            val cover = outcome.coverUrl.ifBlank { resolvedParser.coverUrl }
+            if (cover.isNotBlank()) {
+                val saved = cache("cover") { resolvedParser.downloadSmallImage(cover, it, portrait = false) }
+                if (saved) info.put("cover", "$key.cover")
+            }
+        } catch (e: Exception) {
+            files.discardStage()
+            throw e
         }
 
-        // Best-effort cover & creator avatar cache
-        if (parser.coverUrl.isNotEmpty()) {
-            val saved = cache("cover") { coverFile ->
-                val index = parser.slides.indexOfFirst { !it.isVideo && parser.coverUrl in it.mirrors }
-                if (index >= 0) {
-                    val image = File(files.stage, "p${index + 1}.img")
-                    store.writeThumbnailFromImage(image, coverFile)
-                } else parser.downloadSmallImage(parser.coverUrl, coverFile, portrait = false)
-            }
-            if (saved) info.put("cover", "$key.cover")
-        }
-        if (parser.avatarUrl.isNotEmpty()) {
-            cache("avatar") { parser.downloadSmallImage(parser.avatarUrl, it, portrait = true) }
-        }
         val elapsed = SystemClock.elapsedRealtime() - started
         info.put("time", System.currentTimeMillis())
         info.put("elapsed", elapsed)
@@ -380,6 +521,17 @@ class MaterialTransferService : Service() {
         }
 
         fun submitLink(context: Context, text: String): Boolean = submit(context, text, null)
+
+        fun submitWithYtDlp(context: Context, text: String): Boolean {
+            return try {
+                val request = DownloadRequest(MaterialSourceParser(text), forceYtDlp = true)
+                command(context) { enqueue(context, it, DownloadKind.SINGLE, listOf(request)) }
+                true
+            } catch (e: Exception) {
+                Toast.makeText(context, describe(e), Toast.LENGTH_LONG).show()
+                false
+            }
+        }
 
         internal fun submit(context: Context, text: String, player: String?): Boolean {
             return try {

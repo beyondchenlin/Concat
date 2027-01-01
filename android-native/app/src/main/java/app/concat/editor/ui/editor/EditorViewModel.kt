@@ -55,6 +55,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import app.concat.editor.ui.material.videoStudy
+import app.concat.editor.ui.material.cancelStudy
+import app.concat.editor.ui.material.selectedShots
+import app.concat.editor.ui.material.splitBatch
+import app.concat.editor.ui.material.verifyVideo
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 // Only a native refusal proves the bin did not acquire the take. A lost reply
 // or cancellation can happen after a successful import, so retain it then.
@@ -110,6 +117,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private val api = app.api
     private val _ui = MutableStateFlow(EditorUi())
     val ui: StateFlow<EditorUi> = _ui
+    internal var initialTitle: JSONObject? = null
+        private set
     val exports get() = app.exports
     val models get() = app.models
 
@@ -146,6 +155,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         viewModelScope.launch {
             try {
                 val view = api.open(path)
+                initialTitle = withContext(Dispatchers.IO) {
+                    val file = File(path, ".quick-title.json")
+                    if (file.isFile && file.length() in 1..8192) runCatching { JSONObject(file.readText()) }.getOrNull() else null
+                }
                 _ui.update { it.copy(view = view) }
                 // Native Preview::open already refreshes the document. Hold the edit
                 // queue until publication so no concurrent edit can miss its refresh.
@@ -760,6 +773,47 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     fun undo() = change(api.locale.text("phone.undo"), resetControls = true) { api.undo(path) }
     fun redo() = change(api.locale.text("phone.redo"), resetControls = true) { api.redo(path) }
+
+    internal fun cancelVideoSplit(task: String) {
+        app.scope.launch { api.cancelStudy(task) }
+    }
+
+    internal suspend fun splitOriginal(task: String, committing: () -> Unit) {
+        pause()
+        val before = api.get(path)
+        val original = before.clips.single()
+        val file = checkNotNull(before.mediaOf(original)).path
+        val result = api.videoStudy(file, "shots", task)
+        currentCoroutineContext().ensureActive()
+        val cuts = result.selectedShots()
+        val batch = splitBatch(cuts, original.id, original.duration, before.fps)
+        if (cuts.size == 1) {
+            say("未检测到切换，已保留完整视频")
+            return
+        }
+        edits.withLock {
+            check(!closed && !closing && api.get(path).clips.singleOrNull() == original) { "原片已更改，请重新分割" }
+            currentCoroutineContext().ensureActive()
+            committing()
+            withContext(NonCancellable) {
+                val view = apply(batch)
+                try {
+                    view.verifyVideo(cuts.size, original.duration)
+                    api.save(path)
+                } catch (failure: Exception) {
+                    if (view.clips.size > 1) {
+                        val restored = api.undo(path)
+                        _ui.update { it.copy(view = restored) }
+                    }
+                    throw failure
+                }
+                _ui.update { it.copy(view = view, selected = null, position = 0.0) }
+                runCatching { withContext(Dispatchers.IO) { preview?.refresh() }; scrubTo(0.0) }
+                    .onFailure { Log.w(TAG, "Refresh after split", it) }
+                say("已分割为 ${cuts.size} 个镜头")
+            }
+        }
+    }
 
     fun split() {
         val clip = selectedClip() ?: return
