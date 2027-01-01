@@ -37,6 +37,12 @@ object ConcatNative {
     /** Native runtime callbacks registered; does not launch the agent. */
     @JvmStatic external fun runtimeHostAvailable(): Boolean
 
+    /** Independent of editor dispatch. Call from an IO worker only. */
+    @JvmStatic external fun cloudSyncChecked(
+        request: String,
+        unmeteredOnly: android.net.ConnectivityManager?,
+    ): String
+
     /** The Surface's ANativeWindow with one reference acquired; 0 for none. */
     @JvmStatic external fun windowFromSurface(surface: Surface): Long
 }

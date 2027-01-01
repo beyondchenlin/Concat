@@ -22,6 +22,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.AndroidExternalSurface
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -125,7 +127,7 @@ import kotlinx.coroutines.delay
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Poster, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters)
@@ -271,6 +273,29 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var assistantY by rememberSaveable(path, session) { mutableStateOf(-1f) }
     val locale = LocalMobileLocale.current
     val assistant = (application.concat.api.engine as? AssistantAccess)?.assistant
+    var poster by remember(path, session) { mutableStateOf<PosterSession?>(null) }
+    var writingRequest by remember(path, session) { mutableStateOf<String?>(null) }
+    fun openPoster(id: String?, entry: CopyEntry? = null) {
+        model.pause()
+        if (panel != Panel.Poster || poster?.clipId != id) {
+            if (id == null) model.select(null)
+            textSession++
+            poster = PosterSession(id) { source ->
+                model.pause()
+                if (assistant != null) {
+                    writingRequest = source
+                    assistantOpen = true
+                } else android.widget.Toast.makeText(application, "当前版本未连接智能助手", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            panel = Panel.Poster
+        }
+        if (entry != null) poster?.let {
+            it.browsing = false
+            it.picker.group = ""
+            it.picker.select(entry.text)
+        }
+        poster?.incoming = entry
+    }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Warm local prerequisites only. Never bind a project, read credentials,
@@ -362,7 +387,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         onDispose { model.cancelSlider() }
     }
     fun dismissTextDraft() {
-        if (panel == Panel.TextEdit || panel == Panel.TextNew) {
+        if (panel == Panel.TextEdit || panel == Panel.TextNew || panel == Panel.Poster) {
             panel = null
             model.previewText(null)
         }
@@ -374,6 +399,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
 
     // A clip's panels go when the clip does.
     LaunchedEffect(selected?.id) {
+        if (panel == Panel.Poster && selected?.id != poster?.clipId) panel = null
         if (panel == Panel.TextEdit && selected?.kind != ClipKind.Text) panel = null
         if (selected == null && panel in CLIP_PANELS) panel = null
         if (selected != null && panel == Panel.TextNew) panel = null
@@ -382,7 +408,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     BoxWithConstraints(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
         val imeVisible = WindowInsets.isImeVisible
         val shape = editorShape()
-        Box(Modifier.fillMaxSize().then(if (assistantOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
+        val browsing = panel == Panel.Poster && poster?.browsing == true
+        Box(Modifier.fillMaxSize().then(if (assistantOpen || browsing) Modifier.clearAndSetSemantics {} else Modifier)) {
         EditorFrame(
             occupiedRows = view?.let { project ->
                 remember(project.tracks, project.clips) {
@@ -396,6 +423,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             typing = imeVisible,
             panelOpen = panel != null,
             speechOpen = panel == Panel.Speech,
+            posterOpen = panel == Panel.Poster,
             top = {
                 TopBar(
                 name = view?.name ?: "",
@@ -422,7 +450,17 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         Box(Modifier.size(w, h).background(Color.Black)) {
                             PreviewSurface(model, Modifier.fillMaxSize())
                             if (ui.previewSlower) SlowerPreviewNote(Modifier.align(Alignment.BottomCenter))
-                            PreviewOverlay(
+                            if (panel == Panel.Poster) {
+                                val current = poster
+                                Box(Modifier.fillMaxSize().pointerInput(current) {
+                                    if (current?.clipId == null && current != null) {
+                                        detectVerticalDragGestures { change, dy ->
+                                            change.consume()
+                                            current.offset = (current.offset + dy / size.height.toDouble()).coerceIn(-.4, .4)
+                                        }
+                                    }
+                                })
+                            } else PreviewOverlay(
                                 view = view,
                                 position = ui.position,
                                 selected = if (inlineEdit != null) null else ui.selected,
@@ -482,8 +520,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 playing = ui.playing,
                 pending = ui.playPending,
                 failed = ui.previewFailed,
-                canUndo = view?.canUndo == true,
-                canRedo = view?.canRedo == true,
+                canUndo = view?.canUndo == true && panel != Panel.Poster,
+                canRedo = view?.canRedo == true && panel != Panel.Poster,
                 keyframe = selected?.takeIf { it.placeable }?.let { clip ->
                     val at = ((ui.position - clip.start) / clip.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
                     clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
@@ -568,6 +606,15 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Crop -> selected?.let { CropPanel(it, { patch, commit -> model.setLook(R.string.clipInspector_crop, patch, commit) }, close) }
                                 Panel.Mask -> selected?.let { MaskPanel(it, { patch, commit -> model.setLook(R.string.mask_title, patch, commit) }, close) }
                                 Panel.Animation -> selected?.let { AnimationPanel(it, { patch, commit -> model.setLook(R.string.phoneClipLook_animation, patch, commit) }, close) }
+                                Panel.Poster -> androidx.compose.runtime.key(textSession) {
+                                    poster?.let { draft ->
+                                        val clip = view?.clip(draft.clipId)
+                                        if (draft.clipId == null || clip != null) {
+                                            TextPanel(clip, ui.position, active = panel == Panel.Poster,
+                                                editor = model, onClose = close, poster = draft)
+                                        }
+                                    }
+                                }
                                 Panel.TextNew, Panel.TextEdit -> androidx.compose.runtime.key(textSession) {
                                     val clip = selected?.takeIf { shownPanel == Panel.TextEdit && it.kind == ClipKind.Text }
                                     if (shownPanel == Panel.TextNew || clip != null) {
@@ -614,7 +661,13 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         panel = panel,
                         locale = locale,
                         actions = ToolActions(
-                            openPanel = { tool ->
+                            openPanel = open@{ tool ->
+                                if (tool == Panel.Poster) {
+                                    val clip = selected?.takeIf { it.kind == ClipKind.Text && !it.caption }
+                                    if (clip != null && (ui.position < clip.start || ui.position >= clip.end)) model.scrubTo(clip.start)
+                                    openPoster(clip?.id)
+                                    return@open
+                                }
                                 panel = if (panel == tool) null else tool
                                 if (panel == Panel.TextEdit || panel == Panel.TextNew) {
                                     textSession++ // Reopening during the exit animation starts a fresh draft.
@@ -641,6 +694,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             reversing = ui.reversing,
                             view = view,
                             selectMain = { model.selectAtPlayhead(mainTrackId) },
+                            detachAudio = {
+                                panel = null
+                                model.detachAudio()
+                            },
                             split = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 model.split()
@@ -658,7 +715,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         }
         // The original editor remains mounted: no replacement page, no preview
         // surface teardown, and no loss of timeline selection when changing size.
-        if (!assistantOpen && assistant != null && view != null && !imeVisible && panel != Panel.Speech &&
+        if (!assistantOpen && assistant != null && view != null && !imeVisible && panel != Panel.Speech && panel != Panel.Poster &&
+            panel != Panel.TextEdit && panel != Panel.TextNew &&
             !exporting && !renaming && catalogueShelf == null && inlineEdit == null) {
             AssistantLauncher(
                 viewportWidth = maxWidth,
@@ -676,9 +734,38 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 },
             )
         }
+        // Keep the editor and its preview mounted underneath the full-screen library.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = browsing,
+            enter = slideInVertically(androidx.compose.animation.core.tween(320)) { it },
+            exit = slideOutVertically(androidx.compose.animation.core.tween(320)) { it },
+        ) {
+            poster?.let { draft ->
+                androidx.compose.runtime.key(draft) {
+                    Box(Modifier.fillMaxSize().background(ConcatColors.panel)
+                        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                        .then(if (assistantOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
+                        CopyPicker(model, draft.picker, onUse = { entry ->
+                            draft.incoming = entry
+                            draft.browsing = false
+                        }, onAI = draft.onAI, enabled = browsing && !assistantOpen,
+                            onBack = {
+                                if (draft.clipId == null && draft.origin == null) panel = null
+                                else draft.browsing = false
+                            })
+                    }
+                }
+            }
+        }
         if (assistant != null && view != null) {
             AssistantPanel(assistant, path, view.media, locale, visible = assistantOpen,
                 editor = model, onNativeEdit = model::refreshFromAssistant,
+                posterRequest = writingRequest, onRequestRead = { writingRequest = null },
+                onPoster = { entry ->
+                    assistantOpen = false
+                    inlineEdit = null
+                    openPoster(poster?.clipId.takeIf { panel == Panel.Poster }, entry)
+                },
                 onExitBlocked = { assistantExitBlocked = it },
                 onOpenRequired = { model.pause(); assistantOpen = true },
                 onClosed = { assistantOpen = false })
@@ -783,6 +870,7 @@ private fun EditorFrame(
     typing: Boolean,
     panelOpen: Boolean,
     speechOpen: Boolean,
+    posterOpen: Boolean,
     top: @Composable () -> Unit,
     preview: @Composable () -> Unit,
     transport: @Composable () -> Unit,
@@ -804,6 +892,13 @@ private fun EditorFrame(
                 val under = (height - controls).coerceAtLeast(bar)
                 listOf(IntRect(0, 0, width, bar), IntRect(0, bar, width, under), IntRect(0, under, width, height), none, none, none)
             }
+            posterOpen && shape != EditorShape.Beside -> {
+                val topHeight = if (typing || height < 510.dp.roundToPx()) 0 else bar
+                val panelTop = if (typing) 0 else (height * 0.48f).toInt()
+                val under = (panelTop - controls).coerceAtLeast(topHeight)
+                listOf(IntRect(0, 0, width, topHeight), IntRect(0, topHeight, width, under),
+                    IntRect(0, under, width, panelTop), none, IntRect(0, panelTop, width, height), none)
+            }
             speechOpen && shape != EditorShape.Desk && shape != EditorShape.Beside -> {
                 // Give the voice grid the toolbar and most of the preview's space.
                 val previewHeight = (height - bar - controls - 564.dp.roundToPx())
@@ -814,7 +909,7 @@ private fun EditorFrame(
                 listOf(IntRect(0, 0, width, topHeight), IntRect(0, topHeight, width, under),
                     IntRect(0, under, width, panelTop), none, IntRect(0, panelTop, width, height), none)
             }
-            speechOpen && shape == EditorShape.Beside -> {
+            (speechOpen || posterOpen) && shape == EditorShape.Beside -> {
                 // Give the speech panel the full right side on short landscape phones.
                 val split = (width * Dimens.BESIDE_SHARE).toInt()
                 val under = (height - controls).coerceAtLeast(0)
@@ -1068,6 +1163,7 @@ private class ToolActions(
     val view: ProjectView?,
     val selectMain: () -> Unit,
     val split: () -> Unit,
+    val detachAudio: () -> Unit,
     val catalogue: (Shelf, Boolean) -> Unit,
     val model: EditorViewModel,
 )
@@ -1116,6 +1212,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                 Tool(ConcatIcons.Plus, stringResource(R.string.phonePanels_addText), active = panel == Panel.TextNew, onClick = open(Panel.TextNew)),
                 Tool(ConcatIcons.Rows, stringResource(R.string.mediaPane_autoCaptions), active = panel == Panel.Captions, onClick = open(Panel.Captions)),
                 Tool(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), active = panel == Panel.Speech, onClick = open(Panel.Speech)),
+                Tool(ConcatIcons.Frame, "大字报", active = panel == Panel.Poster, onClick = open(Panel.Poster)),
             )
         }
     }
@@ -1134,8 +1231,13 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val moved = selected.scale != 1.0 || selected.offsetX != 0.0 || selected.offsetY != 0.0 || selected.rotation != 0.0
     return buildList {
         add(back)
-        if (selected.kind == ClipKind.Text) add(Tool(ConcatIcons.TextMark, stringResource(R.string.titleBar_edit), active = panel == Panel.TextEdit, onClick = open(Panel.TextEdit)))
+        if (selected.kind == ClipKind.Text) {
+            add(Tool(ConcatIcons.TextMark, stringResource(if (selected.caption) R.string.titleBar_edit else R.string.common_text),
+                active = panel == Panel.TextEdit, onClick = open(Panel.TextEdit)))
+            if (!selected.caption) add(Tool(ConcatIcons.Frame, "大字报", active = panel == Panel.Poster, onClick = open(Panel.Poster)))
+        }
         add(Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split))
+        if (selected.kind == ClipKind.Video) add(Tool(ConcatIcons.Waveform, "音频分离", onClick = a.detachAudio))
         if (selected.kind != ClipKind.Text) add(Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed)))
         if (sound) add(Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), active = panel == Panel.Volume, onClick = open(Panel.Volume)))
         if (sound) add(Tool(ConcatIcons.Curves, stringResource(R.string.motion_fade), active = panel == Panel.Fade, onClick = open(Panel.Fade)))

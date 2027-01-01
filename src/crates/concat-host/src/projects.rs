@@ -19,6 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+pub mod cloud;
 pub mod drafts;
 pub use drafts::create_draft;
 mod duplicate;

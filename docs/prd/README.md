@@ -1,5 +1,12 @@
 # BK CUT（智能剪辑软件）需求文档索引
 
+## 自建服务器与跨网络工程同步（2027年1月1日，规划中）
+
+- [跨网络工程同步 PRD v1.0](bk-cut-cloud-sync-20270101/PRD.md)
+- [云同步方案对比、服务代码与双端试跑](../../src/cloud/README.md)
+- [香港实例评估、14 项验收与迁往中国内地的步骤](bk-cut-cloud-sync-20270101/PILOT.md)
+- [现有局域网同步与工程交接基线](bk-cut-desktop-and-lan-20270101/PRD.md)
+
 ## 网络生成与桌面协同计算（2026年12月31日）
 
 - [Android、Windows 和兼容服务 PRD](bk-cut-network-generation-20261231/PRD.md)

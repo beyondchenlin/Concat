@@ -40,6 +40,7 @@ internal data class SendIntent(
     val draftEpoch: Long,
     val sessionId: String,
     val connectionEpoch: Long,
+    val posterSource: String? = null,
 )
 
 internal data class WritingInspection(val title: String, val text: String, val version: ULong?, val candidate: String?)
@@ -280,8 +281,8 @@ internal class AssistantPanelModel(
     }
 
     fun openWriting() {
-        if (busy || pendingWrites > 0) return
         writingOpen = true
+        if (busy || pendingWrites > 0) return
         perform { readWriting() }
     }
     fun leaveWriting() { writingOpen = false }
@@ -304,6 +305,16 @@ internal class AssistantPanelModel(
         // The underlying native call checks the configuration version, exact
         // project, ready state and permissions again. A remembered UI grant
         // cannot submit on a stale model or bypass native write approval.
+        if (intent.writing && intent.posterSource != null) {
+            if (dirty && text != intent.posterSource) {
+                error = "script.unsaved"
+                return@perform
+            }
+            val updated = withContext(Dispatchers.IO) {
+                preparePosterSource(bridge, intent.posterSource)
+            }
+            applyWriting(updated)
+        }
         val id = withContext(Dispatchers.IO) {
             if (intent.writing) bridge.generate(intent.text, intent.rewrite, intent.modelId, intent.version)
             else bridge.send(intent.text, intent.edit, intent.modelId, intent.version, intent.references)
@@ -408,5 +419,23 @@ internal class AssistantPanelModel(
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = assistantError(e.message.orEmpty()) }
         }
+    }
+}
+
+/** Called only after the usual model authorization. Never send an unrelated
+ * script to the model or change the immutable version selected for editing. */
+internal fun preparePosterSource(bridge: AssistantBridge, source: String): String {
+    val original = bridge.manuscript()
+    val current = JSONObject(original)
+    if (current.optBoolean("dirty") && current.optString("text") != source)
+        throw IllegalStateException("script.unsaved")
+    if (current.optBoolean("saved") && !current.optBoolean("dirty") && current.optString("text") == source)
+        return original
+    if (current.optString("text") != source) bridge.editManuscript(source)
+    return try {
+        bridge.saveManuscript()
+    } catch (failure: Exception) {
+        if (current.optString("text") != source) bridge.editManuscript(current.optString("text"))
+        throw failure
     }
 }

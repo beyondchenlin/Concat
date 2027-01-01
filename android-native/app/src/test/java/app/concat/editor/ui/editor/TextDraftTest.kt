@@ -5,6 +5,7 @@ import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.ProjectView
 import app.concat.editor.api.Track
+import app.concat.editor.quickcut.TextFace
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -20,6 +21,23 @@ class TextDraftTest {
     private val draft = TextDraft("title", 1.5, "新文字", 0.06, "#ffd60a", 900.0,
         JSONObject().put("strokeWidth", 0.005).put("fontFamily", "BK Song"))
     private val font: (String) -> JSONObject = { JSONObject().put("op", "addFont").put("family", it) }
+
+    @Test fun displayFontsUseDistinctFilesAndKeepTheirFamilyThroughPreviewAndSave() {
+        val bundled = TextFace.entries.filter { it.file.isNotEmpty() }
+        assertEquals(bundled.size, bundled.map { it.file.substringAfterLast('/') }.distinct().size)
+        assertEquals(bundled.size, bundled.map { it.family }.distinct().size)
+        for (face in bundled.filter { it.file.startsWith("fonts/") }) {
+            assertTrue(face.fixedWeight)
+            val text = draft.copy(extras = JSONObject().put("fontFamily", face.family), weight = face.weight)
+            val save = text.command(view, font)
+            assertTrue(save.similar(text.command(view, font, preview = true)))
+            val operations = save.getJSONArray("commands")
+            assertEquals(face.family, operations.getJSONObject(0).getString("family"))
+            val style = operations.getJSONObject(1).getJSONObject("patch").getJSONObject("text")
+            assertEquals(face.family, style.getString("fontFamily"))
+            assertEquals(face.weight, style.getDouble("fontWeight"), 0.0)
+        }
+    }
 
     @Test fun styleDragUsesTheMonitorOnlyUntilReleaseAndNeverChangesTheEdit() {
         for (id in listOf("title", null)) {

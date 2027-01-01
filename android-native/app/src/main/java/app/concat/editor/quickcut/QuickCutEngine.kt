@@ -299,7 +299,7 @@ sealed interface CopyImportResult {
  * Never decodes PNG or binary blobs into garbled text.
  */
 object CopyFileParser {
-    fun read(fileName: String, input: InputStream): CopyImportResult {
+    fun read(fileName: String, input: InputStream, single: Boolean = false): CopyImportResult {
         val out = ByteArrayOutputStream()
         val chunk = ByteArray(8192)
         while (true) {
@@ -314,18 +314,20 @@ object CopyFileParser {
                 detectBinary(header)?.let { return CopyImportResult.BinaryRejected(it) }
             }
         }
-        return parseBytes(fileName, out.toByteArray())
+        return parseBytes(fileName, out.toByteArray(), single)
     }
     private val NUMBERED_PREFIX = Regex("^\\s*(?:\\d{1,3}[.、)）]|[(（]\\d{1,3}[)）])\\s*")
 
-    fun parseBytes(fileName: String, bytes: ByteArray): CopyImportResult {
+    fun parseBytes(fileName: String, bytes: ByteArray, single: Boolean = false): CopyImportResult {
         if (bytes.isEmpty()) return CopyImportResult.BinaryRejected("文件为空")
         detectImage(bytes)?.let { return CopyImportResult.ImageMedia(it) }
         detectBinary(bytes)?.let { return CopyImportResult.BinaryRejected(it) }
 
         val (decoded, charsetName) = decodeText(bytes)
             ?: return CopyImportResult.BinaryRejected("无法按 UTF-8 或 GBK 解码该文件")
-        val lines = splitCopyLines(decoded)
+        val lines = if (single) {
+            listOf(decoded.replace("\r\n", "\n").replace('\r', '\n').trim()).filter { it.isNotEmpty() }
+        } else splitCopyLines(decoded)
         if (lines.isEmpty()) return CopyImportResult.BinaryRejected("未在文本中读取到有效文案")
         return CopyImportResult.TextPack(fileName.ifBlank { "文案.txt" }, lines, charsetName)
     }

@@ -28,7 +28,52 @@ internal fun quickTextStyle(text: String, big: Boolean) =
         .put("fontFamily", "BK Heavy").put("strokeWidth", if (big) 0.005 else 0.003)
         .put("strokeColor", "#172432").put("align", "center")
 
-data class QuickEntry(val project: ProjectInfo, val pinned: Boolean = false, val favorite: Boolean = false)
+data class QuickEntry(
+    val project: ProjectInfo,
+    val pinned: Boolean = false,
+    val favorite: Boolean = false,
+    val sampleId: String = "",
+) {
+    val builtIn get() = sampleId == "initialized" || sampleId == "initialized-seven"
+}
+
+internal fun List<QuickEntry>.withoutQuick(path: String) =
+    filterNot { it.project.path == path && !it.builtIn }
+
+/** Match stored and incoming paths off the UI thread, including alias paths
+ * supplied by intents or by the material library. Fail closed on IO errors. */
+internal fun List<QuickEntry>.findProject(path: String): QuickEntry? {
+    firstOrNull { it.project.path == path }?.let { return it }
+    val actual = File(path).canonicalFile
+    return firstOrNull { File(it.project.path).canonicalFile == actual }
+}
+
+internal fun projectCards(recent: List<ProjectInfo>, quick: List<QuickEntry>): List<ProjectInfo> =
+    (recent + quick.map { it.project }).distinctBy { it.path }
+
+internal fun quickCopyName(project: ProjectInfo, taken: Set<String>): String {
+    val title = project.name.trim().replace(Regex("""( · 项目 [0-9]+)+$"""), "")
+    val base = title.take(48).trimEnd { it.isHighSurrogate() }
+        .map { if (it.isISOControl() || it in """<>:"/\|?*""") '-' else it }.joinToString("")
+        .trim('.', ' ').ifBlank { "快剪" }
+    return generateSequence(1) { it + 1 }.map { "$base · 项目 $it" }
+        .first { it !in taken && !File(File(project.path).parentFile, it).exists() }
+}
+
+// The original installer wrote no type tag. Validate its media before claiming
+// an old row, so a user project called 快剪一 remains removable.
+internal fun isLegacySample(dir: File, title: String, oldTitle: String, media: String): Boolean {
+    if (dir.name != oldTitle && dir.name != title &&
+        !(dir.name.startsWith("$title ") && dir.name.removePrefix("$title ").toIntOrNull() != null)) return false
+    return listOf("project.concat", "concat.json", "wolfcut.json").any { file ->
+        val doc = File(dir, file)
+        doc.isFile && doc.bufferedReader().use { reader ->
+            val prefix = CharArray(128 * 1024)
+            val length = reader.read(prefix)
+            length > 0 && String(prefix, 0, length).contains("/quick-demo/$media")
+        }
+    }
+}
 
 internal fun readQuickEntries(raw: String): List<QuickEntry> {
     val array = JSONArray(raw)
@@ -39,7 +84,7 @@ internal fun readQuickEntries(raw: String): List<QuickEntry> {
             if (row.isNull("path")) continue
             val info = ProjectInfo.from(row)
             if (info.path.isBlank() || !seen.add(info.path)) continue
-            add(QuickEntry(info, row.optBoolean("pin"), row.optBoolean("fav")))
+            add(QuickEntry(info, row.optBoolean("pin"), row.optBoolean("fav"), row.optString("sampleId")))
         }
     }.sortedByDescending { it.pinned }
 }
@@ -118,10 +163,10 @@ class QuickProjects(private val app: ConcatApplication) {
         val rows = transform(state.value).sortedByDescending { it.pinned }
         if (installed == null && rows == state.value) return
         val array = JSONArray()
-        for ((p, pin, fav) in rows) array.put(JSONObject()
+        for ((p, pin, fav, sampleId) in rows) array.put(JSONObject()
             .put("path", p.path).put("name", p.name).put("width", p.width).put("height", p.height)
             .put("rateNum", p.rateNum).put("rateDen", p.rateDen).put("openedAt", p.openedAt)
-            .put("pin", pin).put("fav", fav))
+            .put("pin", pin).put("fav", fav).put("sampleId", sampleId))
         val edit = prefs.edit().putString("list", array.toString())
         if (installed != null) {
             check(edit.putBoolean(installed.flag, true).remove(installed.pending).commit()) { "快剪列表保存失败" }
@@ -129,13 +174,66 @@ class QuickProjects(private val app: ConcatApplication) {
         state.value = rows
     }
 
-    fun add(p: ProjectInfo) = update { (it + QuickEntry(p)).distinctBy { e -> e.project.path } }
-    fun remove(path: String) = update { it.filterNot { e -> e.project.path == path } }
+    private val deleting = mutableSetOf<String>()
+
+    suspend fun entry(path: String) = withContext(Dispatchers.IO) { entries.value.findProject(path) }
+
+    @Synchronized
+    fun add(p: ProjectInfo): Boolean {
+        if (p.path in deleting) return false
+        update { (it + QuickEntry(p)).distinctBy { e -> e.project.path } }
+        return true
+    }
+
+    suspend fun cancel(path: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val row = state.value.findProject(path) ?: return@withLock
+            check(!row.builtIn) { "内置快剪不能取消" }
+            val stored = row.project.path
+            // Native recents are capped. Restore the project there before
+            // dropping its only other route back into the editor.
+            if (hasProjectManifest(File(stored)) && app.api.listProjects().none { it.path == stored }) {
+                app.api.refreshRecentName(stored)
+                check(app.api.listProjects().any { it.path == stored }) { "无法恢复到项目列表，已保留快剪" }
+            }
+            update { rows -> rows.withoutQuick(stored) }
+        }
+    }
+
+    /** Recheck membership when the confirmation is accepted, not just when its menu opened. */
+    suspend fun deleteOrdinary(path: String) = withContext(Dispatchers.IO + NonCancellable) {
+        synchronized(this@QuickProjects) {
+            check(state.value.none { it.project.path == path }) { "请先取消快剪，再删除工程" }
+            check(deleting.add(path)) { "正在删除工程" }
+        }
+        try {
+            val folder = File(path)
+            val canonical = folder.canonicalFile.toPath()
+            check(entries.value.none { File(it.project.path).canonicalFile.toPath().startsWith(canonical) }) {
+                "快剪工程受到保护"
+            }
+            runCatching { app.api.close(path, save = false) }
+            check(folder.deleteRecursively()) { "无法删除工程，请重试" }
+        } finally {
+            synchronized(this@QuickProjects) { deleting.remove(path) }
+        }
+    }
+
+    /** All editor routes, including appending material, must fork before the first edit. */
+    suspend fun editablePath(path: String): String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val row = state.value.findProject(path) ?: return@withLock path
+            val names = app.api.listProjects().map { it.name }.toSet()
+            val copy = app.api.duplicateProject(row.project.path, quickCopyName(row.project, names))
+            check(copy.path.isNotBlank() && state.value.findProject(copy.path) == null) { "新建快剪项目失败" }
+            copy.path
+        }
+    }
     fun refresh(list: List<ProjectInfo>) = update { rows ->
         rows.map { e -> list.find { it.path == e.project.path }?.let { e.copy(project = it) } ?: e }
     }
     fun change(entry: QuickEntry) = update { rows ->
-        rows.map { if (it.project.path == entry.project.path) entry else it }
+        rows.map { if (it.project.path == entry.project.path) it.copy(pinned = entry.pinned, favorite = entry.favorite) else it }
     }
     fun move(entry: QuickEntry, delta: Int) = update { rows ->
         val i = rows.indexOf(entry)
@@ -143,8 +241,7 @@ class QuickProjects(private val app: ConcatApplication) {
         else rows.toMutableList().apply { add(i + delta, removeAt(i)) }
     }
 
-    // Keep the original installation keys. An upgrade must not resurrect
-    // a removed example or modify media belonging to an existing project.
+    // Retain the original install keys and recover missing built-ins in a new folder.
     private enum class Sample(val title: String, val oldTitle: String, val flag: String, val pending: String) {
         Single("快剪一", "晴日 · 快剪示例", "initialized", "pending"),
         Seven("快剪二", "晴日 · 七镜头", "initialized-seven", "pending-seven"),
@@ -153,7 +250,20 @@ class QuickProjects(private val app: ConcatApplication) {
     suspend fun initialize() = withContext(Dispatchers.IO + NonCancellable) {
         mutex.withLock {
             for (sample in Sample.entries) {
-                if (!prefs.getBoolean(sample.flag, false)) install(sample)
+                val previous = state.value.firstOrNull { it.sampleId == sample.flag }
+                if (previous != null && hasProjectManifest(File(previous.project.path))) continue
+                val legacy = if (previous == null && prefs.getBoolean(sample.flag, false)) {
+                    state.value.firstOrNull {
+                        !it.builtIn && File(it.project.path).parentFile == app.projectsDir &&
+                            isLegacySample(File(it.project.path), sample.title, sample.oldTitle,
+                                if (sample == Sample.Single) "day.mp4" else "shot-1.mp4")
+                    }
+                } else null
+                if (legacy != null) {
+                    update(installed = sample) { rows ->
+                        rows.map { if (it.project.path == legacy.project.path) it.copy(sampleId = sample.flag) else it }
+                    }
+                } else install(sample)
             }
             if (!prefs.getBoolean("short-names-v1", false)) {
                 for (sample in Sample.entries) migrateName(sample)
@@ -210,7 +320,7 @@ class QuickProjects(private val app: ConcatApplication) {
             if (pending != null && (current.clips.isNotEmpty() || current.media.isNotEmpty() || current.name != name)) {
                 api.close(path, save = false)
                 val saved = ProjectInfo(path, current.name, current.width, current.height, current.rateNum, current.rateDen, 0)
-                update(installed = sample) { (it + QuickEntry(saved)).distinctBy { entry -> entry.project.path } }
+                registerSample(sample, saved)
                 return
             }
             api.apply(path, checkNotNull(fontCommand("BK Heavy")))
@@ -253,7 +363,13 @@ class QuickProjects(private val app: ConcatApplication) {
             runCatching { api.close(path, save = false) }
             throw e
         }
-        val entry = QuickEntry(ProjectInfo(path, name, QUICK_WIDTH, QUICK_HEIGHT, 30, 1, 0))
-        update(installed = sample) { (it + entry).distinctBy { row -> row.project.path } }
+        registerSample(sample, ProjectInfo(path, name, QUICK_WIDTH, QUICK_HEIGHT, 30, 1, 0))
+    }
+
+    private fun registerSample(sample: Sample, info: ProjectInfo) {
+        update(installed = sample) { rows ->
+            rows.filterNot { it.sampleId == sample.flag || it.project.path == info.path } +
+                QuickEntry(info, sampleId = sample.flag)
+        }
     }
 }

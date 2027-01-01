@@ -71,6 +71,7 @@ import { AvatarData } from "primitives/avatar.slint";
 import { VoiceoverData, VoiceoverPanel } from "dialogs/voiceover.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
 import { Editor } from "editor.slint";
+import { CloudUi, CloudRow } from "cloud-sync.slint";
 import { PaneKind, Panes } from "workspace/pane-switcher.slint";
 import {
     ChipOption,
@@ -110,6 +111,8 @@ import { Workspace } from "workspace/workspace.slint";
 import { ColSplitter } from "workspace/splitter.slint";
 import { AgentUi, AgentView, AgentMessageData, AgentStatusData, AgentSuggestion, AgentSidebar } from "agent.slint";
 import { AgentCallUi } from "agent-call.slint";
+import { CopyUi, CopyRow } from "copy-model.slint";
+import { CopyLibrary } from "copy-library.slint";
 import { ScriptUi, ScriptVersionData } from "script.slint";
 import { AgentSettingsUi, ModelChannelDraftData } from "dialogs/model-settings.slint";
 import { ProfileCandidate, ProfileMigrationUi } from "dialogs/profile-migration.slint";
@@ -145,7 +148,9 @@ import { CardState } from "primitives/fetch-mark.slint";
 import { LibraryAsk, ShelfAwayData } from "inspector/library.slint";
 
 export {
+    CloudUi, CloudRow,
     ImportUi,
+    CopyUi, CopyRow,
     ScriptUi,
     ScriptVersionData,
     AgentUi,
@@ -308,7 +313,7 @@ export component App inherits Window {
             keys.focus();
         }
     }
-    property <bool> sheet-open: root.export.open || root.settings.open || AgentSettingsUi.open
+    property <bool> sheet-open: CopyUi.open || root.export.open || root.settings.open || AgentSettingsUi.open
         || root.project-sheet.open || root.captions.open || Speech.data.open
         || root.start.composing || root.new-voice.open || root.account.open;
     // Input observers must also respect the existing closing animation:
@@ -321,7 +326,7 @@ export component App inherits Window {
     // Read their animated geometry without covering the strip they leave free.
     public pure function content-overlay-covers(x: float, y: float) -> bool {
         let sheet-y = y - root.sheets-top / 1px;
-        return import-progress-overlay.covers-point(x, y) || captions-overlay.covers-point(x, y) || speech-overlay.covers-point(x, y)
+        return CopyUi.open || import-progress-overlay.covers-point(x, y) || captions-overlay.covers-point(x, y) || speech-overlay.covers-point(x, y)
             || (sheet-y >= 0 && (
                 new-project-overlay.covers-point(x, sheet-y) || export-overlay.covers-point(x, sheet-y)
                 || settings-overlay.covers-point(x, sheet-y)
@@ -412,7 +417,7 @@ export component App inherits Window {
     property <length> sheets-top: root.own-window-buttons ? 32px : 0px;
     /// A sheet is up. The strip keeps the window's buttons and its drag
     /// then, and nothing that acts on what the sheet covers.
-    property <bool> sheet-up: root.start.composing || root.export.open || root.settings.open
+    property <bool> sheet-up: CopyUi.open || root.start.composing || root.export.open || root.settings.open
         || root.project-sheet.open || root.new-voice.open || root.relink.open
         || root.confirm.open || root.account.open || AgentSettingsUi.open || root.update.open;
     /// Which floating tool card is in front: "captions" or "speech". The
@@ -685,31 +690,32 @@ export component App inherits Window {
         // the key, the menu row's label and the dispatch all follow it.
         KeyBinding {
             keys: @keys(F10);
-            enabled: !root.on-start && !root.macos;
+            enabled: !CopyUi.open && !root.on-start && !root.macos;
             activated => { root.open-menu-from-keys(0); }
         }
 
         KeyBinding {
             keys: @keys(Alt + F);
-            enabled: !root.on-start && !root.macos;
+            enabled: !CopyUi.open && !root.on-start && !root.macos;
             activated => { root.open-menu-from-keys(0); }
         }
 
         KeyBinding {
             keys: @keys(Alt + E);
-            enabled: !root.on-start && !root.macos;
+            enabled: !CopyUi.open && !root.on-start && !root.macos;
             activated => { root.open-menu-from-keys(1); }
         }
 
         KeyBinding {
             keys: @keys(Alt + V);
-            enabled: !root.on-start && !root.macos;
+            enabled: !CopyUi.open && !root.on-start && !root.macos;
             activated => { root.open-menu-from-keys(2); }
         }
         // Open and leaving work from the launch screen too: it opens
         // projects, and it is a window.
         KeyBinding {
             keys: @keys(Control + O);
+            enabled: !CopyUi.open;
             activated => { root.app-menu-selected("open"); }
         }
         // ⌘W closes the window on a Mac. Elsewhere Ctrl+W closes the
@@ -717,7 +723,7 @@ export component App inherits Window {
         // the system's, and arrives as the window's close request.
         KeyBinding {
             keys: @keys(Control + W);
-            enabled: root.macos || !root.on-start;
+            enabled: !CopyUi.open && (root.macos || !root.on-start);
             activated => {
                 root.app-menu-selected(root.macos ? "close-window" : "close-project");
             }
@@ -725,7 +731,7 @@ export component App inherits Window {
 
         KeyBinding {
             keys: @keys(Control + Q);
-            enabled: !root.macos;
+            enabled: !CopyUi.open && !root.macos;
             activated => { root.app-menu-selected("close-window"); }
         }
         // Everything the keymap owns lands here only when nothing else
@@ -739,6 +745,10 @@ export component App inherits Window {
         // same callback. False lets the key go on up, so Escape still
         // closes a popup and Tab still moves focus.
         key-pressed(event) => {
+            if (CopyUi.open) {
+                if (event.text == Key.Escape || event.text == Key.Back) { CopyUi.action("back", ""); }
+                return accept;
+            }
             if (BkCutWorkbench.replace-id != "") {
                 if (event.text == Key.Escape || event.text == Key.Back) {
                     BkCutWorkbench.audition("");
@@ -1089,6 +1099,11 @@ export component App inherits Window {
     // sheet the launch screen can put up, and never at the same time — the
     // scrim keeps the rail from being pressed — so the order between the two
     // decides nothing and this one reads first because it comes first.
+    if CopyUi.open: CopyLibrary {
+        y: root.sheets-top;
+        width: root.width;
+        height: root.height - root.sheets-top;
+    }
     new-project-overlay := NewProjectDialog {
         fill: root.sheets-fill;
         inset-top: root.safe-area-insets.top;

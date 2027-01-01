@@ -10,6 +10,8 @@ import { CatalogueEntryData, Library } from "../inspector/clip-inspector.slint";
 import { SearchField } from "../inspector/controls.slint";
 import { FetchAll, LibraryNote } from "../inspector/library-note.slint";
 import { Look, TextCardData } from "../inspector/look-panel.slint";
+import { CopyUi } from "../copy-model.slint";
+import { Button } from "../primitives/modal.slint";
 import { IconButton } from "../primitives/panel.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
@@ -2173,6 +2175,10 @@ export component MediaPane inherits Rectangle {
                         options: [I18n.t("mediaPane.videoEffects"), I18n.t("mediaPane.audioEffects")];
                         current: root.audio-shelf ? 1 : 0;
                         changed(index) => { root.audio-shelf = index == 1; }
+                    }
+                    if root.tab == 1: Button {
+                        label: "文案库  ·  大字报";
+                        clicked => { CopyUi.action("open", ""); }
                     }
                     if root.tab == 1: Chips {
                         all: I18n.t("common.all");

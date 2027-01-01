@@ -8,6 +8,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+mod library;
+pub(crate) use library::copy_prevents_close;
+
 use crate::i18n::{t, tf};
 use concat_agent::scripts::{
     GenerationTicket, LegacyScriptInfo, ScriptCandidate, ScriptDraft, ScriptError, ScriptSnapshot,
@@ -424,6 +427,19 @@ impl ScriptPane {
         instruction: &str,
         rewrite: bool,
     ) -> Result<GenerationRequest, String> {
+        self.begin_generation_from(session_id, project_revision, instruction, rewrite, None)
+    }
+
+    // Bind the ticket to the source actually sent. An unrelated assistant
+    // draft must not be treated as the source of a library rewrite.
+    pub(crate) fn begin_generation_from(
+        &mut self,
+        session_id: u64,
+        project_revision: u64,
+        instruction: &str,
+        rewrite: bool,
+        source: Option<&str>,
+    ) -> Result<GenerationRequest, String> {
         if !self.ready || self.is_busy() || self.generation.is_some() {
             return Err("script.waitOperation".to_owned());
         }
@@ -431,10 +447,19 @@ impl ScriptPane {
         if instruction.is_empty() || instruction.len() > 8192 {
             return Err("script.requireInstruction".to_owned());
         }
-        if rewrite && self.text.trim().is_empty() {
+        let context = source.unwrap_or(&self.text);
+        if rewrite && context.trim().is_empty() {
             return Err("script.requireText".to_owned());
         }
-        let draft = self.editor_draft()?;
+        let draft = match source {
+            None => self.editor_draft()?,
+            Some(body) => ScriptDraft::from_editor(
+                self.snapshot.clone().ok_or("script.saveFirst")?,
+                body.to_owned(),
+                self.edit_revision,
+            )
+            .map_err(storage_error)?,
+        };
         let ticket = draft.generation_ticket();
         let root = self.root.clone().ok_or("script.reopen".to_owned())?;
         let project_path = self
@@ -442,14 +467,18 @@ impl ScriptPane {
             .clone()
             .ok_or("script.reopen".to_owned())?;
         let request_id = crate::embedded::random_capability()?;
-        let action = if rewrite {
-            "改写下方文案"
+        let action = match (rewrite, source.is_some()) {
+            (true, _) => "改写下方文案",
+            (false, true) => "根据要求生成大字报文案",
+            (false, false) => "根据要求生成一份文案",
+        };
+        let variants = if source.is_some() {
+            "请给出三个独立版本，分别偏口语、精简、换开头。每版尽量用四至七行短句，各版之间单独一行写 <<<下一稿>>> ，不要标题、编号或说明。"
         } else {
-            "根据要求生成一份文案"
+            ""
         };
         let prompt = format!(
-            "{action}。只返回文案正文，保留段落，不修改任何工程、轨道或素材。\n\n用户要求：\n{instruction}\n\n当前文案：\n{}",
-            self.text
+            "{action}。{variants}只返回文案正文，保留段落，不修改任何工程、轨道或素材。\n\n用户要求：\n{instruction}\n\n当前文案：\n{context}"
         );
         let request = GenerationRequest {
             request_id,
@@ -989,6 +1018,10 @@ impl Studio {
     }
 
     fn save_script(&mut self) {
+        self.save_script_text(self.script.text.clone());
+    }
+
+    fn save_script_text(&mut self, text: String) {
         if !self.script.ready || self.script.is_busy() {
             return;
         }
@@ -1001,7 +1034,6 @@ impl Studio {
             return;
         };
         let snapshot = self.script.snapshot.clone();
-        let text = self.script.text.clone();
         let accepted = self.script.accepted_draft.clone();
         let gate = Arc::clone(&self.script.local_io);
         self.script.busy = true;
@@ -1333,6 +1365,7 @@ pub(crate) fn complete_generation(request: GenerationRequest, result: Result<Str
 /// Install real native callbacks. No model, network or agent approval is
 /// needed to write, read or choose the user's own document versions.
 pub fn install(app: &App) {
+    library::install(app);
     let ui = app.global::<ScriptUi>();
     ui.on_content_language_chosen(|index| {
         with_studio(|studio| {
@@ -1487,6 +1520,30 @@ mod tests {
             candidates: Vec::new(),
             snapshot: Some(snapshot),
         }
+    }
+
+    #[test]
+    fn library_prompt_does_not_disclose_or_replace_the_assistant_draft() {
+        let mut pane = ScriptPane::default();
+        pane.replace_loaded(loaded(1, "私有草稿"));
+        pane.set_text("私有草稿的未保存修改".into());
+        let request = pane
+            .begin_generation_from(10, 2, "更口语", true, Some("选中的正文"))
+            .unwrap();
+        assert_eq!(
+            request.ticket().sha256,
+            format!("{:x}", Sha256::digest("选中的正文".as_bytes()))
+        );
+        assert_ne!(
+            request.ticket(),
+            &pane.editor_draft().unwrap().generation_ticket()
+        );
+        assert!(request.prompt().contains("选中的正文"));
+        assert!(request.prompt().contains("<<<下一稿>>>"));
+        assert!(!request.prompt().contains("生成一份文案"));
+        assert!(!request.prompt().contains("私有草稿"));
+        assert_eq!(pane.text, "私有草稿的未保存修改");
+        assert!(pane.dirty());
     }
 
     #[test]

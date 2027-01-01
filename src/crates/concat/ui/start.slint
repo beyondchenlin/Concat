@@ -3,6 +3,7 @@
 
 import { I18n } from "i18n.slint";
 import { Theme } from "theme/theme.slint";
+import { CloudUi, CloudDialog } from "cloud-sync.slint";
 import { CopyChip, Modal } from "primitives/modal.slint";
 import { FocusRing } from "primitives/focus-ring.slint";
 import { Glyph, Icon } from "icons.slint";
@@ -1904,6 +1905,13 @@ component WideHome inherits Rectangle {
             }
 
             SideButton {
+                glyph: Glyph.folder;
+                title: "云端工程";
+                enabled: !root.busy;
+                clicked => { CloudUi.visible = true; }
+            }
+
+            SideButton {
                 glyph: Glyph.import;
                 title: I18n.t("start.importCapcut");
                 enabled: !root.busy;
@@ -2259,6 +2267,13 @@ component NarrowHome inherits Rectangle {
                 }
             }
 
+            BarAction {
+                glyph: Glyph.folder;
+                label: "云端工程";
+                enabled: !root.busy;
+                clicked => { CloudUi.visible = true; }
+            }
+
             Rectangle { height: 6px; }
 
             Text {
@@ -2433,6 +2448,7 @@ export component StartScreen inherits Rectangle {
         search-edited(query) => { root.search-edited(query); }
         link(name) => { root.link(name); }
     }
+    if CloudUi.visible: CloudDialog { width: root.width; height: root.height; }
 }
 
 // ── the sheet ────────────────────────────────────────────────────────────

@@ -224,11 +224,12 @@ internal suspend fun ConcatApplication.buildVideoProject(
     activeImports.add(name)
     try {
         return withContext(NonCancellable + Dispatchers.IO) {
-            val previous = append?.let { api.open(it) }
+            val target = append?.let { quickProjects.editablePath(it) }
+            val previous = target?.let { api.open(it) }
             // Record the intent before native creation, which immediately publishes a blank
             // manifest. A process death before the marker moves must not expose that manifest.
             val intent = File(projectsDir, ".$name.video-import")
-            val path = append ?: run {
+            val path = target ?: run {
                 check(intent.createNewFile()) { "无法创建导入记录" }
                 intent.writeText(JSONObject().put("quick", quick).put("name", name).put("count", count)
                     .put("work", input.work).put("source", sources.singleOrNull()?.path.orEmpty()).toString())

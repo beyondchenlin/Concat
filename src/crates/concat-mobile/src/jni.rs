@@ -120,6 +120,86 @@ fn open_log(files: Option<&str>) {
     }
 }
 
+/// Native entry for the project picker. Credentials never enter engine events or logs.
+///
+/// # Safety
+/// The VM supplies a live request string and an optional ConnectivityManager.
+/// The network callback runs synchronously on this JNI thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_app_concat_editor_ConcatNative_cloudSyncChecked(
+    env: *mut JNIEnv,
+    _class: jclass,
+    input: jstring,
+    unmetered_only: jobject,
+) -> jstring {
+    use serde_json::{Value, json};
+    let reply = std::panic::catch_unwind(|| -> Result<Value, String> {
+        // SAFETY: the input is live for this invocation.
+        let source = unsafe { string_of(env, input) }.ok_or("无效请求")?;
+        let request: Value = serde_json::from_str(&source).map_err(|_| "无效请求")?;
+        let dirs = concat_host::AppDirs::locate()?;
+        let mut fonts = std::collections::BTreeMap::new();
+        for (family, file) in request["faces"].as_object().ok_or("字体列表缺失")? {
+            let file = file
+                .as_str()
+                .filter(|s| !s.is_empty() && !s.contains(['/', '\\', ':']))
+                .ok_or("字体文件无效")?;
+            fonts.insert(
+                family.clone(),
+                dirs.config.join("fonts").join(format!("quick-v1-{file}")),
+            );
+        }
+        // SAFETY: The framework object's local reference and its class are valid
+        // until this native frame returns. No JNI handle is sent to a worker.
+        let functions = unsafe { &**env };
+        let metered = if unmetered_only.is_null() {
+            None
+        } else {
+            unsafe {
+                let class = functions.GetObjectClass.expect("GetObjectClass")(env, unmetered_only);
+                if class.is_null() {
+                    functions.ExceptionClear.expect("ExceptionClear")(env);
+                    return Err("无法检查网络状态".into());
+                }
+                let method = functions.GetMethodID.expect("GetMethodID")(
+                    env,
+                    class,
+                    c"isActiveNetworkMetered".as_ptr(),
+                    c"()Z".as_ptr(),
+                );
+                if method.is_null() {
+                    functions.ExceptionClear.expect("ExceptionClear")(env);
+                    return Err("无法检查网络状态".into());
+                }
+                Some(method)
+            }
+        };
+        let allowed = || {
+            let Some(method) = metered else { return true };
+            // SAFETY: isActiveNetworkMetered takes no arguments and returns a boolean.
+            unsafe {
+                let value = functions.CallBooleanMethodA.expect("CallBooleanMethodA")(
+                    env,
+                    unmetered_only,
+                    method,
+                    std::ptr::null(),
+                );
+                if functions.ExceptionCheck.expect("ExceptionCheck")(env) != 0 {
+                    functions.ExceptionClear.expect("ExceptionClear")(env);
+                    return false;
+                }
+                value == 0
+            }
+        };
+        concat_host::projects::cloud::run_with_network_check(&dirs, &request, &fonts, &allowed)
+    })
+    .unwrap_or_else(|_| Err("云同步暂不可用".into()))
+    .unwrap_or_else(|error| json!({"error":error}));
+    let text: Vec<u16> = reply.to_string().encode_utf16().collect();
+    // SAFETY: NewString copies the valid UTF-16 buffer before returning.
+    unsafe { ((**env).NewString.expect("NewString"))(env, text.as_ptr(), text.len() as i32) }
+}
+
 /// A Java string's characters, or None for null.
 ///
 /// # Safety

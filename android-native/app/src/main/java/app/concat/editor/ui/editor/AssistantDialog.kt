@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.concat.editor.api.MediaItem
 import app.concat.editor.engine.AssistantBridge
+import kotlinx.coroutines.launch
 import app.concat.editor.settings.MobileLocale
 import app.concat.editor.ui.settings.ModelConnectionsScreen
 import app.concat.editor.ui.theme.ConcatColors
@@ -65,16 +66,22 @@ internal fun AssistantPanel(
     locale: MobileLocale,
     visible: Boolean,
     editor: EditorViewModel,
+    posterRequest: String?,
+    onRequestRead: () -> Unit,
+    onPoster: (CopyEntry) -> Unit,
     onNativeEdit: () -> Unit,
     onExitBlocked: (Boolean) -> Unit,
     onOpenRequired: () -> Unit,
     onClosed: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val currentEdit by rememberUpdatedState(onNativeEdit)
     val model = remember(bridge, path, locale.code) { AssistantPanelModel(bridge, path, locale, scope) { currentEdit() } }
     var editMode by rememberSaveable(path) { mutableStateOf(false) }
     var writing by rememberSaveable(path) { mutableStateOf(false) }
+    val hub = remember(editor) { WritingState() }
+    BindWritingCopies(bridge, model, editor, hub)
     var instructions by rememberSaveable(path) { mutableStateOf("") }
     var send by remember { mutableStateOf<SendIntent?>(null) }
     var fullAccess by remember { mutableStateOf(false) }
@@ -96,8 +103,8 @@ internal fun AssistantPanel(
     val currentClosed by rememberUpdatedState(onClosed)
     val currentExitGuard by rememberUpdatedState(onExitBlocked)
     val pendingApproval = model.runtime.optJSONObject("permission").assistantString("pendingId").isNotEmpty()
-    val interactionBlocked = importing || model.busy || model.running || model.awaitingAdmission || model.stopping || model.pendingWrites != 0 || pendingApproval || settingsRequested
-    val exitBlocked = interactionBlocked || model.dirty
+    val interactionBlocked = importing || hub.saving || model.busy || model.running || model.awaitingAdmission || model.stopping || model.pendingWrites != 0 || pendingApproval || settingsRequested
+    val exitBlocked = interactionBlocked || model.dirty || hub.edited
     LaunchedEffect(exitBlocked) { currentExitGuard(exitBlocked) }
     val currentOpenRequired by rememberUpdatedState(onOpenRequired)
     LaunchedEffect(pendingApproval) {
@@ -129,6 +136,14 @@ internal fun AssistantPanel(
             settingsRequested = false; settingsOpen = true
         }
     }
+    LaunchedEffect(visible, posterRequest, model, pendingApproval) {
+        if (visible && posterRequest != null && !pendingApproval) {
+            writing = true
+            hub.open(CopyEntry("手写", posterRequest), generate = true)
+            model.openWriting()
+            onRequestRead()
+        }
+    }
     val focus = LocalFocusManager.current
     fun changeField(value: TextFieldValue) {
         if (value.text.toByteArray(Charsets.UTF_8).size > 256 * 1024) return
@@ -146,6 +161,11 @@ internal fun AssistantPanel(
         // Hiding an idle assistant preserves input, manuscript, transcript,
         // model grant and runtime. Never hide active writes or an approval.
         if (interactionBlocked) return
+        if (hub.edited) {
+            writing = true
+            hub.confirmDiscard = true
+            return
+        }
         hideCompletion()
         focus.clearFocus()
         currentClosed()
@@ -169,6 +189,10 @@ internal fun AssistantPanel(
     }
     fun openChat() {
         if (interactionBlocked) return
+        if (hub.edited) {
+            hub.confirmDiscard = true
+            return
+        }
         hideCompletion(); focus.clearFocus()
         writing = false
         model.leaveWriting()
@@ -224,14 +248,23 @@ internal fun AssistantPanel(
             discardDraft -> discardDraft = false
             model.inspection != null -> model.inspection = null
             menu != null || token != null -> hideCompletion()
+            writing && hub.page != WritingPage.List -> if (!interactionBlocked) hub.back()
             writing -> openChat()
             else -> close()
         }
     }
-    val hasPrompt = !settingsOpen && (send != null || fullAccess || recover != null ||
+    // Keep confirmation in the editor window. Remove the interactive assistant
+    // underneath it so focus and accessibility cannot reach the composer.
+    if (fullAccess && !pendingApproval && !settingsOpen) {
+        FullAccessConfirmation(locale, enabled = model.ready && !interactionBlocked,
+            onCancel = { fullAccess = false },
+            onConfirm = { fullAccess = false; model.permission(2) })
+        return
+    }
+    val hasPrompt = !settingsOpen && (send != null || recover != null ||
         discardDraft || model.inspection != null)
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-      val forcedFull = hasPrompt || settingsOpen || settingsRequested || maxHeight < 360.dp
+      val forcedFull = writing || hasPrompt || settingsOpen || settingsRequested || maxHeight < 360.dp
       val full = expanded || forcedFull
       val density = LocalDensity.current
       val settled = AssistantOverlayGeometry.sheetHeight(maxHeight.value, full)
@@ -295,16 +328,23 @@ internal fun AssistantPanel(
                 }
                 Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(locale.text(if (writing) "script.title" else "agent.assistant"),
+                    Text(locale.text("agent.assistant"),
                         color = ConcatColors.fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                             .testTag("bkcut.assistant.resize").clickable(enabled = canDrag,
                                 onClickLabel = locale.text(if (full) "bkcut.mobile.leaveFullScreen" else "bkcut.mobile.fullScreen")) { onToggle() }
                             .wrapContentHeight(Alignment.CenterVertically))
-                    CompactChoice(locale.text(if (writing) "agent.chat" else "script.title"),
-                        modifier = Modifier.width(56.dp), enabled = !interactionBlocked, arrow = false) {
-                        if (writing) openChat() else openWriting()
+                    for (tab in listOf(false, true)) {
+                        Column(Modifier.width(54.dp).height(44.dp).clickable(enabled = !interactionBlocked) {
+                            if (tab != writing) { if (tab) openWriting() else openChat() }
+                        }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text(locale.text(if (tab) "script.title" else "agent.chat"), fontSize = 14.sp,
+                                color = if (tab == writing) ConcatColors.fg else ConcatColors.fgMuted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(4.dp))
+                            Box(Modifier.width(22.dp).height(3.dp).background(if (tab == writing) ConcatColors.accent else Color.Transparent))
+                        }
                     }
                     IconAction(ConcatIcons.Settings, locale.text("agent.modelSettings"), ::showSettings,
                         enabled = !interactionBlocked, box = 44.dp, tint = ConcatColors.fgMuted, size = 18.dp)
@@ -351,18 +391,24 @@ internal fun AssistantPanel(
                     Text(model.runtime.optJSONObject("permission").assistantString("summary"), color = ConcatColors.fg)
                 }
             }
-            if (writing && !pendingApproval && model.showStartupSpinner) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    AssistantStartupIndicator(locale)
-                }
-            } else if (writing && !pendingApproval) {
-                Column(Modifier.weight(1f).fillMaxWidth().padding(10.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    statusContent()
-                    WritingWorkspace(model, locale, instructions, { instructions = it },
-                        onGenerate = { rewrite -> requestSend(model.prepareSend(false, true, instructions, rewrite)) },
-                        onDiscard = { discardDraft = true })
-                    if (model.running) TextButton(onClick = { model.stop() }) { Text(locale.text("agent.stop")) }
+            fun toPoster(entry: CopyEntry) {
+                if (interactionBlocked || entry.text.isBlank()) return
+                editor.copies.remember(entry)
+                focus.clearFocus()
+                hub.page = WritingPage.List
+                onPoster(entry)
+            }
+            if (writing && !pendingApproval && !model.showRecoveryReview) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    WritingHub(hub, editor, model, locale, interactionBlocked, ::toPoster, ::showSettings, ::requestSend) {
+                        statusContent()
+                        if (model.text.isNotBlank()) TextButton(enabled = !interactionBlocked, onClick = {
+                            toPoster(CopyEntry("手写", model.text))
+                        }) { Text("当前文案做大字报") }
+                        WritingWorkspace(model, locale, instructions, { instructions = it },
+                            onGenerate = { rewrite -> requestSend(model.prepareSend(false, true, instructions, rewrite)) },
+                            onDiscard = { discardDraft = true })
+                    }
                 }
             } else {
                 Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -372,7 +418,26 @@ internal fun AssistantPanel(
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                         val menuHeight = (maxHeight * 0.65f).coerceAtMost(220.dp)
                         Column(Modifier.fillMaxSize()) {
-                            Conversation(model, locale, Modifier.weight(1f).fillMaxWidth(), scroll, statusContent)
+                            Conversation(model, locale, Modifier.weight(1f).fillMaxWidth(), scroll, statusContent,
+                                enabled = !interactionBlocked, onSaveCopy = {
+                                    val entry = it
+                                    if (!hub.saving) {
+                                        hub.saving = true
+                                        scope.launch {
+                                            try {
+                                                // A deliberate save may restore a previously deleted AI reply.
+                                                if (editor.copies.save(entry)) {
+                                                    hub.picker.group = ""
+                                                    hub.picker.select(entry.text)
+                                                    hub.page = WritingPage.List
+                                                    openWriting()
+                                                } else android.widget.Toast.makeText(context,
+                                                    editor.copies.problem.value.ifBlank { "保存文案失败，请重试" },
+                                                    android.widget.Toast.LENGTH_LONG).show()
+                                            } finally { hub.saving = false }
+                                        }
+                                    }
+                                }, onPoster = ::toPoster)
                             if (!pendingApproval && (menu != null || token != null)) {
                                 Column(Modifier.fillMaxWidth().heightIn(max = menuHeight)
                                     .clip(RoundedCornerShape(6.dp)).background(ConcatColors.well)
@@ -406,7 +471,10 @@ internal fun AssistantPanel(
                                                     enabled = model.ready && !interactionBlocked) {
                                                     menu = null
                                                     if (index != mode) {
-                                                        if (index == 2) fullAccess = true else model.permission(index)
+                                                        if (index == 2) {
+                                                            focus.clearFocus()
+                                                            fullAccess = true
+                                                        } else model.permission(index)
                                                     }
                                                 }
                                             }
@@ -555,11 +623,6 @@ internal fun AssistantPanel(
                 confirmButton = { TextButton(onClick = { send = null; model.send(intent, authorize = true) }) { Text(locale.text("agent.allowSend")) } },
                 dismissButton = { TextButton(onClick = { send = null }) { Text(locale.text("agent.cancel")) } })
         }
-        if (fullAccess) AssistantPrompt(onDismissRequest = { fullAccess = false },
-            title = { Text(locale.text("agent.fullAccessQuestion")) },
-            text = { Text(locale.text("agent.fullAccessExplanation")) },
-            confirmButton = { TextButton(onClick = { fullAccess = false; model.permission(2) }) { Text(locale.text("agent.confirmEnable")) } },
-            dismissButton = { TextButton(onClick = { fullAccess = false }) { Text(locale.text("agent.cancel")) } })
         recover?.takeIf { model.isCurrentRecovery(it.first) }?.let { (id, decision) ->
             AssistantPrompt(onDismissRequest = { recover = null }, title = { Text(locale.text("agent.reviewBeforeContinue")) },
                 text = {
@@ -585,10 +648,31 @@ internal fun AssistantPanel(
                 dismissButton = { TextButton(onClick = { discardDraft = false }) { Text(locale.text("agent.cancel")) } })
         }
         model.inspection?.let { selected ->
+            val choices = selected.candidate?.let { candidateCopies(it, selected.text) }
+                ?: listOf(CopyEntry("版本", selected.text))
             AssistantPrompt(onDismissRequest = { model.inspection = null }, title = { Text(selected.title) },
-                text = { Text(selected.text, Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) },
+                text = {
+                    Column {
+                        choices.forEachIndexed { index, entry ->
+                            if (choices.size > 1) Text("候选 ${index + 1}", color = ConcatColors.accent)
+                            Text(entry.text)
+                            Row {
+                                if (choices.size > 1) TextButton(enabled = !interactionBlocked, onClick = {
+                                    model.inspection = null
+                                    hub.open(entry)
+                                }) { Text("先编辑") }
+                                TextButton(enabled = !interactionBlocked && entry.text.isNotBlank(), onClick = {
+                                    model.inspection = null
+                                    editor.copies.remember(entry)
+                                    hub.page = WritingPage.List
+                                    onPoster(entry)
+                                }) { Text("做大字报") }
+                            }
+                        }
+                    }
+                },
                 confirmButton = {
-                    TextButton(onClick = {
+                    if (choices.size == 1) TextButton(onClick = {
                         selected.version?.let(model::selectVersion)
                         selected.candidate?.let(model::acceptCandidate)
                     }, enabled = model.canWrite) { Text(locale.text(if (selected.version != null) "script.useForEditing" else "script.acceptCandidate")) }
@@ -599,6 +683,46 @@ internal fun AssistantPanel(
     }
 }
 
+}
+
+@Composable
+private fun FullAccessConfirmation(
+    locale: MobileLocale, enabled: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit,
+) {
+    val zh = locale.code == "zh-Hans" || locale.code == "zh-CN"
+    Box(Modifier.fillMaxSize().imePadding().background(Color.Black.copy(alpha = .58f))
+        .pointerInput(Unit) { detectTapGestures { /* Outside taps never approve. */ } }
+        .padding(20.dp), contentAlignment = Alignment.Center) {
+        val shape = RoundedCornerShape(22.dp)
+        Column(Modifier.widthIn(max = 392.dp).fillMaxWidth().clip(shape)
+            .background(ConcatColors.launchPanel).border(1.dp, ConcatColors.line, shape)
+            .testTag("bkcut.assistant.fullAccess").padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(locale.text("agent.fullAccessQuestion"), fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold, color = ConcatColors.fg)
+                if (zh) {
+                    Text("仅限本次会话和当前工程。AI 将自动执行通过校验的剪辑操作，不再逐项询问。",
+                        color = ConcatColors.fg, fontSize = 15.sp, lineHeight = 23.sp)
+                    Text("包括移动、删除和批量修改片段", color = ConcatColors.warn,
+                        fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text("仍受工程和任务权限限制，不会额外获得设备文件或网络访问权限。",
+                        color = ConcatColors.fgMuted, fontSize = 13.sp, lineHeight = 20.sp)
+                } else {
+                    Text(locale.text("agent.fullAccessExplanation"), color = ConcatColors.fg, fontSize = 15.sp)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(8.dp)) {
+                    Text(locale.text("agent.cancel"), color = ConcatColors.fg)
+                }
+                Button(onClick = onConfirm, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(8.dp)) { Text(locale.text("agent.confirmEnable")) }
+            }
+        }
+    }
 }
 
 /** An in-window, accessible confirmation page. No platform Dialog or Popup
@@ -698,7 +822,8 @@ private fun AssistantStartupIndicator(locale: MobileLocale) {
 
 @Composable
 private fun Conversation(model: AssistantPanelModel, locale: MobileLocale, modifier: Modifier,
-                         scroll: LazyListState, statusContent: @Composable ColumnScope.() -> Unit) {
+                         scroll: LazyListState, statusContent: @Composable ColumnScope.() -> Unit,
+                         enabled: Boolean, onSaveCopy: (CopyEntry) -> Unit, onPoster: (CopyEntry) -> Unit) {
     val presentation = model.runtime.optJSONObject("presentation")
     val messages = presentation?.optJSONArray("messages").assistantObjects()
     val partial = presentation.assistantString("partialText")
@@ -729,6 +854,12 @@ private fun Conversation(model: AssistantPanelModel, locale: MobileLocale, modif
                 .background(if (role == "user") ConcatColors.well else Color.Transparent).padding(6.dp)) {
                 Text(locale.text(roleKey), color = ConcatColors.fgMuted, fontSize = 12.sp)
                 Text(if (expanded) body else body.take(180) + if (body.length > 180) "…" else "", color = ConcatColors.fg, fontSize = 14.sp)
+                if (role == "assistant" && body.isNotBlank()) {
+                    Row {
+                        TextButton(enabled = enabled, onClick = { onSaveCopy(CopyEntry("AI", body)) }) { Text("存入文案") }
+                        TextButton(enabled = enabled, onClick = { onPoster(CopyEntry("AI", body)) }) { Text("做大字报") }
+                    }
+                }
                 if (collapsible) TextButton(onClick = { expanded = !expanded }) {
                     Text(locale.text(if (expanded) "agent.collapse" else "agent.expand"))
                 }

@@ -244,7 +244,7 @@ impl Studio {
         // Off, a drop onto a clip lands on a lane of its own above it.
         let ripple = self.prefs.magnetic();
         let created = if plan.kind == ClipKind::Text {
-            self.add_title(Some(lane), start, len, &plan.media)
+            self.add_title(Some(lane), start, len, &plan.media, None)
         } else if plan.kind == ClipKind::Shape {
             self.add_shape(Some(lane), start, len, &plan.media, &plan.label)
         } else if matches!(
@@ -317,7 +317,7 @@ impl Studio {
         let start = doc_view::tick(seconds);
         let len = doc_view::len(f64::from(plan.duration));
         let created = if plan.kind == ClipKind::Text {
-            self.add_title(None, start, len, &plan.media)
+            self.add_title(None, start, len, &plan.media, None)
         } else if plan.kind == ClipKind::Shape {
             self.add_shape(None, start, len, &plan.media, &plan.label)
         } else if matches!(
@@ -342,6 +342,15 @@ impl Studio {
         }
     }
 
+    pub(crate) fn place_poster(&mut self, title: Title) -> bool {
+        let start = doc_view::tick(f64::from(self.playhead.max(0.0)));
+        let Some(id) = self.add_title(None, start, doc_view::len(5.0), "", Some(title)) else {
+            return false;
+        };
+        self.selection = vec![id];
+        true
+    }
+
     /// Places a title in the look a preset names - "default" for the plain
     /// title - and, when the preset brings a font, registers the font on
     /// the project in the same step, so the painter finds it the first
@@ -358,16 +367,25 @@ impl Studio {
         start: Tick,
         len: TickLen,
         preset: &str,
+        poster: Option<Title>,
     ) -> Option<String> {
-        let found = self.text_presets.iter().find(|held| held.id == preset);
-        let title = match found {
+        let is_poster = poster.is_some();
+        let found = self
+            .text_presets
+            .iter()
+            .find(|held| !is_poster && held.id == preset);
+        let title = poster.unwrap_or_else(|| match found {
             Some(found) => self.title_of_preset(found),
             None => new_title_style(&self.prefs),
-        };
+        });
         // The look kept for new titles stands for the plain one whole.
         let own =
             found.filter(|_| preset != presets::PLAIN_TITLE || self.prefs.title_look.is_none());
-        let offset_y = own.and_then(|found| found.offset_y);
+        let offset_y = if is_poster {
+            Some(0.095)
+        } else {
+            own.and_then(|found| found.offset_y)
+        };
         let motion = own.and_then(|found| found.motion.clone());
         let font = if crate::fonts::quick::find(&title.font_family).is_some() {
             self.installed_face(&title.font_family)

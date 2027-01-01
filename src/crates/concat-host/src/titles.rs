@@ -1724,7 +1724,7 @@ fn hex(color: Color) -> String {
 }
 
 /// The document's title, field for field, in the painter's terms.
-fn title_style(style: &Title) -> TitleStyle {
+pub fn title_style(style: &Title) -> TitleStyle {
     // The words in their case, and the runs moved onto the characters
     // their own became in it.
     let (content, runs) = style.display();

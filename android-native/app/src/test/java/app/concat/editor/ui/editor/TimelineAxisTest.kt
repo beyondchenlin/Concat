@@ -10,6 +10,51 @@ import app.concat.editor.api.ProjectView
 import app.concat.editor.api.Track
 
 class TimelineAxisTest {
+    @Test fun detachSkipsMutedCaptionAndPictureLanesAndRestoresDeletedSoundAtomically() {
+        val view = shots(1, 4.0, ClipKind.Video, 6.0)
+        val video = view.clips.single()
+        val doc = org.json.JSONObject("""{
+            "media":{"source":{"has_sound":true}},
+            "items":{"shot0":{"lane":"main","start":0,"len":100,
+                "sound":{"muted":true},"content":{"media":{"media":"source"}}}}
+        }""")
+        val other = Track("free", true, false)
+        val withTrack = view.copy(tracks = view.tracks + other)
+        val operations = detachAudioEdit(withTrack, video, doc).getJSONArray("commands")
+        assertEquals(2, operations.length())
+        assertFalse(operations.getJSONObject(0).getJSONObject("patch").getBoolean("muted"))
+        assertEquals("detachAudio", operations.getJSONObject(1).getString("op"))
+        val picture = video.copy(id = "p", trackId = "free", start = 10.0)
+        for (sample in listOf(
+            view, view.copy(tracks = view.tracks + other.copy(muted = true)),
+            view.copy(tracks = view.tracks + other.copy(captions = org.json.JSONObject())),
+            withTrack.copy(clips = view.clips + picture),
+        )) {
+            val commands = detachAudioEdit(sample, video, doc).getJSONArray("commands")
+            assertEquals("addTrack", commands.getJSONObject(0).getString("op"))
+            assertTrue(commands.getJSONObject(0).getBoolean("bottom"))
+            assertEquals("detachAudio", commands.getJSONObject(2).getString("op"))
+        }
+        doc.getJSONObject("items").put("linked", org.json.JSONObject("""{"link":{"to":"shot0"}}"""))
+        assertThrows(IllegalArgumentException::class.java) { detachAudioEdit(view, video, doc) }
+        doc.getJSONObject("items").remove("linked")
+        doc.getJSONObject("media").getJSONObject("source").put("has_sound", false)
+        assertThrows(IllegalArgumentException::class.java) { detachAudioEdit(view, video, doc) }
+    }
+
+    @Test fun detachTargetsOneVideoAndRevealsItsNewSoundLane() {
+        val view = shots(1, 4.0, ClipKind.Video, 6.0)
+        val video = view.clips.single()
+        val op = app.concat.editor.api.Commands.detachAudio(video.id)
+        assertEquals("detachAudio", op.getString("op"))
+        assertEquals(video.id, op.getString("clipId"))
+        val sound = video.copy(id = "new", trackId = "extra", kind = ClipKind.Audio)
+        val updated = view.copy(tracks = view.tracks + Track("extra", true, false), clips = view.clips + sound)
+        assertEquals("extra", updated.focusedSoundOrCaption(sound.id))
+        assertNull(updated.focusedSoundOrCaption(video.id))
+        assertNull(view.focusedSoundOrCaption(sound.id))
+    }
+
     private fun shots(count: Int, length: Double, kind: ClipKind, sourceLength: Double): ProjectView {
         val media = MediaItem("source", "file", "file", kind.name.lowercase(), sourceLength)
         val clips = List(count) { i ->

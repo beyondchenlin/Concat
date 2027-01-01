@@ -11,6 +11,69 @@ import org.junit.rules.TemporaryFolder
 class QuickProjectReviewTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun managedFontRepairsCorruptCopiesWithoutReopeningEveryPreview() {
+        val target = folder.newFile("quick-v1-smiley.otf")
+        val fonts = ManagedFonts()
+        var opens = 0
+        fun prepare() = fonts.prepare(target) { opens++; "valid".byteInputStream() }
+        target.writeText("wrong")
+        prepare()
+        assertEquals("valid", target.readText())
+        val initial = opens
+        prepare()
+        assertEquals(initial, opens)
+        target.writeText("bad")
+        prepare()
+        assertEquals("valid", target.readText())
+        assertThrows(IllegalStateException::class.java) {
+            fonts.prepare(folder.root) { "no".byteInputStream() }
+        }
+    }
+
+    @Test fun templateProtectionFollowsStoredIdentityNotDisplayName() {
+        val entries = readQuickEntries("""[
+            {"path":"/user","name":"快剪一"},
+            {"path":"/demo","name":"曾改过名","sampleId":"initialized","fav":true}
+        ]""")
+        assertFalse(entries[0].builtIn)
+        assertTrue(entries[1].copy(pinned = true).builtIn)
+        assertTrue(entries[1].favorite)
+        assertEquals(entries, entries.withoutQuick("/demo"))
+        assertEquals(listOf(entries[1]), entries.withoutQuick("/user"))
+    }
+
+    @Test fun aliasesAndRecentsEvictionDoNotBypassQuickProtection() {
+        val root = folder.newFolder("protected")
+        val info = app.concat.editor.api.ProjectInfo(root.path, "样片", 1080, 1920, 30, 1, 0)
+        val entries = listOf(QuickEntry(info, sampleId = "initialized"))
+        assertEquals(entries.single(), entries.findProject(File(root, "../protected/.").path))
+        assertEquals(listOf(info), projectCards(emptyList(), entries))
+        assertEquals(listOf(info), projectCards(listOf(info), entries))
+        assertNull(entries.findProject(File(root.parentFile, "other").path))
+    }
+
+    @Test fun legacySamplesRequireMatchingMediaAndOriginalFolder() {
+        val root = folder.newFolder("快剪二")
+        val doc = File(root, "project.concat")
+        fun matches(dir: File) = isLegacySample(dir, "快剪二", "晴日 · 七镜头", "shot-1.mp4")
+        doc.writeText("/custom/shot-1.mp4")
+        assertFalse(matches(root))
+        doc.writeText("/app/files/quick-demo/shot-1.mp4")
+        assertTrue(matches(root))
+        val duplicate = folder.newFolder("快剪二 · 项目 1")
+        doc.copyTo(File(duplicate, doc.name))
+        assertFalse(matches(duplicate))
+    }
+
+    @Test fun copyNamesSkipExistingFoldersAndRenamedProjects() {
+        val original = folder.newFolder("快剪一")
+        folder.newFolder("快剪一 · 项目 1")
+        val info = app.concat.editor.api.ProjectInfo(original.path, "快剪一", 1080, 1920, 30, 1, 0)
+        assertEquals("快剪一 · 项目 3", quickCopyName(info, setOf("快剪一 · 项目 2")))
+        assertEquals("快剪一 · 项目 2", quickCopyName(info.copy(name = "快剪一 · 项目 1"), emptySet()))
+        assertEquals("甲-乙 · 项目 1", quickCopyName(info.copy(name = "甲/乙"), emptySet()))
+    }
+
     @Test fun aBadRowCannotDropTheRestOrDuplicateLazyListKeys() {
         val rows = readQuickEntries("""[
             {"path":"/a","name":"甲","fav":true},null,"broken",{},{"path":null},

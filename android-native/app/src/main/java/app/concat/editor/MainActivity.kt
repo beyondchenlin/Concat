@@ -398,6 +398,37 @@ private fun WorkbenchShell(
     }
 
     val path = open
+    var checkedPath by remember(path, session) { mutableStateOf(false) }
+    if (path != null && !checkedPath) {
+        // Resolve before mounting EditorScreen. Neither its autosave nor an
+        // automatically launched assistant can ever bind to the template.
+        LaunchedEffect(path, session) {
+            try {
+                val copy = app.quickProjects.editablePath(path)
+                if (copy == path) checkedPath = true
+                else {
+                    open = copy
+                    Toast.makeText(context, "已新建项目，原快剪保持不变", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                open = null
+                openAssistant = false
+                tool = null
+                speechSeed = null
+                Toast.makeText(context, e.message ?: "无法从快剪新建项目", Toast.LENGTH_LONG).show()
+            }
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = ConcatColors.accent)
+                Spacer(Modifier.height(16.dp))
+                Text("正在打开项目", color = ConcatColors.fg)
+            }
+        }
+        return
+    }
     if (path != null) {
         EditorScreen(
             path = path,

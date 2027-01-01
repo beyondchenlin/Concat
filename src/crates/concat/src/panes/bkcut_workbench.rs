@@ -799,6 +799,10 @@ fn read_import(mut input: impl Read, allow_image: bool) -> Result<Vec<u8>, Strin
 
 /// Sniffs magic bytes and decodes UTF-8 / GBK `人设.txt` files without garbling PNG/binary files.
 pub fn parse_copy_bytes(bytes: &[u8]) -> CopyParseResult {
+    parse_copy_input(bytes, false)
+}
+
+pub(crate) fn parse_copy_input(bytes: &[u8], whole: bool) -> CopyParseResult {
     if bytes.is_empty() {
         return CopyParseResult::BinaryRejected("文件为空");
     }
@@ -814,13 +818,17 @@ pub fn parse_copy_bytes(bytes: &[u8]) -> CopyParseResult {
     if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return CopyParseResult::ImageMedia("webp");
     }
-    if bytes.len() >= 4 && (&bytes[..2] == b"PK" || &bytes[..4] == b"%PDF") {
+    if bytes.starts_with(b"PK\x03\x04")
+        || bytes.starts_with(b"PK\x05\x06")
+        || bytes.starts_with(b"PK\x07\x08")
+        || bytes.starts_with(b"%PDF")
+    {
         return CopyParseResult::BinaryRejected("不支持将压缩包或 PDF 当作文本解析");
     }
-    if bytes.len() >= 8 && &bytes[4..8] == b"ftyp" {
+    if bytes.len() >= 8 && bytes[0] == 0 && &bytes[4..8] == b"ftyp" {
         return CopyParseResult::BinaryRejected("不支持将视频文件当作文本解析");
     }
-    if bytes.iter().take(8192).any(|&b| b == 0) {
+    if bytes.contains(&0) {
         return CopyParseResult::BinaryRejected("检测到二进制控制字节，已拒绝按文本解析");
     }
 
@@ -837,7 +845,11 @@ pub fn parse_copy_bytes(bytes: &[u8]) -> CopyParseResult {
         return CopyParseResult::BinaryRejected("无法按 UTF-8 或 GBK 解码该文件");
     };
 
-    let lines = split_copy_lines(&decoded);
+    let lines = if whole && !decoded.trim().is_empty() {
+        vec![decoded.replace("\r\n", "\n").replace('\r', "\n")]
+    } else {
+        split_copy_lines(&decoded)
+    };
     if lines.is_empty() {
         return CopyParseResult::BinaryRejected("未在文本中读取到有效文案");
     }
@@ -2903,6 +2915,35 @@ impl DesktopWorkbenchState {
 
 thread_local! {
     static DESKTOP_WB_STATE: RefCell<Option<Rc<RefCell<DesktopWorkbenchState>>>> = const { RefCell::new(None) };
+}
+
+/// Read-only sources for the project picker. Never edit workbench data here.
+pub(crate) fn copy_sources() -> Vec<(&'static str, String, String)> {
+    DESKTOP_WB_STATE.with(|slot| {
+        let state = slot.borrow();
+        let Some(st) = state.as_ref().and_then(|v| v.try_borrow().ok()) else {
+            return Vec::new();
+        };
+        let mut rows = Vec::new();
+        for pack in &st.persisted.copy_packs {
+            for line in &pack.lines {
+                rows.push(("文案包", line.clone(), pack.id.clone()));
+            }
+        }
+        for m in &st.persisted.materials {
+            let caption = m
+                .fields
+                .get("caption")
+                .filter(|v| !v.trim().is_empty())
+                .or_else(|| m.fields.get("title"));
+            for text in std::iter::once(&m.study_draft).chain(caption) {
+                if !text.trim().is_empty() {
+                    rows.push(("素材", text.clone(), m.key.clone()));
+                }
+            }
+        }
+        rows
+    })
 }
 
 type OpenProject = Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>;

@@ -117,6 +117,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private val api = app.api
     private val _ui = MutableStateFlow(EditorUi())
     val ui: StateFlow<EditorUi> = _ui
+    private val copyStore = lazy { ProjectCopies(path, viewModelScope) }
+    internal val copies by copyStore
     internal var initialTitle: JSONObject? = null
         private set
     val exports get() = app.exports
@@ -815,6 +817,32 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /** A single native edit moves the sound, including its mix and trim, to a free lane. */
+    fun detachAudio() {
+        val clip = selectedClip()?.takeIf { it.kind == ClipKind.Video } ?: return
+        if (_ui.value.busy) return
+        pause()
+        change("音频分离") {
+            val current = selectedClip()?.takeIf { it.id == clip.id && it.kind == ClipKind.Video }
+                ?: return@change null
+            val before = _ui.value.view ?: return@change null
+            val command = try {
+                withContext(Dispatchers.IO) {
+                    val document = api.request(JSONObject().put("method", "project.document").put("path", path))
+                    detachAudioEdit(before, current, document as JSONObject)
+                }
+            } catch (e: IllegalArgumentException) {
+                say(e.message ?: "无法分离当前视频的原声")
+                return@change null
+            }
+            val view = apply(command)
+            val sound = view.clip(view.createdId)?.takeIf { it.kind == ClipKind.Audio }
+            if (sound == null) say("没有可分离的音频，请检查视频原声或关联片段")
+            else _ui.update { it.copy(selected = sound.id, message = "音频已分离到独立轨道") }
+            view
+        }
+    }
+
     fun split() {
         val clip = selectedClip() ?: return
         change(api.locale.text("phone.split")) { apply(Commands.splitClips(listOf(clip.id), _ui.value.position)) }
@@ -1186,7 +1214,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         pendingText = null
         change(api.locale.text("common.text")) {
             val current = _ui.value.view ?: return@change null
-            val view = apply(draft.command(current, app.quickProjects::fontCommand))
+            val command = withContext(Dispatchers.IO) { draft.command(current, app.quickProjects::fontCommand) }
+            val view = apply(command)
             if (draft.clipId == null) view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
             draftBounds.value = null
             view
@@ -1523,6 +1552,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 closing = false
             }
             if (savedAndClosed) {
+                if (copyStore.isInitialized()) copies.retire()
                 if (previewReleaseFailed) {
                     // A toast remains visible across the return to the projects page.
                     Toast.makeText(getApplication<Application>(),

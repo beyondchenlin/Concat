@@ -5,6 +5,7 @@ package app.concat.editor.ui.projects
 
 import app.concat.editor.ui.material.visibleVideoProject
 import android.app.Application
+import app.concat.editor.quickcut.projectCards
 import android.content.Intent
 import app.concat.editor.R
 import androidx.compose.ui.platform.LocalConfiguration
@@ -145,8 +146,11 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     private val _ui = MutableStateFlow(ProjectsUi())
     val ui: StateFlow<ProjectsUi> = _ui
 
+    private var reloadJob: kotlinx.coroutines.Job? = null
+
     fun reload() {
-        viewModelScope.launch {
+        reloadJob?.cancel()
+        reloadJob = viewModelScope.launch {
             try {
                 try {
                     app.quickProjects.initialize()
@@ -157,10 +161,11 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                 val list = app.api.listProjects()
                 app.quickProjects.refresh(list)
                 val cards = withContext(Dispatchers.IO) {
-                    list.filter { app.visibleVideoProject(it) }.map(::ProjectEntry)
+                    projectCards(list, app.quickProjects.entries.value).filter { app.visibleVideoProject(it) }.map(::ProjectEntry)
                 }
                 _ui.update { it.copy(projects = cards, loading = false, fake = app.api.engine.isFake) }
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 _ui.update { it.copy(loading = false, message = error.message) }
             }
         }
@@ -169,8 +174,12 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val cardIO = Dispatchers.IO.limitedParallelism(2)
 
-    /** A large project or a bad thumbnail must not hold up the whole project list. */
-    suspend fun card(info: ProjectInfo): ProjectCard = withContext(cardIO) {
+    // Shared by the edit grid and quick list for this workbench only.
+    private val covers = ProjectCoverCache<ImageBitmap>()
+
+    fun cachedCover(path: String) = covers.peek(path)
+
+    suspend fun cover(info: ProjectInfo): ImageBitmap? = withContext(cardIO) {
         val folder = File(info.path)
         val thumb = File(folder, THUMBNAIL)
         if (!thumb.exists() && app.api.engine.isFake) {
@@ -180,7 +189,7 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                 if (e is kotlinx.coroutines.CancellationException) throw e
             }
         }
-        val image = if (thumb.exists()) {
+        covers.load(info.path, thumb) {
             try {
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
                 BitmapFactory.decodeFile(thumb.absolutePath, opts)
@@ -191,9 +200,11 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
             } catch (_: Exception) {
                 null
             }
-        } else {
-            null
         }
+    }
+
+    suspend fun details(info: ProjectInfo, image: ImageBitmap?): ProjectCard = withContext(cardIO) {
+        val folder = File(info.path)
         val duration = try {
             File(folder, CARD).takeIf { it.exists() }?.let { JSONObject(it.readText()).optDouble("duration").takeIf { d -> !d.isNaN() && d > 0 } }
         } catch (_: Exception) {
@@ -354,6 +365,7 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     fun rename(project: ProjectInfo, name: String) {
         viewModelScope.launch {
             try {
+                check(app.quickProjects.entry(project.path)?.builtIn != true) { "内置快剪不能重命名" }
                 app.api.open(project.path)
                 try {
                     app.api.rename(project.path, name.trim())
@@ -413,14 +425,25 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         return "$base $n"
     }
 
+    fun cancelQuick(project: ProjectInfo) {
+        viewModelScope.launch {
+            try {
+                app.quickProjects.cancel(project.path)
+                _ui.update { it.copy(message = "已取消快剪，原工程已保留") }
+                reload()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(message = e.message ?: "无法取消快剪") }
+            }
+        }
+    }
+
     fun delete(project: ProjectInfo) {
         viewModelScope.launch {
             try {
-                try {
-                    app.api.close(project.path, save = false)
-                } catch (_: Exception) {
-                }
-                withContext(Dispatchers.IO) { if (File(project.path).deleteRecursively()) app.quickProjects.remove(project.path) }
+                app.quickProjects.deleteOrdinary(project.path)
+                covers.forget(project.path)
             } catch (error: Exception) {
                 _ui.update { it.copy(message = error.message) }
             }
@@ -452,6 +475,7 @@ fun ProjectsScreen(
     val ui by model.ui.collectAsStateWithLifecycle()
     val locale = LocalMobileLocale.current
     val appContext = LocalContext.current.concat
+    val quickEntries by appContext.quickProjects.entries.collectAsStateWithLifecycle()
     val importer = appContext.legacyImports
     val importState by importer.ui.collectAsStateWithLifecycle()
     val pendingImports by importer.pending.collectAsStateWithLifecycle()
@@ -579,6 +603,8 @@ fun ProjectsScreen(
     var templates by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectInfo?>(null) }
     var deleting by remember { mutableStateOf<ProjectInfo?>(null) }
+    var cloudVisible by remember { mutableStateOf(false) }
+    if (cloudVisible) CloudProjects(onChanged = model::reload, dismiss = { cloudVisible = false })
     LaunchedEffect(Unit) { model.reload() }
     app.concat.editor.startup.ReportHomeReady(
         ready = !ui.loading && ui.message == null && !ui.importingMedia && ui.prepared == null,
@@ -597,6 +623,7 @@ fun ProjectsScreen(
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("BK CUT", style = ConcatType.display, color = ConcatColors.fg, modifier = Modifier.weight(1f))
+                    if (!ui.fake) TextButton(onClick = { cloudVisible = true }) { Text("云同步") }
                     IconAction(if (searching) ConcatIcons.Close else ConcatIcons.Search, if (searching) locale.text("bkcut.mobile.stopSearching") else locale.text("start.searchProjects"), {
                         searching = !searching
                         if (!searching) query = ""
@@ -668,14 +695,18 @@ fun ProjectsScreen(
         }
         items(shown, key = { it.info.path }) { entry ->
             val card = visibleCard(model, entry)
+            val quick = quickEntries.firstOrNull { it.project.path == card.info.path }
             ProjectTile(
-                card,
+                card, quick,
                 onOpen = { onOpen(card.info.path, null) },
                 onRename = { renaming = card.info },
                 onDuplicate = { model.duplicate(card.info) },
                 onSaveQuick = {
-                    appContext.quickProjects.add(card.info)
-                    android.widget.Toast.makeText(appContext, "已保存为快剪", android.widget.Toast.LENGTH_SHORT).show()
+                    if (quick != null) model.cancelQuick(card.info)
+                    else {
+                        val message = if (appContext.quickProjects.add(card.info)) "已保存为快剪，点击将新建项目" else "工程正在删除"
+                        android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_SHORT).show()
+                    }
                 },
                 onSaveTemplate = {
                     templateSource = card.info.path
@@ -839,17 +870,24 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
     )
 }
 
-// Only composed tiles own decoded covers. Leaving the grid cancels their directory walks.
+// Keep the last image across refreshes. Never reuse it for another project.
 @Composable
-private fun visibleCard(model: ProjectsViewModel, entry: ProjectEntry): ProjectCard {
-    var card by remember(entry) { mutableStateOf(ProjectCard(entry.info, null, null, null)) }
-    LaunchedEffect(entry) { card = model.card(entry.info) }
-    return card
+private fun visibleCard(model: ProjectsViewModel, entry: ProjectEntry, withDetails: Boolean = true): ProjectCard {
+    val info = entry.info
+    var card by remember(model, info.path) {
+        mutableStateOf(ProjectCard(info, model.cachedCover(info.path), null, null))
+    }
+    LaunchedEffect(model, entry, withDetails) {
+        val cover = model.cover(info)
+        card = card.copy(info = info, thumbnail = cover)
+        if (withDetails) card = model.details(info, cover)
+    }
+    return card.copy(info = info)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveQuick: () -> Unit, onSaveTemplate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectTile(card: ProjectCard, quick: app.concat.editor.quickcut.QuickEntry?, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveQuick: () -> Unit, onSaveTemplate: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val project = card.info
@@ -888,10 +926,16 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                 modifier = Modifier.align(Alignment.TopStart).padding(Spacing.sm)
                     .clip(RoundedCornerShape(Radii.xs)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 5.dp, vertical = 2.dp),
             )
+            if (quick != null) Text(
+                if (quick.builtIn) "内置快剪" else "快剪",
+                modifier = Modifier.align(Alignment.BottomStart).padding(Spacing.sm)
+                    .clip(RoundedCornerShape(Radii.xs)).background(ConcatColors.accent).padding(6.dp, 2.dp),
+                style = ConcatType.badge, color = ConcatColors.onAccent,
+            )
             Box(Modifier.align(Alignment.TopEnd)) {
                 IconAction(ConcatIcons.More, app.concat.editor.settings.LocalMobileLocale.current.text("phone.more"), { menu = true }, tint = if (card.thumbnail == null) ConcatColors.fg else Color.White, size = 18.dp, box = 36.dp)
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ConcatColors.launchRaised) {
-                    DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.rename")) }, leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 18.dp) }, onClick = {
+                    if (quick?.builtIn != true) DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.rename")) }, leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 18.dp) }, onClick = {
                         menu = false
                         onRename()
                     })
@@ -899,7 +943,7 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                         menu = false
                         onDuplicate()
                     })
-                    DropdownMenuItem(text = { Text("保存为快剪") }, leadingIcon = { ConcatIcon(ConcatIcons.Sparkle, size = 18.dp) }, onClick = {
+                    if (quick?.builtIn != true) DropdownMenuItem(text = { Text(if (quick == null) "保存为快剪" else "取消快剪") }, leadingIcon = { ConcatIcon(ConcatIcons.Sparkle, size = 18.dp) }, onClick = {
                         menu = false
                         onSaveQuick()
                     })
@@ -907,7 +951,7 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                         menu = false
                         onSaveTemplate()
                     })
-                    DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.delete"), color = ConcatColors.danger) }, leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) }, onClick = {
+                    if (quick == null) DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.delete"), color = ConcatColors.danger) }, leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) }, onClick = {
                         menu = false
                         onDelete()
                     })
@@ -986,7 +1030,10 @@ fun QuickProjectsScreen(onOpen: (String) -> Unit, onCompose: () -> Unit, model: 
             ChoiceChip("收藏", selected = favorites, onClick = { favorites = true })
         }
         Spacer(Modifier.height(12.dp))
+        Text("点击快剪新建项目，原快剪保持不变", color = ConcatColors.fgMuted, fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
         val visible = rows.filter { !favorites || it.favorite }
+        val byPath = remember(ui.projects) { ui.projects.associateBy { it.info.path } }
         if (visible.isEmpty() && !ui.loading) Text(if (favorites) "还没有收藏的快剪" else "在剪辑工程的 ⋯ 菜单中选择「保存为快剪」", color = ConcatColors.fgMuted)
         androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(visible.size, key = { visible[it].project.path }) { index ->
@@ -994,7 +1041,7 @@ fun QuickProjectsScreen(onOpen: (String) -> Unit, onCompose: () -> Unit, model: 
                 val info = row.project
                 var menu by remember { mutableStateOf(false) }
                 val present = app.concat.editor.quickcut.hasProjectManifest(File(info.path))
-                val card = ui.projects.find { it.info.path == info.path }?.let { visibleCard(model, it) }
+                val card = byPath[info.path]?.let { visibleCard(model, it, withDetails = false) }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ConcatColors.launchPanel)
                     .clickable(enabled = present) { onOpen(info.path) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(64.dp).clip(RoundedCornerShape(9.dp)).background(ConcatColors.launchRaised), contentAlignment = Alignment.Center) {
@@ -1017,8 +1064,11 @@ fun QuickProjectsScreen(onOpen: (String) -> Unit, onCompose: () -> Unit, model: 
                             for (delta in listOf(-1, 1)) DropdownMenuItem(text = { Text(if (delta < 0) "上移" else "下移") },
                                 enabled = rows.getOrNull(i + delta)?.pinned == row.pinned && !favorites,
                                 onClick = { menu = false; store.move(row, delta) })
-                            DropdownMenuItem(text = { Text("重命名") }, enabled = present, onClick = { menu = false; rename = info })
-                            DropdownMenuItem(text = { Text("移出快剪") }, onClick = { menu = false; store.remove(info.path) })
+                            if (!row.builtIn) DropdownMenuItem(text = { Text("重命名") }, enabled = present, onClick = { menu = false; rename = info })
+                            if (!row.builtIn) DropdownMenuItem(text = { Text("取消快剪") }, onClick = {
+                                menu = false
+                                model.cancelQuick(info)
+                            })
                         }
                     }
                 }

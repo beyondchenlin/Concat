@@ -34,6 +34,7 @@ mod ui {
 pub mod agent;
 mod batch_volume;
 mod chips;
+mod cloud_sync;
 mod doc_view;
 mod dock;
 pub mod embedded;
@@ -317,6 +318,10 @@ pub(crate) fn close_window(
 /// log-out. A save that fails keeps the window and the project, and asks
 /// whether to quit without saving. Returns whether the way out went ahead.
 fn close_or_offer(shell: &Shell, app: &App, leave: impl FnOnce()) -> bool {
+    if panes::script::copy_prevents_close(app) {
+        CLOSING.store(false, std::sync::atomic::Ordering::Relaxed);
+        return false;
+    }
     shell.studio.borrow_mut().save_layout(app.window());
     let closed = close_window(|| shell.studio.borrow_mut().close_project(), leave);
     let Err(error) = closed else {
@@ -1103,6 +1108,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     let editor = app.global::<Editor>();
 
     // ── the launch screen ──
+    cloud_sync::bind(&app);
     app.on_start_compose(on_window!(|state| {
         state.handle(Msg::Start(StartMsg::Compose));
     }));
@@ -3138,6 +3144,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         move |action| {
             log::debug!("menu: {action}");
             Shell::with(|shell, app| {
+                // Menu commands are also delivered by the native title bar.
+                if app.global::<ui::CopyUi>().get_open() && action != "close-window" {
+                    return;
+                }
                 {
                     // The edits a row makes say they were asked from the
                     // menu, unless a shortcut came in through here first.

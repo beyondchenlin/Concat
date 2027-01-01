@@ -102,7 +102,7 @@ impl Studio {
 
     /// Saved looks store a family without a file. Resolve that family just
     /// as the picker does, before painting the card or inserting a title.
-    pub(super) fn installed_face(&self, family: &str) -> Option<(String, String)> {
+    pub(crate) fn installed_face(&self, family: &str) -> Option<(String, String)> {
         let family = family.trim().trim_matches(['"', '\'']);
         if let Some(face) = crate::fonts::quick::find(family) {
             let path = presets::fonts_dir(&self.host.dirs).join(face.file);

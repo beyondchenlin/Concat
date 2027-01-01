@@ -234,8 +234,7 @@ fun Timeline(
     LaunchedEffect(view.timelineId, laneIdentity) { scrollY = null }
     LaunchedEffect(selected) {
         if (selected != null) {
-            val track = view.clip(selected)?.trackId
-            if (view.tracks.any { it.id == track && it.captions != null }) scrollY = null
+            if (view.focusedSoundOrCaption(selected) != null) scrollY = null
             selection.snapTo(0f)
             selection.animateTo(1f, Motion.tweenShort())
         }
@@ -626,7 +625,12 @@ private val LANE_GAP = 6.dp
 
 private enum class Outcome { Tap, Pan, LongPress }
 
-/** The lanes laid out in [height], following the main track unless scrolled. */
+internal fun ProjectView.focusedSoundOrCaption(selected: String?): String? {
+    val clip = clip(selected) ?: return null
+    return clip.trackId.takeIf { id -> clip.kind == ClipKind.Audio || tracks.any { it.id == id && it.captions != null } }
+}
+
+/** Follow selected sound and caption lanes, otherwise the main track, until manually scrolled. */
 private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, density: androidx.compose.ui.unit.Density,
                         selected: String? = null): LaneLayout =
     with(density) {
@@ -653,9 +657,7 @@ private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, densi
             y += (available - total) * 0.3f
         } else {
             val probe = LaneLayout(rowsFrom(view, heights, y, gap, mainIndex), gap)
-            val selectedLane = view.clip(selected)?.trackId?.takeIf { id ->
-                view.tracks.any { it.id == id && it.captions != null }
-            }
+            val selectedLane = view.focusedSoundOrCaption(selected)
             offset = (scrollY ?: autoScroll(probe, height, density, selectedLane)).coerceIn(0f, max(0f, total - available))
             y -= offset
         }

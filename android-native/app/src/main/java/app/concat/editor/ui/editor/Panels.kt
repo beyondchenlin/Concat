@@ -59,6 +59,7 @@ import app.concat.editor.api.PackageInfo
 import app.concat.editor.settings.catalogueName
 import app.concat.editor.settings.catalogueParameterLabel
 import app.concat.editor.api.ProjectView
+import app.concat.editor.quickcut.TextFace
 import app.concat.editor.quickcut.TextLayoutFormatter
 import app.concat.editor.quickcut.TextWrapMode
 import app.concat.editor.ui.components.ChoiceChip
@@ -181,32 +182,46 @@ internal fun TextPanel(
     active: Boolean,
     editor: EditorViewModel,
     onClose: () -> Unit,
+    poster: PosterSession? = null,
 ) {
     val caption = existing?.caption == true
-    val style = existing?.text ?: editor.initialTitle.takeIf { existing == null }
+    val style = existing?.text ?: editor.initialTitle.takeIf { existing == null && poster == null }
     val start = remember(existing?.id) { position }
+    val project = editor.ui.value.view
+    val available = remember { ((project?.duration ?: 0.0) - start).takeIf { it > 0.05 } ?: 3.0 }
+    var duration by remember { mutableStateOf(available) }
+    val fresh = poster != null && existing == null
+    val defaultSize = if (fresh && project != null) posterSize(project.width, project.height, PosterLook.Classic) else 0.07
     var preset by remember(existing?.id) { mutableStateOf(TextPreset.matching(style)) }
     var content by remember(existing?.id) { mutableStateOf(style?.optString("content") ?: "") }
     // The document's size is a fraction of the frame's height.
-    var size by remember(existing?.id) { mutableStateOf(style?.optDouble("fontSize", 0.07) ?: 0.07) }
+    var size by remember(existing?.id) { mutableStateOf(style?.optDouble("fontSize", 0.07) ?: defaultSize) }
     var resizeFrom by remember(existing?.id) { mutableStateOf<Double?>(null) }
     var draggingStyle by remember(existing?.id) { mutableStateOf(false) }
     var colour by remember(existing?.id) { mutableStateOf(style?.optString("color", "#ffffff") ?: "#ffffff") }
-    var weight by remember(existing?.id) { mutableStateOf(style?.optDouble("fontWeight", 700.0) ?: 400.0) }
+    var weight by remember(existing?.id) { mutableStateOf(style?.optDouble("fontWeight", 700.0) ?: if (fresh) 700.0 else 400.0) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(existing?.id) { if (active && existing == null) focus.requestFocus() }
+    LaunchedEffect(existing?.id) { if (active && existing == null && !fresh) focus.requestFocus() }
+    var editWords by remember { mutableStateOf(false) }
+    LaunchedEffect(editWords, poster?.page) {
+        if (editWords && active && poster?.page == "调节") {
+            focus.requestFocus()
+            editWords = false
+        }
+    }
     var tab by remember(existing?.id) { mutableStateOf("字体") }
     var extras by remember(existing?.id) {
-        mutableStateOf(JSONObject().apply {
+        mutableStateOf(if (fresh) PosterLook.Classic.attributes(defaultSize) else JSONObject().apply {
             if (existing == null) {
                 put("fontFamily", style?.optString("fontFamily") ?: TextFace.Regular.family)
                 for (key in listOf("strokeWidth", "strokeColor", "align")) style?.opt(key)?.let { put(key, it) }
             }
         })
     }
-    var smartWrap by remember(existing?.id) { mutableStateOf(false) }
+    var smartWrap by remember(existing?.id) { mutableStateOf(fresh) }
     fun set(key: String, value: Any) {
         if (extras.opt(key) == value) return
+        poster?.look = null
         // Nested finish layers are copied by shadow() before editing.
         extras = JSONObject().apply {
             extras.keys().forEach { put(it, extras.get(it)) }
@@ -273,24 +288,66 @@ internal fun TextPanel(
         }
         return if (fitting(reference) == fitting(next)) reference else next
     }
-    fun wrappedContent(): String {
+    fun wrappedContent(at: Double): String {
         val view = editor.ui.value.view ?: return content
-        // The renderer keeps unbroken words intact, even when a single word
-        // exceeds the canvas. In auto mode also measure each candidate line.
         val unit = textUnit(view)
-        val paint = measureAt(unit, size)
+        val paint = measureAt(unit, at)
         val width = number("maxWidth").takeIf { it > 0f }
             ?: if (string("align", "center") == "center") 1f else 0.5f
         val safeWidth = (0.94 / (existing?.scale ?: 1.0)).toFloat()
-        val limit = view.width * minOf(width, safeWidth) - 2 * unit * number("strokeWidth")
-        return TextLayoutFormatter.format(content, TextWrapMode.AUTO) { line, from, to ->
-            paint.measureText(line, from, to) <= limit
+        val padding = if (poster != null && string("background").isNotEmpty()) number("backgroundPaddingX") else 0f
+        val limit = view.width * minOf(width, safeWidth) - 2 * unit * (number("strokeWidth") + padding)
+        val fits = { line: String, from: Int, to: Int -> paint.measureText(line, from, to) <= limit }
+        return if (poster != null) posterWrap(content, fits)
+            else TextLayoutFormatter.format(content, TextWrapMode.AUTO, fitsLine = fits)
+    }
+    fun applyLook(item: PosterLook) {
+        if (poster == null || project == null) return
+        poster.look = item
+        poster.autoSize = true
+        size = posterSize(project.width, project.height, item)
+        weight = item.face.weight
+        colour = item.ink
+        smartWrap = true
+        extras = item.attributes(size)
+        preset = null
+    }
+    fun pick(entry: CopyEntry) {
+        if (poster == null) return
+        poster.previous = content.takeIf { it.isNotBlank() && it != entry.text }
+        poster.origin = entry
+        poster.picker.choose(entry)
+        poster.browsing = false
+        content = entry.text
+        smartWrap = true
+        poster.page = if (content.length > 4096) "调节" else "样式"
+    }
+    LaunchedEffect(poster?.incoming) {
+        poster?.incoming?.let { entry -> pick(entry); poster.incoming = null }
+    }
+    // Recompute from the original manual breaks, never from the last soft wrap.
+    // A manual size adjustment always wins over automatic fitting.
+    val prepared by remember(existing?.id, poster) {
+        androidx.compose.runtime.derivedStateOf {
+            var at = size
+            val tooLong = poster != null && content.length > 4096
+            fun words() = if (tooLong) "" else if (smartWrap) wrappedContent(at) else content
+            var value = words()
+            fun height() = value.lineSequence().count() * at * number("lineHeight", 1.2)
+            if (poster?.autoSize == true && !tooLong) {
+                while (at > 0.03 && height() > .72) {
+                    at = (at - .003).coerceAtLeast(.03)
+                    value = words()
+                }
+            }
+            val overflow = poster != null && (tooLong || height() > .90)
+            val draft = TextDraft(existing?.id, start, if (overflow) "" else value, at, colour, weight, extras,
+                resizeFrom, draggingStyle, duration.takeIf { fresh },
+                poster?.offset?.takeIf { fresh && !overflow }?.coerceIn(-.45 + height()/2, .45 - height()/2))
+            draft
         }
     }
-    fun currentDraft(): TextDraft {
-        val words = if (smartWrap) wrappedContent() else content
-        return TextDraft(existing?.id, start, words, size, colour, weight, extras, resizeFrom, draggingStyle)
-    }
+    fun currentDraft() = prepared
     val initial = remember(existing?.id) { currentDraft() }
     var submitted by remember(existing?.id) { mutableStateOf(false) }
     // PanelSlot keeps composing during its exit animation. Stop painting
@@ -304,7 +361,7 @@ internal fun TextPanel(
         LaunchedEffect(editor, existing) {
             snapshotFlow { currentDraft() }.collectLatest { draft ->
                 if (!submitted) editor.previewText(draft.takeUnless {
-                    it == initial || (existing == null && it.content.isBlank())
+                    it == initial || ((poster != null || existing == null) && it.content.isBlank())
                 })
                 // Also refine a held or interrupted gesture. Normal release
                 // clears the reference immediately, without waiting for this.
@@ -320,11 +377,14 @@ internal fun TextPanel(
         if (!active || submitted) return
         submitted = true
         val latest = currentDraft().copy(resizeFrom = null, draggingStyle = false)
+        if (poster != null && content.isNotBlank() && (poster.origin != null || content != initial.content)) {
+            editor.copies.remember(poster.origin?.takeIf { it.text == content } ?: CopyEntry("手写", content))
+        }
         if (latest != initial) editor.saveText(latest)
         onClose()
     }
 
-    ToolPanel(stringResource(if (existing == null) R.string.phonePanels_addText else if (caption) R.string.phonePanels_caption else R.string.common_text), onClose = onClose, onConfirm = ::save) {
+    val controls: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         if (caption) PanelLabel(stringResource(R.string.phonePanels_captionNote))
         BasicTextField(
             value = content,
@@ -348,15 +408,23 @@ internal fun TextPanel(
             for (t in listOf("字体", "样式", "排版")) ChoiceChip(t, tab == t, onClick = { tab = t })
         }
         if (tab == "字体") {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (item in TextFace.entries) {
-                    val picked = selectedFace == item
-                    Text(item.label, Modifier.clip(RoundedCornerShape(8.dp))
-                        .background(if (picked) ConcatColors.accentSoft else ConcatColors.launchField)
-                        .semantics { selected = picked }
-                        .clickable { selectFace(item) }.padding(12.dp, 8.dp),
-                        color = if (picked) ConcatColors.accent else ConcatColors.fg,
-                        style = ConcatType.heading.copy(fontFamily = face(item.file)))
+            val columns = remember { TextFace.entries.chunked(2) }
+            val fontScroll = rememberLazyListState(
+                initialFirstVisibleItemIndex = ((selectedFace?.ordinal ?: 0) / 2 - 1).coerceAtLeast(0)
+            )
+            LazyRow(Modifier.fillMaxWidth(), state = fontScroll, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(columns) { column ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (item in column) {
+                            val picked = selectedFace == item
+                            Text(item.label, Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (picked) ConcatColors.accentSoft else ConcatColors.launchField)
+                                .semantics { selected = picked }
+                                .clickable { selectFace(item) }.padding(12.dp, 8.dp),
+                                maxLines = 1, color = if (picked) ConcatColors.accent else ConcatColors.fg,
+                                style = ConcatType.heading.copy(fontFamily = face(item.file)))
+                        }
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -377,9 +445,11 @@ internal fun TextPanel(
                     })
                 }
             }
-            ValueSlider(stringResource(R.string.common_size), size.toFloat(), 0.03f..0.2f,
+            ValueSlider(stringResource(R.string.common_size), prepared.size.toFloat(), 0.03f..0.2f,
                 { "%.1f".format(it * 100) },
                 onChange = {
+                    poster?.look = null
+                    poster?.autoSize = false
                     resizeFrom = referenceSize(it.toDouble())
                     size = it.toDouble()
                 },
@@ -427,7 +497,7 @@ internal fun TextPanel(
                     })
                 }
             }
-            ColourRow("文字", colour) { colour = replaceRgb(colour, it) }
+            ColourRow("文字", colour) { poster?.look = null; colour = replaceRgb(colour, it) }
             // Opacity already reuses the full-resolution bitmap in the compositor.
             ValueSlider("透明度", number("opacity", 1.0), 0f..1f, { "%.3f".format(it) },
                 onChange = { set("opacity", it.toDouble()) })
@@ -447,6 +517,13 @@ internal fun TextPanel(
                 slider("纵向边距", "backgroundPaddingY", 0f..0.08f, 0.018)
             }
         }
+    }
+    if (poster != null) {
+        PosterPanel(poster, editor, content, duration, available, { duration = it }, ::pick, ::applyLook,
+            onEdit = { editWords = it == "文案"; tab = "字体"; poster.page = "调节" }, onClose = onClose, onSave = ::save,
+            canSave = prepared.content.isNotBlank() && !submitted, controls = controls)
+    } else {
+        ToolPanel(stringResource(if (existing == null) R.string.phonePanels_addText else if (caption) R.string.phonePanels_caption else R.string.common_text), onClose = onClose, onConfirm = ::save, content = controls)
     }
 }
 

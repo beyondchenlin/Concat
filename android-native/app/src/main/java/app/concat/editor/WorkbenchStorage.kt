@@ -112,7 +112,7 @@ internal object WorkbenchStorage {
             "quick-projects" -> {
                 fields("pending pending-seven" to String::class.java,
                     "initialized initialized-seven short-names-v1" to Boolean::class.javaObjectType)
-                rows("list", "path name width height rateNum rateDen openedAt pin fav")
+                rows("list", "path name width height rateNum rateDen openedAt pin fav sampleId")
             }
             "bkcut-copy-library" -> {
                 fields("last_width last_height" to Int::class.javaObjectType,

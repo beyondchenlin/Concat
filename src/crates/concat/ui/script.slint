@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { CopyUi } from "copy-model.slint";
 import { Theme } from "theme/theme.slint";
 import { I18n } from "i18n.slint";
 import { Select } from "primitives/select.slint";
@@ -93,6 +94,12 @@ export component ScriptWorkspace inherits Rectangle {
                 enabled: !ScriptUi.busy && !ScriptUi.generating;
                 clicked => { ScriptUi.reload-requested(); }
             }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button { label: "文案库"; clicked => { CopyUi.action("open", ""); } }
+            Button { label: "存入文案库"; enabled: ScriptUi.text != "";
+                clicked => { CopyUi.action("store", ScriptUi.text); } }
         }
         HorizontalLayout {
             spacing: 8px;
@@ -290,6 +297,7 @@ export component ScriptWorkspace inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: 6px;
+                    Button { label: "存入文案库"; clicked => { CopyUi.action("candidate", ScriptUi.candidate-text); } }
                     CopyChip { text: ScriptUi.candidate-text; }
                     Button {
                         label: I18n.t("script.dismissCandidate");

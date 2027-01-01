@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Theme } from "theme/theme.slint";
+import { Modal } from "primitives/modal.slint";
+import { Glyph } from "icons.slint";
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+
+export struct CloudRow { key: string, label: string }
+export global CloudUi {
+    in-out property <bool> visible;
+    in-out property <bool> busy;
+    in-out property <string> message;
+    in-out property <string> confirmation;
+    in-out property <[CloudRow]> rows;
+    callback request(string, string, string, string);
+}
+
+export component CloudDialog inherits Modal {
+    title: "云端工程";
+    note: "试用";
+    glyph: Glyph.folder;
+    open: CloudUi.visible;
+    dismissable: !CloudUi.busy;
+    surface-width: Math.min(540px, root.width - 24px);
+    surface-height: Math.min(550px, root.height - 26px);
+    property <string> chosen;
+    function clear-state() {
+        CloudUi.confirmation = "";
+        CloudUi.message = "";
+        CloudUi.rows = [];
+        root.chosen = "";
+    }
+    closed => {
+        if (!CloudUi.busy) {
+            CloudUi.visible = false;
+            token.text = "";
+            root.clear-state();
+        }
+    }
+    VerticalLayout {
+        spacing: 10px;
+        Text {
+            text: "请先保存并关闭工程。设备码仅在本次窗口使用。";
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
+        server := LineEdit {
+            placeholder-text: "https://同步服务器域名";
+            enabled: !CloudUi.busy;
+            edited(_) => { root.clear-state(); }
+        }
+        token := LineEdit {
+            placeholder-text: "设备码";
+            input-type: password;
+            enabled: !CloudUi.busy;
+            edited(_) => { root.clear-state(); }
+        }
+        Button {
+            text: CloudUi.busy ? "正在处理，请稍候…" : "连接并刷新工程";
+            enabled: !CloudUi.busy && server.text != "" && token.text != "";
+            clicked => {
+                root.clear-state();
+                CloudUi.request(server.text, token.text, "", "");
+            }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: CloudUi.message;
+                    color: Theme.fg;
+                    wrap: char-wrap;
+                }
+                if CloudUi.confirmation == "": VerticalLayout {
+                    spacing: 6px;
+                    for row in CloudUi.rows: Button {
+                        text: row.label;
+                        enabled: !CloudUi.busy;
+                        clicked => {
+                            root.chosen = row.key;
+                            CloudUi.request(server.text, token.text, row.key, "");
+                        }
+                    }
+                }
+            }
+        }
+        if CloudUi.confirmation != "": HorizontalLayout {
+            spacing: 10px;
+            Button {
+                text: "取消";
+                enabled: !CloudUi.busy;
+                clicked => { CloudUi.confirmation = ""; CloudUi.message = ""; }
+            }
+            Button {
+                text: "确认同步";
+                enabled: !CloudUi.busy;
+                clicked => { CloudUi.request(server.text, token.text, root.chosen, CloudUi.confirmation); }
+            }
+        }
+    }
+}

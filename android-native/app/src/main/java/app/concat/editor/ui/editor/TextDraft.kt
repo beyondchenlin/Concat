@@ -20,6 +20,8 @@ internal data class TextDraft(
     val resizeFrom: Double? = null,
     /** Only repaint the edited title at monitor size during a style gesture. */
     val draggingStyle: Boolean = false,
+    val duration: Double? = null,
+    val offsetY: Double? = null,
 ) {
     fun command(view: ProjectView, fontCommand: (String) -> JSONObject?, preview: Boolean = false): JSONObject {
         val clip = clipId?.let { requireNotNull(view.clip(it)) }
@@ -42,7 +44,9 @@ internal data class TextDraft(
         val commands = mutableListOf<JSONObject>()
         fontCommand(style.optString("fontFamily"))?.let { commands.add(it) }
         if (clip == null) {
-            commands.add(Commands.addTextClip(start, style))
+            commands.add(Commands.addTextClip(start, style, duration).apply {
+                offsetY?.let { put("offsetY", it) }
+            })
         } else {
             commands.add(Commands.updateClip(clip.id, JSONObject().put("text", style)))
             // While dragging only repaint the active cue. Link the whole
@@ -98,17 +102,6 @@ private fun moveTextRuns(before: String, after: String, runs: JSONArray): JSONAr
         if (start in 0 until end && end <= new.size) result.put(run.put("start", start).put("end", end))
     }
     return result
-}
-
-/** Each bundled Chinese face is a static font, with its own family name. */
-internal enum class TextFace(val label: String, val family: String, val file: String, val weight: Double) {
-    Regular("默认", "Noto Sans CJK SC", "", 400.0),
-    Bold("粗黑", "BK Bold", "bold.otf", 700.0),
-    Heavy("特粗黑", "BK Heavy", "black.otf", 900.0),
-    Song("宋体", "BK Song", "song.otf", 700.0),
-    Kai("楷体", "BK Kai", "kai.ttf", 400.0);
-
-    val fixedWeight get() = this == Song || this == Kai
 }
 
 internal fun colourAlpha(hex: String): Float =

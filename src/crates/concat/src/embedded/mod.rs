@@ -529,6 +529,24 @@ fn resume_waiting_from_ui(component: &str) {
 }
 
 fn submit_from_ui(input: String, mode: TaskMode, rewrite: bool) -> Result<(), String> {
+    submit_with_source(input, mode, rewrite, None)
+}
+
+pub(crate) fn submit_copy_generation(instruction: String, source: &str) -> Result<(), String> {
+    submit_with_source(
+        instruction,
+        TaskMode::Script,
+        !source.is_empty(),
+        Some(source),
+    )
+}
+
+fn submit_with_source(
+    input: String,
+    mode: TaskMode,
+    rewrite: bool,
+    source: Option<&str>,
+) -> Result<(), String> {
     if mode != TaskMode::Script {
         start_first_chat_from_send(&input)?;
     }
@@ -613,12 +631,21 @@ fn submit_from_ui(input: String, mode: TaskMode, rewrite: bool) -> Result<(), St
                 &project.path,
             ))?;
             let generation = if mode == TaskMode::Script {
-                Some(studio.script.begin_generation(
-                    project.session_id,
-                    project.revision,
-                    &text,
-                    rewrite,
-                )?)
+                Some(match source {
+                    Some(source) => studio.script.begin_generation_from(
+                        project.session_id,
+                        project.revision,
+                        &text,
+                        rewrite,
+                        Some(source),
+                    )?,
+                    None => studio.script.begin_generation(
+                        project.session_id,
+                        project.revision,
+                        &text,
+                        rewrite,
+                    )?,
+                })
             } else {
                 None
             };
