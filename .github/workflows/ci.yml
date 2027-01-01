@@ -305,21 +305,24 @@ jobs:
           - os: macos-15
             verb: Corpus
     runs-on: ${{ matrix.os }}
-    # Windows' steps that can run long have timeouts of their own, 115
-    # minutes between them, so whichever is stuck is named by its own
-    # timeout. A stuck job kept main red for a week once: the tests' one
-    # step held the compile and every test, ran into its ninety minutes
-    # every time, and said nothing about which test it was waiting on.
-    timeout-minutes: 135
+    # Keep a separate limit for the cold Windows build. The previous
+    # 60-minute budget left just 23 seconds on a hosted runner.
+    timeout-minutes: 170
     env:
       # No debug info in the test binaries, as on Linux: smaller, faster
       # to link, and nothing reads it here.
       CARGO_PROFILE_DEV_DEBUG: "0"
       ORT_VERSION: 1.28.0
+      BK_CAT_REQUIRE_AGENT_ASSETS: ${{ matrix.verb == 'Tests' && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      # The native startup test verifies the real bundled resources
+      # before it installs the test host. A clean checkout has no dist/.
+      - name: Prepare pinned desktop assistant runtime
+        if: runner.os == 'Windows' && matrix.verb == 'Tests'
+        uses: ./.github/actions/prepare-agent-runtime
       - name: Prepare isolated application and migration fixtures
         shell: bash
         run: |
@@ -434,7 +437,7 @@ jobs:
       - name: Build the tests (Windows)
         id: build-tests
         if: runner.os == 'Windows' && matrix.verb == 'Tests'
-        timeout-minutes: 60
+        timeout-minutes: 85
         working-directory: src
         shell: bash
         run: |
