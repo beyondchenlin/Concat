@@ -476,33 +476,43 @@ pub struct SessionSnapshot {
 }
 
 impl SessionSnapshot {
+    /// Project location at capture time.
     pub fn path(&self) -> &str {
         &self.path
     }
+    /// Project display name.
     pub fn name(&self) -> &str {
         &self.name
     }
+    /// Frame settings captured with the document.
     pub fn frame(&self) -> Frame {
         self.frame.clone()
     }
+    /// Clone the captured document without reading the live session.
     pub fn document(&self) -> Document<Model> {
         self.document.clone()
     }
+    /// Timeline shown at capture time.
     pub fn showing(&self) -> Option<SequenceId> {
         self.document.view.showing
     }
+    /// Identifier of the session that produced this snapshot.
     pub fn session_id(&self) -> u64 {
         self.session_id
     }
+    /// Captured session revision.
     pub fn revision(&self) -> u64 {
         self.revision
     }
+    /// Project identity associated with the snapshot.
     pub fn project_identity(&self) -> &str {
         &self.project_identity
     }
+    /// Whether undo was available at capture time.
     pub fn can_undo(&self) -> bool {
         self.can_undo
     }
+    /// Whether redo was available at capture time.
     pub fn can_redo(&self) -> bool {
         self.can_redo
     }
@@ -1072,18 +1082,15 @@ pub fn write_save_with_receipt(
         &pending.authority,
         pending.draft_retained,
     )?;
-    Ok(match saved {
-        None => None,
-        Some(evidence) => Some(WrittenProjectSave {
-            path: pending.folder.to_string_lossy().into_owned(),
-            project_id: pending.project_id.clone(),
-            session: pending.session,
-            revision: pending.revision,
-            document: pending.document.clone(),
-            evidence,
-            authority: pending.authority.clone(),
-        }),
-    })
+    Ok(saved.map(|evidence| WrittenProjectSave {
+        path: pending.folder.to_string_lossy().into_owned(),
+        project_id: pending.project_id.clone(),
+        session: pending.session,
+        revision: pending.revision,
+        document: pending.document.clone(),
+        evidence,
+        authority: pending.authority.clone(),
+    }))
 }
 
 /// Where the copy of the document as it was last opened is kept, beside

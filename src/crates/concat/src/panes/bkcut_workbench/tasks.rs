@@ -101,6 +101,7 @@ impl Book {
             self.change(k, "排队中", "");
         }
     }
+    #[cfg(target_os = "windows")]
     pub(super) fn profile(&mut self, site: &str, count: usize, batch: &str, scan: Option<&str>) {
         let mut e = make(&format!("{site}-profile"), batch, count);
         e.phase = if scan.is_some() {
@@ -203,7 +204,7 @@ fn classify(msg: &str) -> &'static str {
 fn short(s: &str) -> &str {
     s.get(s.len().saturating_sub(6)..).unwrap_or(s)
 }
-fn visible<'a>(st: &'a DesktopWorkbenchState) -> Vec<(String, &'a Entry)> {
+fn visible(st: &DesktopWorkbenchState) -> Vec<(String, &Entry)> {
     let f = &st.downloads.filter;
     let book = &st.persisted.tasks;
     let mut rows: Vec<_> = if f.status == 5 {
@@ -345,6 +346,7 @@ fn operate(st: &mut DesktopWorkbenchState, op: &str, key: &str) -> Result<String
     });
     let before = st.persisted.clone();
     let old_pending = st.downloads.pending.clone();
+    let old_links = (op == "remove").then(|| st.downloads.links.clone());
     let paused = st.downloads.paused;
     let mut changed = 0;
     let mut blocked = 0;
@@ -365,6 +367,7 @@ fn operate(st: &mut DesktopWorkbenchState, op: &str, key: &str) -> Result<String
             "pause" | "remove" => {
                 st.downloads.pending.retain(|v| v != &k);
                 if op == "remove" {
+                    st.downloads.links.remove(&k);
                     st.persisted.download_failed.remove(&k);
                     st.persisted.tasks.change(&k, "已移出", "");
                 } else {
@@ -400,6 +403,9 @@ fn operate(st: &mut DesktopWorkbenchState, op: &str, key: &str) -> Result<String
     if let Err(err) = st.save() {
         st.persisted = before;
         st.downloads.pending = old_pending;
+        if let Some(links) = old_links {
+            st.downloads.links = links;
+        }
         st.downloads.paused = paused;
         return Err(err.to_string());
     }
@@ -420,6 +426,13 @@ pub(super) fn wire(app: &App, state: Rc<RefCell<DesktopWorkbenchState>>) {
         let mut st = state.borrow_mut();
         wb.set_task_notice("".into());
         match op.as_str() {
+            "cancel" if st.downloads.current.as_deref() == Some(key.as_str()) => {
+                st.downloads
+                    .cancel
+                    .store(true, std::sync::atomic::Ordering::Release);
+                wb.set_task_notice("正在取消下载".into());
+                return;
+            }
             "show" => {
                 if st.capture_draft(&app) && st.save().is_err() {
                     wb.set_status_notice("无法保存学习稿".into());

@@ -27,6 +27,8 @@
 
 use std::sync::Arc;
 
+pub(crate) mod quick;
+
 use slint::fontique_012::fontique::{self, FallbackKey, FamilyId, Language, Script};
 
 const CJK_FALLBACK: &[u8] = concat_text::NOTO_SANS_CJK_SC;
@@ -100,6 +102,13 @@ const INTER_SCRIPTS: [&str; 2] = ["Cyrl", "Grek"];
 pub fn register() {
     let mut collection = slint::fontique_012::shared_collection();
     register_base(&mut collection);
+    // Show the faces in the picker without installing them system-wide.
+    for face in quick::FACES {
+        let blob = fontique::Blob::new(Arc::new(face.data));
+        if collection.register_fonts(blob, None).is_empty() {
+            log::warn!("fonts: unable to register {} for the picker", face.family);
+        }
+    }
     let registered = register_fallbacks(&mut collection);
     log::debug!("fonts: {} fallback families registered", registered.len());
 }

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::ExactMediaChecks;
 use crate::session::Session;
-use concat_doc::commands::{self, Command, ExactMediaKind, SingleMainPlan, TemplateMedia};
+use concat_doc::commands::{Command, ExactMediaKind, SingleMainPlan, TemplateMedia};
 use concat_doc::model::{Content, MediaId, MediaKind, Model, Title};
 use concat_doc::{Document, Origin, TICKS_PER_SECOND, Tick, TickLen};
 

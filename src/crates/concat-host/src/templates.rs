@@ -206,7 +206,7 @@ pub fn save_with_slots(
         .into_document();
 
     write_manifest(
-        &root,
+        root,
         &Manifest {
             name: name.to_owned(),
             width: frame.width.get(),

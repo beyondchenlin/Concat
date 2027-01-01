@@ -182,9 +182,13 @@ pub fn heard_cues(heard: &[Heard], clip: Option<ItemId>, clip_start: f64, speed:
 /// One recognized interval. The display words and the exact recognition
 /// are separate: editing display punctuation must not erase the source.
 pub struct SpokenCaption<'a> {
+    /// Start of the recognised interval in seconds.
     pub start: f64,
+    /// End of the recognised interval in seconds.
     pub end: f64,
+    /// Caption text to display.
     pub text: &'a str,
+    /// Unedited recognition result, when available.
     pub original_text: Option<&'a str>,
 }
 

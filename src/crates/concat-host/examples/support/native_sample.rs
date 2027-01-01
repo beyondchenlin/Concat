@@ -34,62 +34,12 @@ pub fn lanes(doc: &Document<Model>) -> Vec<LaneId> {
         .map(|id| doc.lanes.index().of(id).map(|(id, _)| id).collect())
         .unwrap_or_default()
 }
-pub fn exact(
-    media: MediaId,
-    lane: LaneId,
-    kind: ExactMediaKind,
-    start: f64,
-    source_start: f64,
-    source_end: f64,
-) -> Command {
-    Command::AddMediaClipExact {
-        media,
-        lane,
-        kind,
-        start: at(start),
-        source_start: at(source_start),
-        source_end: at(source_end),
-    }
-}
 pub fn title(text: &str) -> Title {
     Title {
         content: text.to_owned(),
         font_size: 0.14,
         shadow: false,
         ..Title::default()
-    }
-}
-pub fn caption(lane: LaneId, start: f64, text: &str) -> Command {
-    Command::AddTextClip {
-        lane: Some(lane),
-        above: false,
-        start: at(start),
-        len: Some(len(1.5)),
-        title: Some(title(text)),
-        offset_y: None,
-    }
-}
-pub fn range(
-    media: MediaId,
-    start: f64,
-    source_start: f64,
-    source_end: f64,
-    volume: f64,
-) -> TemplateMedia {
-    TemplateMedia {
-        media,
-        start: at(start),
-        source_start: at(source_start),
-        source_end: at(source_end),
-        volume,
-    }
-}
-pub fn template_text(start: f64, duration: f64, text: &str, offset_y: f64) -> TemplateText {
-    TemplateText {
-        start: at(start),
-        len: len(duration),
-        title: title(text),
-        offset_y,
     }
 }
 pub enum Expected<'a> {

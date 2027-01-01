@@ -49,6 +49,34 @@ pub(crate) enum Kind<'a> {
     Object(Object<'a>),
 }
 
+impl Node<'_> {
+    /// Compare without rounding numbers or collapsing duplicate keys.
+    pub(super) fn same_value(&self, other: &Node<'_>) -> bool {
+        match (&self.kind, &other.kind) {
+            (Kind::Object(a), Kind::Object(b)) => {
+                if a.twice || b.twice || a.members.len() != b.members.len() {
+                    return false;
+                }
+                let values: std::collections::BTreeMap<_, _> = b
+                    .members
+                    .iter()
+                    .map(|(key, value)| (key.as_ref(), value))
+                    .collect();
+                a.members.iter().all(|(key, value)| {
+                    values
+                        .get(key.as_ref())
+                        .is_some_and(|v| value.same_value(v))
+                })
+            }
+            (Kind::Array(a), Kind::Array(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same_value(y))
+            }
+            (Kind::String(a), Kind::String(b)) => a == b,
+            _ => self.text == other.text,
+        }
+    }
+}
+
 /// An object's members, in the order of the file.
 #[derive(Debug)]
 pub(crate) struct Object<'a> {
@@ -471,6 +499,25 @@ mod tests {
         ));
         assert_eq!(items[1].str(), Some("a\"b\\c/d\u{8}\u{c}\n\r\t"));
         assert_eq!(items[2].str(), Some("éé😀x"));
+    }
+
+    #[test]
+    fn equivalent_layout_cannot_hide_repairs_or_duplicate_keys() {
+        let original = parse(r#"{"a":[false,9007199254740993],"b":"x"}"#).unwrap();
+        assert!(
+            original
+                .same_value(&parse(r#"{ "b":"\u0078", "a":[false, 9007199254740993] }"#).unwrap())
+        );
+        for damaged in [
+            r#"{"a":[false,9007199254740992],"b":"x"}"#,
+            r#"{"a":[9007199254740993,false],"b":"x"}"#,
+            r#"{"a":[false,9007199254740993]}"#,
+            r#"{"a":[false,9007199254740993],"\u0061":[false,9007199254740993]}"#,
+        ] {
+            assert!(!original.same_value(&parse(damaged).unwrap()));
+        }
+        let duplicate = parse(r#"[{"x":0,"x":1}]"#).unwrap();
+        assert!(!duplicate.same_value(&duplicate));
     }
 
     #[test]

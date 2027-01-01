@@ -105,13 +105,7 @@ mod stage;
 mod text;
 
 pub(crate) fn font_label(name: &str) -> &str {
-    match name {
-        "BK Bold" => "粗黑体",
-        "BK Heavy" => "特粗黑体",
-        "BK Kai" => "楷体",
-        "BK Song" => "宋体",
-        _ => name,
-    }
+    crate::fonts::quick::find(name).map_or(name, |face| face.label)
 }
 mod text_shelf;
 mod toast;

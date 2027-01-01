@@ -193,17 +193,18 @@ pub fn download(
 /// Removes the model's files, closing it first where it is open.
 pub fn delete(dirs: &AppDirs) -> Result<(), String> {
     let dir = folder(dirs);
-    if let Ok(meta) = std::fs::symlink_metadata(&dir) {
-        if !meta.is_dir() || meta.file_type().is_symlink() {
+    match std::fs::symlink_metadata(&dir) {
+        Ok(meta) if !meta.is_dir() || meta.file_type().is_symlink() => {
             return Err("Unsafe speech model folder.".into());
         }
         #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            if meta.file_attributes() & 0x400 != 0 {
-                return Err("Speech model folder is redirected.".into());
-            }
+        Ok(meta) if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 => {
+            return Err("Speech model folder is redirected.".into());
         }
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            return Err(error.to_string());
+        }
+        _ => {}
     }
     concat_infer::forget(&dir);
     for file in FILES {

@@ -384,10 +384,10 @@ impl NativeScriptWorkspace {
     }
     /// Stop immediately; does not wait for an admitted candidate transaction.
     pub fn cancel_generation(&self) {
-        if let Ok(mut slot) = self.generation.lock() {
-            if let Some(request) = slot.take() {
-                request.cancel();
-            }
+        if let Ok(mut slot) = self.generation.lock()
+            && let Some(request) = slot.take()
+        {
+            request.cancel();
         }
     }
     /// Restore only the exact native-reviewed interrupted writing ticket.
@@ -498,13 +498,12 @@ impl NativeScriptWorkspace {
             })
         })();
         request.cancel();
-        if let Ok(mut slot) = self.generation.lock() {
-            if slot
+        if let Ok(mut slot) = self.generation.lock()
+            && slot
                 .as_ref()
                 .is_some_and(|r| Arc::ptr_eq(&r.active, &request.active))
-            {
-                slot.take();
-            }
+        {
+            slot.take();
         }
         outcome
     }

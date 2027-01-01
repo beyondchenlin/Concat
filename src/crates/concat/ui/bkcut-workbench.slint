@@ -234,6 +234,10 @@ export global BkCutWorkbench {
     in-out property <string> mat-batch-label: "补下载";
     callback mat-download(key: string);
     callback mat-browser(raw: string);
+    callback platform-account(string, string);
+    in-out property <string> account-status;
+    in-out property <string> active-download;
+
     callback mat-retry();
     in-out property <bool> mat-can-retry: false;
     in-out property <bool> mat-has-browser: false;
@@ -1047,6 +1051,7 @@ component TaskCenter inherits Rectangle {
         padding: 15px; spacing: 10px;
         HorizontalLayout {
             height: 36px; spacing: 8px;
+            if BkCutWorkbench.active-download != "": WbChip { label: "取消当前下载"; clicked => { BkCutWorkbench.task-action("cancel",BkCutWorkbench.active-download); } }
             WbChip { label: "返回素材库"; clicked => { BkCutWorkbench.task-action("close",""); } }
             Text { text: "采集任务中心"; font-size: 18px; font-weight: 700; color: Theme.fg; vertical-alignment: center; horizontal-stretch: 1; }
             WbChip { label: "最近回执"; active: BkCutWorkbench.task-filter == "最近回执"; clicked => { BkCutWorkbench.task-action("history",""); } }
@@ -1179,6 +1184,8 @@ component CatalogManager inherits Rectangle {
             CatalogField { value <=> BkCutWorkbench.catalog-label; hint: "个人标签"; }
             CatalogField { value <=> BkCutWorkbench.catalog-category; hint: "分类"; }
             CatalogField { value <=> BkCutWorkbench.catalog-note; hint: "私人笔记（单选）"; }
+            WbChip { label: "冲突副本"; clicked => { BkCutWorkbench.catalog("backups",""); } }
+            WbChip { label: "纳管副本"; clicked => { BkCutWorkbench.catalog("manage-copy",""); } }
             WbChip { label: "保存"; active: true; clicked => { BkCutWorkbench.catalog("save",""); } }
             WbChip { label: "取消"; clicked => { BkCutWorkbench.catalog("cancel",""); } }
         }
@@ -1227,6 +1234,8 @@ component CatalogManager inherits Rectangle {
 
 /// Windows Desktop Option A: Material Library & 40-Column WorkTable view inside StartScreen's main panel.
 export component BkCutMaterialsView inherits Rectangle {
+    private property <bool> accounts-open;
+    private property <string> account-site: "DY";
     background: Colors.transparent;
 
     if BkCutWorkbench.task-open: TaskCenter {}
@@ -1300,6 +1309,10 @@ export component BkCutMaterialsView inherits Rectangle {
                         primary: true;
                         enabled: !BkCutWorkbench.busy;
                         clicked => { BkCutWorkbench.mat-submit-link(BkCutWorkbench.mat-link-input); }
+                    }
+                    if BkCutWorkbench.mat-has-browser: WbChip {
+                        label: "平台账号与下载工具";
+                        clicked => { root.accounts-open = true; BkCutWorkbench.platform-account(root.account-site,"status"); }
                     }
                     if BkCutWorkbench.mat-has-browser: WbChip {
                         label: "平台窗口";
@@ -1469,7 +1482,7 @@ export component BkCutMaterialsView inherits Rectangle {
                         WbChip { label: "导出原件"; clicked => { BkCutWorkbench.mat-tool("export"); } }
                     }
                 }
-                if BkCutWorkbench.analysis-mode == 0: Text { text: "私人学习稿（仅本机保存，分享清单自动剥离）"; font-size: 11px; color: Theme.fg-dim; }
+                if BkCutWorkbench.analysis-mode == 0: Text { text: "私人学习稿（仅授权设备同步，分享清单自动剥离）"; font-size: 11px; color: Theme.fg-dim; }
                 if BkCutWorkbench.analysis-mode == 0: Rectangle {
                     vertical-stretch: 1;
                     border-radius: 9px;
@@ -1527,6 +1540,48 @@ export component BkCutMaterialsView inherits Rectangle {
                             clicked => { BkCutWorkbench.mat-one-tap-edit(BkCutWorkbench.mat-selected-key); }
                         }
                     }
+                }
+            }
+        }
+    }
+    if root.accounts-open: Rectangle {
+        background: #0008;
+        TouchArea {}
+        Rectangle {
+            width: min(520px, parent.width - 24px);
+            height: 340px;
+            x: (parent.width - self.width)/2;
+            y: (parent.height - self.height)/2;
+            border-radius: 14px;
+            background: Theme.launch-panel;
+            VerticalLayout {
+                padding: 20px; spacing: 12px;
+                HorizontalLayout {
+                    Text { text: "平台账号与下载工具"; font-size: 17px; font-weight: 700; color: Theme.fg; horizontal-stretch: 1; }
+                    WbChip { label: "关闭"; clicked => { root.accounts-open = false; } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    for site in ["DY", "KS", "XHS", "IG"]: WbChip {
+                        label: site == "DY" ? "抖音" : site == "KS" ? "快手" : site == "XHS" ? "小红书" : "Instagram";
+                        active: root.account-site == site;
+                        clicked => { root.account-site = site; BkCutWorkbench.platform-account(site,"status"); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Text { text: BkCutWorkbench.account-status; color: Theme.accent; wrap: word-wrap; font-size: 13px; }
+                Text { text: "可在平台窗口登录，或导入本人的 Netscape / Cookie 请求头文本文件。清除登录态将关闭该平台窗口。"; wrap: word-wrap; color: Theme.fg-muted; font-size: 12px; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    WbChip { label: "登录 / 打开"; active: true; clicked => { BkCutWorkbench.platform-account(root.account-site,"open"); } }
+                    WbChip { label: "导入 Cookie"; clicked => { BkCutWorkbench.platform-account(root.account-site,"import"); } }
+                    WbChip { label: "清除登录态"; clicked => { BkCutWorkbench.platform-account(root.account-site,"clear"); } }
+                    WbChip { label: "刷新"; clicked => { BkCutWorkbench.platform-account(root.account-site,"status"); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "备用下载工具 · 首次使用时自动安装"; color: Theme.fg-muted; font-size: 12px; horizontal-stretch: 1; }
+                    WbChip { label: "安装 / 校验重试"; clicked => { BkCutWorkbench.platform-account(root.account-site,"tools"); } }
                 }
             }
         }

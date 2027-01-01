@@ -18,9 +18,13 @@ pub const FIELD: &str = "bkCutInitialFormat";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum State {
+    /// Waiting for the first eligible visual insertion.
     Waiting,
+    /// The initial format has already been matched to a visual asset.
     Matched,
+    /// The user explicitly chose the format.
     UserSet,
+    /// Automatic format matching is disabled for this document.
     Disabled,
 }
 

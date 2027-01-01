@@ -87,7 +87,7 @@ internal object Origins {
     }.joinToString(" ")
 }
 
-internal fun MaterialItem.needsReview() = personal.has("review") ||
+internal fun MaterialItem.needsReview() = personal.optString("review") in setOf("1","conflict") ||
     (!downloaded && !personal.has("noMedia") && (row.has("file") || row.has("album")))
 
 internal class Intake {
@@ -338,7 +338,8 @@ internal class Intake {
         }
         require(entries.isNotEmpty()) { "没有可导入的作品" }
     }
-    fun commit(store:MaterialStore):String=synchronized(store) {
+    fun commit(store:MaterialStore):String=synchronized(store.downloads) { synchronized(store) {
+        check(entries.keys.none {store.activeTransfer(it)}) {"请等待作品下载完成"}
         store.imports.requireReady()
         val all=store.state.value
         val live=all.allWorks.associateBy { it.key }
@@ -377,7 +378,7 @@ internal class Intake {
                 val item=copyParts(store,parts,written,used)
                 val flags=JSONObject(m?.personal?.toString() ?: e.flags.toString())
                 for(src in Origins.read(e.flags))Origins.attach(flags,src)
-                flags.remove("review")
+                if(flags.optString("review")=="1") flags.remove("review")
                 index.putString("personal:$key",flags.toString())
                 index.putString("item:$key",item.toString())
             }
@@ -393,7 +394,7 @@ internal class Intake {
         } finally {
             if(!indexed)written.forEach { it.delete() }
         }
-    }
+    }}
 }
 
 

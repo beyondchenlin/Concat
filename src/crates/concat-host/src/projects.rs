@@ -730,10 +730,10 @@ pub(crate) fn recover_native_save(root: &Path) -> Result<(), String> {
     let root = project_key(root)?;
     let state = write_state(&root);
     let _writing = state.writing.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some(done) = paired_save::recover(&root)? {
-        if done.writer == save_writer()? {
-            state.written.fetch_max(done.ticket, Ordering::Release);
-        }
+    if let Some(done) = paired_save::recover(&root)?
+        && done.writer == save_writer()?
+    {
+        state.written.fetch_max(done.ticket, Ordering::Release);
     }
     Ok(())
 }
@@ -911,13 +911,13 @@ pub(crate) fn save_document_ordered_evidence(
     };
     rest.insert(crate::project_identity::FIELD.to_owned(), id.clone().into());
     rest.insert(NATIVE_FIELD.into(), 1.into());
-    if let Some(retained) = draft_retained {
-        if let Some(draft) = rest.get_mut("bkCutDraft") {
-            let object = draft
-                .as_object_mut()
-                .ok_or("Native draft metadata is malformed.")?;
-            object.insert("retained".into(), retained.into());
-        }
+    if let Some(retained) = draft_retained
+        && let Some(draft) = rest.get_mut("bkCutDraft")
+    {
+        let object = draft
+            .as_object_mut()
+            .ok_or("Native draft metadata is malformed.")?;
+        object.insert("retained".into(), retained.into());
     }
     let canvas = frame.canvas;
     let manifest = Manifest {
@@ -1871,9 +1871,9 @@ mod tests {
 #[cfg(test)]
 mod native_pair_tests {
     use super::*;
+    use concat_doc::Document;
     use concat_doc::commands::{self, Command};
     use concat_doc::model::{Frame, Model};
-    use concat_doc::{Document, Origin};
 
     fn fixture() -> (
         tempfile::TempDir,
@@ -2029,7 +2029,7 @@ mod native_pair_tests {
 }
 
 const RECENTS_LOCK: &str = "recents.lock";
-const OWN_FILES: [&str; 3] = [MANIFEST, "project.", crate::lock::FILE];
+const OWN_FILES: [&str; 2] = [MANIFEST, "project."];
 
 /// Takes away the links in place of the files Concat keeps in a project's
 /// folder: its document and what is beside it, and everything in its
@@ -2037,8 +2037,8 @@ const OWN_FILES: [&str; 3] = [MANIFEST, "project.", crate::lock::FILE];
 /// that leads to a file of the person's own, which the next write under
 /// that name would then replace. A link is only ever unlinked, never
 /// followed; a folder or a cache that is itself a link to another place -
-/// a bigger disk - is left as it is and not looked into. Called as a
-/// folder is taken, before anything is written in it.
+/// a bigger disk - is left as it is and not looked into. Called only after the
+/// lock has been validated and acquired. The lock itself is never swept.
 pub(crate) fn unlink_planted(root: &Path) {
     fn sweep(folder: &Path, deeper: usize, ours: &dyn Fn(&str) -> bool) {
         let Ok(entries) = std::fs::read_dir(folder) else {

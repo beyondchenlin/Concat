@@ -25,11 +25,6 @@ pub enum StartMsg {
     /// New from files, including standalone audio and items outside Photos.
     ComposeFiles,
     CancelImport,
-    Prepared {
-        request: u64,
-        epoch: u64,
-        results: Vec<Result<concat_host::media::MediaSummary, String>>,
-    },
     DraftReady {
         request: u64,
         epoch: u64,
@@ -295,6 +290,7 @@ fn is_untitled(name: &str) -> bool {
 /// is not `taken`. A second new project in the same place used to be
 /// refused as "already exists" until it was renamed by hand.
 /// https://github.com/jub0t/Concat/issues/151
+#[cfg(test)]
 fn first_free_untitled(taken: impl Fn(&str) -> bool) -> String {
     let word = untitled_word();
     std::iter::once(word.clone())
@@ -328,37 +324,6 @@ impl StartPane {
                     self.retire_request();
                     self.dropped.clear();
                     studio.notify(&t("import.cancelled"), false);
-                }
-            }
-            StartMsg::Prepared {
-                request,
-                epoch,
-                results,
-            } => {
-                if request != self.request {
-                    return;
-                }
-                self.busy = false;
-                if epoch != crate::host::project_epoch() {
-                    return;
-                }
-                if results.iter().any(Result::is_ok) {
-                    if let Some(job) = self.import_job.take() {
-                        job.finish();
-                    }
-                    self.begin_draft(studio, results);
-                } else if !results.is_empty() {
-                    if let Some(job) = self.import_job.take() {
-                        job.finish();
-                    }
-                    let errors = results
-                        .into_iter()
-                        .filter_map(Result::err)
-                        .map(|error| crate::host::probe_error(&error))
-                        .collect::<Vec<_>>();
-                    studio.notify(&errors.join("\n"), true);
-                } else if let Some(job) = self.import_job.take() {
-                    job.finish();
                 }
             }
             StartMsg::DraftReady {
@@ -567,6 +532,7 @@ impl StartPane {
     /// the sheet made up is made again, in the language the interface is
     /// in now, past the folders already in the location: the one made at
     /// start-up, or before the language last changed, is no longer right.
+    #[cfg(test)]
     fn compose(&mut self) {
         self.composing = true;
         if !self.typed {
@@ -802,6 +768,7 @@ impl StartPane {
     /// The first untitled name with no folder of that name where the sheet
     /// says the project goes. Any folder counts, not only a project: a new
     /// project is not made inside something that is already there.
+    #[cfg(test)]
     fn free_untitled(&self) -> String {
         let location = self.location.trim();
         if location.is_empty() {

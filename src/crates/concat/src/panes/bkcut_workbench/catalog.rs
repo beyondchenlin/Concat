@@ -3,7 +3,7 @@ use super::*;
 use crate::ui::CatalogRow;
 use std::collections::BTreeSet;
 pub(super) mod intake;
-mod portable;
+pub(super) mod portable;
 const MONTH: u64 = 30 * 86400000;
 const SITES: [&str; 6] = ["全部平台", "DY", "KS", "XHS", "IG", "LOCAL"];
 const SORT: [(&str, &str); 11] = [
@@ -38,7 +38,7 @@ fn creator(m: &MaterialRecord) -> String {
         |v| format!("{}:{}", m.site_code, v.to_lowercase()),
     )
 }
-fn assets(m: &MaterialRecord) -> Vec<(&'static str, String)> {
+pub(super) fn assets(m: &MaterialRecord) -> Vec<(&'static str, String)> {
     let mut files: Vec<_> = m
         .paths()
         .into_iter()
@@ -332,7 +332,9 @@ impl View {
         let rows: Vec<_> = list
             .into_iter()
             .map(|m| {
-                let state = if self.scope == "回收站" {
+                let state = if field(m, "review") == "conflict" {
+                    "同步冲突 · 待核对".into()
+                } else if self.scope == "回收站" {
                     format!("入站 {} 天", age(m) / 86400000)
                 } else if m.available() {
                     "已下载".into()
@@ -381,21 +383,107 @@ impl View {
 fn age(m: &MaterialRecord) -> u64 {
     now_ms().saturating_sub(field(m, "trashed").parse().unwrap_or(now_ms()))
 }
-fn owned(path: &str, dirs: &AppDirs) -> bool {
-    let p = Path::new(path);
-    let Ok(real) = p.canonicalize() else {
+pub(super) fn plain_path(p: &Path) -> bool {
+    if !p.is_absolute()
+        || p.components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
         return false;
+    }
+    #[cfg(target_os = "windows")]
+    if !matches!(p.components().next(),Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(),std::path::Prefix::Disk(_)))
+        || p.as_os_str()
+            .to_string_lossy()
+            .get(2..)
+            .is_some_and(|s| s.contains(':'))
+    {
+        return false;
+    }
+    p.ancestors().all(|a| {
+        fs::symlink_metadata(a).is_ok_and(|m| {
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if m.file_attributes() & 0x400 != 0 {
+                    return false;
+                }
+            }
+            !m.is_symlink()
+        })
+    })
+}
+pub(super) fn owned(path: &str, dirs: &AppDirs) -> bool {
+    let p = Path::new(path);
+    p.is_file()
+        && plain_path(p)
+        && [
+            "bkcut-workbench/materials",
+            "material-audio",
+            "bkcut-workbench/covers",
+            "bkcut-workbench/previews",
+        ]
+        .iter()
+        .any(|d| p.starts_with(dirs.data.join(d)))
+}
+// BGM is readable for a project handoff, but never part of the material purge set.
+#[cfg(any(test, target_os = "windows"))]
+pub(super) fn project_asset(path: &Path, dirs: &AppDirs) -> bool {
+    owned(&path.to_string_lossy(), dirs)
+        || (path.starts_with(dirs.data.join("bkcut-workbench/bgm"))
+            && path.is_file()
+            && plain_path(path))
+}
+struct ManagedCopy {
+    paths: Vec<String>,
+    keep: bool,
+}
+impl Drop for ManagedCopy {
+    fn drop(&mut self) {
+        if !self.keep {
+            for p in &self.paths {
+                let _ = fs::remove_file(p);
+            }
+        }
+    }
+}
+fn managed_copy(item: &MaterialRecord, dir: &Path, dirs: &AppDirs) -> Result<ManagedCopy, ()> {
+    fs::create_dir_all(dir).map_err(|_| ())?;
+    if !plain_path(dir) || item.album_tail.len() >= 100 {
+        return Err(());
+    }
+    let mut copy = ManagedCopy {
+        paths: vec![],
+        keep: false,
     };
-    !p.is_symlink()
-        && real.is_file()
-        && ["bkcut-workbench/materials", "material-audio"]
-            .iter()
-            .any(|d| {
-                dirs.data
-                    .join(d)
-                    .canonicalize()
-                    .is_ok_and(|root| real.starts_with(root))
-            })
+    let mut total = 0;
+    for path in item.paths() {
+        let src = Path::new(&path);
+        if owned(&path, dirs) || !plain_path(src) {
+            return Err(());
+        }
+        let ext = src
+            .extension()
+            .and_then(|v| v.to_str())
+            .ok_or(())?
+            .to_ascii_lowercase();
+        if !portable::ext_ok(&ext) {
+            return Err(());
+        }
+        let size = src.metadata().map_err(|_| ())?.len();
+        if size > (512 << 20) - total {
+            return Err(());
+        }
+        total += size;
+        let dest = dir.join(format!("{}.{}", sync_meta::uuid().map_err(|_| ())?, ext));
+        let mut out = fs::File::create_new(&dest).map_err(|_| ())?;
+        copy.paths.push(dest.to_string_lossy().to_string());
+        let mut input = fs::File::open(src).map_err(|_| ())?.take(size + 1);
+        if std::io::copy(&mut input, &mut out).map_err(|_| ())? != size {
+            return Err(());
+        }
+        out.sync_all().map_err(|_| ())?;
+    }
+    Ok(copy)
 }
 fn target(kind: &str, op: &str, m: &MaterialRecord) -> bool {
     match op {
@@ -453,6 +541,10 @@ fn plan(
             .filter(|(kind, _)| target(kind, op, &m))
             .map(|(_, p)| p)
             .collect();
+        if op != "restore" && paths.iter().any(|p| bridge::leased(Path::new(p))) {
+            out.skipped.push("手机正在读取文件".into());
+            continue;
+        }
         if op != "restore" {
             let used = concat_footage::material::references(
                 &resolve_projects_dir(dirs),
@@ -488,6 +580,16 @@ fn plan(
         out.rows.push(m);
     }
     Ok(out)
+}
+#[cfg(any(test, target_os = "windows"))]
+pub(super) fn can_trash(db: &PersistedWorkbench, m: &MaterialRecord, dirs: &AppDirs) -> bool {
+    if assets(m)
+        .iter()
+        .any(|(_, path)| db.bgm_tracks.iter().any(|b| b.path == *path))
+    {
+        return false;
+    }
+    plan("trash", vec![m.clone()], db, dirs).is_ok_and(|p| p.rows.len() == 1)
 }
 fn move_rows(db: &mut PersistedWorkbench, p: &Plan) {
     for m in &p.rows {
@@ -563,7 +665,7 @@ fn commit(st: &mut DesktopWorkbenchState, p: &Plan, dirs: &AppDirs) -> Result<St
         storage::verify_revision(&st.store_file, st.revision.get()).map_err(|e| e.to_string())?;
     }
     for f in &p.files {
-        if owned(f, dirs) {
+        if owned(f, dirs) && !bridge::leased(Path::new(f)) {
             let n = fs::metadata(f).map_or(0, |v| v.len());
             if fs::remove_file(f).is_ok() {
                 freed += n;
@@ -622,8 +724,18 @@ enum Work {
     Import(portable::Incoming),
     Notice(String),
 }
+thread_local! {static CURRENT_VIEW:RefCell<std::rc::Weak<RefCell<View>>>=const { RefCell::new(std::rc::Weak::new()) };}
+pub(super) fn redraw(app: &App, db: &PersistedWorkbench) {
+    if app.global::<BkCutWorkbench>().get_managing()
+        && let Some(v) = CURRENT_VIEW.with_borrow(|w| w.upgrade())
+        && let Ok(mut view) = v.try_borrow_mut()
+    {
+        view.render(app, db);
+    }
+}
 pub(super) fn wire(app: &App, dirs: AppDirs, state: Rc<RefCell<DesktopWorkbenchState>>) {
     let view = Rc::new(RefCell::new(View::default()));
+    CURRENT_VIEW.with_borrow_mut(|w| *w = Rc::downgrade(&view));
     let staged = RefCell::new(None::<intake::Batch>);
     let scan = RefCell::new(None::<intake::Audit>);
     let incoming = Rc::new(RefCell::new(None::<portable::Incoming>));
@@ -649,8 +761,67 @@ pub(super) fn wire(app: &App, dirs: AppDirs, state: Rc<RefCell<DesktopWorkbenchS
         if !wb.get_catalog_prompt().is_empty() && !matches!(op, "close" | "cancel" | "confirm") {
             return;
         }
-        let mut v = view.borrow_mut();
-        let mut st = state.borrow_mut();
+        // Native pickers run nested event loops. Take fresh borrows and selections only after return.
+        let modal = matches!(op, "legacy" | "csv" | "export" | "import");
+        if modal {
+            wb.set_catalog_busy(true);
+        }
+        let picked = (|| {
+            #[cfg(test)]
+            if modal && key == "simulate-reentry" {
+                // Simulate the nested dispatch Windows runs while the picker owns the UI.
+                let mut nested = state.try_borrow_mut().expect("picker held workbench");
+                assert!(view.try_borrow_mut().is_ok());
+                assert!(nested.capture_draft(&app));
+                nested.save().unwrap();
+                return None;
+            }
+            let files = if op == "legacy" {
+                let paths = rfd::FileDialog::new()
+                    .add_filter(
+                        "作品表或旧库副本",
+                        &[
+                            "csv", "zip", "db", "sqlite", "xml", "json", "mp4", "mkv", "m4v",
+                            "mov", "webm", "jpg", "jpeg", "png", "gif", "webp", "heic", "avif",
+                            "mp3", "wav", "m4a", "aac", "flac",
+                        ],
+                    )
+                    .pick_files()?;
+                Some(paths)
+            } else {
+                None
+            };
+            let dialog = rfd::FileDialog::new();
+            let file = match op {
+                "csv" => dialog.set_file_name("BK-CUT.csv").save_file(),
+                "export" => dialog
+                    .set_title("个人包包含原件与私人学习稿，请勿公开分享")
+                    .set_file_name("BK-CUT.bkmat")
+                    .save_file(),
+                "import" => dialog.add_filter("个人迁移包", &["bkmat"]).pick_file(),
+                _ => None,
+            };
+            if file.is_none() && matches!(op, "csv" | "export" | "import") {
+                return None;
+            }
+            Some((files, file))
+        })();
+        if modal {
+            wb.set_catalog_busy(false);
+        }
+        let Some((files, file)) = picked else { return };
+        let Ok(mut v) = view.try_borrow_mut() else {
+            return;
+        };
+        let Ok(mut st) = state.try_borrow_mut() else {
+            return;
+        };
+        if (op == "import" || (op == "confirm" && incoming.borrow().is_some()))
+            && (st.downloads.current.is_some() || !st.downloads.pending.is_empty())
+        {
+            wb.set_catalog_notice("请先等待下载队列完成，再导入个人包".into());
+            return;
+        }
         if matches!(op, "show" | "delete") || op == "legacy" && !wb.get_managing() {
             if st.capture_draft(&app)
                 && let Err(e) = st.save()
@@ -670,6 +841,83 @@ pub(super) fn wire(app: &App, dirs: AppDirs, state: Rc<RefCell<DesktopWorkbenchS
         }
         let op = if op == "delete" { "trash" } else { op };
         let chosen = v.chosen(&st.persisted);
+        if op == "backups" {
+            let dir = dirs.data.join("bkcut-workbench/conflict-backups");
+            let file = fs::read_dir(&dir)
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.extension().is_some_and(|x| x == "txt")
+                        && plain_path(p)
+                        && chosen.iter().any(|m| {
+                            p.file_stem().is_some_and(|n| {
+                                n.to_string_lossy().starts_with(&format!("{}-", m.key))
+                            })
+                        })
+                })
+                .max();
+            drop(st);
+            drop(v);
+            if let Some(path) = file {
+                let _ = opener::reveal(path);
+            } else {
+                wb.set_catalog_notice("所选作品暂无同步冲突副本".into())
+            }
+            return;
+        }
+        if op == "manage-copy" {
+            if chosen.len() != 1 || chosen[0].site_code != "LOCAL" || !chosen[0].available() {
+                wb.set_catalog_notice("请单选一条本地外链原片".into());
+                return;
+            }
+            let item = chosen[0].clone();
+            let dir = dirs.data.join("bkcut-workbench/materials");
+            let dirs = dirs.clone();
+            let weak = weak.clone();
+            wb.set_catalog_busy(true);
+            std::thread::spawn(move || {
+                let paths = managed_copy(&item, &dir, &dirs);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let wb = app.global::<BkCutWorkbench>();
+                    wb.set_catalog_busy(false);
+                    let Ok(mut files) = paths else {
+                        wb.set_catalog_notice("纳管失败，请检查文件、大小和磁盘空间".into());
+                        return;
+                    };
+                    let saved = DESKTOP_WB_STATE.with_borrow(|slot| {
+                        let mut st = slot.as_ref()?.try_borrow_mut().ok()?;
+                        if st.capture_draft(&app) {
+                            st.save().ok()?
+                        }
+                        let mut db = st.persisted.clone();
+                        let row = db
+                            .materials
+                            .iter_mut()
+                            .find(|m| m.key == item.key && m.paths() == item.paths())?;
+                        row.local_path = files.paths[0].clone();
+                        row.album_tail = files.paths[1..].to_vec();
+                        save(&mut st, db).ok()?;
+                        files.keep = true;
+                        st.publish(&app);
+                        redraw(&app, &st.persisted);
+                        Some(())
+                    });
+                    wb.set_catalog_notice(
+                        if saved.is_some() {
+                            "已复制到受管素材库，外部原件保留"
+                        } else {
+                            "资料已变化，请重试"
+                        }
+                        .into(),
+                    );
+                });
+            });
+            return;
+        }
         let notice = |s: &str| wb.set_catalog_notice(s.into());
         let reset = || {
             wb.set_catalog_edit(false);
@@ -755,24 +1003,6 @@ pub(super) fn wire(app: &App, dirs: AppDirs, state: Rc<RefCell<DesktopWorkbenchS
                 }
             }
             "audit" | "legacy" => {
-                let files = if op == "legacy" {
-                    let Some(paths) = rfd::FileDialog::new()
-                        .add_filter(
-                            "作品表或旧库副本",
-                            &[
-                                "csv", "zip", "db", "sqlite", "xml", "json", "mp4", "mkv", "m4v",
-                                "mov", "webm", "jpg", "jpeg", "png", "gif", "webp", "heic", "avif",
-                                "mp3", "wav", "m4a", "aac", "flac",
-                            ],
-                        )
-                        .pick_files()
-                    else {
-                        return;
-                    };
-                    Some(paths)
-                } else {
-                    None
-                };
                 let dirs = dirs.clone();
                 let weak = weak.clone();
                 wb.set_catalog_busy(true);
@@ -844,11 +1074,10 @@ pub(super) fn wire(app: &App, dirs: AppDirs, state: Rc<RefCell<DesktopWorkbenchS
                 v.author.clear();
                 notice("");
             }
-            "pick" => {
-                if !v.picked.remove(key.as_str()) && v.visible.contains(key.as_str()) {
-                    v.picked.insert(key.to_string());
-                }
+            "pick" if !v.picked.remove(key.as_str()) && v.visible.contains(key.as_str()) => {
+                v.picked.insert(key.to_string());
             }
+            "pick" => {}
             "all" => {
                 v.picked = if v.picked == v.visible {
                     BTreeSet::new()
@@ -1007,8 +1236,25 @@ pub(super) fn wire(app: &App, dirs: AppDirs, state: Rc<RefCell<DesktopWorkbenchS
                             ("note", wb.get_catalog_note()),
                         ] {
                             if chosen.len() == 1 || k != "note" && !value.trim().is_empty() {
-                                m.fields
-                                    .insert(k.into(), value.trim().chars().take(2000).collect());
+                                m.fields.insert(
+                                    k.into(),
+                                    if k == "note" {
+                                        let mut left = 20000;
+                                        value
+                                            .trim()
+                                            .chars()
+                                            .take_while(|c| {
+                                                if left < c.len_utf16() {
+                                                    return false;
+                                                }
+                                                left -= c.len_utf16();
+                                                true
+                                            })
+                                            .collect()
+                                    } else {
+                                        value.trim().chars().take(2000).collect()
+                                    },
+                                );
                             }
                         }
                     }
@@ -1058,19 +1304,6 @@ pub(super) fn wire(app: &App, dirs: AppDirs, state: Rc<RefCell<DesktopWorkbenchS
             }
             "csv" | "export" | "import" | "trash" | "purge" | "restore" | "media" | "cover"
             | "info" | "thumb" => {
-                let dialog = rfd::FileDialog::new();
-                let file = match op {
-                    "csv" => dialog.set_file_name("BK-CUT.csv").save_file(),
-                    "export" => dialog
-                        .set_title("个人包包含原件与私人学习稿，请勿公开分享")
-                        .set_file_name("BK-CUT.bkmat")
-                        .save_file(),
-                    "import" => dialog.add_filter("个人迁移包", &["bkmat"]).pick_file(),
-                    _ => None,
-                };
-                if file.is_none() && matches!(op, "csv" | "export" | "import") {
-                    return;
-                }
                 if op == "export" && file.as_ref().is_some_and(|f| f.exists()) {
                     notice("请改用新文件名，以免覆盖已有迁移包");
                     return;
@@ -1211,6 +1444,13 @@ mod tests {
                 let act = |op: &str, arg: &str| wb.invoke_catalog(op.into(), arg.into());
                 act("show", "");
                 assert!(wb.get_managing());
+                for op in ["legacy","csv","export","import"] {
+                    wb.set_mat_selected_key(key.into());
+                    wb.set_mat_selected_draft(op.into());
+                    act(op,"simulate-reentry");
+                    assert_eq!(state.borrow().persisted.materials[0].study_draft,op);
+                    assert!(!wb.get_catalog_busy());
+                }
                 wb.set_catalog_query("旅行 点赞>=500 -广告".into());
                 act("search", "");
                 assert_eq!(wb.get_catalog_rows().row_count(), 2);

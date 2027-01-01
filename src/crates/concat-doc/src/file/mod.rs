@@ -172,6 +172,19 @@ pub struct Opened {
     pub notes: Vec<Note>,
 }
 
+impl Opened {
+    /// Whether saving this document preserves the source JSON. Only whitespace,
+    /// object member order and equivalent string escapes may differ. A repair
+    /// (including raising a stale mint) still requires explicit recovery.
+    pub fn preserves_source(&self, source: &str) -> bool {
+        let saved = write(&self.document);
+        let (Ok(before), Ok(after)) = (json::parse(source), json::parse(&saved)) else {
+            return false;
+        };
+        before.same_value(&after)
+    }
+}
+
 /// One thing the person is told about a file they opened.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Note {

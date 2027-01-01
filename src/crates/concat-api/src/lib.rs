@@ -3062,6 +3062,7 @@ fn lane_of(document: &Model, id: &str) -> Result<dm::LaneId, ApiError> {
         .ok_or_else(no_lane)
 }
 
+/// Snapshot a session for the editor, including the ID created by the last command if any.
 pub fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
     let frame = session.frame();
     EditorView {
@@ -5551,8 +5552,7 @@ mod tests {
                 nonexistent.to_str().unwrap(),
                 false,
             )
-            .err()
-            .expect("must reject before opening media");
+            .expect_err("must reject before opening media");
         assert_eq!(refused.code, ErrorCode::NotOpen);
         assert_eq!(window.tracks(), before);
         assert!(!window.session().can_undo());
@@ -5581,8 +5581,10 @@ mod tests {
         ok(api.dispatch(Request::EditRedo { path: path.clone() }));
         assert_eq!(window.tracks(), before + 1);
 
-        let mut video = VideoSettings::default();
-        video.width = 1280;
+        let video = VideoSettings {
+            width: 1280,
+            ..VideoSettings::default()
+        };
         ok(api.dispatch(Request::ProjectSetVideo { path, video }));
         assert_eq!(window.session().frame().width.get(), 1280);
     }

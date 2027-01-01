@@ -1218,7 +1218,14 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         let sentinel = folder.join("user-owned.bin");
         std::fs::write(&sentinel, b"preserve exactly").unwrap();
-        let plan = Plan::create(&output, "mp4", vec![0..48], digest("short"), None).unwrap();
+        let plan = Plan::create(
+            &output,
+            "mp4",
+            std::iter::once(0..48).collect(),
+            digest("short"),
+            None,
+        )
+        .unwrap();
         assert!(plan.is_none());
         assert_eq!(std::fs::read(&sentinel).unwrap(), b"preserve exactly");
         assert_eq!(

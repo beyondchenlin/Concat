@@ -13,7 +13,7 @@ internal class InvalidResult(cause:Exception) : IllegalStateException(
         ?: "电脑返回的结果格式无效",cause)
 
 internal fun authorizationFailure(e:Exception) = e is LostAuthorization ||
-    e is Refusal && e.status in listOf(401,403)
+    e is Refusal && e.status == 401
 
 internal fun JSONObject.retire(pin:String, account:String) {
     optJSONObject("jobs")?.items()?.filter { it.str("pin")==pin && it.str("account")==account }?.forEach {

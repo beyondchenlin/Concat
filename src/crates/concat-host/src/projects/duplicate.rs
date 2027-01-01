@@ -119,12 +119,12 @@ fn duplicate_with_hook(
     if native_encoded.is_some() {
         document[super::NATIVE_FIELD] = 1.into();
     }
-    if let Some(draft) = document.get_mut(super::drafts::DRAFT_FIELD) {
-        if draft.get("version").and_then(Value::as_u64) == Some(1) {
-            // Copy is an explicit keep action, including an otherwise empty
-            // draft whose source is retained only by independent writing.
-            draft["retained"] = true.into();
-        }
+    if let Some(draft) = document.get_mut(super::drafts::DRAFT_FIELD)
+        && draft.get("version").and_then(Value::as_u64) == Some(1)
+    {
+        // Copy is an explicit keep action, including an otherwise empty
+        // draft whose source is retained only by independent writing.
+        draft["retained"] = true.into();
     }
     let encoded = serde_json::to_vec_pretty(&document).map_err(|error| error.to_string())?;
 

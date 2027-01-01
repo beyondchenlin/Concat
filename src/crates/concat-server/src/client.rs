@@ -25,11 +25,14 @@ const MAX_REPLY: u64 = 256 * 1024 * 1024;
 /// Keep the existing ApiError wire shape and public call() interface.
 #[derive(Debug)]
 pub enum CallError {
+    /// The client could not exchange a valid reply with the server.
     Transport(ApiError),
+    /// The server replied with an application error.
     Rejected(ApiError),
 }
 
 impl CallError {
+    /// Return the underlying error for callers using the original API.
     pub fn into_api_error(self) -> ApiError {
         match self {
             Self::Transport(error) | Self::Rejected(error) => error,

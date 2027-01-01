@@ -148,7 +148,7 @@ pub(super) struct Setup {
     beats: bool,
 }
 impl Setup {
-    pub fn apply(&self, mut api: &mut Api, path: &str, duration: f64) -> Result<(), String> {
+    pub fn apply(&self, api: &mut Api, path: &str, duration: f64) -> Result<(), String> {
         if let Some(music) = &self.bgm {
             let len = concat_media::probe(&music.path)
                 .map_err(|_| "请重新选择快剪配置中的音频")?
@@ -157,14 +157,14 @@ impl Setup {
                 .as_f64()
                 .min(duration);
             let id = dispatch_view(
-                &mut api,
+                api,
                 json!({"method":"media.import","path":path,"file":music.path}),
             )?
             .created_id
             .ok_or("无法导入配乐")?;
             let mut edit = |cmd: Value| {
                 dispatch_view(
-                    &mut api,
+                    api,
                     json!({"method":"edit.apply","path":path,"command":cmd}),
                 )
             };
@@ -428,7 +428,7 @@ pub(super) fn wire(
     app: &App,
     dirs: AppDirs,
     state: Rc<RefCell<DesktopWorkbenchState>>,
-    open: Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>,
+    open: super::OpenProject,
     refresh: Arc<dyn Fn() + Send + Sync>,
 ) {
     let weak = app.as_weak();

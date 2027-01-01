@@ -77,7 +77,6 @@ impl ProjectLock {
     /// when another live process holds it; a lock file left by a process
     /// that is gone is taken over.
     pub fn acquire(folder: &Path, role: &str) -> Result<ProjectLock, LockError> {
-        crate::projects::unlink_planted(folder);
         let path = folder.join(FILE);
         let could_not =
             |error: &dyn std::fmt::Display| LockError::Io(format!("{}: {error}", path.display()));
@@ -101,6 +100,9 @@ impl ProjectLock {
             .and_then(|()| file.write_all(text.as_bytes()))
             .and_then(|()| file.flush())
             .map_err(|error| could_not(&error))?;
+        // Only the owner may clean project files. In particular, opening a
+        // linked lock must fail before the sweep could remove the evidence.
+        crate::projects::unlink_planted(folder);
         Ok(ProjectLock {
             file: Some(file),
             path,
@@ -626,6 +628,16 @@ mod tests {
         // The person's own link, to footage, is not Concat's to touch.
         symlink(&victim, project.join("footage.mp4")).expect("a link");
 
+        assert!(matches!(
+            ProjectLock::acquire(&project, "window"),
+            Err(LockError::Io(_))
+        ));
+        for link in &planted {
+            assert_eq!(std::fs::read_link(link).unwrap(), victim);
+        }
+        // Once the unsafe lock has been explicitly removed, a legitimate
+        // owner can clean up the other links without following them.
+        std::fs::remove_file(&planted[0]).unwrap();
         let held = ProjectLock::acquire(&project, "window").expect("taken");
         for link in &planted[1..] {
             assert!(std::fs::symlink_metadata(link).is_err(), "{link:?}");
@@ -636,6 +648,14 @@ mod tests {
                 .is_file()
         );
         assert!(project.join("footage.mp4").exists());
+
+        // A contender must not sweep files belonging to the active owner.
+        symlink(&victim, &planted[2]).unwrap();
+        assert!(matches!(
+            ProjectLock::acquire(&project, "api"),
+            Err(LockError::Held(_))
+        ));
+        assert_eq!(std::fs::read_link(&planted[2]).unwrap(), victim);
         assert_eq!(std::fs::read_to_string(&victim).expect("there"), "mine");
     }
 }

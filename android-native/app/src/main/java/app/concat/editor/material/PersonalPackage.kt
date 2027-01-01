@@ -28,7 +28,7 @@ internal object PersonalPackage {
         return checksum.digest()
     }
 
-    private fun clean(fields: JSONObject, site: MaterialSite): JSONObject = JSONObject().apply {
+    internal fun clean(fields: JSONObject, site: MaterialSite): JSONObject = JSONObject().apply {
         for (k in allowed) {
             if (!fields.has(k) || fields.isNull(k)) continue
             val v = fields.optString(k)
@@ -81,7 +81,8 @@ internal object PersonalPackage {
         val rows = mutableListOf<Record>()
         val files = mutableListOf<File>()
         override fun close() { files.forEach { it.delete() }; files.clear() }
-        fun commit(store: MaterialStore) = synchronized(store) {
+        fun commit(store: MaterialStore) = synchronized(store.downloads) { synchronized(store) {
+            check(rows.none { store.activeTransfer(it.key) }) { "作品正在下载，请稍后导入" }
             store.imports.requireReady()
             val writer = store.prefs.edit()
             // Keep the private fields in the same durable commit as their material.
@@ -92,11 +93,10 @@ internal object PersonalPackage {
                 if (r.draft.isNotEmpty()) writer.putInt(ImportJournal.STAMP, ImportJournal.PENDING).putString(ImportJournal.DRAFT + r.key, r.draft)
                 if (r.star) writer.putInt(ImportJournal.STAMP, ImportJournal.PENDING).putBoolean(ImportJournal.STAR + r.key, true)
             }
-            // A failed commit may still be visible in memory. Do not delete
-            // files a later preference write might publish.
-            files.clear()
             store.commitImported(writer)
-        }
+            files.clear()
+            store.syncState.touch(rows.map {it.key},"publicRev","privateRev","draftRev","lifecycleRev")
+        }}
     }
 
     // An interrupted preview must never reserve the next import's filename.

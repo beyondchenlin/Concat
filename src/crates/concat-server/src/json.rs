@@ -557,6 +557,10 @@ pub(crate) fn hang_up(callers: Vec<Caller>, drain: Option<Instant>) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../test-support/export_lease.rs"]
+mod export_lease;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::tests::{TOKEN, eventually, server, server_and_sink};
@@ -697,14 +701,16 @@ mod tests {
         })
     }
 
-    /// The names in `folder` that are an export's half-written files.
-    fn temporaries(folder: &std::path::Path) -> Vec<String> {
-        std::fs::read_dir(folder)
-            .expect("a folder")
-            .filter_map(|entry| entry.ok())
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.contains(".concat-"))
-            .collect()
+    fn assert_cancelled_output_clean(folder: &std::path::Path) {
+        assert!(!folder.join("long.mp4").exists());
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name();
+            if name.to_string_lossy().contains(".concat-") {
+                assert_eq!(name, ".long.mp4.concat-parts.lock");
+                assert!(export_lease::released(&entry));
+            }
+        }
     }
 
     #[test]
@@ -981,7 +987,7 @@ mod tests {
         server.stop();
         let lines = client.rest();
         assert!(ends_cancelled(&lines, &job), "{lines:?}");
-        assert_eq!(temporaries(scratch.path()), Vec::<String>::new());
+        assert_cancelled_output_clean(scratch.path());
     }
 
     #[test]
@@ -1000,7 +1006,7 @@ mod tests {
         drop(again);
         let lines = client.rest();
         assert!(ends_cancelled(&lines, &job), "{lines:?}");
-        assert_eq!(temporaries(scratch.path()), Vec::<String>::new());
+        assert_cancelled_output_clean(scratch.path());
     }
 
     #[test]

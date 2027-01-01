@@ -31,7 +31,10 @@ use concat_media::{
 };
 #[path = "support/native_sample.rs"]
 mod native_sample;
+use concat_doc::commands::{TemplateMedia, TemplateText};
+use concat_doc::model::MediaId;
 use native_sample::{Expected, import, lanes, verify_lane};
+use native_sample::{at, len, title};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -43,6 +46,30 @@ const HEIGHT: u32 = 180;
 const FPS: u32 = 30;
 const AUDIO_RATE: u32 = 48_000;
 const SOURCE_SECONDS: u32 = 6;
+
+fn range(
+    media: MediaId,
+    start: f64,
+    source_start: f64,
+    source_end: f64,
+    volume: f64,
+) -> TemplateMedia {
+    TemplateMedia {
+        media,
+        start: at(start),
+        source_start: at(source_start),
+        source_end: at(source_end),
+        volume,
+    }
+}
+fn template_text(start: f64, duration: f64, text: &str, offset_y: f64) -> TemplateText {
+    TemplateText {
+        start: at(start),
+        len: len(duration),
+        title: title(text),
+        offset_y,
+    }
+}
 
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
@@ -128,16 +155,16 @@ fn sample(root: &Path) -> Result<Value> {
         plan: SingleMainPlan {
             start: native_sample::at(0.0),
             videos: vec![
-                native_sample::range(video_id, 0.0, 0.5, 2.0, 1.0),
-                native_sample::range(video_id, 1.5, 3.0, 4.5, 1.0),
+                range(video_id, 0.0, 0.5, 2.0, 1.0),
+                range(video_id, 1.5, 3.0, 4.5, 1.0),
             ],
             subtitles: vec![
-                native_sample::template_text(0.0, 1.5, "PLAN A", 0.20),
-                native_sample::template_text(1.5, 1.5, "PLAN B", 0.20),
+                template_text(0.0, 1.5, "PLAN A", 0.20),
+                template_text(1.5, 1.5, "PLAN B", 0.20),
             ],
-            overlays: vec![native_sample::template_text(0.0, 3.0, "OVERLAY", -0.25)],
-            music: vec![native_sample::range(audio_id, 0.0, 1.0, 4.0, 0.5)],
-            voice: vec![native_sample::range(voice_id, 0.0, 1.0, 4.0, 0.25)],
+            overlays: vec![template_text(0.0, 3.0, "OVERLAY", -0.25)],
+            music: vec![range(audio_id, 0.0, 1.0, 4.0, 0.5)],
+            voice: vec![range(voice_id, 0.0, 1.0, 4.0, 0.25)],
         },
     };
     write_json(

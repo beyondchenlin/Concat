@@ -2,6 +2,66 @@
 //! A visible platform window, isolated from the assistant WebView and the user's browser.
 //! Public Instagram downloads use a separate InPrivate profile on the download STA.
 use super::download;
+mod cookies;
+mod host;
+mod passive;
+pub(super) use host::{open, resolve};
+use std::sync::atomic::{AtomicBool, Ordering};
+pub(super) fn home(site: &str) -> Option<&'static str> {
+    Some(match site {
+        "DY" => "douyin.com",
+        "KS" => "kuaishou.com",
+        "XHS" => "xiaohongshu.com",
+        "IG" => "instagram.com",
+        _ => return None,
+    })
+}
+fn login_allowed(site: &str, raw: &str) -> bool {
+    let Ok(url) = url::Url::parse(raw) else {
+        return false;
+    };
+    if download::page_allowed(site, raw) {
+        return true;
+    }
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return false;
+    }
+    let hosts: &[&str] = match site {
+        "IG" => &["facebook.com", "meta.com"],
+        "DY" => &["bytedance.com"],
+        "XHS" => &["rednote.com"],
+        "KS" => &["gifshow.com", "chenzhongtech.com"],
+        _ => return false,
+    };
+    let host = url.domain().unwrap_or_default();
+    hosts
+        .iter()
+        .any(|s| host == *s || host.strip_suffix(s).is_some_and(|pre| pre.ends_with('.')))
+}
+pub(super) fn manage(
+    site: &str,
+    root: PathBuf,
+    clear: bool,
+    import: Option<String>,
+) -> &'static str {
+    if clear {
+        return if host::clear(site, root).unwrap_or(false) {
+            "已清除该平台的登录态"
+        } else {
+            "浏览器仍在退出，请稍后重试"
+        };
+    }
+    match host::cookies(site, root, import) {
+        Ok(c) if cookies::logged_in(site, &c) => "已检测到登录凭据",
+        Ok(_) => "未检测到登录凭据，请在平台窗口登录",
+        Err(_) => "请检查 Cookie 文件，或安装 Microsoft Edge WebView2 Evergreen 运行时",
+    }
+}
+
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::mpsc};
 use webview2_com::{
     CoTaskMemPWSTR, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
@@ -32,12 +92,64 @@ pub(super) struct Selection {
     pub source: Option<download::Source>,
 }
 const ACTION: u32 = WM_APP + 30;
+// WebView2 pumps the STA even inside async completion waits. Preserve commands
+// for the outer loop instead of running reentrant toolbar actions in WndProc.
+type Resize = (HWND, HWND, ICoreWebView2Controller, bool);
+thread_local! {
+    static VISIBLE: RefCell<Option<Resize>> = const { RefCell::new(None) };
+    static COMMANDS: RefCell<std::collections::VecDeque<usize>> = const { RefCell::new(std::collections::VecDeque::new()) };
+}
+struct Interactive;
+impl Drop for Interactive {
+    fn drop(&mut self) {
+        VISIBLE.with(|v| v.take());
+        COMMANDS.with(|q| q.borrow_mut().clear());
+    }
+}
+fn queue_command(action: usize) {
+    COMMANDS.with(|q| {
+        let mut q = q.borrow_mut();
+        if action != 73 || !q.contains(&73) {
+            q.push_back(action);
+        }
+    });
+}
+#[test]
+fn nested_dispatch_preserves_clicks_and_coalesces_timer() {
+    let _interactive = Interactive;
+    for action in [1, 73, 2, 73, 1] {
+        queue_command(action);
+    }
+    COMMANDS.with(|q| assert_eq!(*q.borrow(), [1, 73, 2, 1]));
+}
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // SAFETY: the OS supplies the current window and message, no application pointers.
     unsafe {
-        if msg == WM_COMMAND && (1..=6).contains(&w.0) {
-            let _ = PostMessageW(Some(hwnd), ACTION, w, LPARAM(0));
+        if msg == WM_COMMAND && (1..=6).contains(&w.0) || msg == WM_TIMER && w.0 == 73 {
+            queue_command(w.0);
             return LRESULT(0);
+        }
+        if msg == WM_SIZE
+            && let Some((owner, list, ctrl, sidebar)) = VISIBLE.with(|v| v.borrow().clone())
+            && owner == hwnd
+        {
+            let mut rect = RECT::default();
+            if GetClientRect(hwnd, &mut rect).is_ok() && rect.bottom > 40 && rect.right > 0 {
+                rect.top = 40;
+                if sidebar {
+                    let full = rect.right;
+                    rect.right = (full - 320).max(240);
+                    let _ = MoveWindow(
+                        list,
+                        rect.right,
+                        40,
+                        (full - rect.right).max(0),
+                        rect.bottom - 40,
+                        true,
+                    );
+                }
+                let _ = ctrl.SetBounds(rect);
+            }
         }
         DefWindowProcW(hwnd, msg, w, l)
     }
@@ -105,7 +217,20 @@ fn snapshot(view: &ICoreWebView2, action: usize) -> Result<serde_json::Value> {
     Ok(serde_json::from_str(&text)?)
 }
 
+#[cfg(test)]
 fn select(
+    site: &str,
+    bound: Option<&str>,
+    owner: Option<&str>,
+    current: &str,
+    data: &serde_json::Value,
+    action: usize,
+    collected: &std::collections::HashSet<String>,
+) -> std::result::Result<Selection, &'static str> {
+    select_with_capture(None, site, bound, owner, current, data, action, collected)
+}
+fn select_with_capture(
+    capture: Option<&download::capture::Capture>,
     site: &str,
     bound: Option<&str>,
     owner: Option<&str>,
@@ -140,7 +265,9 @@ fn select(
                     return None;
                 }
                 Some((
-                    url.to_owned(),
+                    capture
+                        .and_then(|c| c.link(site, url))
+                        .or_else(|| download::internal_fetch_link(site, url))?,
                     a[1].as_str().unwrap_or("").chars().take(180).collect(),
                 ))
             })
@@ -156,10 +283,13 @@ fn select(
         });
     }
     let id = bound.ok_or("请用具体作品链接打开")?;
-    let prepared =
-        download::browser_source(site, id, current, data, action == 2).map_err(|e| e.message())?;
+    let prepared = download::captured_source(site, id, current, data, action == 2, capture)
+        .map_err(|e| e.message())?;
     Ok(Selection {
-        links: vec![(current.to_owned(), String::new())],
+        links: vec![(
+            download::internal_fetch_link(site, current).ok_or("作品链接无效")?,
+            String::new(),
+        )],
         source: Some(prepared),
         ranks: vec![],
         batch: String::new(),
@@ -168,43 +298,28 @@ fn select(
     })
 }
 
-pub(super) fn open(
-    site: String,
-    link: String,
-    folder: PathBuf,
-    send: impl Fn(Selection),
-) -> Result<()> {
-    run(site, link, folder, Mode::Interactive(&send))
-}
-
 type Post = std::result::Result<download::Source, download::Failure>;
 enum Mode<'a> {
     Interactive(&'a dyn Fn(Selection)),
-    Public(&'a mut Post),
+    Public(&'a mut Post, &'a AtomicBool),
+    Resolve(&'a mut Post, &'a AtomicBool),
+    Account(Option<&'a str>, &'a mut Vec<cookies::Cookie>),
     #[cfg(test)]
     ProfileCheck,
 }
 
-pub(super) fn public_post(link: &str, folder: PathBuf) -> Post {
-    let mut result = Err(download::Failure::Unavailable);
-    run(
-        "IG".into(),
-        link.to_owned(),
-        folder,
-        Mode::Public(&mut result),
-    )
-    .map_err(|_| download::Failure::Unavailable)?;
-    result
-}
-
 fn read_post(
+    host: &host::Host,
+    site: &str,
+    cancel: &AtomicBool,
     view: &ICoreWebView2,
-    bound: &RefCell<Option<String>>,
+    capture: &RefCell<download::capture::Capture>,
     status: &std::cell::Cell<i32>,
 ) -> Post {
     use download::Failure::*;
     use std::time::{Duration, Instant};
     let start = Instant::now();
+    let mut identified = false;
     let mut next = Duration::from_millis(1000);
     while start.elapsed() < Duration::from_secs(16) {
         // WebView2 delivers navigation and script callbacks on this STA.
@@ -212,48 +327,75 @@ fn read_post(
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 if msg.message == WM_QUIT {
-                    return Err(Unavailable);
+                    return Err(Cancelled);
                 }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
         }
-        std::thread::sleep(Duration::from_millis(25));
+        if cancel.load(Ordering::Acquire) || host.cancelling() {
+            return Err(Cancelled);
+        }
+        unsafe {
+            let _ = MsgWaitForMultipleObjectsEx(None, 25, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        }
         if start.elapsed() < next {
             continue;
         }
         next = start.elapsed() + Duration::from_millis(900);
-        let current = source(view).map_err(|_| Unavailable)?;
+        let current = source(view).map_err(|_| Runtime)?;
         if current == "about:blank" || current.is_empty() {
             continue;
         }
-        if !download::page_allowed("IG", &current) {
-            return Err(Identity);
+        if !download::page_allowed(site, &current) {
+            return Err(if login_allowed(site, &current) {
+                Login
+            } else {
+                Identity
+            });
+        }
+        let url = url::Url::parse(&current).map_err(|_| Identity)?;
+        if let Err(reason @ (Login | Gate)) = download::work(site, &url) {
+            return Err(reason);
         }
         match status.get() {
-            401 | 403 | 451 => return Err(Gate),
+            401 => return Err(Login),
+            403 | 451 => return Err(Gate),
             429 => return Err(Wait(super::now_ms() + 60_000)),
             404 | 410 => return Err(PostUnavailable),
-            400.. => return Err(Unavailable),
+            ..=-1 | 400.. => return Err(Network),
             _ => {}
         }
-        let data = snapshot(view, 1).map_err(|_| Unavailable)?;
-        if source(view).map_err(|_| Unavailable)? != current || data["page"] != current {
+        let data = snapshot(view, 1).map_err(|_| Runtime)?;
+        if source(view).map_err(|_| Runtime)? != current || data["page"] != current {
             continue;
         }
         if data["gate"] == true {
-            return Err(Gate);
+            return Err(if data["state"] == "access" {
+                Login
+            } else {
+                Gate
+            });
         }
         if url::Url::parse(&current).is_ok_and(|u| u.path().starts_with("/share/")) {
             continue;
         }
-        let id = bound.borrow().clone().unwrap_or_default();
-        match download::browser_source("IG", &id, &current, &data, false) {
+        let id = capture.borrow().bound.clone().unwrap_or_default();
+        if id.is_empty() {
+            continue;
+        }
+        identified = true;
+        match download::captured_source(site, &id, &current, &data, false, Some(&capture.borrow()))
+        {
             Err(Unavailable) => continue,
             result => return result,
         }
     }
-    Err(Unavailable)
+    Err(match status.get() {
+        200..=299 if identified => Unavailable,
+        200..=399 => Identity,
+        _ => Network,
+    })
 }
 
 #[derive(Default)]
@@ -313,27 +455,31 @@ fn navigation_problem(code: i32) -> Option<&'static str> {
     }
 }
 
-fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()> {
+fn run(host: &host::Host, site: String, link: String, mode: Mode<'_>) -> Result<()> {
     if !download::page_allowed(&site, &link)
-        || std::env::vars_os().any(|(k, _)| {
-            k.to_string_lossy()
-                .to_ascii_uppercase()
-                .starts_with("WEBVIEW2_")
-        })
+        || [
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER",
+            "WEBVIEW2_USER_DATA_FOLDER",
+            "WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER",
+            "WEBVIEW2_WAIT_FOR_SCRIPT_DEBUGGER",
+        ]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|s| !s.is_empty()))
     {
         return Err("unsupported environment".into());
     }
-    std::fs::create_dir_all(&folder)?;
+    let public = matches!(&mode, Mode::Public(..));
+    let hidden = !matches!(&mode, Mode::Interactive(_));
     let owner = Rc::new(RefCell::new(download::profile(
         &site,
         &url::Url::parse(&link)?,
     )));
     let follow_profile = site == "XHS" && download::xhs_short(&link);
-    let bound = Rc::new(RefCell::new(download::page_id(&site, &link)));
+    let capture = Rc::new(RefCell::new(download::capture::Capture::default()));
+    capture.borrow_mut().navigate(&site, &link);
     // SAFETY: private STA, window and all COM resources are dropped in reverse order.
     unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-        let _apartment = Apartment;
         let instance = GetModuleHandleW(None)?.into();
         let class = w!("BkCutMaterialPage");
         let _ = RegisterClassW(&WNDCLASSW {
@@ -344,10 +490,18 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
             ..Default::default()
         });
         let window = Window(CreateWindowExW(
-            Default::default(),
+            if hidden {
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+            } else {
+                Default::default()
+            },
             class,
             w!("BK CUT · 平台窗口"),
-            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            if hidden {
+                WS_POPUP | WS_DISABLED
+            } else {
+                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN
+            },
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             1040,
@@ -400,31 +554,9 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
                 )?;
             }
         }
-        let (tx, rx) = mpsc::channel();
-        let path = HSTRING::from(folder.as_os_str());
-        let options: ICoreWebView2EnvironmentOptions =
-            CoreWebView2EnvironmentOptions::default().into();
-        options.SetAllowSingleSignOnUsingOSPrimaryAccount(false)?;
-        options
-            .cast::<ICoreWebView2EnvironmentOptions6>()?
-            .SetAreBrowserExtensionsEnabled(false)?;
-        CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
-            Box::new(move |cb| {
-                CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &path, &options, &cb)
-                    .map_err(webview2_com::Error::WindowsError)
-            }),
-            Box::new(move |status, env| {
-                status?;
-                let _ = tx.send(env);
-                Ok(())
-            }),
-        )?;
-        let env = rx
-            .recv()?
-            .ok_or("no environment")?
-            .cast::<ICoreWebView2Environment10>()?;
+        let env = host.environment(public)?;
         let opts = env.CreateCoreWebView2ControllerOptions()?;
-        opts.SetIsInPrivateModeEnabled(true)?;
+        opts.SetIsInPrivateModeEnabled(public)?;
         let (tx, rx) = mpsc::channel();
         CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
             Box::new(move |cb| {
@@ -439,6 +571,13 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
         )?;
         let ctrl = Controller(rx.recv()?.ok_or("no controller")?);
         let view = ctrl.0.CoreWebView2()?;
+        if hidden {
+            view.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
+        }
+        if let Mode::Account(import, out) = mode {
+            *out = cookies::account(&view, &site, import)?;
+            return Ok(());
+        }
         let settings = view.Settings()?;
         settings.SetAreHostObjectsAllowed(false)?;
         settings.SetIsWebMessageEnabled(false)?;
@@ -518,7 +657,7 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
             view.NavigateToString(w!(
                 "<html><body><input type='password'>请先登录</body></html>"
             ))?;
-            while snapshot(&view, 3)?["gate"] != true {
+            while snapshot(&view, 3)?["state"] != "access" {
                 if start.elapsed() > std::time::Duration::from_secs(12) {
                     return Err("login detection failed".into());
                 }
@@ -528,7 +667,8 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
         }
         let mut t = 0;
         let scope = site.clone();
-        let work = bound.clone();
+        let work = capture.clone();
+        passive::install(&view, &site, capture.clone())?;
         let profile = owner.clone();
         let first_nav = std::cell::Cell::new(None);
         view.add_NavigationStarting(
@@ -536,7 +676,7 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
                 if let Some(a) = args {
                     a.SetCancel(true)?;
                     let url = read(|p| a.Uri(p))?;
-                    if download::page_allowed(&scope, &url) {
+                    if login_allowed(&scope, &url) {
                         if follow_profile {
                             let mut nav = 0;
                             a.NavigationId(&mut nav)?;
@@ -544,16 +684,14 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
                                 first_nav.set(Some(nav));
                             }
                             if first_nav.get() == Some(nav)
-                                && work.borrow().is_none()
+                                && work.borrow().bound.is_none()
                                 && let Ok(page) = url::Url::parse(&url)
                                 && let Some(id) = download::profile(&scope, &page)
                             {
                                 profile.borrow_mut().get_or_insert(id);
                             }
                         }
-                        if let Some(id) = download::page_id(&scope, &url) {
-                            work.borrow_mut().get_or_insert(id);
-                        }
+                        work.borrow_mut().navigate(&scope, &url);
                         a.SetCancel(false)?;
                     }
                 }
@@ -561,10 +699,17 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
             })),
             &mut t,
         )?;
+        let scope = site.clone();
         view.add_NewWindowRequested(
-            &NewWindowRequestedEventHandler::create(Box::new(|_, args| {
+            &NewWindowRequestedEventHandler::create(Box::new(move |sender, args| {
                 if let Some(a) = args {
                     a.SetHandled(true)?;
+                    let url = read(|p| a.Uri(p))?;
+                    if login_allowed(&scope, &url)
+                        && let Some(view) = sender
+                    {
+                        view.Navigate(&HSTRING::from(url))?;
+                    }
                 }
                 Ok(())
             })),
@@ -618,14 +763,15 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
         ctrl.0.SetIsVisible(true)?;
         view.Navigate(&HSTRING::from(link))?;
         let send = match mode {
-            Mode::Public(result) => {
+            Mode::Account(..) => unreachable!(),
+            Mode::Public(result, cancel) | Mode::Resolve(result, cancel) => {
                 ctrl.0.SetBounds(RECT {
                     left: 0,
                     top: 0,
                     right: 1280,
                     bottom: 800,
                 })?;
-                *result = read_post(&view, &bound, &status);
+                *result = read_post(host, &site, cancel, &view, &capture, &status);
                 return Ok(());
             }
             #[cfg(test)]
@@ -732,6 +878,7 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
         let mut probe = Probe::default();
         let batch = super::short_id("profile");
         let selected = |i| SendMessageW(list, LB_GETSEL, Some(WPARAM(i)), None).0 > 0;
+        let _interactive = Interactive;
         let mut bounds = RECT::default();
         let mut msg = MSG::default();
         while IsWindow(Some(hwnd)).as_bool() {
@@ -761,8 +908,28 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
                 );
                 ctrl.0.SetBounds(rect)?;
                 bounds = rect;
+                VISIBLE.with(|v| {
+                    v.replace(Some((
+                        hwnd,
+                        list,
+                        ctrl.0.clone(),
+                        !probe.pending.is_empty(),
+                    )))
+                });
             }
-            if GetMessageW(&mut msg, None, 0, 0).0 <= 0 {
+            host.poll(hwnd);
+            if host.cancelling() || !IsWindow(Some(hwnd)).as_bool() {
+                break;
+            }
+            if let Some(action) = COMMANDS.with(|q| q.borrow_mut().pop_front()) {
+                msg.hwnd = hwnd;
+                msg.message = if action == 73 { WM_TIMER } else { ACTION };
+                msg.wParam = WPARAM(action);
+            } else if !PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = MsgWaitForMultipleObjectsEx(None, 35, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                continue;
+            }
+            if msg.message == WM_QUIT {
                 break;
             }
             let tick = msg.message == WM_TIMER && msg.wParam.0 == 73;
@@ -808,9 +975,11 @@ fn run(site: String, link: String, folder: PathBuf, mode: Mode<'_>) -> Result<()
                     } else if source(&view)? != current {
                         Err("页面已变化，请重新确认")
                     } else {
-                        select(
+                        let cap = capture.borrow();
+                        select_with_capture(
+                            Some(&cap),
                             &site,
-                            bound.borrow().as_deref(),
+                            cap.bound.as_deref(),
                             owner.borrow().as_deref(),
                             &current,
                             &data,
@@ -1025,7 +1194,8 @@ fn webview2_offline_fixture() {
         |_| panic!("offline only"),
     )
     .unwrap();
-    let _ = std::fs::remove_dir_all(root);
+    assert!(host::clear("DY", root.clone()).unwrap());
+    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]
@@ -1033,7 +1203,7 @@ fn webview2_offline_fixture() {
 fn live_profile_probe() {
     let link = std::env::var("BK_CUT_TEST_PROFILE").unwrap();
     let folder = std::env::temp_dir().join(super::short_id("profile-probe"));
-    let result = run("DY".into(), link, folder.clone(), Mode::ProfileCheck);
+    let result = host::profile_check(link, folder.clone());
     let _ = std::fs::remove_dir_all(folder);
     result.unwrap();
 }
@@ -1045,7 +1215,7 @@ fn interactive_profile_check() {
     let root = std::path::PathBuf::from(std::env::var("BK_CUT_STUDY_OUTPUT").unwrap())
         .join(super::short_id("public-selection"));
     let folder = std::env::temp_dir().join(super::short_id("interactive-profile"));
-    open("DY".into(), link, folder.clone(), |selection| {
+    open("DY".into(), link, folder.clone(), move |selection| {
         if let Some((count, reason)) = selection.scan {
             eprintln!("round: count={count} reason={reason}");
         } else if selection.source.is_none() && !selection.download {
@@ -1077,4 +1247,53 @@ fn interactive_profile_check() {
     })
     .unwrap();
     let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn sso_is_separate_from_platform_pages() {
+    for (site, domain) in [
+        ("IG", "accountscenter.meta.com"),
+        ("IG", "facebook.com"),
+        ("DY", "bytedance.com"),
+    ] {
+        let url = format!("https://{domain}/login");
+        assert!(login_allowed(site, &url));
+        assert!(!download::page_allowed(site, &url));
+        assert!(!login_allowed(
+            site,
+            &format!("https://{domain}.example.org/")
+        ));
+    }
+}
+
+#[test]
+#[ignore = "requires Windows WebView2 runtime"]
+fn webview2_offline_account_lifecycle() {
+    let root = std::env::temp_dir().join(super::short_id("bkcut-account-test"));
+    let sample = "#HttpOnly_.instagram.com\tTRUE\t/\tTRUE\t2147483647\tsessionid\tlocal-fixture\n.facebook.com\tTRUE\t/\tTRUE\t2147483647\ttoken\tforbidden";
+    let c = host::cookies("IG", root.clone(), Some(sample.into())).unwrap();
+    assert!(cookies::logged_in("IG", &c));
+    assert!(c.iter().all(|item| item.domain.ends_with("instagram.com")));
+    let attempts: Vec<_> = (0..3)
+        .map(|_| {
+            let root = root.clone();
+            std::thread::spawn(move || {
+                cookies::logged_in("IG", &host::cookies("IG", root, None).unwrap())
+            })
+        })
+        .collect();
+    for thread in attempts {
+        assert!(thread.join().unwrap())
+    }
+    assert!(host::clear("IG", root.clone()).unwrap());
+    assert!(!root.join("session-IG").exists());
+    std::fs::remove_dir(root).unwrap();
+}
+
+pub(super) fn export(site: &str, root: PathBuf) -> Result<Option<String>> {
+    let items = host::cookies(site, root, None)?;
+    if !cookies::logged_in(site, &items) {
+        return Ok(None);
+    }
+    Ok(Some(cookies::netscape(site, &items)))
 }

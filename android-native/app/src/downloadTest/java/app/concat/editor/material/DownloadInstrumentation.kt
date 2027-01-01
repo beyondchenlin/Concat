@@ -8,7 +8,9 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
 import app.concat.editor.MainActivity
+import app.concat.editor.api.Commands
 import app.concat.editor.concat
+import app.concat.editor.quickcut.TextFace
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
@@ -26,10 +28,171 @@ class DownloadInstrumentation : Instrumentation() {
         start()
     }
 
+    // The isolated Windows test verifies the pairing code over the instrumentation channel.
+    private fun checkLan() = kotlinx.coroutines.runBlocking {
+        targetContext.concat.prepareNative()
+        check(targetContext.concat.prepareProfileStartup() is app.concat.editor.profile.ProfileStartupResult.Ready)
+        val g = targetContext.concat.generation
+        val store = g.app.materials
+        val key = "DY-1234567890123456789"
+        check(store.itemByKey(key)==null && store.state.value.allWorks.isEmpty()) { "requires a clean isolated AVD" }
+        val code = g.connect("10.0.2.2",true)
+        check(code.length==16)
+        sendStatus(1, Bundle().apply { putString("matchCode",code) })
+        kotlinx.coroutines.delay(1500)
+        g.confirm(code)
+        val d = g.devices.single { it.optString("host")=="10.0.2.2:17421" }
+        val client = MaterialSyncClient(g,d)
+        val sync = MaterialSync(client)
+        sync.sync(false)
+        val item = checkNotNull(store.itemByKey(key))
+        check(item.studyDraft.contains("unsaved desktop draft") && item.studyDraft.contains("phone draft"))
+        check(!item.downloaded && item.personal.optString("review")=="conflict")
+        val page = client.call("sync/changes?sinceCursor=0").getJSONArray("changes").getJSONObject(0)
+            .getJSONObject("media").getJSONArray("pages").getJSONObject(0)
+        val stage = File(store.mediaRoot,".sync-stage")
+        val original = client.receive(stage,page)
+        java.io.RandomAccessFile(original,"rw").use { it.setLength(it.length()*4/5) }
+        check(client.receive(stage,page).syncHash()==page.getString("sha256"))
+        sync.originals(0,key)
+        check(store.itemByKey(key)?.downloaded==true)
+        check(store.saveStudyDraft(key,item.studyDraft+"\nAndroid 15"))
+        sync.sync(true)
+        check(client.call("sync/changes?sinceCursor=0").getJSONArray("changes").getJSONObject(0)
+            .getString("studyDraft").contains("Android 15"))
+        check(File(targetContext.noBackupFilesDir,"sync/sync-state.json").isFile)
+        // Reuse the leased video and one generated still; exercise all 100 slots and dedup.
+        val jpg = File(targetContext.cacheDir,"lan.jpg")
+        val pixels = Bitmap.createBitmap(48,48,Bitmap.Config.ARGB_8888)
+        jpg.outputStream().use { check(pixels.compress(Bitmap.CompressFormat.JPEG,90,it)) }
+        pixels.recycle()
+        val image = MaterialSync.describe(jpg)
+        client.upload(jpg,image)
+        client.upload(jpg,image)
+        val album = "DY-1234567890123456788"
+        val pages = org.json.JSONArray()
+        repeat(100) { index ->
+            val video = index==57
+            pages.put(JSONObject((if(video)page else image).toString()).put("index",index).put("isVideo",video))
+        }
+        val op = JSONObject().put("key",album).put("baseRev",0)
+            .put("media",JSONObject().put("kind","album").put("pages",pages))
+            .put("previews",JSONObject().put("cover",image))
+        val cursor = client.call("sync/changes?sinceCursor=0")
+        val push = client.call("sync/push",JSONObject().put("libraryId",cursor.getString("libraryId"))
+            .put("sinceCursor",cursor.getLong("toCursor")).put("ops",org.json.JSONArray().put(op)))
+        val limit = SystemClock.elapsedRealtime()+4000
+        while(client.call("sync/changes?sinceCursor=0").getLong("toCursor")<push.getLong("cursor")){
+            check(SystemClock.elapsedRealtime()<limit)
+            kotlinx.coroutines.delay(100)
+        }
+        sync.sync(false)
+        check(store.itemByKey(album)?.downloaded==false)
+        val source=MaterialSourceParser("https://www.douyin.com/video/1234567890123456788")
+        val job=store.downloads.admit(DownloadKind.SINGLE,listOf(DownloadRequest(source))).single()
+        check(job.key==album && store.downloads.begin(job.id)!=null)
+        sync.originals(0,album)
+        check(store.itemByKey(album)?.downloaded==false)
+        check(stage.listFiles().orEmpty().none{it.name.startsWith("original-")})
+        store.downloads.complete(job.id,album)
+        sync.originals(0,album)
+        val saved = checkNotNull(store.itemByKey(album))
+        check(saved.hasCompleteOriginal() && saved.albumFiles.size==100)
+        for((i,file) in saved.albumFiles.withIndex()) check(file.syncHash()==pages.getJSONObject(i).getString("sha256"))
+        store.execute(store.prepare("仅原片",listOf(saved)))
+        check(store.itemByKey(album)?.isClearedMedia==true)
+        sync.sync(true)
+        val result = client.call("sync/changes?sinceCursor=0").getJSONArray("changes").objects().single{it.getString("key")==album}
+        check(result.getJSONObject("media").getJSONArray("pages").length()==100 && !result.toString().contains("noMedia"))
+        check(!d.getJSONObject("caps").getJSONObject("materialSync").has("cursor"))
+        checkProject(client, checkNotNull(store.itemByKey(key)?.localFile))
+        val activity=startActivitySync(Intent(targetContext,MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            MaterialSyncService.start(activity,client.pin,0,album)
+            val deadline=SystemClock.elapsedRealtime()+12000
+            while(store.itemByKey(album)?.downloaded!=true || store.syncState.snapshot().has("pending")){
+                check(SystemClock.elapsedRealtime()<deadline) { "foreground restore timed out" }
+                kotlinx.coroutines.delay(100)
+            }
+            check(store.itemByKey(album)?.albumFiles?.size==100)
+        } finally {
+            runOnMainSync { activity.finish() }
+        }
+        val pin=client.pin
+        suspend fun expectDenied(action:String,status:Int) {
+            sendStatus(2,Bundle().apply {putString("grant",action)})
+            kotlinx.coroutines.delay(650)
+            val error=runCatching{ client.call("sync/changes?sinceCursor=0") }.exceptionOrNull()
+            check(error is app.concat.editor.generation.Refusal && error.status==status)
+            check(g.device(pin)?.optBoolean("revoked")==(status==401))
+        }
+        expectDenied("disable",403)
+        g.test(checkNotNull(g.device(pin)),heartbeat=true)
+        expectDenied("revoke",401)
+    }
+
+    private suspend fun checkProject(client:MaterialSyncClient, clip:File) {
+        val app=targetContext.concat
+        val api=app.api
+        val path=api.createProject(app.projectsDir.absolutePath,"LAN-15",1080,1920,30)
+        val wav=File(app.filesDir,"lan-voice.wav")
+        val sound=java.nio.ByteBuffer.allocate(32044).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        sound.put("RIFF".toByteArray()).putInt(32036).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(16000).putInt(32000).putShort(2).putShort(16)
+            .put("data".toByteArray()).putInt(32000)
+        wav.writeBytes(sound.array())
+        val video=api.import(path,clip.absolutePath).media.single()
+        val audio=api.import(path,wav.absolutePath).media.single { it.path==wav.absolutePath }
+        api.apply(path,Commands.addClipsInSequence(listOf(video.id,audio.id),0.0))
+        val shared = TextFace.entries.filter { it.file.isNotEmpty() }
+        val commands = shared.map { checkNotNull(app.quickProjects.fontCommand(it.family)) }
+        // An older project had a stale path for a reinstalled face and
+        // a saved title style without its own font registration.
+        val old = JSONObject(commands.first().toString())
+            .put("path", File(app.filesDir, "legacy-bold.otf").absolutePath)
+        val legacy = commands.filterNot { it.getString("family") == TextFace.Smiley.family } + old
+        api.apply(path, Commands.batch(legacy + Commands.addTextClip(0.0,
+            JSONObject().put("content", "大字报").put("fontFamily", TextFace.Smiley.family), 1.0)))
+        api.save(path)
+        val before=File(path,"project.concat").syncHash()
+        val handoff=ProjectHandoff(client)
+        repeat(2) { check(handoff.send(path.syncDigest()).contains("来自手机")) }
+        val available=client.call("projects").getJSONArray("projects").objects()
+        check(available.size==2 && available.map{it.getString("projectId")}.distinct().size==2)
+        val id=available.first().getString("projectId")
+        val payload=client.call("projects/$id")
+        val assets = payload.getJSONArray("assets").objects()
+        check(safeProject(payload) && assets.size == shared.size + 2)
+        check(assets.filter { it.getString("kind") == "font" }.map { it.getString("builtinFontFamily") }.toSet()
+            == shared.map { it.family }.toSet())
+        check(handoff.receive(id).contains("来自电脑"))
+        check(File(path,"project.concat").syncHash()==before)
+        api.close(path,false)
+        val copy=api.listProjects().single { it.name.contains("来自电脑") }
+        val restored = JSONObject(File(copy.path, "project.concat").readText())
+        check(restored.getJSONArray("fonts").objects().associate { it.getString("family") to it.getString("path") }
+            == commands.associate { it.getString("family") to it.getString("path") })
+        val items = restored.getJSONObject("items")
+        check(items.keys().asSequence().any { key ->
+            items.getJSONObject(key).getJSONObject("content").optJSONObject("title")
+                ?.optString("font_family") == TextFace.Smiley.family
+        })
+        val timeline=api.open(copy.path)
+        check(timeline.clips.size>=2 && timeline.media.size==2)
+        api.close(copy.path,false)
+    }
+
     override fun onStart() {
         val result = Bundle()
         try {
             check(targetContext.packageName == "com.beyondchenlin.bkcut.synctest")
+            if (phase == "lan") {
+                checkLan()
+                result.putString("status","passed-lan")
+                finish(Activity.RESULT_OK,result)
+                return
+            }
             if (phase == "package" || phase == "reopen") {
                 checkWindowsPackage()
                 result.putString("status", "passed-$phase")

@@ -3,6 +3,8 @@
     <!-- Voiceover: recording from the microphone, asked for at run time. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Speech models downloaded by the engine. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Recheck paired desktops after the active network changes. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -79,6 +81,10 @@
             android:name=".export.ExportService"
             android:exported="false"
             android:foregroundServiceType="mediaProcessing|dataSync" />
+        <service
+            android:name=".material.MaterialSyncService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <service
             android:name=".material.MaterialTransferService"
             android:exported="false"

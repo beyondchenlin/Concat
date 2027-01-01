@@ -2971,9 +2971,11 @@ fn empty_speech_captions_do_not_create_or_restyle_a_lane() {
 fn caption_source_and_native_layout_survive_file_roundtrip_and_restyle() {
     use concat_doc::model::CaptionLayout;
     let mut h = project();
-    let mut look = CaptionLook::default();
-    look.offset_x = 0.15;
-    look.offset_y = -0.25;
+    let mut look = CaptionLook {
+        offset_x: 0.15,
+        offset_y: -0.25,
+        ..CaptionLook::default()
+    };
     look.title.caption_layout = Some(CaptionLayout::Top);
     let lane: LaneId = created(&exec(
         &mut h,

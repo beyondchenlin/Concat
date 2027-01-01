@@ -177,6 +177,7 @@ internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withCont
             val pending=prefs.getStringSet("cleanup",emptySet()).orEmpty().toMutableSet()
             pending.addAll(plan.files.map { it.absolutePath })
             check(editor.putStringSet("cleanup",pending).commit()) { "无法提交索引，已保留文件" }
+            if(plan.action in listOf("移入回收站","恢复","彻底删除"))syncState.touch(plan.rows.map{it.key},"lifecycleRev")
             val ok=drafts.commit() and stars.commit()
             var released=0L
             val remaining = pending.toMutableSet()
@@ -194,14 +195,13 @@ internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withCont
 internal fun MaterialStore.organize(items:List<MaterialItem>,values:Map<String,String> = emptyMap(),star:Boolean? = null) = synchronized(this) {
     imports.requireReady()
     val editor=prefs.edit()
-    val stars=favPrefs.edit()
     for (m in items) {
         check(itemByKey(m.key)===m) { "作品已更新，请重新选择" }
         val flags=JSONObject(m.personal.toString())
-        for((k,v) in values) if(items.size==1 || k!="note" && v.isNotBlank()) flags.put(k,v.trim().take(2000))
+        for((k,v) in values) if(items.size==1 || k!="note" && v.isNotBlank()) flags.put(k,v.trim().limitUnits(if(k=="note")20000 else 2000))
         editor.putString("personal:"+m.key,flags.toString())
-        star?.let { stars.putBoolean(m.key,it) }
+        star?.let { editor.putInt(ImportJournal.STAMP,ImportJournal.PENDING).putBoolean(ImportJournal.STAR+m.key,it) }
     }
-    check(editor.commit() && stars.commit()) { "无法保存分类与标签" }
-    reload()
+    commitImported(editor)
+    syncState.touch(items.map {it.key},"privateRev")
 }

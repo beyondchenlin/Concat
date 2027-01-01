@@ -11,22 +11,29 @@ use crate::lock::ProjectLock;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const JOURNAL: &str = "profile-selection";
+/// Directory containing imported profiles under the base configuration root.
 pub const PROFILES: &str = "imported-profiles";
 const LIMIT: u64 = 16 * 1024;
 const RECEIPT: &str = ".bkcut-profile-v1.json";
 
+/// One immutable entry in the profile selection journal.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
+    /// Journal record format version.
     pub schema_version: u32,
+    /// Monotonically increasing selection number.
     pub generation: u64,
+    /// Selected profile, or the base directories when absent.
     pub profile: Option<String>,
+    /// Selection to restore on rollback.
     pub previous_profile: Option<String>,
+    /// Digest of the selected profile's import receipt.
     pub receipt_sha256: Option<String>,
 }
 
@@ -34,9 +41,13 @@ pub struct Selection {
 /// by the migration layer before selection; this inventory is metadata only.
 #[derive(Clone, Debug)]
 pub struct PendingProfile {
+    /// Name of the imported profile.
     pub name: String,
+    /// Directory containing the imported state.
     pub root: PathBuf,
+    /// Original configuration location recorded in the receipt.
     pub source_config: PathBuf,
+    /// Original data location recorded in the receipt.
     pub source_data: PathBuf,
 }
 
@@ -45,8 +56,11 @@ fn pins(path: &Path) -> Result<Vec<crate::migration_copy::Pin>, String> {
     crate::migration_copy::ancestors(path).map_err(|e| e.to_string())
 }
 #[cfg(not(windows))]
-fn pins(path: &Path) -> Result<(), String> {
-    plain(path, true)
+// Only Windows pins the ancestors with open handles. Elsewhere keep the
+// validated directory path under the same binding.
+fn pins(path: &Path) -> Result<&Path, String> {
+    plain(path, true)?;
+    Ok(path)
 }
 
 fn read_checked(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
@@ -54,7 +68,7 @@ fn read_checked(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     #[cfg(windows)]
     let file = crate::migration_copy::open_source(path).map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
-    let file = File::open(path).map_err(|e| e.to_string())?;
+    let file = fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     file.take(limit + 1)
         .read_to_end(&mut bytes)
@@ -199,6 +213,7 @@ fn records(path: &Path) -> Result<Vec<Selection>, String> {
     Ok(result)
 }
 
+/// Return the latest validated selection, if a journal exists.
 pub fn current(base: &AppDirs) -> Result<Option<Selection>, String> {
     let Some(path) = journal(base, false)? else {
         return Ok(None);
@@ -208,6 +223,7 @@ pub fn current(base: &AppDirs) -> Result<Option<Selection>, String> {
     Ok(records(&path)?.pop())
 }
 
+/// List valid imported profiles that have never been selected.
 pub fn pending(base: &AppDirs) -> Result<Vec<PendingProfile>, String> {
     let used: BTreeSet<String> = match journal(base, false)? {
         Some(path) => records(&path)?
@@ -253,6 +269,7 @@ pub fn pending(base: &AppDirs) -> Result<Vec<PendingProfile>, String> {
     Ok(candidates)
 }
 
+/// Resolve the directories of a validated imported profile.
 pub fn profile_dirs(base: &AppDirs, profile: &str) -> Result<AppDirs, String> {
     if !valid_name(profile) {
         return Err("invalid imported profile identity".into());
@@ -319,7 +336,7 @@ pub fn prepare_parent(base: &AppDirs) -> Result<PathBuf, String> {
 fn sync_parent(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
-        File::open(path)
+        fs::File::open(path)
             .and_then(|file| file.sync_all())
             .map_err(|e| e.to_string())?;
     }
@@ -352,10 +369,9 @@ fn publish(base: &AppDirs, target: Option<&str>, rollback: bool) -> Result<Selec
             .iter()
             .rev()
             .find(|entry| entry.profile.as_deref() == Some(name))
+            && prior.receipt_sha256.as_deref() != Some(receipt_digest(base, name)?.as_str())
         {
-            if prior.receipt_sha256.as_deref() != Some(receipt_digest(base, name)?.as_str()) {
-                return Err("previously activated profile receipt changed".into());
-            }
+            return Err("previously activated profile receipt changed".into());
         }
     }
     if previous == target {
@@ -439,6 +455,7 @@ pub fn activate(base: &AppDirs, profile: &str) -> Result<Selection, String> {
     publish(base, Some(profile), false)
 }
 
+/// Publish a new selection restoring the previous profile.
 pub fn rollback(base: &AppDirs) -> Result<Selection, String> {
     publish(base, None, true)
 }

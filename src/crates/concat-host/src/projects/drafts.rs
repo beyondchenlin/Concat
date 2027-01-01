@@ -13,7 +13,7 @@ use concat_doc::commands::initial_format;
 use concat_doc::model::{Frame, Model};
 use sha2::{Digest, Sha256};
 
-use super::{MANIFEST, Manifest, ProjectInfo, Video, folder_name};
+use super::{MANIFEST, Manifest, ProjectInfo, Video};
 
 /// Additive metadata; it does not rename the installation or project format.
 pub const DRAFT_FIELD: &str = "bkCutDraft";

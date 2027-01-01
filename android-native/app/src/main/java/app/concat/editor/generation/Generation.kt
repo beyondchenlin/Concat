@@ -47,6 +47,7 @@ internal fun validatedSegments(payload: JSONObject, duration: Double): List<Capt
 }
 
 internal class Generation(val app: ConcatApplication) {
+    val syncCursors=ConcurrentHashMap<String,Long>()
     val reconnect = Reconnect(this)
     val dir = File(app.noBackupFilesDir,"generation").apply { mkdirs() }
     private val ledger = AtomicFile(File(dir,"ledger.json"))
@@ -102,7 +103,7 @@ internal class Generation(val app: ConcatApplication) {
         check(saved.str("account")==d.str("account")) { "设备授权已变化" }
         saved.put("name",d.str("name")).put("off",d.optBoolean("off"))
     }
-    private fun revoked(pin:String,account:String) = commit { db ->
+    internal fun revoked(pin:String,account:String) = commit { db ->
         val saved=db.getJSONObject("devices").optJSONObject(pin)
         if(saved?.str("account")==account)saved.put("revoked",true)
         db.retire(pin,account)
@@ -170,6 +171,11 @@ internal class Generation(val app: ConcatApplication) {
         }
         check(caps.getInt("version")==1 && caps.str("execution")=="desktop-local") { "服务类型或版本不匹配" }
         ensureActive()
+        val material=caps.optJSONObject("materialSync")
+        val pin=d.str("pin")
+        if(material!=null && material.has("cursor"))syncCursors[pin]=material.optLong("cursor")
+        else syncCursors.remove(pin)
+        caps.withoutCursor()
         // A healthy idle heartbeat needs no full journal copy, fsync or history recomposition.
         if(heartbeat && !fresh && device(d.str("pin"))?.connectionKey()==d.connectionKey() &&
             d.optJSONObject("caps")?.toString()==caps.toString()) return@withContext
@@ -404,4 +410,9 @@ internal class Generation(val app: ConcatApplication) {
             else delete(t.taskId())
         }
     }
+}
+
+internal fun JSONObject.withoutCursor():JSONObject {
+    optJSONObject("materialSync")?.remove("cursor")
+    return this
 }

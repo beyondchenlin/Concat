@@ -19,6 +19,14 @@ use edits::*;
 use fixture::*;
 use proptest::prelude::*;
 
+#[test]
+fn stale_mint_is_a_repair_even_when_every_record_survives() {
+    let source = file::write(&small()).replace(r#""mint":{"0":4}"#, r#""mint":{"0":3}"#);
+    let opened = file::read(source.as_bytes()).unwrap();
+    assert!(!opened.notes.is_empty());
+    assert!(!opened.preserves_source(&source));
+}
+
 /// Opens a file that must open, with nothing to say.
 fn open(text: &str) -> Document<Model> {
     let opened = file::read(text.as_bytes()).unwrap_or_else(|why| panic!("{why}\n{text}"));

@@ -118,8 +118,8 @@ impl Studio {
         // One of the app's own fonts goes on the project before the title
         // is set in it, as a command of its own: the painter reads the
         // project's fonts, and the echo below is not the project.
-        if field == ClipTextField::FontFamily {
-            self.ensure_font(value);
+        if field == ClipTextField::FontFamily && !self.ensure_font(value) {
+            return;
         }
         self.commit_targets = ids.clone();
         self.begin_echo();

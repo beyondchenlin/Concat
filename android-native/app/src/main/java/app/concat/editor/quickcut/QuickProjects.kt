@@ -14,6 +14,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 
 internal const val QUICK_WIDTH = 1080
 internal const val QUICK_HEIGHT = 1920
@@ -42,18 +47,63 @@ internal fun readQuickEntries(raw: String): List<QuickEntry> {
 internal fun hasProjectManifest(folder: File) =
     File(folder, "concat.json").isFile || File(folder, "wolfcut.json").isFile
 
-class QuickProjects(private val app: ConcatApplication) {
-    fun fontCommand(family: String): JSONObject? {
-        val file = when (family) {
-            "BK Heavy" -> "black.otf"
-            "BK Bold" -> "bold.otf"
-            "BK Song" -> "song.otf"
-            "BK Kai" -> "kai.ttf"
-            else -> return null
+// Check the bundled file once per profile and again if the file changes.
+// Preview requests can arrive on every keystroke.
+internal class ManagedFonts {
+    private val checked = mutableMapOf<File, Pair<Long, Long>>()
+
+    private fun digest(input: InputStream): ByteArray = input.use {
+        val hash = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(65536)
+        while (true) {
+            val n = it.read(buf)
+            if (n < 0) break
+            hash.update(buf, 0, n)
         }
-        val folder = app.profileTransfers.selectedForEngine().config
-        return JSONObject().put("op", "addFont").put("family", family)
-            .put("path", File(folder, "fonts/quick-v1-$file").absolutePath)
+        hash.digest()
+    }
+
+    @Synchronized
+    fun prepare(target: File, asset: () -> InputStream) {
+        val path = target.toPath()
+        val exists = Files.exists(path, LinkOption.NOFOLLOW_LINKS)
+        if (exists) {
+            check(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+            val stamp = target.length() to target.lastModified()
+            if (checked[target] == stamp) return
+            if (digest(target.inputStream()).contentEquals(digest(asset()))) {
+                checked[target] = stamp
+                return
+            }
+        }
+        val dir = checkNotNull(target.parentFile)
+        check(dir.isDirectory || dir.mkdirs())
+        val temp = File.createTempFile("quick-", ".part", dir)
+        try {
+            asset().use { input -> temp.outputStream().use { out ->
+                check(input.copyTo(out) > 0)
+                out.fd.sync()
+            } }
+            Files.move(temp.toPath(), path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            checked[target] = target.length() to target.lastModified()
+        } finally {
+            temp.delete()
+        }
+    }
+}
+
+class QuickProjects(private val app: ConcatApplication) {
+    private val managedFonts = ManagedFonts()
+
+    /** Materialize only the faces used by this profile, never all display fonts on launch. */
+    @Synchronized
+    fun fontCommand(family: String): JSONObject? {
+        val file = TextFace.entries.firstOrNull { it.family == family && it.file.isNotEmpty() }?.file
+            ?: return null
+        val dir = File(app.profileTransfers.selectedForEngine().config, "fonts")
+        val target = File(dir, "quick-v1-${file.substringAfterLast('/')}")
+        managedFonts.prepare(target) { app.assets.open("quickcut/$file") }
+        return JSONObject().put("op", "addFont").put("family", family).put("path", target.absolutePath)
     }
 
     private val prefs = app.requireWorkbench().getValue("quick-projects")

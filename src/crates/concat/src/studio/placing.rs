@@ -369,7 +369,17 @@ impl Studio {
             found.filter(|_| preset != presets::PLAIN_TITLE || self.prefs.title_look.is_none());
         let offset_y = own.and_then(|found| found.offset_y);
         let motion = own.and_then(|found| found.motion.clone());
-        let font = own.and_then(|found| presets::install_font(&self.host.dirs, found));
+        let font = if crate::fonts::quick::find(&title.font_family).is_some() {
+            self.installed_face(&title.font_family)
+        } else {
+            own.and_then(|found| presets::install_font(&self.host.dirs, found))
+                .or_else(|| self.installed_face(&title.font_family))
+        };
+        if let Some((family, path)) = &font
+            && !self.font_available(family, path)
+        {
+            return None;
+        }
         // Over the picture, not under it: the first free lane above every
         // occupied one, minted at the top when there is none. A drop onto a
         // lane names its lane and is placed there regardless.

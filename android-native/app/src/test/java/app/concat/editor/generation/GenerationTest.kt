@@ -6,6 +6,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GenerationTest {
+    @Test fun syncPermissionDoesNotRetireSpeechJobs() {
+        assertTrue(authorizationFailure(Refusal(401)))
+        assertFalse(authorizationFailure(Refusal(403)))
+    }
     @Test fun historyKeepsOriginalReceiptsAndOrdersNewestFirst() {
         assertTrue(JSONObject().historyByDate().isEmpty())
         val earlier=JSONObject().put("created",1L)

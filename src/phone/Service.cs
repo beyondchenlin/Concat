@@ -5,13 +5,23 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 
 namespace BKCut.Phone;
 
 record Invitation(Device Device, string Nonce, DateTime Expires);
 record Pair(string Name, string Digest);
 
-sealed class Service {
+sealed partial class Service {
+    sealed class Lifetime {
+        public readonly CancellationTokenSource Device=new();
+        public CancellationTokenSource Sync=new();
+    }
+    internal record Access(string Id,bool Enabled,CancellationToken Device,CancellationToken Sync);
+    readonly Dictionary<string,Lifetime> sessions=new();
+    readonly object grantIo=new();
+    internal event Action<string>? SyncClosed;
+
     readonly object gate = new();
     readonly X509Certificate2 cert;
     readonly string grants;
@@ -37,7 +47,16 @@ sealed class Service {
     }
     public string? Pending { get { lock(gate) return Code is string c ? $"{invite!.Device.Name}    {c}" : null; } }
 
-    public Service(string root,Engines engines) {
+    readonly IBridge? bridge;
+    public Service(string root,Engines engines,IBridge? bridge=null) {
+        this.bridge=bridge;
+        if(bridge!=null) {
+            transfers=new Transfers(bridge);
+            SyncClosed+=id=>_ = Task.Run(()=>transfers.Clear(id.ToLowerInvariant()));
+        }
+        if(bridge!=null)SyncClosed+=id=>_ = Task.Run(async ()=>{
+            try {await bridge.Call("sync.close",new {deviceId=id.ToLowerInvariant()});} catch(Exception) { /* EOF also releases leases. */ }
+        });
         this.engines=engines;
         grants=Path.Combine(root,"grants");
         // A per-device file can be unlinked without rewriting a shared list
@@ -53,8 +72,9 @@ sealed class Service {
         devices=Directory.GetFiles(grants,"*.json").Where(path=>!File.Exists(path+".revoked")).Select(path=>{
             var d=JsonSerializer.Deserialize<Device>(File.ReadAllBytes(path))!;
             if(path!=Grant(grants,d.Id)) throw new InvalidDataException();
-            return d;
+            return File.Exists(path+".nosync") ? d with {AllowMaterialSync=false} : d;
         }).ToList();
+        foreach(var d in devices)sessions.Add(d.Id,new());
         string key=Path.Combine(root,"identity");
         if(!File.Exists(key)) {
             using var rsa=RSA.Create(3072);
@@ -75,60 +95,122 @@ sealed class Service {
     }
     public bool Blocked { get {lock(gate) return retryRevoke.Count!=0;} }
     public void RetryRevocations() {
-        lock(gate) {
-            foreach(var id in retryRevoke.ToArray()) {
+        lock(grantIo) {
+            string[] blocked;
+            lock(gate) blocked=retryRevoke.ToArray();
+            foreach(var id in blocked) {
                 string path=Grant(grants,id);
                 try { File.Delete(path); }
                 catch(Exception e) when(e is IOException or UnauthorizedAccessException) {
-                    // A scanner may have opened the grant without delete sharing.
-                    // A separate denial survives process exit while the lock is held.
                     Disk.Write(path+".revoked",[1]);
                 }
-                retryRevoke.Remove(id);
+                lock(gate) retryRevoke.Remove(id);
             }
         }
     }
     public void Approve(string? displayed) {
-        lock(gate) {
-            if(!accepting || displayed==null || displayed!=Pending || devices.Count>=32) return;
-            Disk.Write(Grant(grants,invite!.Device.Id),JsonSerializer.SerializeToUtf8Bytes(invite.Device));
-            devices.Add(invite.Device);
-            invite=null;
+        lock(grantIo) {
+            Device device;
+            lock(gate) {
+                if(!accepting || displayed==null || displayed!=Pending || devices.Count>=32)return;
+                device=invite!.Device;
+                invite=null;
+            }
+            Disk.Write(Grant(grants,device.Id),JsonSerializer.SerializeToUtf8Bytes(device));
+            lock(gate) { devices.Add(device);sessions.Add(device.Id,new()); }
         }
     }
     public void Reject() { lock(gate) invite=null; }
-    public void Revoke(Device device) {
-        lock(gate) {
-            if(!devices.Remove(device))return;
-            retryRevoke.Add(device.Id);
-            try { RetryRevocations(); }
-            catch {
-                accepting=false;
-                invite=null;
+    public void SetSync(string id,bool enabled) {
+        lock(grantIo) {
+            Device updated;
+            CancellationTokenSource? stop=null;
+            lock(gate) {
+                var old=devices.Find(d=>d.Id==id);
+                if(old==null || old.AllowMaterialSync==enabled)return;
+                updated=old with {AllowMaterialSync=enabled};
+                if(!enabled) {
+                    devices[devices.FindIndex(d=>d.Id==id)]=updated;
+                    stop=sessions[id].Sync;
+                }
+            }
+            if(stop!=null){stop.Cancel();SyncClosed?.Invoke(id);}
+            try { Disk.Write(Grant(grants,id),JsonSerializer.SerializeToUtf8Bytes(updated)); }
+            catch when(!enabled) {
+                // Never restore a denied grant on restart after a failed persistence attempt.
+                Disk.Write(Grant(grants,id)+".nosync",[1]);
                 throw;
-            } finally { jobs.Stop(device.Id); }
+            }
+            if(enabled) File.Delete(Grant(grants,id)+".nosync");
+            if(enabled)lock(gate) {
+                sessions[id].Sync.Dispose();
+                sessions[id].Sync=new();
+                devices[devices.FindIndex(d=>d.Id==id)]=updated;
+            }
+        }
+        if(enabled)_=RefreshStatus();
+    }
+    public void Revoke(Device device) {
+        lock(grantIo) {
+            Lifetime lifetime;
+            lock(gate) {
+                if(devices.RemoveAll(d=>d.Id==device.Id)==0)return;
+                lifetime=sessions[device.Id];sessions.Remove(device.Id);
+                retryRevoke.Add(device.Id);
+            }
+            lifetime.Device.Cancel();lifetime.Sync.Cancel();
+            try { RetryRevocations(); }
+            catch { lock(gate){accepting=false;invite=null;} throw; }
+            finally { jobs.Stop(device.Id); SyncClosed?.Invoke(device.Id); }
         }
     }
     IResult RequestPair(Pair p) {
+        if(p.Digest is not {Length:64} || !p.Digest.All(char.IsAsciiHexDigit)
+            || p.Name is not {Length:>0 and <=32} || p.Name.Any(c=>!(char.IsLetterOrDigit(c) || " _-.".Contains(c)))
+            || File.Exists(Grant(grants,p.Digest)+".revoked")) return Results.BadRequest();
+        var nonce=Disk.Random();
         lock(gate) {
-            if(!accepting || next>DateTime.UtcNow || Code!=null) return Results.StatusCode(429);
+            if(!accepting || next>DateTime.UtcNow || Code!=null)return Results.StatusCode(429);
             next=DateTime.UtcNow.AddSeconds(3);
-            if(p.Digest is not {Length:64} || !p.Digest.All(char.IsAsciiHexDigit)
-                || p.Name is not {Length:>0 and <=32} || p.Name.Any(c=>!(char.IsLetterOrDigit(c) || " _-.".Contains(c)))
-                || devices.Any(d=>d.Id==p.Digest) || File.Exists(Grant(grants,p.Digest)+".revoked")
-                || !consumed.Add(p.Digest)) return Results.BadRequest();
-            invite=new Invitation(new Device(p.Digest,p.Name),Disk.Random(),DateTime.UtcNow.AddMinutes(2));
+            if(devices.Any(d=>d.Id==p.Digest) || retryRevoke.Contains(p.Digest) || !consumed.Add(p.Digest))return Results.BadRequest();
+            invite=new Invitation(new Device(p.Digest,p.Name),nonce,DateTime.UtcNow.AddMinutes(2));
             return Results.Json(new {invite.Nonce});
         }
     }
-    IResult Auth(HttpContext c,Func<string,IResult> action) {
+    internal Access? TryAuthenticate(HttpContext c) {
         var bearer=c.Request.Headers.Authorization.ToString();
-        if(!bearer.StartsWith("Bearer ",StringComparison.Ordinal) || bearer.Length!=71) return Results.Unauthorized();
+        if(!bearer.StartsWith("Bearer ",StringComparison.Ordinal) || bearer.Length!=71)return null;
         var id=Disk.Hash(Encoding.ASCII.GetBytes(bearer[7..]));
         lock(gate) {
-            if(!accepting || !devices.Any(d=>d.Id==id)) return Results.Unauthorized();
-            return action(id);
+            if(!accepting || !sessions.TryGetValue(id,out var lifetime))return null;
+            return new(id,devices.First(d=>d.Id==id).AllowMaterialSync,lifetime.Device.Token,lifetime.Sync.Token);
         }
+    }
+    static Access Principal(HttpContext ctx)=>(Access)ctx.Items[typeof(Access)]!;
+    static IResult Auth(HttpContext c,Func<string,IResult> action) {
+        var auth=Principal(c);
+        return auth.Device.IsCancellationRequested ? Results.Unauthorized() : action(auth.Id);
+    }
+    internal async Task Authorize(HttpContext ctx,RequestDelegate next) {
+        var path=ctx.Request.Path;
+        if(path=="/v1/pair" || path=="/v1/info") {await next(ctx);return;}
+        var auth=TryAuthenticate(ctx);
+        if(auth==null){ctx.Response.StatusCode=401;return;}
+        var sync=path.StartsWithSegments("/v2");
+        if(sync && !auth.Enabled){
+            ctx.Response.StatusCode=403;
+            await ctx.Response.WriteAsJsonAsync(new {code="material_sync_disabled"});
+            return;
+        }
+        ctx.Items[typeof(Access)]=auth;
+        using var device=auth.Device.Register(ctx.Abort);
+        using var limited=sync ? auth.Sync.Register(ctx.Abort) : default;
+        if(path.StartsWithSegments("/v2/sync")){
+            var rate=new MinDataRate(240,TimeSpan.FromSeconds(30));
+            if(ctx.Features.Get<IHttpMinRequestBodyDataRateFeature>() is {} r)r.MinDataRate=rate;
+            if(ctx.Features.Get<IHttpMinResponseDataRateFeature>() is {} w)w.MinDataRate=rate;
+        }
+        if(!ctx.RequestAborted.IsCancellationRequested)await next(ctx);
     }
     public async Task<WebApplication> Start(IPAddress address) {
         RetryRevocations();
@@ -138,9 +220,9 @@ sealed class Service {
         b.WebHost.UseKestrel(k=>{
             k.AddServerHeader=false;
             k.Limits.MaxRequestBodySize=32000044;
-            k.Limits.MaxConcurrentConnections=12;
+            k.Limits.MaxConcurrentConnections=32;
             k.Limits.MaxRequestHeadersTotalSize=8192;
-            k.Limits.KeepAliveTimeout=TimeSpan.FromSeconds(10);
+            k.Limits.KeepAliveTimeout=TimeSpan.FromSeconds(60);
             k.Listen(address,Port,o=>{o.Protocols=HttpProtocols.Http1; o.UseHttps(cert);});
         });
         b.Services.AddRouting();
@@ -152,17 +234,21 @@ sealed class Service {
             }
             await next();
         });
+        app.Use(next=>ctx=>Authorize(ctx,next));
+        MapSync(app);
         app.MapGet("/v1/info",()=>Results.Json(new {version=1,name=Name}));
         app.MapPost("/v1/pair",(Pair pair)=>RequestPair(pair));
-        app.MapGet("/v1/capabilities",(HttpContext c)=>{
+        app.MapGet("/v1/capabilities",async (HttpContext c)=>{
             var authenticated=Auth(c,_=>Results.Ok());
             if(authenticated is not IStatusCodeHttpResult { StatusCode:200 })return authenticated;
             // Never hold the authorization lock while hashing gigabytes of weights.
             var (checking,checkFailed,checkedModels,totalModels,checkingModel)=engines.Preparation();
             var ttsModels=checking || checkFailed ? Array.Empty<string>() : engines.SpeechModels;
             var asrModels=checking || checkFailed ? Array.Empty<string>() : engines.RecognitionModels;
+            var access=Principal(c);
+            var material=await Capabilities(access);
             return Auth(c,id=>Results.Json(new {
-                version=1,name=Name,execution="desktop-local",language="zh",
+                materialSync=access.Sync.IsCancellationRequested ? null : material,version=1,name=Name,execution="desktop-local",language="zh",
                 tts=ttsModels.Length>0,asr=asrModels.Length>0,voices=Engines.Voices,
                 checking,checkFailed,checkedModels,totalModels,checkingModel,
                 ttsModels,asrModels,ttsModel=ttsModels.FirstOrDefault(),asrModel=asrModels.FirstOrDefault(),
@@ -181,7 +267,7 @@ sealed class Service {
             if(script is not ("" or "Hans" or "Hant"))return Results.BadRequest();
             var input=new Input(kind,model,voice??"",bytes,script);
             var selected=engines.Resolve(input,c.Request.Query["routing"]=="quality");
-            return Auth(c,id=>jobs.Submit(id,request,input,selected));
+            return Auth(c,id=>jobs.Submit(id,request,input,selected,Principal(c).Device));
         });
         app.MapGet("/v1/requests/{key:guid}",(HttpContext c,Guid key)=>Auth(c,id=>jobs.Find(id,key,true)));
         app.MapGet("/v1/jobs/{key:guid}",(HttpContext c,Guid key)=>Auth(c,id=>jobs.Find(id,key)));
@@ -194,8 +280,15 @@ sealed class Service {
         return app;
     }
     public void Stop() {
-        lock(gate) { accepting=false; invite=null; jobs.Stop(); }
+        Lifetime[] old;
+        lock(gate) {
+            accepting=false; invite=null;
+            old=sessions.Values.ToArray();
+            foreach(var d in devices)sessions[d.Id]=new();
+        }
+        foreach(var session in old){session.Device.Cancel();session.Sync.Cancel();}
+        jobs.Stop();
     }
     public int Unsaved=>jobs.Unsaved;
-    public void Sweep()=>jobs.Sweep();
+    public void Sweep(){jobs.Sweep();if(transfers!=null)_=Task.Run(transfers.Sweep);}
 }

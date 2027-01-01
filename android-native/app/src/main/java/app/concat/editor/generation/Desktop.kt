@@ -45,7 +45,8 @@ internal object Credentials {
 }
 
 internal class Refusal(val status: Int) : IOException(when (status) {
-    401, 403 -> "电脑未授权或已撤销，请重新配对"
+    403 -> "请在电脑端勾选允许同步素材库"
+    401 -> "电脑未授权或已撤销，请重新配对"
     404 -> "未查到原任务，请核对电脑和提交记录"
     409 -> "任务内容冲突，已停止提交"
     410 -> "电脑上的结果已过期或已领取"

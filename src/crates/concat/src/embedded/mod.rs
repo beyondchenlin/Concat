@@ -4,6 +4,7 @@
 //! lifecycle boundary; the original Pi runtime remains the only scheduler.
 
 use std::collections::{BTreeMap, BTreeSet};
+// The shared native mailbox also uses AtomicBool in desktop builds.
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -38,6 +39,7 @@ type Factory = dyn Fn(Arc<RuntimeResources>, RuntimeCallbacks) -> Result<Box<dyn
     + Send
     + Sync;
 static FACTORY: OnceLock<Box<Factory>> = OnceLock::new();
+#[cfg(target_os = "android")]
 // Android updates this before retiring the platform and on actual Activity
 // resume. A queued UI callback must re-read it instead of trusting an old event.
 static PLATFORM_FOREGROUND: AtomicBool = AtomicBool::new(true);
@@ -1055,7 +1057,6 @@ pub(crate) fn show_ui_error(result: Result<(), String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slint::Model;
 
     #[test]
     fn a_task_receipt_never_replaces_an_existing_native_or_runtime_error() {
@@ -2114,6 +2115,7 @@ mod tests {
     #[test]
     #[cfg(all(target_os = "windows", not(feature = "bk-cat-native-probe")))]
     fn manual_project_activation_and_first_send_use_native_window_paths() {
+        use slint::Model;
         const CHILD: &str = "BK_CAT_STARTUP_UI_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
             // Slint's event proxy is process-global. Keep this actual Shell
@@ -2960,7 +2962,6 @@ mod tests {
                 shell.studio.borrow_mut().open_project(second).unwrap();
                 pump(&jobs, || switching.revoked.load(Ordering::Acquire));
                 assert!(switching.waiting.lock().unwrap().is_none());
-                let components_before_close = callbacks.lock().unwrap().len();
                 frame(&switching, json!({"event":"runtime.phase","phase":"ready"}));
                 (callbacks.lock().unwrap().last().unwrap().closed)("lifecycle.windowsClosed".into());
                 pump(&jobs, || {

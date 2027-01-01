@@ -83,6 +83,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      - name: Prepare isolated application and migration fixtures
+        run: python3 scripts/ci/isolated-test-roots.py
       # The toolchain src/rust-toolchain.toml pins, installed by name: every
       # cargo command below runs from src/, where the pin applies, so a
       # stable installed here would only be fetched and left.
@@ -325,6 +327,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      - name: Prepare isolated application and migration fixtures
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python scripts/ci/isolated-test-roots.py
+          else
+            python3 scripts/ci/isolated-test-roots.py
+          fi
       - name: The pinned toolchain
         id: toolchain
         shell: bash

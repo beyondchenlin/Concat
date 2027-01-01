@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Initial timeline format matching and explicit user choices.
+
 use concat_doc::commands::initial_format::{self, State};
 use concat_doc::commands::{
     Applied, Command, ExactMediaKind, GuardError, GuardScope, run, run_guarded,

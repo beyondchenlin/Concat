@@ -8,10 +8,23 @@
 //! All real projects are created through `concat_api::Api` so Windows and Android produce
 //! bit-for-bit compatible native Concat project folders.
 
+#[cfg(any(test, target_os = "windows"))]
+pub(crate) mod bridge;
 mod download;
+mod fetch_links;
 #[cfg(target_os = "windows")]
 mod material_browser;
 mod storage;
+mod sync_meta;
+#[cfg(target_os = "windows")]
+mod win_guard;
+#[cfg(not(any(test, target_os = "windows")))]
+mod bridge {
+    pub(super) fn leased(_: &std::path::Path) -> bool {
+        false
+    }
+    pub(super) fn refresh(_: &std::path::Path, _: &super::PersistedWorkbench) {}
+}
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -1004,9 +1017,6 @@ pub fn parse_material_link(raw: &str) -> Result<(String, String, String, String)
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();
-    let path_and_query = after_scheme.strip_prefix(authority).unwrap_or("");
-    let path = path_and_query.split(['?', '#']).next().unwrap_or("");
-
     let host_matches = |domains: &[&str]| {
         domains
             .iter()
@@ -1026,49 +1036,21 @@ pub fn parse_material_link(raw: &str) -> Result<(String, String, String, String)
     } else if host_matches(&["kuaishou.com", "chenzhongtech.com", "gifshow.com"])
         || host == "v.kuaishouapp.com"
     {
-        let id =
-            extract_segment_after(path, &["short-video", "photo", "f"]).unwrap_or_else(link_id);
+        let id = download::page_id("KS", &url).unwrap_or_else(link_id);
         ("KS", "快手", id)
-    } else if matches!(host.as_str(), "rednote.com" | "www.rednote.com") {
+    } else if matches!(host.as_str(), "rednote.com" | "www.rednote.com")
+        || host_matches(&["xiaohongshu.com", "xhslink.com", "xhslink.cn"])
+    {
         let id = download::page_id("XHS", &url).unwrap_or_else(link_id);
         ("XHS", "小红书", id)
-    } else if host_matches(&["xiaohongshu.com", "xhslink.com", "xhslink.cn"]) {
-        let id = extract_segment_after(path, &["explore", "item"])
-            .or_else(|| {
-                path.strip_prefix("/user/profile/")?
-                    .split('/')
-                    .nth(1)
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(link_id);
-        ("XHS", "小红书", id)
     } else if host_matches(&["instagram.com", "instagr.am"]) {
-        let id = if path.starts_with("/share/") {
-            link_id()
-        } else {
-            extract_segment_after(path, &["reel", "reels", "p", "tv"]).unwrap_or_else(link_id)
-        };
+        let id = download::page_id("IG", &url).unwrap_or_else(link_id);
         ("IG", "Instagram", id)
     } else {
         return Err("仅支持抖音、快手、小红书和 Instagram 链接".to_string());
     };
 
     Ok((site_code.to_string(), site_label.to_string(), work_id, url))
-}
-
-fn extract_segment_after(path: &str, markers: &[&str]) -> Option<String> {
-    let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    for (i, seg) in segs.iter().enumerate() {
-        if markers.iter().any(|m| seg.eq_ignore_ascii_case(m)) {
-            if let Some(next) = segs.get(i + 1) {
-                if !next.is_empty() && next.len() <= 80 {
-                    return Some((*next).to_string());
-                }
-            }
-        }
-    }
-    None
 }
 
 /// Escapes a CSV cell with Excel long-ID protection and formula-injection protection.
@@ -1112,7 +1094,7 @@ pub fn encode_worktable_csv(records: &[MaterialRecord]) -> Vec<u8> {
                 }
                 .map(String::as_str)
                 .unwrap_or("");
-                if *k == "url" && rec.site_code != "LOCAL" {
+                if matches!(*k, "url" | "profile") && rec.site_code != "LOCAL" {
                     return format_csv_cell(
                         &download::public_link(&rec.site_code, val).unwrap_or_default(),
                         false,
@@ -1514,10 +1496,10 @@ pub fn build_desktop_quickcut_project(
                 }
             }),
         )?;
-        if let Some(d) = view_duration_sec(&added) {
-            if d > 0.0 {
-                duration_sec = d;
-            }
+        if let Some(d) = view_duration_sec(&added)
+            && d > 0.0
+        {
+            duration_sec = d;
         }
     }
 
@@ -1560,10 +1542,10 @@ pub fn build_desktop_quickcut_project(
                         }
                     }),
                 )?;
-                if let Some(d) = view_duration_sec(&bgm_clip) {
-                    if imported_ids.is_empty() {
-                        duration_sec = d;
-                    }
+                if let Some(d) = view_duration_sec(&bgm_clip)
+                    && imported_ids.is_empty()
+                {
+                    duration_sec = d;
                 }
                 if let Some(clip_id) = bgm_clip.created_id {
                     let mut patch = serde_json::Map::new();
@@ -1776,7 +1758,9 @@ struct DownloadQueue {
     pending: std::collections::VecDeque<String>,
     streak: BTreeMap<String, usize>,
     prepared: BTreeMap<String, download::Source>,
-    links: BTreeMap<String, String>,
+    links: fetch_links::Links,
+    remote_links: fetch_links::Links,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
     current: Option<String>,
     paused: bool,
     complete: usize,
@@ -1845,7 +1829,9 @@ impl MaterialRecord {
     fn set_download(&mut self, result: &download::Batch) {
         self.fields.remove("noMedia");
         self.fields.remove("offline");
-        self.fields.remove("review");
+        if self.fields.get("review").is_some_and(|s| s == "1") {
+            self.fields.remove("review");
+        }
         self.local_path = result.paths[0].clone();
         self.album_tail = result.paths[1..].to_vec();
         if self.album_tail.is_empty() {
@@ -2094,11 +2080,11 @@ fn enqueue(app: &App, st: &mut DesktopWorkbenchState, key: &str, retry: bool) {
                     || (!m.fields.contains_key("noMedia") && !m.fields.contains_key("offline")))
                 && (!retry || st.persisted.download_failed.contains(&m.key))
                 && (!key.is_empty() || !st.persisted.tasks.held(&m.key))
-                && !st
+                && st
                     .persisted
                     .download_holds
                     .get(&m.site_code)
-                    .is_some_and(|n| *n > now_ms())
+                    .is_none_or(|n| *n <= now_ms())
                 && m.site_code != "LOCAL"
                 && m.fields.get("state").map(String::as_str)
                     != Some(download::Failure::Profile.message())
@@ -2185,14 +2171,14 @@ fn record_failure(
         st.downloads.paused = true;
         return;
     }
-    if !matches!(error, Gate | Wait(_)) && *streak < 3 {
+    if !matches!(error, Login | Gate | Wait(_)) && *streak < 3 {
         return;
     }
     let mut keep = std::collections::VecDeque::new();
     while let Some(key) = st.downloads.pending.pop_front() {
         if key.split_once('-').is_some_and(|(s, _)| s == site) {
             if let Some(row) = st.persisted.materials.iter_mut().find(|m| m.key == key) {
-                let label = if matches!(error, Gate | Wait(_)) {
+                let label = if matches!(error, Login | Gate | Wait(_)) {
                     "平台暂停，等待重试"
                 } else {
                     "连续失败，暂停本平台"
@@ -2238,7 +2224,12 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
             st.downloads.prepared.remove(&key);
             continue;
         }
-        if let Some(raw) = st.downloads.links.get(&key) {
+        if let Some(raw) = st
+            .downloads
+            .remote_links
+            .remove(&key)
+            .or_else(|| st.downloads.links.get(&key).cloned())
+        {
             item.fields.insert("url".into(), raw.clone());
         }
         let existing = st
@@ -2276,7 +2267,10 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
             .into(),
         );
         let writer = st.writer.clone();
+        st.downloads.cancel = Arc::default();
+        let cancel = st.downloads.cancel.clone();
         std::thread::spawn(move || {
+            download::bind_cancel(cancel.clone());
             let fetched = download::transfer(&item, &root, &ticket, prepared, &existing, |text| {
                 let target = weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -2285,6 +2279,7 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
                     }
                 });
             });
+            let cover = fetched.as_ref().ok().and_then(|batch| batch.cover());
             let _ = slint::invoke_from_event_loop(move || {
                 let _writer = writer;
                 let Some(app) = weak.upgrade() else { return };
@@ -2300,6 +2295,11 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
                     }
                     app.global::<BkCutWorkbench>()
                         .set_mat_progress(SharedString::default());
+                    let fetched = if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                        Err(download::Failure::Cancelled)
+                    } else {
+                        fetched
+                    };
                     st.downloads.current = None;
                     st.persisted.download_ticket = None;
                     if let Some(idx) = st
@@ -2342,6 +2342,11 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
                                         &batch.id,
                                     );
                                     st.persisted.materials[target].set_download(&batch);
+                                    if let Some(path) = cover {
+                                        st.persisted.materials[target]
+                                            .fields
+                                            .insert("coverPath".into(), path);
+                                    }
                                     st.persisted.tasks.change(&key, "已完成", "");
                                     st.persisted.tasks.forget(&canonical);
                                     st.persisted.download_failed.remove(&key);
@@ -2355,6 +2360,10 @@ fn pump_downloads(app: &App, st: &mut DesktopWorkbenchState) {
                                     keep = Some(batch);
                                     st.downloads.complete += 1;
                                 }
+                            }
+                            Err(download::Failure::Cancelled) => {
+                                st.persisted.tasks.change(&key, "已取消", "");
+                                st.downloads.links.remove(&key);
                             }
                             Err(error) => record_failure(&mut st, &item.site_code, idx, error),
                         }
@@ -2523,6 +2532,11 @@ impl DesktopWorkbenchState {
         let state = Self {
             writer: Some(writer),
             downloads: DownloadQueue {
+                links: if load_error.is_none() {
+                    fetch_links::Links::load(&store_file, &persisted.materials)
+                } else {
+                    Default::default()
+                },
                 pending: queued.into(),
                 paused,
                 ..Default::default()
@@ -2553,16 +2567,21 @@ impl DesktopWorkbenchState {
     }
 
     fn save(&self) -> std::io::Result<()> {
+        self.save_synced(None)
+    }
+    fn save_synced(&self, meta: Option<&sync_meta::Meta>) -> std::io::Result<()> {
         if let Some(error) = &self.load_error {
             return Err(std::io::Error::other(error.clone()));
         }
         let mut snapshot = self.persisted.clone();
         for m in snapshot.materials.iter_mut().chain(&mut snapshot.trash) {
-            if m.site_code != "LOCAL"
-                && let Some(link) = m.fields.get_mut("url")
-                && link.contains(['?', '#'])
-            {
-                *link = download::public_link(&m.site_code, link).unwrap_or_default();
+            for key in ["url", "profile"] {
+                if m.site_code != "LOCAL"
+                    && let Some(link) = m.fields.get_mut(key)
+                    && link.contains(['?', '#'])
+                {
+                    *link = download::public_link(&m.site_code, link).unwrap_or_default();
+                }
             }
         }
         snapshot.download_queue = self
@@ -2577,13 +2596,20 @@ impl DesktopWorkbenchState {
             self.revision.get(),
             &snapshot,
             self.writer.as_deref(),
+            meta,
         )?;
         self.revision.set(revision);
+        bridge::refresh(&self.store_file, &snapshot);
+        self.downloads
+            .links
+            .save(&self.store_file, &snapshot.materials);
         Ok(())
     }
 
     fn publish(&self, app: &App) {
         tasks::render(app, self);
+        app.global::<BkCutWorkbench>()
+            .set_active_download(self.downloads.current.as_deref().unwrap_or("").into());
         let wb = app.global::<BkCutWorkbench>();
         wb.set_quick_projects(ModelRc::new(VecModel::from(
             self.persisted
@@ -2879,11 +2905,13 @@ thread_local! {
     static DESKTOP_WB_STATE: RefCell<Option<Rc<RefCell<DesktopWorkbenchState>>>> = const { RefCell::new(None) };
 }
 
+type OpenProject = Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>;
+
 /// Wires the Windows Desktop BK CUT Workbench global (`BkCutWorkbench`) into the live Slint `App`.
 pub fn wire(
     app: &App,
     dirs: AppDirs,
-    open_project: Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>,
+    open_project: OpenProject,
     refresh_recents: Arc<dyn Fn() + Send + Sync>,
 ) {
     let writer = match storage::writer(&dirs.data) {
@@ -2894,6 +2922,8 @@ pub fn wire(
             return;
         }
     };
+    #[cfg(target_os = "windows")]
+    download::tier3::cleanup(&dirs.data, &writer);
     let loaded = DesktopWorkbenchState::load_locked(&dirs.data, writer);
     let state = Rc::new(RefCell::new(loaded));
     if let Some(error) = &state.borrow().load_error {
@@ -2904,6 +2934,11 @@ pub fn wire(
         return;
     }
     DESKTOP_WB_STATE.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&state)));
+    #[cfg(target_os = "windows")]
+    match bridge::start(app, &dirs, &state.borrow()) {
+        Ok(()) => crate::phone_service(false),
+        Err(e) => log::warn!("手机协同控制面不可用 {e}"),
+    }
     tasks::wire(app, state.clone());
     catalog::wire(app, dirs.clone(), state.clone());
     material_tools::wire(
@@ -3476,11 +3511,11 @@ pub fn wire(
                                         )),
                                     );
                                     a.global::<BkCutWorkbench>().set_active_section(0);
-                                } else if let Some(first) = paths.first() {
-                                    if let Err(err) = open_done(first, open_assistant) {
-                                        a.global::<BkCutWorkbench>()
-                                            .set_status_notice(SharedString::from(err));
-                                    }
+                                } else if let Some(first) = paths.first()
+                                    && let Err(err) = open_done(first, open_assistant)
+                                {
+                                    a.global::<BkCutWorkbench>()
+                                        .set_status_notice(SharedString::from(err));
                                 }
                             }
                             Err(err) => {
@@ -3563,6 +3598,80 @@ pub fn wire(
     {
         let state = Rc::clone(&state);
         let weak = app.as_weak();
+        let account_weak = weak.clone();
+        let platform_dir = state.borrow().bgm_dir.with_file_name("platform-window");
+        let account_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        wb.on_platform_account(move |site, op| {
+            use std::sync::atomic::Ordering;
+            let Some(app) = account_weak.upgrade() else {
+                return;
+            };
+            let wb = app.global::<BkCutWorkbench>();
+            let Some(domain) = material_browser::home(site.as_str()) else {
+                return;
+            };
+            if op == "open" {
+                wb.invoke_mat_browser(format!("https://www.{domain}/").into());
+                return;
+            }
+            let file = if op == "import" {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_title("导入本站 Cookie 文本")
+                    .pick_file()
+                else {
+                    return;
+                };
+                Some(path)
+            } else {
+                None
+            };
+            let clear = op == "clear";
+            let install = op == "tools";
+            wb.set_account_status(
+                if install {
+                    "正在安装并校验备用下载工具…"
+                } else {
+                    "正在读取平台账号…"
+                }
+                .into(),
+            );
+            let root = platform_dir.clone();
+            let weak = account_weak.clone();
+            let site = site.to_string();
+            let generation = account_generation.clone();
+            let ticket = generation.fetch_add(1, Ordering::SeqCst) + 1;
+            std::thread::spawn(move || {
+                let result = (|| {
+                    if install {
+                        return Some(download::tier3::prepare(root.parent()?.parent()?));
+                    }
+                    let data = if let Some(file) = file {
+                        let mut data = String::new();
+                        fs::File::open(file)
+                            .ok()?
+                            .take(524289)
+                            .read_to_string(&mut data)
+                            .ok()?;
+                        if data.len() > 524288 {
+                            return None;
+                        }
+                        Some(data)
+                    } else {
+                        None
+                    };
+                    Some(material_browser::manage(&site, root, clear, data))
+                })()
+                .unwrap_or("Cookie 文本不可用或超过 512 KiB");
+                let _ = slint::invoke_from_event_loop(move || {
+                    if generation.load(Ordering::SeqCst) == ticket
+                        && let Some(app) = weak.upgrade()
+                    {
+                        app.global::<BkCutWorkbench>()
+                            .set_account_status(result.into());
+                    }
+                });
+            });
+        });
         wb.on_mat_browser(move |raw: SharedString| {
             let Some(app) = weak.upgrade() else { return };
             let st = state.borrow();
@@ -3583,9 +3692,12 @@ pub fn wire(
             } else {
                 raw.to_string()
             };
-            let Some((site, _, id, mut link)) = share_links(&link).into_iter().next() else {
+            let Some((site, _, id, raw_link)) = share_links(&link).into_iter().next() else {
                 app.global::<BkCutWorkbench>()
                     .set_status_notice("请粘贴一个平台链接，或先选中作品".into());
+                return;
+            };
+            let Some(mut link) = download::internal_fetch_link(&site, &raw_link) else {
                 return;
             };
             if st
@@ -3608,10 +3720,11 @@ pub fn wire(
                 link = public;
             }
             let initial = format!("{site}-{id}");
-            let folder = st.bgm_dir.with_file_name("platform-window").join(&site);
+            let folder = st.bgm_dir.with_file_name("platform-window");
             let weak = weak.clone();
             std::thread::spawn(move || {
-                let result = material_browser::open(site, link, folder, |selection| {
+                let failed=weak.clone();
+                let result = material_browser::open(site, link, folder, move |selection| {
                     let weak = weak.clone();
                     let initial = initial.clone();
                     let _ = slint::invoke_from_event_loop(move || {
@@ -3740,9 +3853,9 @@ pub fn wire(
                 });
                 if result.is_err() {
                     let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(app) = weak.upgrade() {
+                        if let Some(app) = failed.upgrade() {
                             app.global::<BkCutWorkbench>().set_status_notice(
-                                "平台窗口未能完成操作，请检查 WebView2 运行时或重新打开链接".into(),
+                                "请安装或更新 Microsoft Edge WebView2 Evergreen 运行时（developer.microsoft.com/microsoft-edge/webview2）".into(),
                             );
                         }
                     });
@@ -3795,7 +3908,7 @@ pub fn wire(
                     }
                     continue;
                 }
-                let raw = input.3.clone();
+                let raw = download::internal_fetch_link(&input.0, &input.3).unwrap_or_default();
                 let held = st
                     .persisted
                     .download_holds
@@ -3830,9 +3943,19 @@ pub fn wire(
             if let Some((fetch_key, fetch_url)) = bg_fetch {
                 let weak_meta = weak.clone();
                 std::thread::spawn(move || {
-                    let head = download::page_head(&fetch_key, &fetch_url).map(|(id, html)| {
-                        (id, (!html.is_empty()).then(|| extract_html_meta(&html)))
-                    });
+                    let head =
+                        download::page_head(&fetch_key, &fetch_url).map(|(id, html, fetch)| {
+                            let cover = if fetch_key.starts_with("KS-") {
+                                download::ks_cover(&html, &id)
+                            } else {
+                                None
+                            };
+                            (
+                                id,
+                                fetch,
+                                (!html.is_empty()).then(|| (extract_html_meta(&html), cover)),
+                            )
+                        });
                     let _ = slint::invoke_from_event_loop(move || {
                         DESKTOP_WB_STATE.with(|slot| {
                             if let Some(rc) = slot.borrow().as_ref() {
@@ -3870,7 +3993,7 @@ pub fn wire(
                                     }
                                     Err(_) => None,
                                 };
-                                if let Some((id, _)) = &fetched
+                                if let Some((id, fetch, _)) = &fetched
                                     && fetch_key.contains("-url:")
                                     && st.downloads.current.as_ref() != Some(&fetch_key)
                                     && !st.downloads.pending.contains(&fetch_key)
@@ -3888,7 +4011,8 @@ pub fn wire(
                                     if let Some(app) = weak_meta.upgrade() {
                                         migrate_selection(&app, &mut st, &fetch_key, &canonical);
                                     }
-                                    if let Some(raw) = st.downloads.links.remove(&fetch_key) {
+                                    let prior = st.downloads.links.remove(&fetch_key);
+                                    if let Some(raw) = fetch.clone().or(prior) {
                                         st.downloads.links.insert(canonical.clone(), raw);
                                     } else if !st.persisted.materials[target].available() {
                                         st.downloads.links.remove(&canonical);
@@ -3905,7 +4029,12 @@ pub fn wire(
                                     .iter_mut()
                                     .find(|m| m.key == fetch_key && !m.available())
                                 {
-                                    if let Some((_, Some((og_title, og_desc)))) = fetched {
+                                    if let Some((_, _, Some(((og_title, og_desc), cover)))) =
+                                        fetched
+                                    {
+                                        if let Some(url) = cover {
+                                            rec.fields.insert("cover".into(), url);
+                                        }
                                         if let Some(t) = og_title {
                                             rec.fields.insert(
                                                 "title".to_string(),
@@ -4530,6 +4659,12 @@ mod tests {
 
     #[test]
     fn platform_share_hosts_and_work_ids() {
+        assert_eq!(
+            parse_material_link("https://www.kuaishou.com/fw/long-video/long_123")
+                .unwrap()
+                .2,
+            "long_123"
+        );
         let links = share_links(
             "https://v.kuaishouapp.com/abcde https://xhslink.cn/o/abcde https://www.instagram.com/demo/reel/abcde/ https://xhslink.cn.example/o/abcde https://a.kuaishouapp.com/abcde",
         );
@@ -4578,7 +4713,23 @@ mod tests {
         for link in links {
             add_link(&mut state, link, String::new());
         }
-        assert!(state.downloads.links.values().any(|v| v.contains("secret")));
+        let row = state
+            .persisted
+            .materials
+            .iter_mut()
+            .find(|m| m.site_code == "XHS")
+            .unwrap();
+        row.fields.insert(
+            "profile".into(),
+            "https://www.xiaohongshu.com/user/profile/xyz?xsec_token=secret".into(),
+        );
+        assert!(
+            state
+                .downloads
+                .links
+                .get("XHS-1234567890abcdef")
+                .is_some_and(|v| v.contains("secret"))
+        );
         state.save().unwrap();
         assert!(
             !fs::read_to_string(&state.store_file)
@@ -4642,7 +4793,7 @@ mod tests {
         let link = share_links(&input).into_iter().next().unwrap();
         let key = add_link(&mut state, link, String::new());
         if std::env::var_os("BK_CUT_PUBLIC_TEST_IDENTIFY").is_some() {
-            let (id, html) =
+            let (id, html, _) =
                 download::page_head(&key, &state.persisted.materials[0].fields["url"]).unwrap();
             assert_eq!(id, expected);
             assert!(html.is_empty());

@@ -196,15 +196,6 @@ class MaterialTransferService : Service() {
         if (failed > 0) mainToast(result)
     }
 
-    private fun MaterialItem.hasCompleteOriginal(): Boolean {
-        if (!downloaded) return false
-        if (localFile != null) return localFile.completeOriginal(bytes)
-        val pages = row.optJSONArray("album") ?: return false
-        return albumFiles.isNotEmpty() && pages.length() == albumFiles.size && albumFiles.indices.all {
-            albumFiles[it].completeOriginal(pages.optJSONObject(it)?.optLong("bytes") ?: 0L)
-        }
-    }
-
     private fun verifyVideo(file: File, info: JSONObject) {
         val probe = MediaMetadataRetriever()
         try {
@@ -334,7 +325,7 @@ class MaterialTransferService : Service() {
         val elapsed = SystemClock.elapsedRealtime() - started
         info.put("time", System.currentTimeMillis())
         info.put("elapsed", elapsed)
-        store.downloads.publish(id, key, info)
+        store.publishDownload(id, key, info)
         return elapsed
     }
 
@@ -429,7 +420,7 @@ class MaterialTransferService : Service() {
         val elapsed = SystemClock.elapsedRealtime() - started
         info.put("time", System.currentTimeMillis())
         info.put("elapsed", elapsed)
-        store.downloads.publish(id, key, info)
+        store.publishDownload(id, key, info)
         return elapsed
     }
 
@@ -627,5 +618,14 @@ class MaterialTransferService : Service() {
                 .setOngoing(true)
                 .build()
         }
+    }
+}
+
+internal fun MaterialItem.hasCompleteOriginal(): Boolean {
+    if (!downloaded) return false
+    if (localFile != null) return localFile.completeOriginal(bytes)
+    val pages = row.optJSONArray("album") ?: return false
+    return albumFiles.isNotEmpty() && pages.length() == albumFiles.size && albumFiles.indices.all {
+        albumFiles[it].completeOriginal(pages.optJSONObject(it)?.optLong("bytes") ?: 0L)
     }
 }

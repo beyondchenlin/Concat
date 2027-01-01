@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Editing a single main track with linked items.
+
 use concat_doc::commands::{
     self, Command, GuardError, GuardScope, SingleMainPlan, TemplateMedia, TemplateText,
 };
 use concat_doc::model::{
-    ColorSpace, Content, Frame, Media, MediaId, MediaKind, Model, Size, TextRun, Title,
+    ColorSpace, Content, Media, MediaId, MediaKind, Model, Size, TextRun, Title,
 };
-use concat_doc::{Budget, Document, Entry, History, Origin, Rate, TICKS_PER_SECOND, Tick, TickLen};
+use concat_doc::{Budget, Document, Entry, History, Origin, Rate, Tick, TickLen};
 use std::collections::HashSet;
 type Hist = History<Model, Command, ()>;
 fn t(s: f64) -> Tick {
@@ -154,7 +157,7 @@ fn five_roles_exact_editable_one_undo_and_locked_old_lanes_unchanged() {
             .collect();
         assert_eq!(clips.len(), wanted);
         for item in clips {
-            assert_eq!(item.start >= t(1.0), true);
+            assert!(item.start >= t(1.0));
             assert!(item.end().unwrap() <= t(5.0));
             if role <= 2 {
                 assert_eq!(item.sound.volume.value, 0.5);

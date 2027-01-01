@@ -31,7 +31,9 @@ use concat_media::{
 };
 #[path = "support/native_sample.rs"]
 mod native_sample;
+use concat_doc::model::{LaneId, MediaId};
 use native_sample::{Expected, import, lanes, verify_lane};
+use native_sample::{at, len, title};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -43,6 +45,35 @@ const HEIGHT: u32 = 180;
 const FPS: u32 = 30;
 const AUDIO_RATE: u32 = 48_000;
 const SOURCE_SECONDS: u32 = 6;
+
+fn exact(
+    media: MediaId,
+    lane: LaneId,
+    kind: ExactMediaKind,
+    start: f64,
+    source_start: f64,
+    source_end: f64,
+) -> Command {
+    Command::AddMediaClipExact {
+        media,
+        lane,
+        kind,
+        start: at(start),
+        source_start: at(source_start),
+        source_end: at(source_end),
+    }
+}
+
+fn caption(lane: LaneId, start: f64, text: &str) -> Command {
+    Command::AddTextClip {
+        lane: Some(lane),
+        above: false,
+        start: at(start),
+        len: Some(len(1.5)),
+        title: Some(title(text)),
+        offset_y: None,
+    }
+}
 
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
@@ -129,11 +160,11 @@ fn sample(root: &Path) -> Result<Value> {
     let tracks = lanes(&session.document());
     let plan = Command::Batch {
         commands: vec![
-            native_sample::exact(video_id, tracks[0], ExactMediaKind::Video, 0.0, 0.5, 2.0),
-            native_sample::exact(video_id, tracks[0], ExactMediaKind::Video, 1.5, 3.0, 4.5),
-            native_sample::exact(audio_id, tracks[2], ExactMediaKind::Audio, 0.0, 1.0, 4.0),
-            native_sample::caption(tracks[1], 0.0, "PLAN A"),
-            native_sample::caption(tracks[1], 1.5, "PLAN B"),
+            exact(video_id, tracks[0], ExactMediaKind::Video, 0.0, 0.5, 2.0),
+            exact(video_id, tracks[0], ExactMediaKind::Video, 1.5, 3.0, 4.5),
+            exact(audio_id, tracks[2], ExactMediaKind::Audio, 0.0, 1.0, 4.0),
+            caption(tracks[1], 0.0, "PLAN A"),
+            caption(tracks[1], 1.5, "PLAN B"),
         ],
     };
     write_json(

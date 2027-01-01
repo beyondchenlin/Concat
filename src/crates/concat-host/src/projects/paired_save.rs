@@ -8,7 +8,7 @@
 //! The native document stays the only edit model. The manifest is metadata.
 //! No success receipt is returned before both files have been read back.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -155,7 +155,7 @@ fn validate_identity(pair: &Pair, identity: &str, required: bool) -> Result<(), 
             .map_err(|error| format!("Native project cannot be read: {error}"))?;
         // For this migration do not silently discard repairs or unreadable
         // data. A later, explicit recovery flow can resolve such notes.
-        if !opened.notes.is_empty() && concat_doc::file::write(&opened.document) != *doc {
+        if !opened.notes.is_empty() && !opened.preserves_source(doc) {
             return Err("Native document requires explicit recovery before saving.".into());
         }
         match project_identity::from_native(opened.document.tables())?.as_deref() {
@@ -174,7 +174,7 @@ fn validate_identity(pair: &Pair, identity: &str, required: bool) -> Result<(), 
 fn flush_directory(root: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
-        File::open(root)
+        fs::File::open(root)
             .and_then(|file| file.sync_all())
             .map_err(|error| error.to_string())?;
     }
@@ -466,9 +466,9 @@ pub(super) fn pending(root: &Path) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use concat_doc::Document;
     use concat_doc::commands::{self, Command};
     use concat_doc::model::Model;
-    use concat_doc::{Document, Origin};
 
     const ID: &str = "bkcat-project:0123456789abcdef0123456789abcdef";
     const OTHER: &str = "bkcat-project:11111111111111111111111111111111";

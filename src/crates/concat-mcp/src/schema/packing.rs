@@ -173,18 +173,17 @@ fn pack(schema: &mut Value) -> Receipt {
     if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
         let names: BTreeSet<String> = defs.keys().cloned().collect();
         let mut check_scope = |node: &mut Value| {
-            if let Some(o) = node.as_object() {
-                if ["$id", "$anchor", "$dynamicRef", "$dynamicAnchor"]
+            if let Some(o) = node.as_object()
+                && (["$id", "$anchor", "$dynamicRef", "$dynamicAnchor"]
                     .iter()
                     .any(|k| o.contains_key(*k))
                     || o.get("$ref").is_some_and(|v| {
                         v.as_str()
                             .and_then(|r| r.strip_prefix(REF))
                             .is_none_or(|n| !names.contains(n))
-                    })
-                {
-                    unsupported = true;
-                }
+                    }))
+            {
+                unsupported = true;
             }
         };
         walk(schema, &mut check_scope);
@@ -286,10 +285,10 @@ fn pack(schema: &mut Value) -> Receipt {
     }
     schema["$defs"] = Value::Object(defs);
     walk(schema, &mut |node| {
-        if let Some(Value::String(r)) = node.get_mut("$ref") {
-            if let Some(name) = r.strip_prefix(REF).and_then(|key| receipt.renamed.get(key)) {
-                *r = format!("{REF}{name}");
-            }
+        if let Some(Value::String(r)) = node.get_mut("$ref")
+            && let Some(name) = r.strip_prefix(REF).and_then(|key| receipt.renamed.get(key))
+        {
+            *r = format!("{REF}{name}");
         }
     });
     receipt
@@ -312,10 +311,10 @@ mod tests {
             .map(|(k, v)| (v.clone(), k.clone()))
             .collect();
         walk(schema, &mut |v| {
-            if let Some(Value::String(r)) = v.get_mut("$ref") {
-                if let Some(old) = r.strip_prefix(REF).and_then(|k| reverse.get(k)) {
-                    *r = format!("{REF}{old}")
-                }
+            if let Some(Value::String(r)) = v.get_mut("$ref")
+                && let Some(old) = r.strip_prefix(REF).and_then(|k| reverse.get(k))
+            {
+                *r = format!("{REF}{old}")
             }
         });
         let mut defs = schema
@@ -328,16 +327,13 @@ mod tests {
             assert!(defs.insert(old.clone(), body).is_none());
         }
         fn expand(v: &mut Value, defs: &Map<String, Value>, generated: &BTreeSet<String>) {
-            loop {
-                let Some(name) = v
-                    .get("$ref")
-                    .and_then(Value::as_str)
-                    .and_then(|r| r.strip_prefix(REF))
-                    .filter(|n| generated.contains(*n))
-                    .map(str::to_owned)
-                else {
-                    break;
-                };
+            while let Some(name) = v
+                .get("$ref")
+                .and_then(Value::as_str)
+                .and_then(|r| r.strip_prefix(REF))
+                .filter(|n| generated.contains(*n))
+                .map(str::to_owned)
+            {
                 let mut body = defs[&name].as_object().expect("generated schema").clone();
                 let obj = v.as_object_mut().expect("reference");
                 obj.remove("$ref");

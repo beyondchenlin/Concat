@@ -265,6 +265,7 @@ data class MaterialItem(
 
     /** 0.9.26 compact status/duration badge for library cards (full label kept for accessibility). */
     internal fun statusBadge(job: DownloadJob?): Pair<String, String> {
+        if (personal.optString("review")=="conflict") return "冲突" to "同步冲突，需核对学习稿或备注"
         if (downloaded) return durationBadge to durationBadge
         if (job != null) {
             return when (job.phase) {

@@ -1192,6 +1192,7 @@ dependencies = [
  "pollster",
  "regex",
  "rfd",
+ "ring",
  "roxmltree 0.21.1",
  "rusqlite",
  "serde",
@@ -1206,6 +1207,7 @@ dependencies = [
  "webview2-com",
  "wgpu",
  "windows",
+ "windows-sys 0.48.0",
  "winresource",
  "zip",
 ]

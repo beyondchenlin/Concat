@@ -84,8 +84,11 @@ pub enum Align {
 /// the chosen edge remains stable when the text grows to two lines.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CaptionLayout {
+    /// Anchor the caption at its lower edge.
     Bottom,
+    /// Centre the caption vertically.
     Middle,
+    /// Anchor the caption at its upper edge.
     Top,
 }
 
@@ -142,6 +145,7 @@ pub struct TitleStyle {
     /// own. With a height the block is a box that tall, at least, and the
     /// words sit centred in it.
     pub max_height: f64,
+    /// Adaptive caption anchor, absent for ordinary titles.
     pub caption_layout: Option<CaptionLayout>,
     /// Stretches of the words in a look of their own over the rest; see
     /// [`TitleRun`]. Empty for a title in one look.
@@ -303,6 +307,8 @@ impl std::error::Error for Error {}
 /// carries. Built once and kept; loading the system's fonts is the slow part.
 pub struct Fonts {
     db: fontdb::Database,
+    // Single-face project fonts must win over an older system installation.
+    managed: HashMap<String, fontdb::ID>,
     /// What titles have learnt about the faces, kept for the next one.
     cache: Mutex<Cache>,
     /// The colour glyphs' pictures, made once and shared by every title
@@ -543,7 +549,12 @@ impl Fonts {
             ..fontdb::Query::default()
         };
         let wanted = || text.chars().filter(|c| !c.is_whitespace());
-        let Some(id) = self.db.query(&query) else {
+        let Some(id) = self
+            .managed
+            .get(family)
+            .copied()
+            .or_else(|| self.db.query(&query))
+        else {
             return wanted().collect();
         };
         self.db
@@ -582,6 +593,7 @@ impl Fonts {
         }
         Fonts {
             db,
+            managed: HashMap::new(),
             cache: Mutex::default(),
             pictures: Pictures::default(),
         }
@@ -590,7 +602,19 @@ impl Fonts {
     /// Adds one font file. A file that does not parse is skipped; a title
     /// that names its family falls back to a system face.
     pub fn add_file(&mut self, path: &std::path::Path) -> bool {
-        let added = self.db.load_font_file(path).is_ok();
+        let ids = self
+            .db
+            .load_font_source(fontdb::Source::File(path.to_owned()));
+        let added = !ids.is_empty();
+        if let [id] = ids.as_slice()
+            && path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("quick-v1-"))
+            && let Some((family, _)) = self.db.face(*id).and_then(|face| face.families.first())
+        {
+            self.managed.insert(family.clone(), *id);
+        }
         if added {
             // The new face may draw what nothing could before.
             self.cache
@@ -650,6 +674,9 @@ impl Fonts {
         let mut family = family.trim().trim_matches('"').trim_matches('\'');
         if RETIRED.contains(&family) {
             family = BUNDLED_FAMILY;
+        }
+        if let Some(id) = self.managed.get(family) {
+            return Ok(*id);
         }
         let weight = fontdb::Weight(weight.clamp(100.0, 900.0).round() as u16);
         let slant = if italic {
@@ -2730,6 +2757,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn managed_project_face_precedes_an_installed_copy_of_the_same_family() {
+        let dir = std::env::temp_dir().join(format!("concat-managed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("quick-v1-test.ttf");
+        std::fs::write(&file, BUNDLED[0]).unwrap();
+        let mut fonts = Fonts::bundled();
+        let original = fonts.pick_face(BUNDLED_FAMILY, 400.0, false).unwrap();
+        assert!(fonts.add_file(&file));
+        let chosen = fonts.pick_face(BUNDLED_FAMILY, 400.0, false).unwrap();
+        assert_ne!(chosen, original);
+        assert!(
+            matches!(fonts.db.face_source(chosen), Some((fontdb::Source::File(p), _)) if p == file)
+        );
+        drop(fonts);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

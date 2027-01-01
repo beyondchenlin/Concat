@@ -211,11 +211,15 @@ pub fn run() -> Result<(), slint::PlatformError> {
 /// unreadable project leaves the launch screen open with the usual error notice.
 /// Each invocation creates its own window; this does not control another instance.
 pub fn run_with_project(project: Option<std::path::PathBuf>) -> Result<(), slint::PlatformError> {
-    #[cfg(windows)]
-    phone_service(false);
     start(project, Smoke::No)
 }
 
+#[cfg(not(target_os = "windows"))]
+fn phone_binary() -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(target_os = "windows")]
 fn phone_binary() -> Option<std::path::PathBuf> {
     let path = std::env::current_exe()
         .ok()?
@@ -224,8 +228,11 @@ fn phone_binary() -> Option<std::path::PathBuf> {
     (cfg!(windows) && path.is_file()).then_some(path)
 }
 
-#[cfg(windows)]
+#[cfg(target_os = "windows")]
 fn phone_service(show: bool) {
+    let Some((pipe, token)) = panes::bkcut_workbench::bridge::credentials() else {
+        return;
+    };
     let (Some(binary), Ok(dirs), Ok(exe)) = (
         phone_binary(),
         concat_host::AppDirs::locate(),
@@ -237,6 +244,8 @@ fn phone_service(show: bool) {
         return;
     }
     if let Err(e) = std::process::Command::new(binary)
+        .env("BKCUT_BRIDGE_PIPE", pipe)
+        .env("BKCUT_BRIDGE_TOKEN", token)
         .arg(std::process::id().to_string())
         .arg(exe)
         .arg(dirs.config)
@@ -2517,15 +2526,15 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.global::<ui::BkCutWorkbench>()
         .on_replace_apply(on_window!(|state, id: SharedString, file: SharedString| {
-            if let Some((epoch, clip)) = id.split_once(':') {
-                if epoch.parse::<u64>() == Ok(crate::host::project_epoch()) {
-                    if !file.is_empty() && !panes::bkcut_workbench::picker_file_available(&file) {
-                        state.notify("素材已变化或不完整，请重新选择", true);
-                    } else if clip == "append" {
-                        state.append_from_library(&file);
-                    } else {
-                        state.replace_from_library(clip, &file);
-                    }
+            if let Some((epoch, clip)) = id.split_once(':')
+                && epoch.parse::<u64>() == Ok(crate::host::project_epoch())
+            {
+                if !file.is_empty() && !panes::bkcut_workbench::picker_file_available(&file) {
+                    state.notify("素材已变化或不完整，请重新选择", true);
+                } else if clip == "append" {
+                    state.append_from_library(&file);
+                } else {
+                    state.replace_from_library(clip, &file);
                 }
             }
         }));

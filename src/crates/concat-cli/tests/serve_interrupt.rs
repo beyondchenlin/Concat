@@ -36,14 +36,19 @@ fn read(reader: &mut impl BufRead) -> Option<Value> {
     }
 }
 
-/// The names in `folder` that are an export's half-written files.
-fn temporaries(folder: &Path) -> Vec<String> {
-    std::fs::read_dir(folder)
-        .expect("a folder")
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.contains(".concat-"))
-        .collect()
+#[path = "../../../test-support/export_lease.rs"]
+mod export_lease;
+
+fn assert_cancelled_output_clean(folder: &Path) {
+    assert!(!folder.join("long.mp4").exists());
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if name.to_string_lossy().contains(".concat-") {
+            assert_eq!(name, ".long.mp4.concat-parts.lock");
+            assert!(export_lease::released(&entry));
+        }
+    }
 }
 
 #[test]
@@ -170,6 +175,6 @@ fn ctrl_c_stops_the_server_in_order_and_the_caller_hears_its_export_end() {
         std::thread::sleep(Duration::from_millis(50));
     };
     assert!(status.success(), "{status}");
-    assert_eq!(temporaries(&scratch), Vec::<String>::new());
+    assert_cancelled_output_clean(&scratch);
     let _ = std::fs::remove_dir_all(&scratch);
 }

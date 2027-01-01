@@ -69,11 +69,16 @@ impl Studio {
                     && (self.text_shelf.pictured || !self.listed.draws(&preset.id))
             })
             .map(|preset| {
-                (
-                    preset.id.clone(),
-                    self.title_of_preset(preset),
-                    preset.font.clone(),
-                )
+                let title = self.title_of_preset(preset);
+                let file = self
+                    .installed_face(&title.font_family)
+                    .map(|(_, path)| std::path::PathBuf::from(path));
+                let font = if crate::fonts::quick::find(&title.font_family).is_some() {
+                    file
+                } else {
+                    preset.font.clone().or(file)
+                };
+                (preset.id.clone(), title, font)
             })
             .collect();
         if looks.is_empty() {
@@ -243,6 +248,9 @@ pub(super) fn finds(preset: &TextPreset, query: &str) -> bool {
     .into_iter()
     .chain(&preset.tags)
     .map(|text| text.to_lowercase())
+    .chain(std::iter::once(
+        super::font_label(&preset.style.font_family).to_lowercase(),
+    ))
     .collect::<Vec<_>>();
     query
         .split_whitespace()
@@ -286,5 +294,9 @@ mod tests {
         }
         assert!(finds(&plain, "japanese plain"));
         assert!(!finds(&plain, "japanese neon"), "every word counts");
+        let mut saved = plain;
+        saved.style.font_family = "Smiley Sans".into();
+        assert!(finds(&saved, "得意黑"));
+        assert!(finds(&saved, "smiley"));
     }
 }

@@ -21,6 +21,7 @@
 use std::sync::{Arc, Mutex};
 
 use concat_api::{Api, ApiError, AppDirs, Reply, Request, Response};
+#[cfg(any(target_os = "android", test))]
 use serde_json::Value;
 
 #[cfg(target_os = "android")]

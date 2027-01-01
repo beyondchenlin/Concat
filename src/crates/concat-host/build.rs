@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Identity is a build decision, never a runtime environment switch or a side
-// effect of --all-features. Cargo tracks it when reusing cached host artifacts.
+//! Identity is a build decision, never a runtime environment switch or a side
+//! effect of --all-features. Cargo tracks it when reusing cached host artifacts.
 fn main() {
     println!("cargo:rerun-if-env-changed=BK_CUT_BUILD_IDENTITY");
     println!("cargo:rustc-check-cfg=cfg(bkcut_product_identity)");

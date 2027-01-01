@@ -2374,11 +2374,10 @@ mod tests {
         assert!(session.document().same_content(&pending_document));
         // A write with the earlier ticket must still be admitted. Equal file
         // bytes alone would not detect an unwanted save of an equal snapshot.
-        assert_eq!(
+        assert!(
             concat_host::session::write_save_with_receipt(&earlier)
                 .unwrap()
-                .is_some(),
-            true
+                .is_some()
         );
     }
 

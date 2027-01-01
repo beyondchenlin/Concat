@@ -57,14 +57,28 @@ fn check(data: &PersistedWorkbench) -> io::Result<()> {
     Ok(())
 }
 
-fn read_index(path: &Path) -> io::Result<(PersistedWorkbench, [u8; 32])> {
+pub(super) fn read_index(path: &Path) -> io::Result<(PersistedWorkbench, [u8; 32])> {
     let bytes = fs::read(path)?;
     let data = serde_json::from_slice(&bytes)?;
     check(&data)?;
     Ok((data, Sha256::digest(&bytes).into()))
 }
 
-pub(super) fn open(root: &Path, mut guard: &File) -> io::Result<(PersistedWorkbench, [u8; 32])> {
+pub(super) fn open(root: &Path, guard: &File) -> io::Result<(PersistedWorkbench, [u8; 32])> {
+    let (data, rev) = open_index(root, guard)?;
+    let path = root.join("index/workbench.json");
+    let mut meta = super::sync_meta::Meta::load(&path)?;
+    meta.reconcile(&data, rev, super::now_ms());
+    let file = path.with_file_name("sync-meta.json");
+    let bytes = serde_json::to_vec(&meta)?;
+    if fs::read(&file).ok().as_ref() != Some(&bytes) {
+        let tmp = path.with_extension(short_id("sync"));
+        write_new(&tmp, &bytes)?;
+        fs::rename(tmp, file)?;
+    }
+    Ok((data, rev))
+}
+fn open_index(root: &Path, mut guard: &File) -> io::Result<(PersistedWorkbench, [u8; 32])> {
     let live = root.join("index");
     // Record cutover outside the new directory too. A missing directory must
     // not make an old, now divergent, index look like a first migration.
@@ -137,11 +151,25 @@ pub(super) fn open(root: &Path, mut guard: &File) -> io::Result<(PersistedWorkbe
     result
 }
 
+static SIDECAR: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(target_os = "windows")]
+pub(super) fn cache_index(path: &Path, meta: &super::sync_meta::Meta) -> io::Result<()> {
+    let _guard = SIDECAR.lock().map_err(|_| invalid("sync"))?;
+    let mut current = super::sync_meta::Meta::load(path)?;
+    if current.workbench_sha256 == meta.workbench_sha256 && current.content != meta.content {
+        current.content.clone_from(&meta.content);
+        let stage = path.with_extension(short_id("cache"));
+        write_new(&stage, &serde_json::to_vec(&current)?)?;
+        fs::rename(stage, path.with_file_name("sync-meta.json"))?;
+    }
+    Ok(())
+}
 pub(super) fn save(
     path: &Path,
     expected: [u8; 32],
     data: &PersistedWorkbench,
     writer: Option<&File>,
+    synced: Option<&super::sync_meta::Meta>,
 ) -> io::Result<[u8; 32]> {
     check(data)?;
     let bytes = serde_json::to_vec_pretty(data)?;
@@ -150,13 +178,32 @@ pub(super) fn save(
         .and_then(Path::parent)
         .ok_or_else(|| invalid("工作台路径无效"))?;
     let _guard = writer.is_none().then(|| lock(root)).transpose()?;
+    let _sidecar = SIDECAR.lock().map_err(|_| invalid("sync"))?;
     verify_revision(path, expected)?;
+    let revision = Sha256::digest(&bytes).into();
+    let mut meta = super::sync_meta::Meta::load(path)?;
+    if let Some(updated) = synced {
+        if updated.workbench_sha256 != meta.workbench_sha256 {
+            return Err(invalid("同步基准已变化"));
+        }
+        meta.devices.clone_from(&updated.devices);
+        meta.clock.clone_from(&updated.clock);
+    }
+    meta.reconcile(data, revision, super::now_ms());
+    let side = path.with_extension(short_id("sync"));
+    write_new(&side, &serde_json::to_vec(&meta)?)?;
     let tmp = path.with_extension(short_id("tmp"));
     if let Err(error) = write_new(&tmp, &bytes).and_then(|_| fs::rename(&tmp, path)) {
         let _ = fs::remove_file(tmp);
+        let _ = fs::remove_file(side);
         return Err(error);
     }
-    Ok(Sha256::digest(bytes).into())
+    // The library is committed. Never roll back its assets on a second-rename error.
+    if fs::rename(&side, path.with_file_name("sync-meta.json")).is_err() {
+        let _ = fs::remove_file(side);
+        log::warn!("同步侧车待重新对账");
+    }
+    Ok(revision)
 }
 
 #[cfg(test)]
@@ -267,6 +314,7 @@ mod tests {
         fs::write(root.join(INDEX), b"{}").unwrap();
         assert!(State::load(&home).save().is_err());
         assert!(!path.exists());
+        fs::remove_file(root.join("index/sync-meta.json")).unwrap();
         fs::remove_dir(root.join("index")).unwrap();
         fs::write(
             root.join(INDEX),

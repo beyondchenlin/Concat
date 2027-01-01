@@ -1497,6 +1497,35 @@ pub fn extract_aac(source: &Path, output: &Path) -> Result<()> {
 /// asked, and a second pass would cost time and a generation of quality.
 /// The result ends with the shorter of the two.
 pub fn mux(video: &Path, audio: &Path, output: &Path) -> Result<()> {
+    mux_tracks(video, audio, output, false)
+}
+
+/// Copy independent DASH tracks into MP4 or WebM, even for a staging .part file.
+/// A silent representation needs no remux. Only a validated video may be copied.
+pub fn mux_dash(video: &Path, audio: Option<&Path>, output: &Path) -> Result<()> {
+    if let Some(audio) = audio {
+        return mux_tracks(video, audio, output, true);
+    }
+    if crate::probe(video)?.video.is_none() {
+        return Err(Error::NoVideoStream { path: video.into() });
+    }
+    let mut input = std::fs::File::open(video).map_err(|source| Error::Io {
+        path: video.into(),
+        source,
+    })?;
+    let mut file = std::fs::File::create_new(output).map_err(|source| Error::Io {
+        path: output.into(),
+        source,
+    })?;
+    std::io::copy(&mut input, &mut file)
+        .map(|_| ())
+        .map_err(|source| Error::Io {
+            path: output.into(),
+            source,
+        })
+}
+
+fn mux_tracks(video: &Path, audio: &Path, output: &Path, dash: bool) -> Result<()> {
     ffi::init();
     let video_in = crate::ffi::open_file(video).map_err(|error| ffi::fail("open", video, error))?;
     let audio_in = crate::ffi::open_file(audio).map_err(|error| ffi::fail("open", audio, error))?;
@@ -1515,14 +1544,37 @@ pub fn mux(video: &Path, audio: &Path, output: &Path) -> Result<()> {
     let (video_index, video_tb) = (video_stream.index(), video_stream.time_base());
     let (audio_index, audio_tb) = (audio_stream.index(), audio_stream.time_base());
 
-    let mut out =
-        ffmpeg::format::output(output).map_err(|error| ffi::fail("create", output, error))?;
+    use ffmpeg::codec::Id;
+    let codecs = (
+        video_stream.parameters().id(),
+        audio_stream.parameters().id(),
+    );
+    let webm = codecs == (Id::VP9, Id::OPUS);
+    let mut out = if dash {
+        if !webm && !matches!(codecs, (Id::H264 | Id::HEVC | Id::AV1, Id::AAC)) {
+            return Err(Error::Ffi {
+                operation: "DASH codec pair",
+                path: video.into(),
+                detail: "unsupported tracks".into(),
+            });
+        }
+        ffmpeg::format::output_as(output, if webm { "webm" } else { "mp4" })
+    } else {
+        ffmpeg::format::output(output)
+    }
+    .map_err(|error| ffi::fail("create", output, error))?;
     {
         let mut stream = out
             .add_stream(encoder::find(ffmpeg::codec::Id::None))
             .map_err(|error| ffi::fail("add stream", output, error))?;
         stream.set_parameters(video_stream.parameters());
         stream.set_time_base(video_tb);
+        if dash {
+            // SAFETY: the new output stream owns an allocated codecpar.
+            unsafe {
+                (*(*stream.as_mut_ptr()).codecpar).codec_tag = 0;
+            }
+        }
         // A WebM's alpha layer is in the packets, but the track only says
         // it has one in its header: without the word a reader takes the
         // picture for opaque and never opens the decoder that reads it.
@@ -1550,7 +1602,7 @@ pub fn mux(video: &Path, audio: &Path, output: &Path) -> Result<()> {
     // The index up front, as the picture's own file had it - but not for
     // ProRes, where moving it writes gigabytes a minute again for a file
     // an editor reads whole.
-    let header = if video_stream.parameters().id() == ffmpeg::codec::Id::PRORES {
+    let header = if webm || video_stream.parameters().id() == ffmpeg::codec::Id::PRORES {
         ffmpeg::Dictionary::new()
     } else {
         ffmpeg::dict! { "movflags" => "+faststart" }
@@ -1579,6 +1631,20 @@ pub fn mux(video: &Path, audio: &Path, output: &Path) -> Result<()> {
         Feed::new(video_in, video_index, video_tb, out_video_tb, 0, video),
         Feed::new(audio_in, audio_index, audio_tb, out_audio_tb, 1, audio),
     ];
+    if dash {
+        for feed in &mut feeds {
+            feed.fill()?;
+            // Keep composition offsets and decode order intact for reordered frames.
+            feed.origin = feed
+                .next
+                .as_ref()
+                .and_then(|p| p.pts().or(p.dts()))
+                .unwrap_or(0);
+            if let Some(packet) = feed.next.as_mut() {
+                normalize_packet(packet, feed.origin);
+            }
+        }
+    }
     loop {
         for feed in &mut feeds {
             feed.fill()?;
@@ -1610,9 +1676,17 @@ pub fn mux(video: &Path, audio: &Path, output: &Path) -> Result<()> {
         .map_err(|error| ffi::fail("write trailer", output, error))
 }
 
+fn normalize_packet(p: &mut ffmpeg::Packet, origin: i64) {
+    if origin != 0 {
+        p.set_pts(p.pts().map(|v| v.saturating_sub(origin)));
+        p.set_dts(p.dts().map(|v| v.saturating_sub(origin)));
+    }
+}
+
 /// One input of the mux: its demuxer, which of its streams is wanted, and
 /// the packet of that stream waiting to be written.
 struct Feed<'a> {
+    origin: i64,
     input: ffmpeg::format::context::Input,
     wanted: usize,
     /// The input stream's time base, and the output stream's.
@@ -1640,6 +1714,7 @@ impl<'a> Feed<'a> {
         Self {
             input,
             wanted,
+            origin: 0,
             from,
             to,
             stream,
@@ -1658,6 +1733,7 @@ impl<'a> Feed<'a> {
             match packet.read(&mut self.input) {
                 Ok(()) => {
                     if packet.stream() == self.wanted {
+                        normalize_packet(&mut packet, self.origin);
                         self.next = Some(packet);
                     }
                 }
@@ -1707,6 +1783,47 @@ impl<'a> Feed<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mux_dash_nonzero_pts_silent_and_webm() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/dash");
+        let dir = std::env::temp_dir().join(format!("bk-dash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (ext, silent) in [("mp4", false), ("mp4", true), ("webm", false)] {
+            let v = root.join(format!("video.{ext}"));
+            let a = root.join(format!("audio.{ext}"));
+            let out = dir.join("mux.part");
+            let _ = std::fs::remove_file(&out);
+            if ext == "mp4" {
+                for file in [&v, &a] {
+                    assert!(
+                        crate::ffi::open_file(file)
+                            .unwrap()
+                            .stream(0)
+                            .unwrap()
+                            .start_time()
+                            > 0
+                    );
+                }
+            }
+            mux_dash(&v, (!silent).then_some(a.as_path()), &out).unwrap();
+            let info = crate::probe(&out).unwrap();
+            assert!(info.video.is_some());
+            assert_eq!(info.audio.is_none(), silent);
+            if silent {
+                assert_eq!(std::fs::read(&v).unwrap(), std::fs::read(&out).unwrap());
+            } else {
+                let input = crate::ffi::open_file(&out).unwrap();
+                for stream in input.streams() {
+                    let start = ffi::seconds(stream.start_time(), stream.time_base()).unwrap();
+                    assert!(start.as_f64().abs() < 0.04, "{ext} start {start:?}");
+                }
+                assert!(info.duration.unwrap().as_f64() < 1.0);
+            }
+            std::fs::remove_file(out).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     fn clip(path: &str) -> AudioClip {
         AudioClip {

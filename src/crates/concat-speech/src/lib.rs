@@ -38,10 +38,10 @@ pub mod parakeet;
 pub mod pocket;
 pub mod transcribe;
 pub mod tts;
-#[cfg(windows)]
-mod windows_speech;
 #[cfg(feature = "isolate")]
 pub mod vocals;
+#[cfg(windows)]
+mod windows_speech;
 pub mod words;
 
 use concat_core::Halt;

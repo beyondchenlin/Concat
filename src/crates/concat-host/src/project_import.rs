@@ -38,6 +38,7 @@ pub struct ImportContext {
 }
 
 impl ImportContext {
+    /// Bind the staging and publication roots and the caller's known projects.
     pub fn new(
         staging_root: PathBuf,
         projects_root: PathBuf,
@@ -58,110 +59,173 @@ impl ImportContext {
     }
 }
 
+/// How a project uses a staged asset.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ReferenceKind {
+    /// A file in the media bin.
     Media,
+    /// A typeface used by the document.
     Font,
+    /// An image used as the project cover.
     PictureCover,
 }
 
+/// One external asset discovered while inspecting a manifest.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DependencyReference {
+    /// Binding key assigned by the inspector.
     pub reference: String,
+    /// The role of this asset in the project.
     pub kind: ReferenceKind,
+    /// Original path for matching only. The importer never opens it.
     pub source_path: String,
 }
 
+/// Dependencies and identity of a staged project before publication.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Inspection {
+    /// Inspection format version.
     pub schema: u32,
+    /// Recognised file name of the staged manifest.
     pub manifest_name: String,
+    /// SHA-256 of the inspected source bytes.
     pub source_sha256: String,
+    /// Display name read from the source.
     pub name: String,
+    /// Existing persistent identity, if present.
     pub persistent_project_id: Option<String>,
+    /// Assets that require explicit staging bindings.
     pub references: Vec<DependencyReference>,
 }
 
+/// A caller-supplied mapping from one reference to a verified staged file.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AssetBinding {
+    /// Key returned by inspection.
     pub reference: String,
+    /// Relative path under the staging root.
     pub staged_path: String,
+    /// Expected file size in bytes.
     pub bytes: u64,
+    /// Expected SHA-256 of the staged contents.
     pub sha256: String,
 }
 
+/// Assets authorised for a particular inspected snapshot.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportRequest {
+    /// Digest that binds this request to the inspected manifest.
     pub source_sha256: String,
+    /// Files supplied for the inspected dependencies.
     pub bindings: Vec<AssetBinding>,
 }
 
+/// How the importer obtained the resulting project.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ImportDisposition {
+    /// This operation published the project.
     Published,
+    /// An existing receipt matched the request.
     AlreadyImported,
 }
 
+/// Verified result of importing a staged snapshot.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportOutcome {
+    /// Whether publication was new or already complete.
     pub disposition: ImportDisposition,
+    /// Directory of the resulting project.
     pub path: String,
+    /// Fingerprint used to identify the import.
     pub fingerprint: String,
+    /// Display name of the resulting project.
     pub name: String,
+    /// Persistent identity of the resulting project.
     pub persistent_project_id: String,
 }
 
+/// State of a previous import after recovery.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum RecoveryDisposition {
+    /// No matching destination was found.
     Absent,
+    /// An incomplete destination owned by this job was removed.
     Cleaned,
+    /// The published project was verified.
     Published,
 }
 
+/// Result of reconciling an interrupted import.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RecoveryOutcome {
+    /// State established by recovery.
     pub disposition: RecoveryDisposition,
+    /// Verified project when publication completed.
     pub published: Option<ImportOutcome>,
 }
 
+/// Stable failure categories returned to the native import caller.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ImportErrorCode {
+    /// The caller supplied invalid roots or ownership information.
     InvalidContext,
+    /// A path failed containment or file safety checks.
     UnsafePath,
+    /// Multiple candidate manifests were found.
     AmbiguousManifest,
+    /// No supported manifest name was found.
     MissingManifest,
+    /// Manifest contents could not be decoded or validated.
     MalformedManifest,
+    /// The snapshot uses a document format this importer cannot publish.
     UnsupportedDocument,
+    /// The project identity is malformed.
     InvalidIdentity,
+    /// The inspected source no longer matches the request.
     SourceChanged,
+    /// A required dependency was not supplied.
     MissingBinding,
+    /// More than one binding matched a dependency.
     AmbiguousBinding,
+    /// A binding did not correspond to the inspection.
     UnexpectedBinding,
+    /// Staged contents differed from their declared size or digest.
     ChecksumMismatch,
+    /// The proposed destination is already occupied.
     DestinationConflict,
+    /// The persistent identity conflicts with another project.
     IdentityConflict,
+    /// The receipt does not establish the expected import.
     ReceiptMismatch,
+    /// The caller cancelled the operation.
     Cancelled,
+    /// A filesystem operation failed before publication.
     IoBeforePublication,
+    /// The caller must reconcile the destination before retrying.
     PublicationUncertain,
+    /// Another operation holds the required resource.
     Busy,
 }
 
+/// A bounded report of an import failure.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportError {
+    /// Machine-readable failure category.
     pub code: ImportErrorCode,
+    /// Affected dependency key, when known.
     pub reference: Option<String>,
+    /// Possible publication location for recovery.
     pub published_path: Option<String>,
     /// A bounded internal category, never source JSON, credentials or raw I/O text.
     pub details: Option<String>,
@@ -546,13 +610,13 @@ fn references(document: &Value, read: &LegacyRead) -> Result<Vec<DependencyRefer
                     .get("id")
                     .and_then(Value::as_str)
                     .filter(|id| !id.is_empty());
-                if let Some(id) = id {
-                    if !media_ids.insert(id) {
-                        return Err(ImportError::reference(
-                            ImportErrorCode::AmbiguousBinding,
-                            &pointer,
-                        ));
-                    }
+                if let Some(id) = id
+                    && !media_ids.insert(id)
+                {
+                    return Err(ImportError::reference(
+                        ImportErrorCode::AmbiguousBinding,
+                        &pointer,
+                    ));
                 }
                 // Unknown kinds are retained verbatim in the source transfer,
                 // but never authorize opening their arbitrary path.

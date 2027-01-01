@@ -10,7 +10,7 @@ namespace BKCut.Phone;
 record Input(string Kind, string Model, string Voice, byte[] Body, string Script="");
 record Ticket(string Owner, Guid Request, Guid Id, string Digest, string Kind, string Model,
     string State, DateTimeOffset Updated, string? Sha256 = null, int Bytes = 0, string? Error = null);
-record Device(string Id, string Name) {
+record Device(string Id, string Name, [property:System.Text.Json.Serialization.JsonPropertyName("allowMaterialSync")] bool AllowMaterialSync=false) {
     public string Display => Name+" · "+Id[..8];
 }
 
@@ -108,10 +108,11 @@ sealed class Jobs {
     });
     static string Mime(Ticket t) => t.Kind=="tts" ? "audio/wav" : "application/json";
 
-    public IResult Submit(string owner, Guid request, Input input, string? model) {
+    public IResult Submit(string owner, Guid request, Input input, string? model, CancellationToken revoked=default) {
         var script=input.Script=="" ? "" : $"|{input.Script}";
         var digest = Disk.Hash(Encoding.UTF8.GetBytes($"{input.Kind}|{input.Model}|{input.Voice}|{Disk.Hash(input.Body)}{script}"));
         lock(gate) {
+            if(revoked.IsCancellationRequested)return Results.Unauthorized();
             var prior = tickets.Values.FirstOrDefault(t => t.Owner == owner && t.Request == request);
             if (prior != null) return prior.Digest == digest ? Describe(prior) : Results.Conflict();
             if (pending.Count >= 5) return Results.StatusCode(429);
@@ -120,6 +121,7 @@ sealed class Jobs {
             Save(t);
             var cancel = new CancellationTokenSource();
             pending.Add(t.Id,cancel);
+            Volatile.Write(ref count,pending.Count);
             _ = Task.Run(() => Run(t,input with { Model=t.Model },cancel));
             return Describe(t);
         }
@@ -152,7 +154,7 @@ sealed class Jobs {
             }
         } finally {
             Cleanup(()=>{ if (Directory.Exists(dir)) Directory.Delete(dir,true); });
-            lock(gate) pending.Remove(t.Id);
+            lock(gate) { pending.Remove(t.Id); Volatile.Write(ref count,pending.Count); }
             if (entered) worker.Release();
             cancel.Dispose();
         }
@@ -185,5 +187,6 @@ sealed class Jobs {
             return Results.Ok();
         }
     }
-    public int Count { get { lock(gate) return pending.Count; } }
+    int count;
+    public int Count => Volatile.Read(ref count);
 }

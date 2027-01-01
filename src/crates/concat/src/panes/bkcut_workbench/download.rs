@@ -14,12 +14,31 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
-    time::Duration,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use url::Url;
+thread_local! {static CANCEL:std::cell::RefCell<Arc<AtomicBool>>=std::cell::RefCell::default();}
+pub(super) fn bind_cancel(flag: Arc<AtomicBool>) {
+    CANCEL.with(|c| c.replace(flag));
+}
+fn check_cancel() -> Result<()> {
+    if CANCEL.with(|c| c.borrow().load(Ordering::Acquire)) {
+        Err(Cancelled)
+    } else {
+        Ok(())
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Failure {
+    Cancelled,
+    Network,
+    #[cfg(target_os = "windows")]
+    Runtime,
+    Login,
     Gate,
     Wait(u64),
     Restricted,
@@ -30,6 +49,8 @@ pub(super) enum Failure {
     Invalid,
     Unavailable,
     Storage,
+    #[cfg(target_os = "windows")]
+    Tools,
     Identity,
     Incomplete,
 }
@@ -44,9 +65,16 @@ impl Failure {
             Profile => "这是博主主页，请使用「平台窗口」收录作品",
             PostUnavailable => "Instagram 未展示这条作品，请在平台窗口确认链接和登录状态",
             Duplicate => "作品已收录，请从原条目下载",
+            Login => "请在平台窗口登录后重试",
+            #[cfg(target_os = "windows")]
+            Runtime => "平台浏览器启动失败，请检查或修复 WebView2 运行时",
+            Network => "网络或代理不可用，请检查系统代理与网络连接",
+            Cancelled => "已取消下载",
             Gate => "平台要求登录、验证或稍后再试",
             Invalid => "原片未通过解码或完整性校验",
             Unavailable => "未取得可用的公开下载地址",
+            #[cfg(target_os = "windows")]
+            Tools => "下载工具安装或校验失败，请检查网络与磁盘空间后重试",
             Storage => "无法保存文件，请检查存储空间",
             Identity => "链接与作品编号不一致",
             Incomplete => "图集页面不完整",
@@ -142,7 +170,7 @@ fn delegated(site: &str, kind: Kind, from: &Url, status: u16, to: &Url) -> bool 
             .any(|d| domain(host, d))
 }
 
-fn work(site: &str, url: &Url) -> Result<Option<String>> {
+pub(super) fn work(site: &str, url: &Url) -> Result<Option<String>> {
     if !allowed(site, Kind::Page, url) {
         return Err(Identity);
     }
@@ -153,17 +181,21 @@ fn work(site: &str, url: &Url) -> Result<Option<String>> {
         }
         return Err(NoteUnavailable);
     }
-    if path.starts_with("/website-login/")
-        || matches!(
-            path.trim_start_matches("/accounts").split('/').nth(1),
-            Some("login" | "signin" | "challenge" | "captcha")
-        )
+    if path
+        .split('/')
+        .any(|s| matches!(s, "captcha" | "challenge"))
     {
         return Err(Gate);
     }
+    if matches!(
+        path.trim_start_matches("/accounts").split('/').nth(1),
+        Some("login" | "signin" | "website-login")
+    ) {
+        return Err(Login);
+    }
     let pattern = match site {
         "DY" => r"^/(?:share/)?(?:video|note|slides)/([0-9]{10,24})/?$",
-        "KS" => r"^/(?:short-video|photo|fw/photo|f)/([a-zA-Z0-9_-]{5,80})/?$",
+        "KS" => r"^/(?:short-video|photo|fw/photo|fw/long-video|f)/([a-zA-Z0-9_-]{5,80})/?$",
         "XHS" if matches!(url.domain(), Some("www.rednote.com" | "rednote.com")) => {
             r"^/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?/)?(?:explore|discovery/item)/([a-fA-F0-9]{24})/?$"
         }
@@ -229,79 +261,16 @@ fn retry_time(header: &str, now: u64) -> u64 {
         .unwrap_or_else(|| now.saturating_add(60000))
         .max(now.saturating_add(1000))
 }
-// Instagram and its CDNs may require a network route already configured by the user.
-// Only accept the local HTTP CONNECT proxy from the environment. Page data can never
-// supply a proxy. Validate each redirected destination independently and keep TLS.
-fn local_proxy(host: &str, setting: &str, bypass: &str) -> Option<std::net::SocketAddr> {
-    if bypass.split(',').map(str::trim).any(|entry| {
-        let entry = entry.strip_suffix(":443").unwrap_or(entry);
-        entry == "*"
-            || domain(
-                host,
-                &entry
-                    .trim_start_matches("*.")
-                    .trim_start_matches('.')
-                    .to_ascii_lowercase(),
-            )
-    }) {
-        return None;
-    }
-    let url = Url::parse(setting).ok()?;
-    if url.scheme() != "http"
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || url.path() != "/"
-    {
-        return None;
-    }
-    let ip = match url.host()? {
-        url::Host::Domain("localhost") => std::net::Ipv4Addr::LOCALHOST,
-        url::Host::Ipv4(ip) if ip.is_loopback() => ip,
-        _ => return None,
-    };
-    Some(std::net::SocketAddr::new(
-        ip.into(),
-        url.port_or_known_default()?,
-    ))
-}
-
-fn agent(site: &str, url: &Url) -> Result<ureq::Agent> {
-    let mut builder = ureq::AgentBuilder::new()
-        .try_proxy_from_env(false)
-        .redirects(0)
-        .timeout_connect(Duration::from_secs(12))
-        .timeout_read(Duration::from_secs(18))
-        .timeout(Duration::from_secs(180));
-    if site == "IG"
-        && let Ok(raw) = std::env::var("HTTPS_PROXY")
-        && let Some(addr) = local_proxy(
-            url.domain().ok_or(Identity)?,
-            &raw,
-            &std::env::var("NO_PROXY").unwrap_or_default(),
-        )
-    {
-        builder = builder
-            .proxy(ureq::Proxy::new(format!("http://{addr}")).map_err(|_| Unavailable)?)
-            .resolver(move |host: &str| {
-                Ok(if host == addr.to_string() {
-                    vec![addr]
-                } else {
-                    vec![]
-                })
-            });
-    } else {
-        builder = builder.resolver(|host: &str| {
-            use std::net::ToSocketAddrs;
-            Ok(host
-                .to_socket_addrs()?
-                .filter(|a| public_ip(a.ip()))
-                .collect())
-        });
-    }
-    Ok(builder.build())
-}
+#[cfg(any(test, target_os = "windows"))]
+pub(super) mod capture;
+mod dash;
+mod network;
+#[cfg(target_os = "windows")]
+pub(super) mod tier3;
+#[cfg(target_os = "windows")]
+mod tools;
+#[cfg(test)]
+use network::local_proxy;
 fn request(
     site: &str,
     kind: Kind,
@@ -310,9 +279,20 @@ fn request(
     expected: Option<&str>,
     resume: Option<(u64, &str)>,
 ) -> Result<(Url, ureq::Response)> {
-    request_until(site, kind, url, referer, expected, resume, false)
+    request_until(site, kind, url, referer, expected, resume, Purpose::Normal)
 }
 
+#[derive(PartialEq, Clone, Copy)]
+enum Purpose {
+    Normal,
+    Identify,
+    SyntheticOrigin,
+}
+impl Purpose {
+    fn fallback(self, status: u16) -> bool {
+        self == Self::SyntheticOrigin && matches!(status, 401 | 403 | 404)
+    }
+}
 fn request_until(
     site: &str,
     kind: Kind,
@@ -320,25 +300,27 @@ fn request_until(
     referer: &str,
     expected: Option<&str>,
     resume: Option<(u64, &str)>,
-    identify: bool,
+    purpose: Purpose,
 ) -> Result<(Url, ureq::Response)> {
     let mut edge = false;
     let mut bound = expected.map(str::to_owned);
     for _ in 0..=6 {
-        if !edge && !allowed(site, kind, &url) {
+        let trusted = edge || allowed(site, kind, &url);
+        if !trusted {
             #[cfg(test)]
             eprintln!("download redirect outside approved hosts");
             return Err(Unavailable);
         }
-        if kind == Kind::Page {
-            if let Some(id) = work(site, &url)? {
-                if bound.as_ref().is_some_and(|k| k != &id) {
-                    return Err(Identity);
-                }
-                bound = Some(id);
+        if kind == Kind::Page
+            && let Some(id) = work(site, &url)?
+        {
+            if bound.as_ref().is_some_and(|k| k != &id) {
+                return Err(Identity);
             }
+            bound = Some(id);
         }
-        let mut req = agent(site,&url)?
+        check_cancel()?;
+        let mut req = network::agent(&url,trusted)?
             .get(url.as_str())
             .set("Accept-Encoding", "identity")
             .set("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/129.0.0.0 Mobile Safari/537.36");
@@ -350,11 +332,12 @@ fn request_until(
                 .set("Range", &format!("bytes={offset}-"))
                 .set("If-Range", tag);
         }
-        let reply = match req.call() {
-            Ok(r) | Err(ureq::Error::Status(_, r)) => r,
-            Err(_) => return Err(Unavailable),
-        };
+        let reply = network::call(req)?;
+        check_cancel()?;
         let status = reply.status();
+        if purpose.fallback(status) {
+            return Err(Unavailable);
+        }
         #[cfg(test)]
         eprintln!("download status={status} delegated={edge}");
         if status != 200
@@ -367,12 +350,24 @@ fn request_until(
         }
         if status == 403 && kind != Kind::Page {
             let mut buf = Vec::new();
-            let _ = reply.into_reader().take(8192).read_to_end(&mut buf);
+            let _ = network::body(reply).take(8192).read_to_end(&mut buf);
             let text = String::from_utf8_lossy(&buf);
             return Err(if gate(&text) || text.contains("SlowDown") {
                 Gate
             } else {
                 Restricted
+            });
+        }
+        if kind == Kind::Page && matches!(status, 404 | 410) {
+            return Err(PostUnavailable);
+        }
+        if kind == Kind::Page && matches!(status, 401 | 403) {
+            let mut body = vec![];
+            let _ = network::body(reply).take(8192).read_to_end(&mut body);
+            return Err(if verification(&String::from_utf8_lossy(&body)) {
+                Gate
+            } else {
+                Login
             });
         }
         if matches!(status, 401 | 403 | 451) {
@@ -396,7 +391,7 @@ fn request_until(
                 return Err(Restricted);
             }
             let mut buf = Vec::new();
-            let _ = reply.into_reader().take(8192).read_to_end(&mut buf);
+            let _ = network::body(reply).take(8192).read_to_end(&mut buf);
             if gate(&String::from_utf8_lossy(&buf)) {
                 return Err(Gate);
             }
@@ -413,7 +408,7 @@ fn request_until(
         {
             return Err(Profile);
         }
-        if identify && work(site, &next)?.is_some() {
+        if purpose == Purpose::Identify && work(site, &next)?.is_some() {
             return Ok((next, reply));
         }
         edge = delegated(site, kind, &url, status, &next);
@@ -446,6 +441,10 @@ struct Quality {
 }
 #[derive(Clone)]
 struct Route {
+    audio: Option<Url>,
+    dash_rank: u8,
+    synthetic_origin: bool,
+    photo_url: bool,
     url: Url,
     quality: Quality,
     direct: bool,
@@ -497,6 +496,7 @@ fn quality(label: &str) -> u64 {
     .and_then(|m| m[1].parse().ok())
     .unwrap_or(0)
 }
+#[derive(Clone)]
 struct Part {
     kind: Kind,
     routes: Vec<Route>,
@@ -510,7 +510,13 @@ impl Part {
     }
     fn insert(&mut self, site: &str, mut route: Route) {
         if let Some(old) = self.routes.iter_mut().find(|r| r.url == route.url) {
+            if route.dash_rank > old.dash_rank {
+                old.audio = route.audio.clone();
+                old.dash_rank = route.dash_rank;
+            }
             old.direct |= route.direct;
+            old.synthetic_origin |= route.synthetic_origin;
+            old.photo_url |= route.photo_url;
             if old.priority(site) < route.priority(site) {
                 old.quality = route.quality;
             }
@@ -529,10 +535,9 @@ impl Part {
             .iter_mut()
             .filter(|r| !r.direct || count != 1 || route.direct)
             .min_by_key(|r| r.priority(site))
+            && ((route.direct && count == 0) || route.priority(site) > last.priority(site))
         {
-            if (route.direct && count == 0) || route.priority(site) > last.priority(site) {
-                std::mem::swap(last, &mut route);
-            }
+            std::mem::swap(last, &mut route);
         }
     }
     fn gather(&mut self, site: &str, v: &Value, q: Quality, direct: bool, depth: u8) {
@@ -579,6 +584,10 @@ impl Part {
                         self.insert(
                             site,
                             Route {
+                                audio: None,
+                                dash_rank: 0,
+                                synthetic_origin: false,
+                                photo_url: false,
                                 origin: None,
                                 url,
                                 quality: quality_info,
@@ -689,12 +698,21 @@ impl Part {
                         "adaptationSet",
                         "h264",
                         "h265",
+                        "json",
+                        "hevc",
                         "av1",
                         "src",
                     ]
                 };
                 for k in fields {
                     if let Some(child) = v.get(k) {
+                        if *k == "adaptationSet" && dash::adaptation(site, child, self) {
+                            continue;
+                        }
+                        if *k == "json" && child.is_string() {
+                            self.gather(site, &unpack(child), rank, direct, depth + 1);
+                            continue;
+                        }
                         self.gather(
                             site,
                             child,
@@ -722,8 +740,14 @@ impl Part {
     }
     fn sort(&mut self, site: &str) {
         if site == "DY" && self.kind == Kind::Video {
-            self.routes
-                .sort_by_key(|r| std::cmp::Reverse(r.priority(site)));
+            self.routes.sort_by_key(|r| {
+                std::cmp::Reverse((
+                    r.synthetic_origin,
+                    r.photo_url,
+                    r.dash_rank,
+                    r.priority(site),
+                ))
+            });
             let mut playback = None;
             for r in &mut self.routes {
                 if r.url.domain() != Some("aweme.snssdk.com")
@@ -733,14 +757,13 @@ impl Part {
                 }
                 let args: Vec<_> = r.url.query_pairs().collect();
                 let ids: Vec<_> = args.iter().filter(|(k, _)| k == "video_id").collect();
-                if let [(_, id)] = ids.as_slice() {
-                    if (8..=128).contains(&id.len())
-                        && id
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-                    {
-                        playback.get_or_insert(id.to_string());
-                    }
+                if let [(_, id)] = ids.as_slice()
+                    && (8..=128).contains(&id.len())
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                {
+                    playback.get_or_insert(id.to_string());
                 }
             }
             if let Some(id) = playback {
@@ -754,6 +777,10 @@ impl Part {
                         })
                     }) {
                         self.routes.push(Route {
+                            audio: None,
+                            dash_rank: 0,
+                            synthetic_origin: false,
+                            photo_url: false,
                             origin: None,
                             url,
                             quality: Quality {
@@ -766,8 +793,14 @@ impl Part {
                 }
             }
         }
-        self.routes
-            .sort_by_key(|r| std::cmp::Reverse(r.priority(site)));
+        self.routes.sort_by_key(|r| {
+            std::cmp::Reverse((
+                r.synthetic_origin,
+                r.photo_url,
+                r.dash_rank,
+                r.priority(site),
+            ))
+        });
         if self.kind == Kind::Image {
             self.routes.truncate(8)
         } else if site == "KS" && self.routes.len() > 4 {
@@ -784,9 +817,30 @@ fn unpack(v: &Value) -> Value {
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or(Value::Null)
 }
+fn origin_url(key: &str) -> Option<Url> {
+    let key = key.trim_start_matches('/');
+    if key.is_empty()
+        || key.len() > 2048
+        || key.contains("..")
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/_-.".contains(&b))
+        || key.split('/').any(|s| s == "." || s.is_empty())
+    {
+        return None;
+    }
+    let url = Url::parse(&format!("https://sns-video-bd.xhscdn.com/{key}")).ok()?;
+    allowed("XHS", Kind::Video, &url).then_some(url)
+}
 fn variants(site: &str, v: &Value, part: &mut Part) {
     if excluded(v) {
         return;
+    }
+    if let Some(xml) = v["video_dash_manifest"]
+        .as_str()
+        .or_else(|| v["dash_info"]["video_dash_manifest"].as_str())
+    {
+        dash::mpd(site, xml, part);
     }
     let fields: &[&str] = match site {
         "DY" => &["video"],
@@ -802,9 +856,42 @@ fn variants(site: &str, v: &Value, part: &mut Part) {
         _ => &[],
     };
     for name in fields {
-        part.gather(site, &v[*name], Quality::default(), true, 0)
+        if *name == "photoUrl" {
+            let mut photo = Part::new(Kind::Video);
+            photo.gather(site, &v[*name], Quality::default(), true, 0);
+            for mut r in photo.routes {
+                r.photo_url = true;
+                part.insert(site, r)
+            }
+        } else {
+            part.gather(site, &v[*name], Quality::default(), true, 0)
+        }
     }
     if site == "XHS" {
+        let video = &v["video"];
+        if let Some(url) = [
+            &video["consumer"]["originVideoKey"],
+            &video["originVideoKey"],
+            &video["consumer"]["origin_video_key"],
+            &v["originVideoKey"],
+        ]
+        .into_iter()
+        .find_map(|v| v.as_str().and_then(origin_url))
+        {
+            part.insert(
+                site,
+                Route {
+                    url,
+                    audio: None,
+                    dash_rank: 0,
+                    synthetic_origin: true,
+                    photo_url: false,
+                    direct: true,
+                    quality: Quality::default(),
+                    origin: None,
+                },
+            );
+        }
         part.gather(
             site,
             &v["video"]["media"]["stream"],
@@ -814,7 +901,10 @@ fn variants(site: &str, v: &Value, part: &mut Part) {
         )
     }
     if site == "KS" {
-        let raw = v.get("manifest").unwrap_or(&v["videoResource"]);
+        let raw = v
+            .get("manifest")
+            .filter(|m| !m.is_null())
+            .unwrap_or(&v["videoResource"]);
         let manifest = unpack(raw);
         part.gather(
             site,
@@ -1078,12 +1168,12 @@ impl Scan<'_> {
             }
             if field(v, keys) == self.id || forwarded {
                 self.inspect(v, parent)?;
-                if self.site == "XHS" {
-                    if let Some(card) = v.get("note_card").or_else(|| v.get("noteCard")) {
-                        let child = field(card, keys);
-                        if child.is_empty() || child == self.id {
-                            self.inspect(card, None)?;
-                        }
+                if self.site == "XHS"
+                    && let Some(card) = v.get("note_card").or_else(|| v.get("noteCard"))
+                {
+                    let child = field(card, keys);
+                    if child.is_empty() || child == self.id {
+                        self.inspect(card, None)?;
                     }
                 }
             }
@@ -1097,6 +1187,24 @@ impl Scan<'_> {
         }
         Ok(())
     }
+}
+fn verification(body: &str) -> bool {
+    let lower = body.to_lowercase();
+    [
+        "captcha",
+        "challenge_required",
+        "too many requests",
+        "操作频繁",
+        "访问受限",
+        "验证后继续",
+        "请输入验证码",
+        "人机验证",
+        "安全验证",
+        "请完成验证",
+        "访问过于频繁",
+    ]
+    .iter()
+    .any(|v| lower.contains(v))
 }
 fn gate(body: &str) -> bool {
     let lower = body.to_lowercase();
@@ -1168,13 +1276,12 @@ fn page_metadata(site: &str, id: &str, public: &str, page: &Url) -> Result<(bool
         if matches!(
             property.as_str(),
             "og:video" | "og:video:url" | "og:video:secure_url"
-        ) {
-            if let Some(link) = values.get("content") {
-                if media.as_ref().is_some_and(|old| old != link) {
-                    ambiguous = true;
-                }
-                media = Some(link.clone());
+        ) && let Some(link) = values.get("content")
+        {
+            if media.as_ref().is_some_and(|old| old != link) {
+                ambiguous = true;
             }
+            media = Some(link.clone());
         }
     }
     Ok((
@@ -1252,7 +1359,7 @@ fn parse_work_page(site: &str, id: &str, html: &str, page: &Url) -> Result<Vec<P
     let mut scan = Scan {
         site,
         id,
-        forwarded: path.starts_with("/fw/photo/"),
+        forwarded: path.starts_with("/fw/photo/") || path.starts_with("/fw/long-video/"),
         remaining: 40000,
         expected: 0,
         xhs_video: false,
@@ -1267,9 +1374,9 @@ fn parse_work_page(site: &str, id: &str, html: &str, page: &Url) -> Result<Vec<P
             .captures(&public)
             .is_some_and(|c| gate(&c[1]))
     {
-        return Err(Gate);
+        return Err(if verification(&public) { Gate } else { Login });
     }
-    if Regex::new(r#"(?is)<iframe\b[^>]*src=[^>]*captcha|<input\b[^>]*type\s*=\s*["']?password\b|<title[^>]*>\s*(?:登录|log ?in|sign ?in)(?:\s*[-|·].*)?</title>"#).unwrap().is_match(&public){return Err(Gate);}
+    if Regex::new(r#"(?is)<iframe\b[^>]*src=[^>]*captcha|<input\b[^>]*type\s*=\s*["']?password\b|<title[^>]*>\s*(?:登录|log ?in|sign ?in)(?:\s*[-|·].*)?</title>"#).unwrap().is_match(&public){return Err(if verification(&public){Gate}else{Login});}
     let (confirmed, declared) = page_metadata(site, id, &public, page)?;
     let mut linked = None;
     let undefined = Regex::new(r":\s*undefined\s*([,}])").unwrap();
@@ -1379,6 +1486,43 @@ struct Verified {
     h: u32,
     ms: u64,
     bytes: u64,
+}
+#[cfg(any(test, target_os = "windows"))]
+pub(super) fn validate_blob(path: &Path, kind: &str, ext: &str, bytes: u64) -> bool {
+    let mut head = [0; 16];
+    if fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_err()
+    {
+        return false;
+    }
+    if kind == "audio" {
+        let magic = match ext {
+            "m4a" => &head[4..8] == b"ftyp",
+            "wav" => head.starts_with(b"RIFF") && &head[8..12] == b"WAVE",
+            "flac" => head.starts_with(b"fLaC"),
+            "mp3" => head.starts_with(b"ID3") || head[0] == 255 && head[1] & 224 == 224,
+            "aac" => head[0] == 255 && head[1] & 246 == 240,
+            _ => false,
+        };
+        return magic
+            && concat_media::probe(path)
+                .is_ok_and(|p| p.audio.is_some() && p.video.is_none() && p.duration.is_some())
+            && concat_media::AudioDecoder::open(path, &Default::default())
+                .and_then(|mut dec| dec.next_frame())
+                .is_ok_and(|frame| frame.is_some());
+    }
+    verify(
+        path,
+        if kind == "video" {
+            Kind::Video
+        } else {
+            Kind::Image
+        },
+        &head,
+        bytes,
+    )
+    .is_ok_and(|v| v.ext == ext || ext == "jpeg" && v.ext == "jpg")
 }
 fn verify(path: &Path, kind: Kind, header: &[u8], bytes: u64) -> Result<Verified> {
     if kind == Kind::Image {
@@ -1524,6 +1668,7 @@ fn stream_progress(
     let mut size = 0;
     let mut retries = 0;
     loop {
+        check_cancel()?;
         let n = match reader.read(&mut buf) {
             Ok(n) if n > 0 => n,
             outcome => {
@@ -1586,12 +1731,49 @@ impl Drop for Batch {
         for path in &self.paths {
             let _ = fs::remove_file(path);
         }
+        let _ = fs::remove_file(self.dir.join("cover.jpg"));
         let _ = fs::remove_file(self.dir.join("ready.json"));
-        let _ = fs::remove_file(self.dir.join("transfer.part"));
+        for file in ["transfer.part", "video.part", "audio.part", "mux.part"] {
+            let _ = fs::remove_file(self.dir.join(file));
+        }
+        if self
+            .dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| name.starts_with(".pending-original-"))
+            && let Ok(entries) = fs::read_dir(&self.dir)
+        {
+            for entry in entries.flatten() {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
         let _ = fs::remove_dir(&self.dir);
     }
 }
 impl Batch {
+    pub(super) fn cover(&self) -> Option<String> {
+        let src = self.paths.first()?;
+        if self.width == 0 || self.height == 0 {
+            return None;
+        }
+        let scale = 512.0 / f64::from(self.width.max(self.height));
+        let w = (self.width as f64 * scale).round().max(2.) as u32;
+        let h = (self.height as f64 * scale).round().max(2.) as u32;
+        let mut decoder = Decoder::open(src, &DecodeOptions::default().scaled_to(w, h)).ok()?;
+        let frame = decoder.next_frame().ok()??;
+        let rgba =
+            image::RgbaImage::from_raw(frame.width(), frame.height(), frame.pixels().to_vec())?;
+        let output = self.dir.join("cover.jpg");
+        let file = fs::File::create_new(&output).ok()?;
+        if image::codecs::jpeg::JpegEncoder::new_with_quality(file, 85)
+            .encode_image(&image::DynamicImage::ImageRgba8(rgba).to_rgb8())
+            .is_err()
+        {
+            let _ = fs::remove_file(output);
+            return None;
+        }
+        Some(output.to_string_lossy().to_string())
+    }
     pub(super) fn retain_for_recovery(&mut self) {
         self.committed = true;
     }
@@ -1745,8 +1927,23 @@ fn fetch_part(
             route.quality.hint, route.quality.w, route.quality.h, route.direct
         );
         let attempt = (|| {
-            let (endpoint, response) =
-                request(site, part.kind, route.url.clone(), referer, None, None)?;
+            if let Some(audio) = &route.audio {
+                return dash::fetch(site, route, audio, referer, path, limit, progress);
+            }
+            let purpose = if route.synthetic_origin {
+                Purpose::SyntheticOrigin
+            } else {
+                Purpose::Normal
+            };
+            let (endpoint, response) = request_until(
+                site,
+                part.kind,
+                route.url.clone(),
+                referer,
+                None,
+                None,
+                purpose,
+            )?;
             let validator = response
                 .header("ETag")
                 .filter(|t| {
@@ -1760,18 +1957,19 @@ fn fetch_part(
                 if !allowed(site, part.kind, &endpoint) {
                     return Ok(None);
                 }
-                let (_, response) = request(
+                let (_, response) = request_until(
                     site,
                     part.kind,
                     endpoint.clone(),
                     referer,
                     None,
                     Some((offset, tag)),
+                    purpose,
                 )?;
                 if !valid_range(&response, offset, total, tag) {
                     return Err(Invalid);
                 }
-                Ok(Some(response.into_reader()))
+                Ok(Some(network::body(response)))
             };
             let size = response
                 .header("Content-Length")
@@ -1782,7 +1980,7 @@ fn fetch_part(
                 limit
             };
             stream_progress(
-                response.into_reader(),
+                network::body(response),
                 path,
                 part.kind,
                 size,
@@ -1816,7 +2014,7 @@ pub(super) fn xhs_short(link: &str) -> bool {
                 .is_match(u.path())
     })
 }
-pub(super) fn page_head(key: &str, link: &str) -> Result<(String, String)> {
+pub(super) fn page_head(key: &str, link: &str) -> Result<(String, String, Option<String>)> {
     let (site, id) = key.split_once('-').ok_or(Identity)?;
     if cfg!(target_os = "windows") && site == "IG" {
         return Err(Unavailable);
@@ -1824,17 +2022,29 @@ pub(super) fn page_head(key: &str, link: &str) -> Result<(String, String)> {
     let url = Url::parse(link).map_err(|_| Identity)?;
     let expected = (!id.starts_with("url:")).then_some(id);
     let identify = site == "XHS" && expected.is_none() && xhs_short(link);
-    let (page, response) = request_until(site, Kind::Page, url, "", expected, None, identify)?;
+    let (page, response) = request_until(
+        site,
+        Kind::Page,
+        url,
+        "",
+        expected,
+        None,
+        if identify {
+            Purpose::Identify
+        } else {
+            Purpose::Normal
+        },
+    )?;
     let id = work(site, &page)?.ok_or(Identity)?;
     let mut buf = Vec::new();
     if response.status() == 200 {
-        response
-            .into_reader()
+        network::body(response)
             .take(384 * 1024)
             .read_to_end(&mut buf)
             .map_err(|_| Unavailable)?;
     }
-    Ok((id, String::from_utf8_lossy(&buf).into_owned()))
+    let fetch = internal_fetch_link(site, page.as_str()).filter(|s| s.contains('?'));
+    Ok((id, String::from_utf8_lossy(&buf).into_owned(), fetch))
 }
 
 pub(super) fn page_allowed(site: &str, link: &str) -> bool {
@@ -1862,6 +2072,69 @@ pub(super) fn profile(site: &str, url: &Url) -> Option<String> {
 pub(super) fn page_id(site: &str, raw: &str) -> Option<String> {
     work(site, &Url::parse(raw).ok()?).ok().flatten()
 }
+pub(super) fn internal_fetch_link(site: &str, raw: &str) -> Option<String> {
+    let public = public_link(site, raw)?;
+    if site != "XHS" || raw.len() > 8192 {
+        return Some(public);
+    }
+    let original = Url::parse(raw).ok()?;
+    let mut out = Url::parse(&public).ok()?;
+    for (name, max) in [("xsec_token", 1024), ("xsec_source", 64)] {
+        let mut pairs = original.query_pairs().filter(|(k, _)| k == name);
+        if let Some((_, value)) = pairs.next()
+            && pairs.next().is_none()
+            && !value.is_empty()
+            && value.len() <= max
+            && value.bytes().all(|b| {
+                b.is_ascii_alphanumeric()
+                    || b"_-".contains(&b)
+                    || (name == "xsec_token" && b".=+/".contains(&b))
+            })
+        {
+            out.query_pairs_mut().append_pair(name, &value);
+        }
+    }
+    Some(out.into())
+}
+
+pub(super) fn ks_cover(html: &str, id: &str) -> Option<String> {
+    fn find(v: &Value, id: &str) -> Option<String> {
+        match v {
+            Value::Object(m) => {
+                if field(v, &["photoId", "photo_id", "id"]) == id
+                    && let Some(raw) = v["coverUrl"].as_str()
+                {
+                    let mut url = Url::parse(raw).ok()?;
+                    if allowed("KS", Kind::Image, &url) {
+                        url.set_query(None);
+                        url.set_fragment(None);
+                        return Some(url.into());
+                    }
+                }
+                m.values().find_map(|child| find(child, id))
+            }
+            Value::Array(a) => a.iter().find_map(|child| find(child, id)),
+            _ => None,
+        }
+    }
+    let tags = Regex::new(r"(?is)<script\b[^>]*>").ok()?;
+    std::iter::once(html)
+        .chain(tags.find_iter(html).map(|m| &html[m.end()..]))
+        .take(128)
+        .find_map(|s| {
+            let s = s.trim_start();
+            let start = s.get(..s.len().min(160)).unwrap_or(s).find(['{', '['])?;
+            if start > 160 {
+                return None;
+            }
+            let v = serde_json::Deserializer::from_str(&s[start..])
+                .into_iter::<Value>()
+                .next()?
+                .ok()?;
+            find(&v, id)
+        })
+}
+
 pub(super) fn public_link(site: &str, raw: &str) -> Option<String> {
     let mut url = Url::parse(raw).ok()?;
     if !allowed(site, Kind::Page, &url) {
@@ -1870,13 +2143,14 @@ pub(super) fn public_link(site: &str, raw: &str) -> Option<String> {
     let id = work(site, &url).ok()?;
     url.set_fragment(None);
     url.set_query(None);
-    if let Some(id) = id {
-        if work(site, &url).ok()?.as_deref() != Some(&id) {
-            return canonical(site, &id, false);
-        }
+    if let Some(id) = id
+        && work(site, &url).ok()?.as_deref() != Some(&id)
+    {
+        return canonical(site, &id, false);
     }
     Some(url.into())
 }
+#[cfg(test)]
 pub(super) fn browser_source(
     site: &str,
     id: &str,
@@ -1884,6 +2158,18 @@ pub(super) fn browser_source(
     data: &Value,
     player: bool,
 ) -> Result<Source> {
+    captured_source(site, id, current, data, player, None)
+}
+#[cfg(any(test, target_os = "windows"))]
+pub(super) fn captured_source(
+    site: &str,
+    id: &str,
+    current: &str,
+    data: &Value,
+    player: bool,
+    capture: Option<&capture::Capture>,
+) -> Result<Source> {
+    let captured = || capture.ok_or(Unavailable)?.parts(id, current);
     let page = Url::parse(current).map_err(|_| Identity)?;
     if work(site, &page)?.as_deref() != Some(id) || data["page"] != current {
         return Err(Identity);
@@ -1905,35 +2191,53 @@ pub(super) fn browser_source(
         if page.path().contains("/note/")
             || page.path().contains("/slides/")
             || (if owner.is_empty() {
-                canonical.is_empty() || data["declared"] != src
+                !src.starts_with("blob:") && (canonical.is_empty() || data["declared"] != src)
             } else {
                 owner != id
             })
         {
             return Err(Identity);
         }
-        match parse_work_page(site, id, html, &page) {
+        let parsed = match parse_work_page(site, id, html, &page) {
             Ok(parts) if parts.len() != 1 || parts[0].kind != Kind::Video => {
                 return Err(Incomplete);
             }
             Err(e) if e != Unavailable => return Err(e),
-            _ => {}
+            other => other,
+        };
+        if src.starts_with("blob:") {
+            let parts = match captured() {
+                Err(Unavailable) => parsed?,
+                other => other?,
+            };
+            if parts.len() != 1 || parts[0].kind != Kind::Video {
+                return Err(Incomplete);
+            }
+            parts
+        } else {
+            let url = Url::parse(src).map_err(|_| Invalid)?;
+            if src.len() > 16000 || !allowed(site, Kind::Video, &url) {
+                return Err(Invalid);
+            }
+            vec![Part {
+                kind: Kind::Video,
+                routes: vec![Route {
+                    audio: None,
+                    dash_rank: 0,
+                    synthetic_origin: false,
+                    photo_url: false,
+                    origin: None,
+                    url,
+                    direct: true,
+                    quality: Quality::default(),
+                }],
+            }]
         }
-        let url = Url::parse(src).map_err(|_| Invalid)?;
-        if src.len() > 16000 || !allowed(site, Kind::Video, &url) {
-            return Err(Invalid);
-        }
-        vec![Part {
-            kind: Kind::Video,
-            routes: vec![Route {
-                origin: None,
-                url,
-                direct: true,
-                quality: Quality::default(),
-            }],
-        }]
     } else {
-        parse_work_page(site, id, html, &page)?
+        match parse_work_page(site, id, html, &page) {
+            Err(Unavailable) => captured()?,
+            result => result?,
+        }
     };
     Ok(Source {
         id: id.to_owned(),
@@ -1953,7 +2257,28 @@ pub(super) struct Source {
     page: Url,
     parts: Vec<Part>,
 }
-fn resolve(record: &MaterialRecord, _root: &Path) -> Result<Source> {
+fn resolve(record: &MaterialRecord, root: &Path) -> Result<Source> {
+    let result = anonymous(record, root);
+    #[cfg(target_os = "windows")]
+    if record.site_code != "IG" && matches!(result, Err(Unavailable | Login)) {
+        return match (result, browser(record, root)) {
+            (Err(Login), Err(Unavailable)) => Err(Login),
+            (_, result) => result,
+        };
+    }
+    result
+}
+#[cfg(target_os = "windows")]
+fn browser(record: &MaterialRecord, root: &Path) -> Result<Source> {
+    let link = record.fields.get("url").ok_or(Identity)?;
+    super::material_browser::resolve(
+        &record.site_code,
+        link,
+        root.with_file_name("platform-window"),
+        CANCEL.with(|c| c.borrow().clone()),
+    )
+}
+fn anonymous(record: &MaterialRecord, _root: &Path) -> Result<Source> {
     let site = record.site_code.as_str();
     let link = record.fields.get("url").ok_or(Unavailable)?;
     let mut url = Url::parse(link).map_err(|_| Identity)?;
@@ -1963,40 +2288,36 @@ fn resolve(record: &MaterialRecord, _root: &Path) -> Result<Source> {
         .ok_or(Identity)?;
     let expected = (!expected.starts_with("url:")).then_some(expected);
     let known = work(site, &url)?;
-    if let (Some(a), Some(b)) = (known.as_deref(), expected) {
-        if a != b {
-            return Err(Identity);
-        }
+    if let (Some(a), Some(b)) = (known.as_deref(), expected)
+        && a != b
+    {
+        return Err(Identity);
     }
     #[cfg(target_os = "windows")]
     if site == "IG" {
         if known.is_none() && !url.path().starts_with("/share/") {
             return Err(Identity);
         }
-        return super::material_browser::public_post(
-            link,
-            _root.with_file_name("platform-window").join("public-IG"),
-        );
+        return browser(record, _root);
     }
-    if site == "DY" {
-        if let Some(id) = known {
-            let name = if url.path().contains("/note/") || url.path().contains("/slides/") {
-                "slides"
-            } else {
-                "video"
-            };
-            url = Url::parse(&format!("https://www.iesdouyin.com/share/{name}/{id}/"))
-                .map_err(|_| Identity)?;
-        }
+    if site == "DY"
+        && let Some(id) = known
+    {
+        let name = if url.path().contains("/note/") || url.path().contains("/slides/") {
+            "slides"
+        } else {
+            "video"
+        };
+        url = Url::parse(&format!("https://www.iesdouyin.com/share/{name}/{id}/"))
+            .map_err(|_| Identity)?;
     }
     let (page, response) = request(site, Kind::Page, url, "", expected, None)?;
     let id = work(site, &page)?.ok_or(Identity)?;
     let mut html = String::new();
-    response
-        .into_reader()
+    network::body(response)
         .take(6 * 1024 * 1024 + 1)
         .read_to_string(&mut html)
-        .map_err(|_| Unavailable)?;
+        .map_err(|_| Network)?;
     if html.len() > 6 * 1024 * 1024 {
         return Err(Invalid);
     }
@@ -2024,7 +2345,11 @@ pub(super) fn transfer(
         compare,
     } = match prepared {
         Some(source) => source,
-        None => resolve(record, root)?,
+        None => match resolve(record, root) {
+            #[cfg(target_os = "windows")]
+            Err(Unavailable) => return tier3::transfer(record, root, ticket, &mut report),
+            result => result?,
+        },
     };
     let canonical = format!("{site}-{id}");
     if work(site, &page)?.as_deref() != Some(&id)
@@ -2041,7 +2366,7 @@ pub(super) fn transfer(
         let mut same_work = record.clone();
         same_work.key = canonical.clone();
         same_work.fields.insert("url".into(), page.to_string());
-        match resolve(&same_work, root) {
+        match anonymous(&same_work, root) {
             Ok(mut share)
                 if share.id == id
                     && share.parts.len() == 1
@@ -2107,6 +2432,7 @@ pub(super) fn transfer(
             batch.ms = info.ms
         }
     }
+    check_cancel()?;
     batch.seal(&record.key)?;
     batch.publish(&target)?;
     Ok(batch)
@@ -2277,8 +2603,15 @@ mod tests {
     fn proxy_requires_explicit_localhost_and_respects_exclusions() {
         let proxy = "http://localhost:1234";
         assert_eq!(
+            local_proxy("x.fbcdn.net", "socks5://localhost:1234", "")
+                .unwrap()
+                .scheme,
+            "socks5"
+        );
+        assert_eq!(
             local_proxy("x.fbcdn.net", proxy, "example.org")
                 .unwrap()
+                .addr
                 .to_string(),
             "127.0.0.1:1234"
         );
@@ -2295,7 +2628,7 @@ mod tests {
             "http://example.org:234",
             "http://localhost:1234/a",
             "http://a@127.0.0.1",
-            "socks5://localhost:1234",
+            "socks5://192.168.1.1:1234",
         ] {
             assert!(local_proxy("x.fbcdn.net", value, "").is_none());
         }
@@ -2322,6 +2655,9 @@ mod tests {
         assert_eq!(source.parts.len(), 1);
         assert!(source.parts[0].kind == Kind::Video);
         assert_eq!(source.parts[0].routes[0].url.path(), "/movie");
+        let data = json!({"page":link,"html":page,"source":"blob:movie","owner":id});
+        let playing = browser_source("XHS", id, &link, &data, true).unwrap();
+        assert_eq!(playing.parts[0].routes[0].url.path(), "/movie");
     }
     #[test]
     fn xhs_cover_cannot_mask_video_even_across_state_scripts() {
@@ -2505,12 +2841,83 @@ mod tests {
         );
     }
     #[test]
+    fn separate_private_fetch_and_share_urls() {
+        let base = "https://www.xiaohongshu.com/explore/1234567890abcdef";
+        for suffix in [
+            "?xsec_token=a%0Ab",
+            "?xsec_token=x&xsec_token=y",
+            "?xsec_source=x@evil",
+            "?other=x#abc",
+        ] {
+            assert_eq!(
+                internal_fetch_link("XHS", &format!("{base}{suffix}")).unwrap(),
+                base
+            );
+        }
+        let raw = format!("{base}?xsec_token=abc%3D&xsec_source=pc&key=extra#foo");
+        assert_eq!(public_link("XHS", &raw).unwrap(), base);
+        assert_eq!(
+            internal_fetch_link("XHS", &raw).unwrap(),
+            format!("{base}?xsec_token=abc%3D&xsec_source=pc")
+        );
+        assert_eq!(
+            internal_fetch_link("IG", "https://www.instagram.com/p/abcdef?xsec_token=test")
+                .unwrap(),
+            "https://www.instagram.com/p/abcdef"
+        );
+    }
+    #[test]
+    fn xhs_origin_priority_and_safe_fallback() {
+        let page = html(
+            json!({"noteId":"abcde","video":{"consumer":{"originVideoKey":"/a/b_1.mp4"},"media":{"stream":{"h264":[{"width":1080,"height":1920,"url":"https://a.xhscdn.com/hd"}]}}}}),
+        );
+        let parts = parse("XHS", "abcde", &page).unwrap();
+        let routes = &parts[0].routes;
+        assert_eq!(
+            routes[0].url.as_str(),
+            "https://sns-video-bd.xhscdn.com/a/b_1.mp4"
+        );
+        assert!(routes[0].synthetic_origin && !routes[1].synthetic_origin);
+        for bad in ["", "/", "..", "a/../b", "a?b", "a#b", "a@b", "a\nb", "%2e"] {
+            assert!(origin_url(bad).is_none())
+        }
+        for code in [401, 403, 404, 429, 451] {
+            assert_eq!(Purpose::SyntheticOrigin.fallback(code), code <= 404);
+            assert!(!Purpose::Normal.fallback(code))
+        }
+    }
+    #[test]
+    fn ks_long_video_and_null_manifest() {
+        let raw = "https://www.kuaishou.com/fw/long-video/abcde";
+        assert_eq!(page_id("KS", raw).as_deref(), Some("abcde"));
+        let data = json!({"photoId":"abcde","coverUrl":"https://a.yximgs.com/c.jpg?s=x","photoUrl":"https://a.kwaicdn.com/photo","manifest":null,"videoResource":{"json":{"hevc":[{"width":1920,"height":1080,"url":"https://a.kwaicdn.com/h"}]}}});
+        let page = html(data);
+        let parts = parse("KS", "abcde", &page).unwrap();
+        assert_eq!(
+            parts[0]
+                .routes
+                .iter()
+                .map(|r| r.url.path())
+                .collect::<Vec<_>>(),
+            ["/photo", "/h"]
+        );
+        assert_eq!(
+            ks_cover(
+                r#"{"photoId":"abcde","coverUrl":"https://a.yximgs.com/c.jpg?s=x"}"#,
+                "abcde"
+            )
+            .as_deref(),
+            Some("https://a.yximgs.com/c.jpg")
+        );
+    }
+    #[test]
     fn ks_forward_and_nested_atlas_require_ownership() {
         let page = html(
             json!({"photoId":"123456789012","share_info":"photoId=abcde","mainMvUrls":["https://a.kwaicdn.com/a"]}),
         );
         assert!(parse("KS", "abcde", &page).is_err());
         assert!(parse_page("KS", "abcde", &page, "/fw/photo/abcde").is_ok());
+        assert!(parse_page("KS", "abcde", &page, "/fw/long-video/abcde").is_ok());
         assert!(
             parse_page(
                 "KS",
@@ -2584,6 +2991,46 @@ mod tests {
         ));
     }
     #[test]
+    fn cancellation_removes_all_dash_tracks() {
+        let dir = std::env::temp_dir().join(short_id("cancel-test"));
+        fs::create_dir(&dir).unwrap();
+        let batch = Batch {
+            id: "test".into(),
+            paths: vec![],
+            bytes: 0,
+            width: 0,
+            height: 0,
+            ms: 0,
+            dir: dir.clone(),
+            committed: false,
+        };
+        for name in ["video.part", "audio.part", "mux.part"] {
+            fs::write(dir.join(name), b"x").unwrap()
+        }
+        bind_cancel(Arc::new(AtomicBool::new(true)));
+        assert!(matches!(
+            save_stream(
+                &b"test"[..],
+                &dir.join("transfer.part"),
+                Kind::Video,
+                None,
+                MAX
+            ),
+            Err(Cancelled)
+        ));
+        bind_cancel(Arc::default());
+        drop(batch);
+        assert!(!dir.exists());
+        assert!(matches!(
+            parse("IG", "abcde", "<title>请先登录</title>"),
+            Err(Login)
+        ));
+        assert!(matches!(
+            parse("IG", "abcde", "<title>请先登录 captcha</title>"),
+            Err(Gate)
+        ));
+    }
+    #[test]
     fn delays_and_public_addresses() {
         assert_eq!(retry_time("123", 100), 123100);
         assert_eq!(retry_time("Thu, 01 Jan 1970 00:03:00 GMT", 0), 180000);
@@ -2600,6 +3047,26 @@ mod tests {
             assert!(!public_ip(host.parse().unwrap()));
         }
         assert!(public_ip("8.8.8.8".parse().unwrap()));
+        for host in [
+            "198.18.0.1",
+            "198.19.255.255",
+            "127.0.0.1",
+            "10.1.0.1",
+            "169.254.0.1",
+            "172.16.1.1",
+            "192.168.1.1",
+            "::1",
+            "fc00::1",
+            "fe80::1",
+        ] {
+            let ip = host.parse().unwrap();
+            assert!(!network::routable(ip, true, || false));
+            assert!(!network::routable(ip, false, || true));
+            assert_eq!(
+                network::routable(ip, true, || true),
+                host.starts_with("198.")
+            );
+        }
     }
 
     #[test]

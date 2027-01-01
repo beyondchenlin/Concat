@@ -87,15 +87,91 @@ macro_rules! asset {
     };
 }
 
+// These are reserved app assets. A failed installation should never leave
+// a partial font in the picker, or overwrite a link or a directory.
+fn install_managed(dir: &Path, file: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::{ErrorKind, Read, Write};
+    let path = dir.join(file);
+    match path.symlink_metadata() {
+        Ok(meta) if !meta.is_file() => {
+            return Err(std::io::Error::other(format!("Not a font file: {file}")));
+        }
+        Ok(meta) if meta.len() == bytes.len() as u64 => {
+            let mut input = fs::File::open(&path)?;
+            let mut buf = [0; 32 * 1024];
+            let mut matches = true;
+            for chunk in bytes.chunks(buf.len()) {
+                input.read_exact(&mut buf[..chunk.len()])?;
+                if &buf[..chunk.len()] != chunk {
+                    matches = false;
+                    break;
+                }
+            }
+            if matches {
+                return Ok(());
+            }
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let tmp = dir.join(short_id("font")).with_extension("part");
+    let mut out = fs::File::create_new(&tmp)?;
+    let result = out.write_all(bytes).and_then(|_| out.sync_all());
+    drop(out);
+    let result = result.and_then(|_| fs::rename(&tmp, &path));
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
+
 pub(crate) fn fonts(dirs: &AppDirs) -> Result<(), String> {
     let dir = dirs.config.join("fonts");
-    install(&dir, "quick-v1-black.otf", asset!("black.otf"))?;
-    install(&dir, "quick-v1-bold.otf", asset!("bold.otf"))?;
-    install(&dir, "quick-v1-song.otf", asset!("song.otf"))?;
-    install(&dir, "quick-v1-kai.ttf", asset!("kai.ttf"))?;
-    install(&dir, "OFL-hei.txt", asset!("OFL-hei.txt"))?;
-    install(&dir, "OFL-song.txt", asset!("OFL-song.txt"))?;
-    install(&dir, "OFL-kai.txt", asset!("OFL-kai.txt"))
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut errors = Vec::new();
+    let mut put = |file: &str, bytes: &[u8]| {
+        if let Err(e) = install_managed(&dir, file, bytes) {
+            errors.push(format!("{file}: {e}"));
+        }
+    };
+    put("OFL-hei.txt", asset!("OFL-hei.txt"));
+    put("OFL-song.txt", asset!("OFL-song.txt"));
+    put("OFL-kai.txt", asset!("OFL-kai.txt"));
+    macro_rules! notices {
+        ($($name:literal),+ $(,)?) => {
+            $(put(concat!("OFL-", $name, ".txt"), include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"), "/../../../assets/quickcut/fonts/OFL-", $name, ".txt"
+            )));)+
+        };
+    }
+    notices!(
+        "smiley",
+        "yuanmo",
+        "huangyou",
+        "lubri",
+        "kuaile",
+        "assorted",
+        "marker",
+        "chillround",
+        "tangyuan",
+        "xiaowei",
+        "mashan",
+        "longcang",
+        "zhimang",
+        "maocao",
+        "pixel",
+        "pixel-ark-pixel",
+        "pixel-cubic-11",
+        "pixel-galmuri",
+    );
+    for face in crate::fonts::quick::FACES {
+        put(face.file, face.data);
+    }
+    if !errors.is_empty() {
+        return Err(errors.join(", "));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -395,7 +471,7 @@ pub(super) fn wire(
     app: &App,
     dirs: &AppDirs,
     state: &Rc<RefCell<DesktopWorkbenchState>>,
-    open: Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>,
+    open: super::OpenProject,
     refresh: Arc<dyn Fn() + Send + Sync>,
 ) {
     let wb = app.global::<BkCutWorkbench>();
@@ -545,6 +621,22 @@ pub(super) fn wire(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn managed_fonts_repair_truncation_and_same_length_damage_only() {
+        let dir = std::env::temp_dir().join(short_id("font-test"));
+        fs::create_dir_all(&dir).unwrap();
+        let file = "quick-v1-smiley.otf";
+        let path = dir.join(file);
+        for previous in [b"bad".as_slice(), b"wrong"] {
+            fs::write(&path, previous).unwrap();
+            install_managed(&dir, file, b"valid").unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"valid");
+        }
+        fs::create_dir(dir.join("folder")).unwrap();
+        assert!(install_managed(&dir, "folder", b"valid").is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn moving_does_not_cross_pins_or_erase_flags() {
         let mut st = PersistedWorkbench::default();
@@ -756,7 +848,7 @@ mod tests {
             }
             assert_eq!(cursor.display_seconds(), 8.0, "wrong end on {lane:?}");
         }
-        assert_eq!(doc.fonts.iter().count(), 1);
+        assert_eq!(doc.fonts.len(), 1);
         drop(api);
         fs::remove_dir_all(tmp).unwrap();
     }

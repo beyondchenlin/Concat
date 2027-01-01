@@ -231,7 +231,7 @@ impl Job {
                     .speech
                     .transcribe(dirs, &request, move |s| {
                         if let concat_speech::JobStage::Working { done, .. } = s {
-                            progress(done as f32)
+                            progress(done)
                         }
                     })
                     .map_err(failed)?;
@@ -433,10 +433,10 @@ pub fn cached_window(
 ) -> Option<Vec<Segment>> {
     let model = &req.model_id;
     let lang = req.language.as_deref().unwrap_or_default();
-    if !matches!(lang, "" | "auto")
-        && !(lang == "zh" && model == "paraformer-zh-timed-int8")
-        && !(lang == "en" && concat_speech::transcribe::english_only(model))
-    {
+    let compatible = matches!(lang, "" | "auto")
+        || (lang == "zh" && model == "paraformer-zh-timed-int8")
+        || (lang == "en" && concat_speech::transcribe::english_only(model));
+    if !compatible {
         return None;
     }
     let path = Path::new(&req.path);

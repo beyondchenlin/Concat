@@ -131,7 +131,9 @@ impl Studio {
                 self.installed_fonts.push((family, file));
             }
             self.flush_commit();
-            self.ensure_font(&style.font_family);
+            if !self.ensure_font(&style.font_family) {
+                return;
+            }
         }
         self.look_press(|_, title| *title = parts::take(title, &style, part));
     }
@@ -163,9 +165,11 @@ impl Studio {
         self.look_panel.dealt += 1;
         let seed = seed.wrapping_add(self.look_panel.dealt);
         let dealt = parts::shuffle(&shown, &looks, part, seed);
-        if part == Some(Part::Letters) {
+        if matches!(part, None | Some(Part::Letters)) {
             self.flush_commit();
-            self.ensure_font(&dealt.font_family);
+            if !self.ensure_font(&dealt.font_family) {
+                return;
+            }
         }
         self.look_press(|_, title| *title = parts::take(title, &dealt, part));
     }

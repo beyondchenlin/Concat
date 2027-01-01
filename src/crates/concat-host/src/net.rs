@@ -180,15 +180,14 @@ pub(crate) fn diagnostic_host(url: &str) -> String {
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host_port = authority.rsplit('@').next().unwrap_or_default();
     if let Some(bracketed) = host_port.strip_prefix('[') {
-        if let Some((host, suffix)) = bracketed.split_once(']') {
-            if (suffix.is_empty()
+        if let Some((host, suffix)) = bracketed.split_once(']')
+            && (suffix.is_empty()
                 || suffix
                     .strip_prefix(':')
                     .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
-                && let Ok(address) = host.parse::<std::net::Ipv6Addr>()
-            {
-                return format!("[{address}]");
-            }
+            && let Ok(address) = host.parse::<std::net::Ipv6Addr>()
+        {
+            return format!("[{address}]");
         }
         return "unknown host".to_owned();
     }

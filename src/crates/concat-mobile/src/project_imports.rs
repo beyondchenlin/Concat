@@ -670,11 +670,11 @@ impl MobileProjectImports {
                 return Err(MobileImportError::new("jobStateChanged"));
             }
         } else {
-            if journal.request.is_some() {
-                if let Some(outcome) = self.reconcile(&journal)? {
-                    let outcome = self.register(&mut journal, outcome)?;
-                    return Ok(cancellation(job_id, "published", Some(outcome)));
-                }
+            if journal.request.is_some()
+                && let Some(outcome) = self.reconcile(&journal)?
+            {
+                let outcome = self.register(&mut journal, outcome)?;
+                return Ok(cancellation(job_id, "published", Some(outcome)));
             }
             journal.phase = Phase::CleanupPending;
             journal.cleanup = Some(Cleanup::Cancelled);

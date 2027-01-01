@@ -42,6 +42,7 @@ pub const PRODUCT_IDENTIFIER: &str = if cfg!(bkcut_android_beta) {
 } else {
     "com.beyondchenlin.bkcut"
 };
+/// Directory namespace selected at build time.
 pub const IDENTIFIER: &str = if PRODUCT_IDENTITY_BUILD {
     PRODUCT_IDENTIFIER
 } else {
@@ -67,6 +68,7 @@ impl AppDirs {
         SYNC_TEST_BUILD
     }
 
+    /// Return the application identifier used for local storage.
     pub const fn data_identifier() -> &'static str {
         IDENTIFIER
     }

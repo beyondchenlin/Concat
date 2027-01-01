@@ -1,0 +1,6 @@
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><Period>
+<AdaptationSet mimeType="video/mp4"><Representation codecs="avc1.4d401f" width="540" height="960"><BaseURL>https://a.cdninstagram.com/video.mp4</BaseURL></Representation></AdaptationSet>
+<AdaptationSet mimeType="audio/mp4" codecs="mp4a.40.2"><Representation><BaseURL>https://a.cdninstagram.com/audio.mp4</BaseURL></Representation></AdaptationSet>
+<AdaptationSet mimeType="video/webm"><Representation codecs="vp09" width="64" height="64"><BaseURL>https://a.cdninstagram.com/video.webm</BaseURL></Representation></AdaptationSet>
+<AdaptationSet mimeType="audio/webm"><Representation codecs="opus"><BaseURL>https://a.cdninstagram.com/audio.webm</BaseURL></Representation></AdaptationSet>
+</Period></MPD>

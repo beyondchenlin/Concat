@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Guarded edits and their effect on document history.
+
 use concat_doc::commands::{
     ClipMove, Command, ExactMediaKind, GuardError, GuardScope, ItemPatch, run, run_guarded,
 };
@@ -6,7 +9,7 @@ use concat_doc::model::{
     Content, ItemId, LaneId, Media, MediaId, MediaKind, Model, SequenceId, Size, Title,
 };
 use concat_doc::{
-    Budget, Document, Entry as Step, History, Origin, Revision, TICKS_PER_SECOND, Tick, TickLen,
+    Budget, Document, Entry as Step, History, Origin, TICKS_PER_SECOND, Tick, TickLen,
 };
 use std::collections::HashSet;
 

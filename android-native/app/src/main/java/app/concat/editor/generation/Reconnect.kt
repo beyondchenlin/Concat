@@ -87,6 +87,7 @@ internal class Reconnect(private val g:Generation) {
                 probes.withPermit { g.test(device,heartbeat=true) }
                 val current=g.device(pin)?.takeIf { it.enabledDevice() && it.str("account")==account } ?: return
                 confirmed(current)
+                app.concat.editor.material.MaterialSync.onHeartbeat(g,current,CoroutineScope(currentCoroutineContext()))
                 misses=0
                 fun pending()=g.pending(pin,account)
                 when {

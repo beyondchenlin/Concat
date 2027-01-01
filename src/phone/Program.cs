@@ -11,6 +11,7 @@ namespace BKCut.Phone;
 static class Program {
     [STAThread]
     public static void Main(string[] args) {
+        using var bridge=Bridge.Take(args.Length==5 ? args[3] : "");
         if(args.Length!=5 || !int.TryParse(args[0],out int pid)) return;
         var owner=Process.GetProcessById(pid);
         if(!string.Equals(owner.MainModule?.FileName,args[1],StringComparison.OrdinalIgnoreCase)) return;
@@ -22,7 +23,7 @@ static class Program {
         var open=args[4]=="settings";
         if(!first) { if(open) show.Set(); return; }
         try {
-            var panel=new Panel(root,new Engines(args[1],args[2],args[3]),owner,show);
+            var panel=new Panel(root,new Engines(args[1],args[2],args[3]),owner,show,bridge);
             if(open) panel.Show();
             Application.Run();
         } catch(Exception) {
@@ -39,7 +40,7 @@ sealed class Panel : Form {
     readonly Button approve=new(){Text="核对一致，允许",AutoSize=true};
     readonly Button reject=new(){Text="拒绝",AutoSize=true};
     readonly Button revoke=new(){Text="撤销所选授权",AutoSize=true};
-    readonly ListBox list=new(){Width=410,Height=90,DisplayMember="Display"};
+    readonly CheckedListBox list=new(){CheckOnClick=true,Width=410,Height=90,DisplayMember="Display"};
     readonly System.Windows.Forms.Timer timer=new(){Interval=500};
     readonly Service service;
     readonly string flag;
@@ -49,11 +50,12 @@ sealed class Panel : Form {
     WebApplication? server;
     Discovery? ad;
     IPAddress? active;
+    bool refreshing;
     bool busy,quit,changed=true,checkingModels;
     int ticks;
-    public Panel(string root,Engines engines,Process owner,EventWaitHandle show) {
+    public Panel(string root,Engines engines,Process owner,EventWaitHandle show,Bridge? bridge) {
         this.owner=owner; this.show=show; this.engines=engines;
-        service=new Service(root,engines);
+        service=new Service(root,engines,bridge);
         flag=Path.Combine(root,"enabled");
         Text="BK CUT  ·  手机协同";
         AutoSize=true; AutoSizeMode=AutoSizeMode.GrowAndShrink;
@@ -64,7 +66,7 @@ sealed class Panel : Form {
         Controls.Add(column);
         column.Controls.AddRange([enabled,status,models,
             new Label{Text="请在手机「网络生成」中选择本机。仅在两端核对码完全相同时允许。",AutoSize=true},
-            invite,approve,reject,new Label{Text="已授权手机",AutoSize=true},list,revoke]);
+            invite,approve,reject,new Label{Text="已授权手机 · 勾选允许同步素材库",AutoSize=true},list,revoke]);
         foreach(Control c in column.Controls) c.Margin=new Padding(4,5,4,5);
         enabled.Checked=File.Exists(flag);
         enabled.CheckedChanged+=(_,_)=>{
@@ -72,6 +74,14 @@ sealed class Panel : Form {
                 if(enabled.Checked) Disk.Write(flag,[1]); else File.Delete(flag);
                 changed=true;
             } catch(IOException) {status.Text="无法保存，请检查磁盘空间";enabled.Checked=File.Exists(flag);}
+        };
+        list.ItemCheck+=(_,e)=>{
+            if(refreshing || list.Items[e.Index] is not Device d)return;
+            try {service.SetSync(d.Id,e.NewValue==CheckState.Checked);}
+            catch(Exception error) when(error is IOException or UnauthorizedAccessException){
+                e.NewValue=CheckState.Unchecked;
+                MessageBox.Show(this,"授权未能保存，请检查磁盘空间和权限。","手机协同");
+            }
         };
         approve.Click+=(_,_)=>{
             try { service.Approve(invite.Text); }
@@ -167,7 +177,13 @@ sealed class Panel : Form {
             approve.Enabled=reject.Enabled=pending!=null;
             var devices=service.Devices;
             if(!devices.SequenceEqual(list.Items.Cast<Device>())) {
-                list.Items.Clear(); list.Items.AddRange(devices);
+                var selectedId=(list.SelectedItem as Device)?.Id;
+                refreshing=true;
+                try {
+                    list.Items.Clear();
+                    foreach(var d in devices)list.Items.Add(d,d.AllowMaterialSync);
+                    list.SelectedIndex=Array.FindIndex(devices,d=>d.Id==selectedId);
+                } finally {refreshing=false;}
             }
             revoke.Enabled=list.SelectedIndex>=0;
         } catch(Exception) { status.Text="启动或写入失败，请检查端口 17421、专用网络与磁盘空间。"; }

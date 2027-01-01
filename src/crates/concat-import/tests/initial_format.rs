@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Preservation of initial format state when loading older projects.
+
 use concat_doc::commands::initial_format::{self, State};
 use concat_doc::commands::{Command, made};
 use concat_doc::model::{Media, MediaKind, Size};

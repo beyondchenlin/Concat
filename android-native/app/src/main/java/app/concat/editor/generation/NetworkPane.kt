@@ -280,6 +280,7 @@ private fun Device(g:Generation,d:JSONObject,remove:()->Unit,act:(suspend ()->Un
             val online by g.reconnect.online.collectAsState()
             if(!off && !revoked && d.str("pin") in online) {
                 Text("在线")
+                MaterialSyncPane(g,d,act)
                 if(caps.preparing()) {
                     Text(caps.preparationHint())
                     if(caps.optBoolean("checking")) LinearProgressIndicator(Modifier.fillMaxWidth())

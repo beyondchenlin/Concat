@@ -45,9 +45,6 @@ pub(crate) struct Source {
 }
 
 impl Source {
-    pub(super) fn manifest(&self) -> &Path {
-        &self.manifest
-    }
     /// Exact bytes from the same guarded read that established this source.
     pub(crate) fn stored_bytes(&self) -> Option<&[u8]> {
         self.stored.as_deref()

@@ -79,6 +79,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 import java.io.File
+import app.concat.editor.material.limitUnits
 import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.Base64
@@ -327,9 +328,20 @@ internal fun MaterialLabelEditSheet(
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         )
         if (single != null) {
+            if(single.personal.optString("review")=="conflict"){
+                var backup by remember(single.key){mutableStateOf("")}
+                TextButton(onClick={scope.launch {
+                    backup=withContext(Dispatchers.IO){
+                        File(store.syncState.dir,"conflict-backups").listFiles()?.filter {
+                            it.isFile && it.name.startsWith(single.key+"-") && it.extension=="txt"
+                        }?.maxByOrNull{it.lastModified()}?.readText() ?: "请在发生冲突的设备上查看完整副本"
+                    }
+                }}){Text("查看同步冲突副本")}
+                if(backup.isNotBlank())androidx.compose.foundation.text.selection.SelectionContainer {Text(backup)}
+            }
             OutlinedTextField(
                 value = note,
-                onValueChange = { note = it.take(2000) },
+                onValueChange = { note = it.limitUnits() },
                 label = { Text("个人笔记") },
                 minLines = 3,
                 maxLines = 6,

@@ -33,7 +33,10 @@ fn allow(field: &str) -> bool {
             "label" | "category" | "note" | "noMedia" | "noCover" | "origins" | "review"
         )
 }
-pub(super) fn safe_meta(site: &str, fields: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+pub(in crate::panes::bkcut_workbench) fn safe_meta(
+    site: &str,
+    fields: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
     fields
         .iter()
         .filter(|(k, _)| allow(k))
@@ -256,4 +259,25 @@ pub(super) fn read(path: &Path, root: &Path, existing: &BTreeSet<String>) -> Res
     }
     require(input.read(&mut [0; 1])? == 0 && !seen.is_empty())?;
     Ok(out)
+}
+
+#[test]
+fn exported_xhs_fields_never_carry_fetch_credentials() {
+    let fields = BTreeMap::from([
+        (
+            "url".into(),
+            "https://www.xiaohongshu.com/explore/0123456789abcdef?xsec_token=secret#frag".into(),
+        ),
+        (
+            "profile".into(),
+            "https://www.xiaohongshu.com/user/profile/xyz?xsec_token=secret".into(),
+        ),
+    ]);
+    let clean = safe_meta("XHS", &fields);
+    assert_eq!(clean.len(), 2);
+    assert!(
+        clean
+            .values()
+            .all(|s| !s.contains(['?', '#']) && !s.contains("secret"))
+    );
 }

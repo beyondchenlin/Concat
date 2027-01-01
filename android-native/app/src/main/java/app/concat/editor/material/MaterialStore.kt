@@ -51,6 +51,7 @@ data class MaterialLibraryUi(
  * while persisting 40-column metadata, favorites, private study drafts and backfill queue cleanly.
  */
 class MaterialStore(internal val context: Context) {
+    internal val syncState by lazy { SyncState(context) }
     internal val imports = ImportGuard()
 
     internal fun commitImported(editor: SharedPreferences.Editor) {
@@ -218,8 +219,8 @@ class MaterialStore(internal val context: Context) {
         if (!privateEditsAllowed()) return
         if (itemByKey(key) == null) return
         val next = !favPrefs.getBoolean(key, false)
-        if (next) favPrefs.edit().putBoolean(key, true).apply()
-        else favPrefs.edit().remove(key).apply()
+        if (!(if(next) favPrefs.edit().putBoolean(key,true) else favPrefs.edit().remove(key)).commit()) return
+        syncState.touch(listOf(key),"privateRev")
         patchSingleItemInState(key) { it.copy(favorite = next) }
     }
 
@@ -227,9 +228,9 @@ class MaterialStore(internal val context: Context) {
     fun saveStudyDraft(key: String, text: String): Boolean {
         if (!privateEditsAllowed()) return false
         if (itemByKey(key) == null) return false
-        val clean = text.take(20_000)
-        if (clean.isBlank()) studyPrefs.edit().remove(key).apply()
-        else studyPrefs.edit().putString(key, clean).apply()
+        val clean = text.limitUnits()
+        if (!(if(clean.isBlank()) studyPrefs.edit().remove(key) else studyPrefs.edit().putString(key,clean)).commit()) return false
+        syncState.touch(listOf(key),"draftRev")
         patchSingleItemInState(key) { it.copy(studyDraft = clean) }
         return true
     }
@@ -435,6 +436,7 @@ class MaterialStore(internal val context: Context) {
         return "第 ${higher + 1} / ${peers.size}"
     }
 
+    @Synchronized
     fun recordWork(key: String, data: JSONObject, stateLabel: String) {
         val existing = runCatching { JSONObject(prefs.getString(PREFIX_WORK + key, "{}") ?: "{}") }.getOrDefault(JSONObject())
         val keys = data.keys()
@@ -446,7 +448,21 @@ class MaterialStore(internal val context: Context) {
         }
         existing.put("observed", System.currentTimeMillis())
         existing.put("state", stateLabel)
-        prefs.edit().putString(PREFIX_WORK + key, existing.toString()).apply()
+        check(prefs.edit().putString(PREFIX_WORK + key, existing.toString()).commit())
+        syncState.touch(listOf(key),"publicRev")
+    }
+
+    internal fun activeTransfer(key:String)=downloads.jobs.value.values.any {
+        it.key==key && (it.phase==DownloadPhase.RUNNING || it.phase==DownloadPhase.PUBLISHING)
+    }
+    internal fun publishDownload(id:String,key:String,info:JSONObject)=synchronized(downloads) {
+        synchronized(this) {
+            imports.requireReady()
+            if(itemByKey(key)?.hasCompleteOriginal()==true || state.value.trash.any{it.key==key}) {
+                DownloadFiles(mediaRoot,id).discardStage()
+                downloads.complete(id,key)
+            } else downloads.publish(id,key,info)
+        }
     }
 
     // Final media references, work metadata and removal of both queue records commit together.
@@ -481,10 +497,13 @@ class MaterialStore(internal val context: Context) {
         }
         edit.publish?.let { data ->
             require(key.isNotBlank())
+            check(Thread.holdsLock(downloads) && state.value.trash.none {it.key==key})
+            val current = itemByKey(key)
+            check(current?.hasCompleteOriginal()!=true || current.row.optString("file")==data.optString("file") && current.row.optJSONArray("album")?.toString()==data.optJSONArray("album")?.toString())
             val personal = JSONObject(prefs.getString("personal:$key", "{}")!!)
             personal.remove("noMedia")
             personal.remove("offline")
-            personal.remove("review")
+            if(personal.optString("review")=="1") personal.remove("review")
             writer.putString("personal:$key", personal.toString())
             val work = JSONObject(prefs.getString(PREFIX_WORK + key, "{}") ?: "{}")
             val item = JSONObject(prefs.getString(PREFIX_ITEM + key, "{}") ?: "{}")
@@ -506,11 +525,13 @@ class MaterialStore(internal val context: Context) {
         if (refresh) reload()
     }
 
+    @Synchronized
     fun recordAudio(key: String, publicUri: String, localPath: String) {
         val existing = runCatching { JSONObject(prefs.getString(PREFIX_ITEM + key, "{}") ?: "{}") }.getOrDefault(JSONObject())
         existing.put("audio", publicUri).put("audioPath", localPath)
-        prefs.edit().putString(PREFIX_ITEM + key, existing.toString()).apply()
-        recordWork(key, JSONObject().put("audio", publicUri), "已下载")
+        val work=JSONObject(prefs.getString(PREFIX_WORK+key,"{}")!!).put("audio",publicUri).put("state","已下载").put("observed",System.currentTimeMillis())
+        check(prefs.edit().putString(PREFIX_ITEM+key,existing.toString()).putString(PREFIX_WORK+key,work.toString()).commit())
+        syncState.touch(listOf(key),"publicRev")
         reload()
     }
 

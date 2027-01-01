@@ -54,8 +54,10 @@ const PAYLOAD_ROOTS: &[&str] = &[
     "concat.json",
 ];
 
+/// A local copy request for explicitly selected profile entries.
 #[derive(Clone, Debug)]
 pub struct CopyPlan {
+    /// Directory from which selected entries will be read.
     pub source_root: PathBuf,
     /// Must exist already, use a drive-qualified path and be outside the source.
     pub destination_parent: PathBuf,
@@ -65,25 +67,38 @@ pub struct CopyPlan {
     pub selected_roots: Vec<String>,
 }
 
+/// Reason a profile snapshot could not be copied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
+    /// The source or destination does not meet the plan requirements.
     InvalidPlan,
+    /// A requested entry is outside the permitted set.
     DisallowedSelection,
+    /// A file or directory is linked or otherwise unsupported.
     LinkedOrUnsupported,
+    /// The copier could not obtain stable read access.
     BusyOrUnreadable,
+    /// A conflicting destination is already present.
     DestinationExists,
+    /// The source changed during verification.
     SourceChanged,
+    /// The caller requested cancellation.
     Cancelled,
+    /// A filesystem operation failed.
     Io,
 }
 
+/// Details of a failed copy and any remaining cleanup.
 #[derive(Debug)]
 pub struct CopyError {
+    /// Failure category.
     pub kind: Failure,
+    /// Operation that reported the failure.
     pub operation: &'static str,
     /// This invocation's current directory if cleanup failed, including its
     /// published name when post-publication validation rejected interference.
     pub cleanup_required: Option<PathBuf>,
+    /// Native error code when reported by the operating system.
     pub os_error: Option<i32>,
 }
 
@@ -477,27 +492,41 @@ fn relative_text(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
+/// Contents of one regular file included in the snapshot.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CopiedFile {
+    /// File path relative to the copied directory.
     pub path: String,
+    /// Verified file length in bytes.
     pub bytes: u64,
+    /// SHA-256 of the file contents.
     pub sha256: String,
 }
+/// Verified inventory of a copied profile snapshot.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CopyReceipt {
+    /// Receipt format version.
     pub schema: u32,
+    /// Scope of the copied payload.
     pub scope: String,
     source_identity: Identity,
+    /// Top-level entries the caller selected.
     pub selected_roots: Vec<String>,
+    /// Relative directory names in the copy.
     pub directories: Vec<String>,
+    /// Files and their verified digests.
     pub files: Vec<CopiedFile>,
+    /// Digest identifying the complete snapshot.
     pub snapshot_sha256: String,
 }
+/// Result of publishing or verifying the requested snapshot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CopyOutcome {
+    /// A new snapshot was published.
     Copied(CopyReceipt),
+    /// The destination already contained the same verified snapshot.
     AlreadyCopied(CopyReceipt),
 }
 

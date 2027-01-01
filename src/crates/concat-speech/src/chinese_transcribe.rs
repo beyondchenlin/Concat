@@ -14,7 +14,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+/// Identifier of the timed Chinese Paraformer model.
 pub const ID: &str = "paraformer-zh-timed-int8";
+/// Identifier of the quantised SenseVoice Small model.
 pub const SENSE: &str = "sensevoice-small-int8";
 const RATE: usize = 16_000;
 const BLOCK: usize = 24 * RATE;
@@ -59,6 +61,7 @@ const SENSE_ASSETS: &[Asset] = &[
     },
 ];
 
+/// Whether this module handles the specified model ID.
 pub fn supports(id: &str) -> bool {
     matches!(id, ID | SENSE)
 }
@@ -67,32 +70,46 @@ fn assets(id: &str) -> &'static [Asset] {
     if id == SENSE { SENSE_ASSETS } else { ASSETS }
 }
 
+/// Recognition output for one block of audio.
 #[derive(Deserialize)]
 pub struct Recognition {
+    /// Recognised text before punctuation restoration.
     pub text: String,
+    /// Tokens in recognition order.
     pub tokens: Vec<String>,
+    /// Token times in seconds relative to the start of the block.
     pub timestamps: Vec<f32>,
 }
+/// A loaded recogniser owned by a transcription job.
 pub trait Recognizer {
+    /// Recognise one block of mono 16 kHz audio.
     fn recognize(&mut self, samples: &[f32]) -> Result<Recognition, String>;
 }
+/// Punctuation restoration for recognised text.
 pub trait Punctuation {
+    /// Return the text with sentence punctuation restored.
     fn restore(&mut self, text: &str) -> Result<String, String>;
 }
+/// Native inference provider for local speech models.
 pub trait Backend: Send + Sync {
+    /// Whether the native runtime can be used.
     fn available(&self) -> bool;
+    /// Load a recogniser and its vocabulary with the requested thread budget.
     fn recognizer(
         &self,
         model: &Path,
         tokens: &Path,
         threads: usize,
     ) -> Result<Box<dyn Recognizer>, String>;
+    /// Load the punctuation model for this job.
     fn punctuation(&self, model: &Path, threads: usize) -> Result<Box<dyn Punctuation>, String>;
 }
 static BACKEND: OnceLock<Box<dyn Backend>> = OnceLock::new();
+/// Register a backend once and report whether this call installed it.
 pub fn install(backend: Box<dyn Backend>) -> bool {
     BACKEND.set(backend).is_ok()
 }
+/// Check runtime availability after backend registration.
 pub fn available() -> bool {
     // An early query before registration must not cache a permanent failure.
     static READY: OnceLock<bool> = OnceLock::new();
@@ -112,6 +129,7 @@ fn valid(p: &Path, a: &Asset) -> bool {
 fn total(id: &str) -> u64 {
     assets(id).iter().map(|a| a.bytes).sum()
 }
+/// Describe the local installation of a supported speech model.
 pub fn status(dir: &Path, id: &str) -> ModelStatus {
     let root = root(dir, id);
     ModelStatus {
@@ -143,6 +161,7 @@ fn check_cancel(cancel: &AtomicBool) -> Result<(), Halt> {
         Ok(())
     }
 }
+/// Download and verify the model assets, reporting progress to the caller.
 pub fn download(
     id: &str,
     dir: &Path,
@@ -214,6 +233,7 @@ pub fn download(
     });
     Ok(())
 }
+/// Remove only the selected model's known files and verification receipt.
 pub fn delete(dir: &Path, id: &str) -> Result<(), String> {
     let root = root(dir, id);
     // Remove only this model's known files; leave any unrelated user data.
@@ -248,16 +268,17 @@ fn windows(len: usize, spans: Option<Vec<(f64, f64)>>) -> Vec<(usize, usize)> {
         if start >= end {
             continue;
         }
-        if let Some(last) = out.last_mut() {
-            if start <= last.1 {
-                last.1 = last.1.max(end);
-                continue;
-            }
+        if let Some(last) = out.last_mut()
+            && start <= last.1
+        {
+            last.1 = last.1.max(end);
+            continue;
         }
         out.push((start, end));
     }
     out
 }
+/// Transcribe a source into timed segments using the registered backend.
 pub fn run(
     dirs: &AppDirs,
     model_dir: &Path,
@@ -349,8 +370,7 @@ pub fn run(
                 .and_then(|s| {
                     s.iter()
                         .map(|&(_, e)| e)
-                        .filter(|e| e.is_finite() && *e >= 20.0 && *e <= 23.4)
-                        .last()
+                        .rfind(|e| e.is_finite() && *e >= 20.0 && *e <= 23.4)
                 })
                 .map(|e| ((e + 0.25) * RATE as f64) as usize)
                 .unwrap_or(n)

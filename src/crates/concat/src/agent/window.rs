@@ -773,6 +773,7 @@ pub(crate) mod tests {
         #[cfg(not(target_os = "android"))]
         mod tight_approval {
             slint::slint! {
+                #[edition = "1.19"]
                 import { AgentChat, AgentUi } from "../../ui/agent.slint";
                 import { ResizeBox } from "../../ui/primitives/resize-box.slint";
                 import { I18n } from "../../ui/i18n.slint";
@@ -805,7 +806,6 @@ pub(crate) mod tests {
         struct ControlGeometry {
             bounds: Bounds,
             visible: Bounds,
-            clip: Bounds,
         }
 
         #[cfg(not(target_os = "android"))]
@@ -889,7 +889,6 @@ pub(crate) mod tests {
             ControlGeometry {
                 bounds,
                 visible: intersection(bounds, clip),
-                clip,
             }
         }
 
@@ -2456,7 +2455,10 @@ pub(crate) mod tests {
                 // to the end of the conversation.
                 chat.wheel(80.);
                 chat.render();
-                let before_release = chat.drag_transcript(&[-10., -10.]);
+                // Linux Slint estimates release velocity from three successive
+                // motion segments. Supply a full history even if the first
+                // move establishes the drag, and leave room for inertia.
+                let before_release = chat.drag_transcript(&[-10., -10., -10., -10.]);
                 assert!(
                     before_release.content_y
                         > (before_release.bounds.height - before_release.content_height).min(0.)
@@ -2467,7 +2469,7 @@ pub(crate) mod tests {
                 assert!(
                     (view.content_y - (view.bounds.height - view.content_height).min(0.)).abs()
                         < 1.,
-                    "real downward inertia must reach the lower bound"
+                    "real downward inertia must reach the lower bound: before={before_release:?}, after={view:?}"
                 );
                 native_wheel(
                     chat,

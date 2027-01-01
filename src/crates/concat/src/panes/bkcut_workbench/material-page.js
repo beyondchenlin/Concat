@@ -10,10 +10,11 @@
     return r.width>1 && r.height>1 && r.bottom>0 && r.right>0 && r.top<innerHeight && r.left<innerWidth &&
       getComputedStyle(el).visibility === 'visible' && (!el.checkVisibility || el.checkVisibility({opacityProperty:true}));
   };
-  const challenge = Array.from(document.querySelectorAll('input[type=password],iframe[src*="captcha"]')).find(visible);
+  const challenge = Array.from(document.querySelectorAll('iframe[src*="captcha"]')).some(visible);
+  const password = Array.from(document.querySelectorAll('input[type=password]')).some(visible);
   const profileScan = action === 3 || action === 4;
   const limited = profileScan && /想看更多视频，快去登录|打开抖音看更多内容|登录后查看更多/.test(text);
-  if (challenge ||
+  if (challenge || password ||
       /人机验证|请完成验证|访问过于频繁|验证后继续|登录后才能|请先登录|This account is private|captcha|login_required|too many requests/i.test(document.title+' '+text))
     return {page, gate:true, anchors:document.links.length, cards:document.querySelectorAll('[data-e2e="user-post-list"] li').length,
       state: challenge ? 'visible-dialog' : (/验证|captcha/i.test(document.title+' '+text) ? 'verification' : 'access')};
@@ -70,8 +71,7 @@
   });
   if (playing.length !== 1) return null;
   const v = playing[0], source = v.currentSrc;
-  if (!source.startsWith('https://') || source.length > 16000 || v.mediaKeys || v.srcObject ||
-      v.controlsList?.contains('nodownload')) return null;
+  if (!(source.startsWith('https://') || source.startsWith('blob:')) || source.length > 16000 || v.mediaKeys || v.srcObject) return null;
   const owners = new Set();
   for (let node = v; node && node !== document.body; node = node.parentElement) {
     if (node !== v && node.querySelectorAll('video').length !== 1) break;

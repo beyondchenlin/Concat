@@ -17,6 +17,9 @@
 //! picture is drawn, as the two are joined - and held each time to the same
 //! four things.
 
+#[path = "../../../test-support/export_lease.rs"]
+mod export_lease;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
@@ -150,7 +153,10 @@ impl Bench {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if entry.path().is_dir() {
                     folders.push(entry.path());
-                } else if name.starts_with('.') && name.contains(".concat-") {
+                } else if name.starts_with('.')
+                    && name.contains(".concat-")
+                    && !export_lease::released(&entry)
+                {
                     found.push(name);
                 }
             }

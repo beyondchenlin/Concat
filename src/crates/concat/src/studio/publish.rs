@@ -402,6 +402,7 @@ impl Studio {
     /// A paused phone preview changes the picture and its stage handles,
     /// including the measured bounds of a title painted asynchronously.
     /// It does not change timeline, waveform, inspector or dock models.
+    #[cfg(target_os = "android")]
     pub fn publish_preview(&self, app: &App, models: &Models) {
         self.publish_frame(app);
         sync(&models.stage, self.stage_items());
@@ -410,6 +411,7 @@ impl Studio {
     /// A pinch changes only the viewport while fingers are moving. Refresh
     /// costly clip/waveform models after release, allowing the last live scale
     /// to paint before doing potentially slow media work on the UI thread.
+    #[cfg(target_os = "android")]
     pub fn set_pinch_active(&mut self, active: bool) {
         if cfg!(target_os = "android") {
             self.pinch_active = active;

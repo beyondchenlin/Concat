@@ -350,7 +350,7 @@ pub(super) fn create(
 pub(super) fn wire(
     app: &App,
     dirs: AppDirs,
-    open: Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>,
+    open: super::OpenProject,
     refresh: Arc<dyn Fn() + Send + Sync>,
 ) {
     let weak = app.as_weak();
@@ -683,12 +683,13 @@ pub(super) fn wire(
                                 }
                             }
                         });
-                        if kind == "locate" && wb.get_mat_selected_key().as_str() == req.work {
-                            if let Some(line) = PANEL.with_borrow(|p| {
+                        if kind == "locate"
+                            && wb.get_mat_selected_key().as_str() == req.work
+                            && let Some(line) = PANEL.with_borrow(|p| {
                                 p.result.lines.iter().position(|s| s.start == index as i64)
-                            }) {
-                                wb.invoke_analysis_action("listen".into(), line as i32, "".into());
-                            }
+                            })
+                        {
+                            wb.invoke_analysis_action("listen".into(), line as i32, "".into());
                         }
                         if let Some(path) = created {
                             if kind == "quick" {

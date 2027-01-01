@@ -180,12 +180,12 @@ pub fn timed_units(
     // does not add a fabricated timestamp or drop any recognized content.
     let mut merged: Vec<TimedUnit> = Vec::new();
     for unit in units {
-        if let Some(last) = merged.last_mut() {
-            if last.end <= last.start || unit.end <= unit.start || unit.start <= last.start {
-                last.text.push_str(&unit.text);
-                last.end = last.end.max(unit.end);
-                continue;
-            }
+        if let Some(last) = merged.last_mut()
+            && (last.end <= last.start || unit.end <= unit.start || unit.start <= last.start)
+        {
+            last.text.push_str(&unit.text);
+            last.end = last.end.max(unit.end);
+            continue;
         }
         merged.push(unit);
     }

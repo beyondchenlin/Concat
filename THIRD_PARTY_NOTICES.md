@@ -531,3 +531,27 @@ CPython (PSF License), FFmpeg (LGPL/GPL), and `yt-dlp` 2026.12.12 (Unlicense,
 upstream: https://github.com/yt-dlp/yt-dlp, packaged at `res/raw/ytdlp`).
 All material downloads, cookies, and temporary files remain strictly local on
 the user's device.
+
+## BK CUT desktop and Android display fonts
+
+The 15 Chinese display faces shared by both apps are bundled from
+[`assets/quickcut/fonts`](assets/quickcut/fonts/SOURCES.md). This inventory
+lists their upstream sources and SHA-256 checksums. The original copyright
+notices and SIL Open Font License 1.1 texts accompany the fonts in
+`OFL-*.txt`, including the additional notices for Fusion Pixel.
+
+## Optional Windows download tools
+
+The desktop workbench can retrieve these tools into its private data directory.
+The application does not ship a separate FFmpeg executable.
+
+- [CPython 3.12.10 embedded distribution](https://www.python.org/downloads/release/python-31210/)
+  is provided by the Python Software Foundation under the PSF License Agreement.
+  The distribution retains LICENSE.txt, including notices for components such
+  as OpenSSL, zlib, libffi and SQLite.
+- [PySocks 1.7.1](https://pypi.org/project/PySocks/1.7.1/) uses the BSD
+  3-Clause license. The wheel includes the copyright and full license text,
+  also extracted as PySocks-LICENSE.txt.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) uses the Unlicense for its own
+  code. The Python zip application retains the upstream distribution and
+  third-party notices, including the bundled yt-dlp-ejs components.

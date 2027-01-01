@@ -11,6 +11,9 @@
 //! the API refuses, an export that fails - and that is reported as the
 //! run's error.
 
+#[path = "../../../test-support/export_lease.rs"]
+mod export_lease;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1223,7 +1226,10 @@ impl Runner<'_> {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if path.is_dir() {
                     folders.push(path);
-                } else if name.starts_with('.') && name.contains(".concat-") {
+                } else if name.starts_with('.')
+                    && name.contains(".concat-")
+                    && !export_lease::released(&entry)
+                {
                     found.push(path.display().to_string());
                 }
             }

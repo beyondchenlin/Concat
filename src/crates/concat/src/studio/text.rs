@@ -8,7 +8,7 @@ impl Studio {
     // ── fonts ──
 
     /// The families a title can be set in, in the order the picker shows
-    /// them: the bundled face; then the user's own - the project's fonts
+    /// them: the bundled face, the shared mobile faces, then the project's fonts
     /// and the app's installed ones, once each, in alphabetical order; then
     /// the system's, likewise, less any already listed.
     pub fn font_families(&self) -> Vec<String> {
@@ -20,7 +20,13 @@ impl Studio {
             .chain(self.doc().fonts.iter().map(|font| font.family.clone()))
             .filter(|family| !family.is_empty())
             .collect();
-        own.sort_by_cached_key(|family| family.to_lowercase());
+        own.sort_by_cached_key(|family| {
+            let rank = crate::fonts::quick::FACES
+                .iter()
+                .position(|face| face.family == family)
+                .unwrap_or(usize::MAX);
+            (rank, family.to_lowercase())
+        });
         own.dedup();
         let mut held: std::collections::HashSet<String> = out
             .iter()
@@ -94,22 +100,48 @@ impl Studio {
         }
     }
 
-    /// Registers the file behind one of the app's installed families on the
-    /// project, once, so the painter - which reads a project's fonts and
-    /// the system's, and nothing else - finds it. Nothing for a family the
-    /// project already carries, or one that is not the app's to register.
-    pub(super) fn ensure_font(&mut self, family: &str) {
-        let family = family.trim().trim_matches('"');
-        let carried =
-            self.session.is_some() && self.doc().fonts.iter().any(|font| font.family == family);
-        if carried {
-            return;
+    /// Saved looks store a family without a file. Resolve that family just
+    /// as the picker does, before painting the card or inserting a title.
+    pub(super) fn installed_face(&self, family: &str) -> Option<(String, String)> {
+        let family = family.trim().trim_matches(['"', '\'']);
+        if let Some(face) = crate::fonts::quick::find(family) {
+            let path = presets::fonts_dir(&self.host.dirs).join(face.file);
+            return Some((family.to_owned(), path.to_string_lossy().into_owned()));
         }
-        let Some((_, path)) = self.installed_fonts.iter().find(|(held, _)| held == family) else {
-            return;
+        self.installed_fonts
+            .iter()
+            .find(|(held, _)| held == family)
+            .cloned()
+    }
+
+    pub(super) fn font_available(&mut self, family: &str, path: &str) -> bool {
+        if crate::fonts::quick::find(family).is_some() && !std::path::Path::new(path).is_file() {
+            let _ = crate::panes::bkcut_workbench::install_quick_fonts(&self.host.dirs);
+            if !std::path::Path::new(path).is_file() {
+                self.notify(&tf("studio.notAFont", &[&path]), true);
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(super) fn ensure_font(&mut self, family: &str) -> bool {
+        let Some((family, path)) = self.installed_face(family) else {
+            return true;
         };
-        let (family, path) = (family.to_owned(), path.clone());
+        if !self.font_available(&family, &path) {
+            return false;
+        }
+        if self.session.is_some()
+            && self.doc().fonts.iter().any(|font| {
+                font.family == family
+                    && (font.path == path || crate::fonts::quick::find(&family).is_none())
+            })
+        {
+            return true;
+        }
         self.apply(Command::AddFont { family, path });
+        true
     }
 
     pub fn clip_set_colour(&mut self, field: ClipTextField, value: slint::Color) {

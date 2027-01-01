@@ -538,7 +538,9 @@ impl Batch {
                     }
                     m.local_path = row.local_path.clone();
                     m.album_tail = row.album_tail.clone();
-                    m.fields.remove("review");
+                    if field(m, "review") == "1" {
+                        m.fields.remove("review");
+                    }
                     for k in ["bytes", "albumSizes"] {
                         m.fields.insert(k.into(), field(&row, k).into());
                     }
@@ -566,11 +568,17 @@ impl Batch {
             self.duplicates
         );
         db.tasks.capture("", count + changed, &summary);
-        save(st, db)?;
+        let prior = st.downloads.links.clone();
+        for (k, v) in self.links {
+            st.downloads.links.insert(k, v);
+        }
+        if let Err(e) = save(st, db) {
+            st.downloads.links = prior;
+            return Err(e);
+        }
         if let Some(mut stage) = self.stage.take() {
             stage.files.clear();
         }
-        st.downloads.links.extend(self.links);
         Ok(format!(
             "已新增 {count} 条 · 合并 {changed} 条 · 未启动下载"
         ))
@@ -899,7 +907,7 @@ pub(super) fn audit(db: &PersistedWorkbench, dirs: &AppDirs) -> Result<Audit, St
     Ok(plan)
 }
 pub(super) fn needs_review(m: &MaterialRecord) -> bool {
-    field(m, "review") == "1" || (!m.local_path.is_empty() && !m.available())
+    matches!(field(m, "review"), "1" | "conflict") || (!m.local_path.is_empty() && !m.available())
 }
 pub(super) fn resume(
     st: &mut DesktopWorkbenchState,
@@ -985,7 +993,7 @@ mod tests {
         assert!(matches(row, "全部", "批次=spring 关键词=travel"));
         assert!(!matches(row, "全部", "批次=spring 关键词=food"));
         assert!(
-            !String::from_utf8(encode_worktable_csv(&[row.clone()]))
+            !String::from_utf8(encode_worktable_csv(std::slice::from_ref(row)))
                 .unwrap()
                 .contains("spring")
         );

@@ -43,12 +43,11 @@ pub struct Draft {
     pub timelines: Vec<DraftTimeline>,
 }
 
-/// What a draft became: the document, its name and frame, and a line for
+/// What a draft became: the document, its name, and a line for
 /// each kind of thing left out.
 struct Imported {
     document: Document<Model>,
     name: String,
-    frame: Frame,
     notes: Vec<String>,
 }
 
@@ -326,7 +325,6 @@ fn import_draft(draft: &Draft) -> Result<Imported, String> {
     Ok(Imported {
         document,
         name: draft.name.clone(),
-        frame,
         notes,
     })
 }
@@ -576,10 +574,20 @@ mod tests {
             }],
         };
         let imported = import_draft(&draft).expect("imports");
-        assert_eq!(imported.frame.width.get(), 1080);
         assert_eq!(imported.document.media.len(), 1);
         assert_eq!(imported.document.items.len(), 2);
         let sequence = imported.document.view.showing.expect("a timeline shows");
+        assert_eq!(
+            imported
+                .document
+                .sequences
+                .get(sequence)
+                .unwrap()
+                .frame
+                .width
+                .get(),
+            1080
+        );
         let main = imported
             .document
             .lanes
