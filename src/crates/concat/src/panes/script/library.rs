@@ -580,10 +580,10 @@ impl Library {
         let ui = app.global::<CopyUi>();
         if !ui.get_open()
             || ui.get_page() != "ai"
-            || !studio
+            || studio
                 .session
                 .as_ref()
-                .is_some_and(|s| s.session_id() == self.session)
+                .is_none_or(|s| s.session_id() != self.session)
             || !studio.script.ready
             || studio.script.is_busy()
             || studio.script.generation.is_some()

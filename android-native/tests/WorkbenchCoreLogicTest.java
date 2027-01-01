@@ -94,22 +94,22 @@ public final class WorkbenchCoreLogicTest {
 
     private static void testCopyFileParser() {
         byte[] badBom = {(byte) 0xef, (byte) 0xbb, (byte) 0xbf, (byte) 0xff};
-        check(CopyFileParser.INSTANCE.parseBytes("bad.txt", badBom) instanceof CopyImportResult.BinaryRejected,
+        check(CopyFileParser.INSTANCE.parseBytes("bad.txt", badBom, false) instanceof CopyImportResult.BinaryRejected,
             "invalid UTF-8 after a BOM is not saved as replacement characters");
         byte[] oversized = new byte[8 * 1024 * 1024 + 1];
         java.util.Arrays.fill(oversized, (byte) 'x');
-        check(CopyFileParser.INSTANCE.read("large.txt", new java.io.ByteArrayInputStream(oversized))
+        check(CopyFileParser.INSTANCE.read("large.txt", new java.io.ByteArrayInputStream(oversized), false)
             instanceof CopyImportResult.BinaryRejected, "oversized text is rejected before parsing");
         oversized[0] = (byte) 0x89;
         oversized[1] = 'P';
         oversized[2] = 'N';
         oversized[3] = 'G';
         java.io.ByteArrayInputStream image = new java.io.ByteArrayInputStream(oversized);
-        check(CopyFileParser.INSTANCE.read("overlay.png", image) instanceof CopyImportResult.ImageMedia
+        check(CopyFileParser.INSTANCE.read("overlay.png", image, false) instanceof CopyImportResult.ImageMedia
             && image.available() > 0, "large images are routed without buffering the whole file");
         // 1. UTF-8 numbered copy pack (人设.txt style)
         String numbered = "\uFEFF1. 第一条人设开场文案\n2、第二条核心观点文案\n3) 第三条结尾引导文案\n";
-        CopyImportResult r1 = CopyFileParser.INSTANCE.parseBytes("人设.txt", numbered.getBytes(StandardCharsets.UTF_8));
+        CopyImportResult r1 = CopyFileParser.INSTANCE.parseBytes("人设.txt", numbered.getBytes(StandardCharsets.UTF_8), false);
         check(r1 instanceof CopyImportResult.TextPack, "UTF-8 BOM numbered text parsed as TextPack");
         CopyImportResult.TextPack tp1 = (CopyImportResult.TextPack) r1;
         check(tp1.getLines().size() == 3, "numbered copy split into 3 items");
@@ -120,7 +120,7 @@ public final class WorkbenchCoreLogicTest {
         // 2. GBK / GB18030 Chinese copy pack
         String gbkText = "早起三件事\n\n坚持拍短视频\n\n每天复盘数据";
         byte[] gbkBytes = gbkText.getBytes(Charset.forName("GB18030"));
-        CopyImportResult r2 = CopyFileParser.INSTANCE.parseBytes("人设_gbk.txt", gbkBytes);
+        CopyImportResult r2 = CopyFileParser.INSTANCE.parseBytes("人设_gbk.txt", gbkBytes, false);
         check(r2 instanceof CopyImportResult.TextPack, "GBK text parsed as TextPack");
         CopyImportResult.TextPack tp2 = (CopyImportResult.TextPack) r2;
         check(tp2.getLines().size() == 3 && "早起三件事".equals(tp2.getLines().get(0)), "GBK blank-line split intact");
@@ -128,47 +128,47 @@ public final class WorkbenchCoreLogicTest {
 
         // 3. PNG / JPEG / WebP must be detected as ImageMedia, never decoded as garbled text
         byte[] pngHeader = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0};
-        CopyImportResult rPng = CopyFileParser.INSTANCE.parseBytes("cover.png", pngHeader);
+        CopyImportResult rPng = CopyFileParser.INSTANCE.parseBytes("cover.png", pngHeader, false);
         check(rPng instanceof CopyImportResult.ImageMedia && "png".equals(((CopyImportResult.ImageMedia) rPng).getKind()),
             "PNG magic bytes routed to ImageMedia");
 
         byte[] jpgHeader = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16};
-        CopyImportResult rJpg = CopyFileParser.INSTANCE.parseBytes("photo.jpg", jpgHeader);
+        CopyImportResult rJpg = CopyFileParser.INSTANCE.parseBytes("photo.jpg", jpgHeader, false);
         check(rJpg instanceof CopyImportResult.ImageMedia && "jpeg".equals(((CopyImportResult.ImageMedia) rJpg).getKind()),
             "JPEG magic bytes routed to ImageMedia");
 
         byte[] webpHeader = "RIFF\u0000\u0000\u0000\u0000WEBP".getBytes(StandardCharsets.ISO_8859_1);
-        CopyImportResult rWebp = CopyFileParser.INSTANCE.parseBytes("sticker.webp", webpHeader);
+        CopyImportResult rWebp = CopyFileParser.INSTANCE.parseBytes("sticker.webp", webpHeader, false);
         check(rWebp instanceof CopyImportResult.ImageMedia && "webp".equals(((CopyImportResult.ImageMedia) rWebp).getKind()),
             "WebP magic bytes routed to ImageMedia");
 
         // 4. Binary files (ZIP, PDF, MP4, NUL bytes) must be rejected cleanly
-        CopyImportResult rZip = CopyFileParser.INSTANCE.parseBytes("archive.zip", new byte[]{'P', 'K', 3, 4, 0, 0});
+        CopyImportResult rZip = CopyFileParser.INSTANCE.parseBytes("archive.zip", new byte[]{'P', 'K', 3, 4, 0, 0}, false);
         check(rZip instanceof CopyImportResult.BinaryRejected, "ZIP rejected as BinaryRejected");
 
-        CopyImportResult rPdf = CopyFileParser.INSTANCE.parseBytes("doc.pdf", "%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII));
+        CopyImportResult rPdf = CopyFileParser.INSTANCE.parseBytes("doc.pdf", "%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII), false);
         check(rPdf instanceof CopyImportResult.BinaryRejected, "PDF rejected as BinaryRejected");
 
-        CopyImportResult rMp4 = CopyFileParser.INSTANCE.parseBytes("clip.mp4", new byte[]{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'});
+        CopyImportResult rMp4 = CopyFileParser.INSTANCE.parseBytes("clip.mp4", new byte[]{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'}, false);
         check(rMp4 instanceof CopyImportResult.BinaryRejected, "MP4 ftyp rejected as BinaryRejected");
 
-        CopyImportResult rNul = CopyFileParser.INSTANCE.parseBytes("weird.txt", new byte[]{'a', 'b', 0, 'c', 'd'});
+        CopyImportResult rNul = CopyFileParser.INSTANCE.parseBytes("weird.txt", new byte[]{'a', 'b', 0, 'c', 'd'}, false);
         check(rNul instanceof CopyImportResult.BinaryRejected, "NUL-containing blob rejected as BinaryRejected");
     }
 
     private static void testTextLayoutFormatter() {
         String sample = "每天拍一条短视频，其实最重要的不是设备多贵，而是持续输出！记住这句话。";
-        String wrapped = TextLayoutFormatter.INSTANCE.wrapPreventLineStartPunctuation(sample, 16);
+        String wrapped = TextLayoutFormatter.INSTANCE.wrapPreventLineStartPunctuation(sample, 16, null);
         String forbidden = "，。！？；：、）】》」』”’…—·,.!?;:)]}";
         for (String line : wrapped.split("\n")) {
             check(!line.isEmpty() && forbidden.indexOf(line.charAt(0)) < 0,
                 "no forbidden line-start punctuation in line: " + line);
         }
 
-        String byPunct = TextLayoutFormatter.INSTANCE.format(sample, TextWrapMode.PUNCTUATION, 12);
+        String byPunct = TextLayoutFormatter.INSTANCE.format(sample, TextWrapMode.PUNCTUATION, 12, null);
         check(byPunct.contains("\n"), "punctuation mode breaks clauses cleanly");
 
-        String manual = TextLayoutFormatter.INSTANCE.format("第一行\r\n第二行", TextWrapMode.MANUAL, 12);
+        String manual = TextLayoutFormatter.INSTANCE.format("第一行\r\n第二行", TextWrapMode.MANUAL, 12, null);
         check("第一行\n第二行".equals(manual), "manual mode preserves explicit newlines");
 
         Triple<Double, Double, Pair<Boolean, Boolean>> snapped = TextLayoutFormatter.INSTANCE.applyMagneticSnap(0.02, -0.01, 0.035);

@@ -66,8 +66,7 @@ on:
         description: The key's own password; the keystore's when unset
         required: false
   pull_request:
-  # Every push to main or dev, so both branches are checked for phones; a push that
-  # changes only words for people to read builds nothing.
+  # dev runs offline checks. Production packaging stays behind the release gate.
   push:
     branches: [main, dev]
     paths-ignore:
@@ -92,7 +91,30 @@ env:
   GGML_NATIVE: "OFF"
 
 jobs:
+  dev-checks:
+    name: Android development checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && !inputs.sign && !inputs.ref
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check both APK architectures and offline voice inventory
+        run: python3 scripts/test-bkcut-apk-native.py
+      - name: Verify production distribution is still blocked by default
+        run: |
+          status=0
+          message=$(python3 scripts/bkcut-release-block.py 2>&1) || status=$?
+          test "$status" -eq 1
+          grep -Fq 'production release, signing and distribution remain blocked' <<< "$message"
+      - name: Run offline Android editor tests
+        run: python3 scripts/ci/android-java-tests.py
+
   android:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev' || inputs.sign || inputs.ref
     name: Android ${{ matrix.abi }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
