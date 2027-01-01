@@ -10,7 +10,7 @@ import tempfile
 
 def verify(app):
     launcher = app / "BK-CUT-Beta.exe"
-    base = Path(os.environ["LOCALAPPDATA"]) / "BK CUT Beta 0.2.15-3 Data"
+    base = Path(os.environ["LOCALAPPDATA"]) / "BK CUT Beta 0.2.15-5 Data"
     prior = set(base.glob("diagnostic-*"))
     result = subprocess.run([launcher, "--smoke"], cwd=app, timeout=150,
                             capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)

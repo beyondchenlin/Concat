@@ -1,6 +1,6 @@
-# Windows x64 本地语音测试包
+# Windows x64 Beta 离线语音包
 
-限内部测试。离线材料、权重、录音和生成的可执行文件均保存在版本库之外。
+公开 Beta 安装包包含 NeuTTS Mini 1、3 个内置音色、45 个扩展音色、SenseVoice Small 和对应许可说明。离线材料、权重、录音和生成的可执行文件均保存在版本库之外。
 
 ## 准备运行库
 
@@ -23,4 +23,4 @@ python scripts/windows-speech/stage.py --neu $neu --native $native --sense $sens
 python -X utf8 scripts/windows-speech/check.py $payload
 ```
 
-此命令调用 Beta.3 启动器的 `--smoke` 并在本次新建的诊断目录内测试读写、裁剪、损坏文件与非法音色。诊断目录保留录音和字幕结果。
+此命令调用 Beta 启动器的 `--smoke` 并在本次新建的诊断目录内测试读写、裁剪、损坏文件与非法音色。诊断目录保留录音和字幕结果。

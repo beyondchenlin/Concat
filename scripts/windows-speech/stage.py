@@ -1,4 +1,4 @@
-"""Stage pinned native assets for a private Windows x64 speech test build.
+"""Stage pinned native assets for the Windows x64 Beta installer.
 
 Run from an x64 VS developer shell. No model downloads or credentials.
 """

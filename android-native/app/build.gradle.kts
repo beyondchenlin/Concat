@@ -206,19 +206,14 @@ android {
         buildConfig = true
     }
 
-    // Optional local research package. Public builds never read the gated snapshot.
+    // Beta bundles the staged offline pack. Other variants may omit it.
     val neuTtsDir = providers.gradleProperty("neuTtsDir")
         .orElse(providers.environmentVariable("BK_CUT_NEUTTS_DIR")).orNull?.let { file(it) }
     if (neuTtsDir != null) {
         check(neuTtsDir.resolve("assets/neutts/index.json").isFile)
         check(neuTtsDir.resolve("assets/neutts-licenses/LICENSE").isFile)
     }
-    val publicBeta = providers.gradleProperty("bkcutPublicBeta").orNull == "true"
-    if (publicBeta) {
-        check(betaIdentity && neuTtsDir == null) {
-            "Public Beta requires android-beta without neuTtsDir or BK_CUT_NEUTTS_DIR"
-        }
-    } else if (betaIdentity) {
+    if (betaIdentity) {
         tasks.matching { it.name == "preBetaBuild" }.configureEach {
             doFirst {
                 val dir = checkNotNull(neuTtsDir) { "Beta requires -PneuTtsDir or BK_CUT_NEUTTS_DIR (full offline pack)" }

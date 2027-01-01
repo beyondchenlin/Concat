@@ -151,12 +151,7 @@ using Chinese, seed 42 and no reference audio. The Space used revision
 `61021873c4ed314c8a6a9d13406d60bba02b5036` of the demo code.
 We converted the 24 kHz mono WAVs to Vorbis quality 6 targeting −17 LUFS.
 The app plays these files locally and never sends editor text to the Space.
-For public Android Beta builds, use `-PbkcutPublicBeta=true` with
-`-PbkcutIdentity=android-beta` and no external voice directory. Use
-`--public-beta` at both APK checks or `-PublicBeta` with the signing script.
-This verifies the 24 stock previews and rejects the private voice overlay.
-
-Internal Android Beta requires a complete NeuTTS bundle. Supply the external staging
+Public Android Beta packages include the complete NeuTTS bundle and its license notices. Supply the external staging
 directory via the Gradle property neuTtsDir or the environment variable
 BK_CUT_NEUTTS_DIR. Include libbkneu.so for every selected ABI, all 45
 additional profiles, and their matching previews. The Beta pre-build and
@@ -166,11 +161,11 @@ Beta and isolated debug builds with a working bundle select it by default.
 Explicit engine and voice selections take priority. Builds without the bundle
 keep their existing RAM-based recommendations and three ModelScope manifests.
 The three built-in voices (6000–6002) remain available. Optional profiles
-6100–6144 appear only with matching private pack files. For each enabled ID
+6100–6144 appear only with matching offline pack files. For each enabled ID
 include `voice-ID.mtv` and its UTF-8 `voice-ID.txt` transcript in the staged
 `assets/neutts` directory and its SHA-256 index, and a matching audition at
-`assets/neutts-samples/voice-ID.ogg`. Keep private assets out of the repository.
-The first available optional profile is the initial voice. The full private
+`assets/neutts-samples/voice-ID.ogg`. Keep staged model files outside source control.
+The first available optional profile is the initial voice. The full voice
 catalog has 45 optional profiles and 3 stock voices. A profile name does
 not imply a verified match to a vendor's specific model release.
 
@@ -181,7 +176,7 @@ presets invalidates the in-memory generated audio cache. The NeuTTS CLI receives
 via a temporary file, outputs 24 kHz float WAV and feeds the shared speed, pitch,
 preview and timeline path. The local pack contains model and runtime notices.
 
-For a private test, use the authorized `neuphonic/neutts-mini-1` snapshot
+For a Beta build, use the authorized `neuphonic/neutts-mini-1` snapshot
 `0d00c58515ae2063ef41a9781a64005a0bab6ed0`, the installed `neutts==2.1.0`
 package and the matching [runtime source](https://github.com/neuphonic/neutts/tree/v2.1.0)
 including the ggml submodule. On Linux with NDK r28c, CMake and Ninja, run
