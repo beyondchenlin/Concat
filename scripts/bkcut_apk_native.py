@@ -83,6 +83,20 @@ def check_native(archive, badging, identity):
             raise ValueError(f"{abi}: incomplete or inconsistent native library inventory")
     return inventory
 
+def check_public_previews(archive):
+    """Public Beta contains just the stock previews, never the private overlay."""
+    styles = ("bright", "dialogue", "documentary", "guide", "host", "podcast", "story", "travel")
+    expected = {f"assets/neutts-samples/{voice}-{style}.ogg"
+                for voice in ("lin", "wei", "jun") for style in styles}
+    found = [name for name in archive.namelist()
+             if name.startswith("assets/neutts") or name.endswith(("/libbkneu.so", ".gguf", ".mtv"))]
+    if sorted(found) != sorted(expected):
+        raise ValueError("Public Beta requires exactly the 24 stock NeuTTS previews and no private pack")
+    for name in expected:
+        if archive.read(name)[:4] != b"OggS":
+            raise ValueError(f"Invalid NeuTTS preview: {name}")
+
+
 def check_neutts(archive, abis):
     """Verify the actual APK, including the separate private voice overlay."""
     for abi in abis:

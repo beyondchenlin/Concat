@@ -213,7 +213,12 @@ android {
         check(neuTtsDir.resolve("assets/neutts/index.json").isFile)
         check(neuTtsDir.resolve("assets/neutts-licenses/LICENSE").isFile)
     }
-    if (betaIdentity) {
+    val publicBeta = providers.gradleProperty("bkcutPublicBeta").orNull == "true"
+    if (publicBeta) {
+        check(betaIdentity && neuTtsDir == null) {
+            "Public Beta requires android-beta without neuTtsDir or BK_CUT_NEUTTS_DIR"
+        }
+    } else if (betaIdentity) {
         tasks.matching { it.name == "preBetaBuild" }.configureEach {
             doFirst {
                 val dir = checkNotNull(neuTtsDir) { "Beta requires -PneuTtsDir or BK_CUT_NEUTTS_DIR (full offline pack)" }

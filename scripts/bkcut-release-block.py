@@ -12,7 +12,7 @@ import subprocess
 import sys
 import zipfile
 
-from bkcut_apk_native import check_native, check_neutts
+from bkcut_apk_native import check_native, check_neutts, check_public_previews
 
 
 def require(ok, message):
@@ -31,6 +31,8 @@ def main():
     parser.add_argument("--commit", required=True)
     parser.add_argument("--stage", choices=("sign", "publish"), required=True)
     parser.add_argument("--certificate")
+    parser.add_argument("--public-beta", action="store_true",
+                        help="Require stock previews only and reject the private speech pack")
     args = parser.parse_args()
     apk = args.android_beta.resolve(strict=True)
     require(apk.suffix == ".apk" and hashlib.sha256(apk.read_bytes()).hexdigest() == args.sha256,
@@ -47,7 +49,10 @@ def main():
         require("assets/licenses/BK-CUT-LICENSE.txt" in archive.namelist(), "Missing license")
         try:
             inventory = check_native(archive, info, "com.beyondchenlin.bkcut.beta")
-            check_neutts(archive, inventory)
+            if args.public_beta:
+                check_public_previews(archive)
+            else:
+                check_neutts(archive, inventory)
         except (KeyError, ValueError) as error:
             raise SystemExit(str(error)) from error
     if args.stage == "publish":

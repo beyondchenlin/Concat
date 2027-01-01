@@ -7,7 +7,7 @@ import unittest
 import warnings
 import zipfile
 
-from bkcut_apk_native import check_native, check_neutts
+from bkcut_apk_native import check_native, check_neutts, check_public_previews
 
 BETA = "com.beyondchenlin.bkcut.beta"
 ARM = "arm64-v8a"
@@ -50,6 +50,26 @@ class NativePackageTests(unittest.TestCase):
         self.assertEqual(set(verify(files)), {ARM, X86})
         arm = {path: data for path, data in files.items() if X86 not in path}
         self.assertEqual(set(verify(arm, (ARM,))), {ARM})
+
+    def test_public_beta_rejects_private_or_incomplete_assets(self):
+        def check(files):
+            with zipfile.ZipFile(io.BytesIO(), "w") as archive:
+                for name, data in files.items():
+                    archive.writestr(name, data)
+                check_public_previews(archive)
+
+        files = {f"assets/neutts-samples/{voice}-{style}.ogg": b"OggS"
+                 for voice in ("lin", "wei", "jun")
+                 for style in ("bright", "dialogue", "documentary", "guide", "host", "podcast", "story", "travel")}
+        check(files)
+        for path in ("assets/neutts/index.json", "assets/neutts-samples/voice-6100.ogg",
+                     f"lib/{ARM}/libbkneu.so", "assets/voice.mtv", "assets/model.gguf",
+                     "assets/neutts-samples/jun-guide.ogg"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                check({**files, path: b"broken"})
+        files.popitem()
+        with self.assertRaises(ValueError):
+            check(files)
 
     def test_neutts_full_pack(self):
         files = {f"lib/{ARM}/libbkneu.so": library(183), f"lib/{X86}/libbkneu.so": library(62),

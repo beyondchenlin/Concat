@@ -151,7 +151,12 @@ using Chinese, seed 42 and no reference audio. The Space used revision
 `61021873c4ed314c8a6a9d13406d60bba02b5036` of the demo code.
 We converted the 24 kHz mono WAVs to Vorbis quality 6 targeting −17 LUFS.
 The app plays these files locally and never sends editor text to the Space.
-Android Beta requires a complete NeuTTS bundle. Supply the external staging
+For public Android Beta builds, use `-PbkcutPublicBeta=true` with
+`-PbkcutIdentity=android-beta` and no external voice directory. Use
+`--public-beta` at both APK checks or `-PublicBeta` with the signing script.
+This verifies the 24 stock previews and rejects the private voice overlay.
+
+Internal Android Beta requires a complete NeuTTS bundle. Supply the external staging
 directory via the Gradle property neuTtsDir or the environment variable
 BK_CUT_NEUTTS_DIR. Include libbkneu.so for every selected ABI, all 45
 additional profiles, and their matching previews. The Beta pre-build and

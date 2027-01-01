@@ -6,13 +6,15 @@ param(
     [Parameter(Mandatory)][string]$Sha256,
     [Parameter(Mandatory)][string]$Commit,
     [Parameter(Mandatory)][string]$BuildTools,
-    [switch]$Enroll
+    [switch]$Enroll,
+    [switch]$PublicBeta
 )
 $ErrorActionPreference = 'Stop'
 $inputFile = (Resolve-Path -LiteralPath $Apk).Path
 $tools = (Resolve-Path -LiteralPath $BuildTools).Path
 $gate = Join-Path $PSScriptRoot 'bkcut-release-block.py'
 $common = @('--build-tools', $tools, '--commit', $Commit)
+if ($PublicBeta) { $common += '--public-beta' }
 $root = Join-Path $env:LOCALAPPDATA 'BK CUT Signing'
 $key = Join-Path $root 'bkcut-beta.p12'
 $pin = Join-Path $root 'beta-certificate.sha256'
