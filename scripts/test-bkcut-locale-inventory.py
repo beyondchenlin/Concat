@@ -5,6 +5,14 @@ import locales
 
 
 class KotlinLocaleInventory(unittest.TestCase):
+    def test_caption_toggle_collects_only_the_literal_key(self):
+        source = '''
+            CaptionToggle("textPanel.captionSemantic", enabled, change)
+            CaptionToggle(key, false, change)
+            // CaptionToggle("retired.key", false, change)
+        '''
+        self.assertEqual(locales.kotlin_keys(source, "Captions.kt"), {"textPanel.captionSemantic"})
+
     def test_conditional_collects_both_actions_without_condition_or_arguments(self):
         source = '''
             locale.text(if (clip.kind == "audio.local" && clip.path.isBlank())

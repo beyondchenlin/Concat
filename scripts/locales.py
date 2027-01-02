@@ -65,7 +65,10 @@ SLINT_CALL = re.compile(r"I18n\.(?:t[12]?|upper)\(\s*" + LITERAL)
 RUST_CALL = re.compile(r"(?<![A-Za-z_])(?:i18n::)?tf?\(\s*" + LITERAL)
 # Complete literal Kotlin locale arguments, including LocalMobileLocale.current.
 # Concatenated provider IDs are already enumerated in the native catalogue.
-KOTLIN_CALL = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9_]*\.)+text\(\s*" + LITERAL + r"\s*(?=[,)])")
+# CaptionToggle forwards its first argument to LocalMobileLocale.current.text.
+KOTLIN_CALL = re.compile(
+    r"\b(?:(?:[A-Za-z_][A-Za-z0-9_]*\.)+text|CaptionToggle)\(\s*" + LITERAL + r"\s*(?=[,)])"
+)
 # A conditional first argument can select either of two keys. Match the
 # branches, not string literals inside the condition (including method calls).
 KOTLIN_CHOICE = re.compile(
