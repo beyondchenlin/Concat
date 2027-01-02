@@ -1,17 +1,19 @@
-## BK CUT 0.2.15-beta.5 安装包下载
+## BK CUT 0.2.15-beta.6 安装包下载
 
 | 平台 | 安装包 | 大小 |
 | --- | --- | ---: |
-| Windows x64 | [下载安装程序（EXE）](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.5-d9cea542/BK-CUT-0.2.15-beta.5-d9cea542-Windows-x64-setup.exe) | 452.5 MiB |
-| Android ARM64 手机和平板 | [下载 ARM64 版（APK）](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.5-d9cea542/BK-CUT-0.2.15-beta.5-d9cea542-Android-arm64.apk) | 271.8 MiB |
-| Android ARM64 和 x86_64 | [下载通用版（APK）](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.5-d9cea542/BK-CUT-0.2.15-beta.5-d9cea542-Android-universal.apk) | 395.3 MiB |
+| Windows x64 | [下载安装程序（EXE）](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.6-b65e2503/BK-CUT-0.2.15-beta.6-b65e2503-Windows-x64-setup.exe) | 466.1 MiB |
+| Android ARM64 手机和平板 | [下载 ARM64 版（APK）](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.6-b65e2503/BK-CUT-0.2.15-beta.6-b65e2503-Android-arm64.apk) | 272.0 MiB |
+| Android ARM64 和 x86_64 | [下载通用版（APK）](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.6-b65e2503/BK-CUT-0.2.15-beta.6-b65e2503-Android-universal.apk) | 395.6 MiB |
+
+本版支持在同一局域网内配对，按需同步工程、文案、背景音乐和素材。Windows 用户可从开始菜单打开 **BK CUT Beta 0.2.15-6 (局域网中转)**。[查看配对步骤](src/cloud/README.md)
 
 本版包含 NeuTTS Mini 1 中文离线配音、3 个内置音色和 45 个扩展音色。Windows 另附 SenseVoice Small 离线识别模型。升级前请备份重要工程。
 
 - **Android** 需要 8.0 或更高版本。ARM64 设备优先选体积较小的 ARM64 版，x86_64 设备请选择通用版。两个 APK 均沿用 BK CUT Beta 签名，只需安装一个。
-- **Windows** 安装包未作数字签名，安装后请从开始菜单打开 **BK CUT Beta 0.2.15-5**。
+- **Windows** 安装包未作数字签名，安装后请从开始菜单打开 **BK CUT Beta 0.2.15-6**。
 
-[查看版本说明](https://github.com/beyondchenlin/Concat/releases/tag/bkcut-0.2.15-beta.5-d9cea542) · [下载 SHA-256 校验清单](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.5-d9cea542/SHA256SUMS.txt)
+[查看版本说明](https://github.com/beyondchenlin/Concat/releases/tag/bkcut-0.2.15-beta.6-b65e2503) · [下载 SHA-256 校验清单](https://github.com/beyondchenlin/Concat/releases/download/bkcut-0.2.15-beta.6-b65e2503/SHA256SUMS.txt)
 
 ---
 
