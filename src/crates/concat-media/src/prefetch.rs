@@ -274,11 +274,20 @@ impl Prefetcher {
         let frame_seconds = frame_seconds.max(0.0);
         let index = move |time: f64| {
             if frame_seconds > 0.0 {
-                (time / frame_seconds + 1e-6).floor() as i64
+                // Match the nearest-frame rule used to plan the picture.
+                // Flooring merges adjacent frames when the clock crosses
+                // half a frame between consecutive prefetch windows.
+                (time / frame_seconds).round() as i64
             } else {
                 (time * 1_000_000.0) as i64
             }
         };
+        // Publish cursor, generation and jobs in one order even when
+        // different monitors advance the shared scheduler concurrently.
+        let mut queue = lock(&self.lane.queue);
+        if queue.closed {
+            return;
+        }
         let before = lock(&self.shared.cursor).replace(cursor);
         let continues = before.is_some_and(|before| cursor.continues(before, frame_seconds));
         let generation = if continues {
@@ -288,10 +297,6 @@ impl Prefetcher {
         };
         *lock(&self.shared.slack) = frame_seconds;
 
-        let mut queue = lock(&self.lane.queue);
-        if queue.closed {
-            return;
-        }
         let mut queued = lock(&self.shared.queued);
         // Read under `queued`: a job pins its frames before it leaves
         // `queued`, so an instant is in one or the other here, never
@@ -615,6 +620,42 @@ mod tests {
         }
         prefetcher.drain();
         assert_eq!(most.load(Ordering::SeqCst), 1, "artwork ran one at a time");
+    }
+
+    #[test]
+    fn replay_prefetch_tracks_nearest_frame_across_half_frame_jitter() {
+        let path = crate::pool::tests::counting_video("prefetch-phase", 32, 30);
+        let pool = Arc::new(ReaderPool::new(64 * 1024 * 1024, 2));
+        let prefetcher = Prefetcher::new(Arc::clone(&pool), 1);
+        let rate = FrameRate::THIRTY;
+        let fps = rate.fps().as_f64();
+        let cut = FrameRequest::new(&path, rate.time_of_frame(0), 16, 16);
+        for position in [0.49, 1.51] {
+            let cursor = Cursor {
+                time: position / fps,
+                direction: Direction::Forward,
+                rate: 1.0,
+            };
+            // The new source is only visible for frame 9.
+            let ahead = (1..=8)
+                .map(|step| {
+                    let time = cursor.time + f64::from(step) / fps;
+                    let frames = if (time * fps).round() == 9.0 {
+                        vec![cut.clone()]
+                    } else {
+                        Vec::new()
+                    };
+                    Moment { time, frames }
+                })
+                .collect();
+            prefetcher.advance(cursor, 1.0 / fps, ahead);
+            prefetcher.drain();
+        }
+        let before = pool.stats();
+        pool.frame(&cut).expect("cut");
+        assert_eq!(pool.stats().since(before).decoded, 0, "cut was prefetched");
+        drop((prefetcher, pool));
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

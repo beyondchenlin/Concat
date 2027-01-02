@@ -51,7 +51,7 @@ enum Msg {
         filter_drag: bool,
     },
     Playing {
-        on: bool,
+        paused_at: Option<(f64, Instant)>,
         duration: f64,
     },
     ResetStats,
@@ -100,9 +100,35 @@ impl Doc {
     }
 }
 
+// Serialize the audio command and its render message with natural end.
+// The audio clock can coast past the last device stamp. Keep the actual
+// endpoint until an explicit seek or play, even if a callback arrives late.
+#[derive(Default)]
+struct Transport {
+    serial: u64,
+    ended_at: Option<f64>,
+}
+
+impl Transport {
+    fn play_from(&mut self, position: f64, duration: f64) -> f64 {
+        let at = self.ended_at.take().unwrap_or(position);
+        if at >= duration - 0.01 { 0.0 } else { at }
+    }
+
+    fn end(&mut self, serial: u64, duration: f64) -> bool {
+        if serial != self.serial {
+            return false;
+        }
+        self.ended_at = Some(duration);
+        true
+    }
+}
+
 /// The render thread, as the engine holds it.
 pub struct Handle {
-    tx: Mutex<mpsc::Sender<Msg>>,
+    tx: mpsc::Sender<(u64, Msg)>,
+    transport: Arc<Mutex<Transport>>,
+    playback: Arc<Playback>,
     stats: Arc<Mutex<Stats>>,
 }
 
@@ -112,22 +138,29 @@ impl Handle {
         let (tx, rx) = mpsc::channel();
         let stats = Arc::new(Mutex::new(Stats::default()));
         let shared = Arc::clone(&stats);
+        let transport = Arc::new(Mutex::new(Transport::default()));
+        let commands = Arc::clone(&transport);
+        let audio = Arc::clone(&playback);
         std::thread::Builder::new()
             .name("spike-render".into())
-            .spawn(move || run(rx, playback, shared))
+            .spawn(move || run(rx, audio, shared, commands))
             .expect("could not start the render thread");
         Handle {
-            tx: Mutex::new(tx),
+            tx,
+            playback,
+            transport,
             stats,
         }
     }
 
     fn send(&self, msg: Msg) {
-        let _ = self
-            .tx
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .send(msg);
+        self.command(|_| msg);
+    }
+
+    fn command(&self, make: impl FnOnce(&mut Transport) -> Msg) {
+        let mut state = self.transport.lock().unwrap_or_else(|e| e.into_inner());
+        state.serial = state.serial.wrapping_add(1);
+        let _ = self.tx.send((state.serial, make(&mut state)));
     }
 
     /// Draws on `window` from now on; see `Engine::attach_surface`.
@@ -184,9 +217,44 @@ impl Handle {
         });
     }
 
-    /// Playback started or stopped.
+    pub fn position(&self) -> f64 {
+        self.transport
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .ended_at
+            .unwrap_or_else(|| self.playback.position_now())
+    }
+
+    pub fn seek_playhead(&self, at: f64) {
+        self.command(|state| {
+            state.ended_at = None;
+            self.playback.seek(at);
+            Msg::Seek {
+                at,
+                sent: Instant::now(),
+            }
+        });
+    }
+
+    /// Update both clocks before the renderer acts on the change.
     pub fn playing(&self, on: bool, duration: f64) {
-        self.send(Msg::Playing { on, duration });
+        self.command(|state| {
+            let paused_at = if on {
+                let at = state.play_from(self.playback.position_now(), duration);
+                self.playback.play(at);
+                None
+            } else {
+                self.playback.pause();
+                let at = state
+                    .ended_at
+                    .unwrap_or_else(|| self.playback.position_now());
+                Some((at, Instant::now()))
+            };
+            Msg::Playing {
+                paused_at,
+                duration,
+            }
+        });
     }
 
     /// The numbers so far.
@@ -233,7 +301,13 @@ fn filter_size(full: (u32, u32)) -> (u32, u32) {
     fit(full, limit)
 }
 
-fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>>) {
+fn run(
+    rx: mpsc::Receiver<(u64, Msg)>,
+    playback: Arc<Playback>,
+    stats: Arc<Mutex<Stats>>,
+    transport: Arc<Mutex<Transport>>,
+) {
+    let mut serial = 0;
     let mut target: Option<target::Target> = None;
     let mut doc: Option<Doc> = None;
     let mut playing = false;
@@ -251,8 +325,12 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
     };
 
     loop {
-        let wake = if playing && target.is_some() {
+        let wake = if playing && target.is_some() && doc.is_some() {
             Some(next_frame)
+        } else if !playing && pending.is_some() && target.is_some() && doc.is_some() {
+            // A late final picture needs no external message to wake us.
+            // Drain any newer play or seek first, so it can supersede it.
+            Some(Instant::now())
         } else {
             doc.as_ref().and_then(|edit| edit.refine_at)
         };
@@ -269,9 +347,10 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                 Err(_) => return,
             }
         };
-        let mut messages: Vec<Msg> = message.into_iter().collect();
+        let mut messages: Vec<_> = message.into_iter().collect();
         messages.extend(rx.try_iter());
-        for message in messages {
+        for (id, message) in messages {
+            serial = id;
             match message {
                 Msg::Attach {
                     window,
@@ -356,13 +435,14 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                     }
                 }
                 Msg::Playing {
-                    on,
+                    paused_at,
                     duration: total,
                 } => {
                     pace.finish("transport");
-                    playing = on;
+                    playing = paused_at.is_none();
+                    pending = paused_at;
                     duration = total;
-                    if on {
+                    if playing {
                         next_frame = Instant::now();
                         pace = pacing::PlaybackWindow::new(next_frame);
                         stat(&|stats| {
@@ -423,12 +503,22 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
             }
             let at = playback.position_now();
             if at >= duration {
-                pace.finish("end");
-                playback.pause();
+                {
+                    let mut state = transport.lock().unwrap_or_else(|e| e.into_inner());
+                    if !state.end(serial, duration) {
+                        continue;
+                    }
+                    playback.pause();
+                    playback.seek(duration);
+                }
                 playing = false;
-                pending = Some((duration, Instant::now()));
+                let last = pacing::last_frame(duration, fps);
+                let (missed, redraw) = pace.end(last);
+                stat(&|stats| stats.late_frames += missed);
+                pending = (redraw && duration > 0.0).then(|| (last as f64 / fps, Instant::now()));
                 continue;
             }
+            let at = pacing::picture_time(at, duration, fps);
             let started = Instant::now();
             let drawn = drawing.draw(doc, at, true);
             let presented = Instant::now();
@@ -449,6 +539,7 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                 note(stats, &drawn);
             });
         } else if let Some((at, since)) = pending.take() {
+            let at = pacing::picture_time(at, duration, fps);
             let started = Instant::now();
             let drawn = drawing.draw(doc, at, false);
             doc.note_drag_time(started.elapsed());
@@ -1159,6 +1250,17 @@ mod target {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn replay_uses_the_natural_end_even_if_audio_is_a_buffer_behind() {
+        let mut state = super::Transport::default();
+        assert!(state.end(0, 3.0));
+        assert_eq!(state.play_from(2.98, 3.0), 0.0);
+        assert_eq!(state.play_from(1.25, 3.0), 1.25);
+        state.serial = 1;
+        assert!(!state.end(0, 3.0), "a newer seek wins");
+        assert_eq!(state.play_from(1.5, 3.0), 1.5);
+    }
+
     #[test]
     fn effect_preview_only_reduces_sustained_slow_drags_and_restores_full_size() {
         use super::*;

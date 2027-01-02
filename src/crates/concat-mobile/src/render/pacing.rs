@@ -8,6 +8,16 @@ pub(super) fn next_deadline(due: Instant, period: Duration, done: Instant) -> In
     (due + period).max(done)
 }
 
+// The timeline is half open. Nearest-frame rounding can otherwise land
+// a sample in the last half period on the empty frame after the clip.
+pub(super) fn last_frame(duration: f64, fps: f64) -> i64 {
+    ((duration.max(0.0) * fps).round() as i64 - 1).max(0)
+}
+
+pub(super) fn picture_time(at: f64, duration: f64, fps: f64) -> f64 {
+    at.min(last_frame(duration, fps) as f64 / fps)
+}
+
 #[derive(Default)]
 struct Counts {
     shown: u64,
@@ -25,6 +35,7 @@ struct Counts {
 /// paths or text. Carry the last presentation across one-second samples.
 pub(super) struct PlaybackWindow {
     start: Instant,
+    first_attempt: Option<i64>,
     previous: Option<(i64, Instant)>,
     fps: f64,
     at: f64,
@@ -35,6 +46,7 @@ impl PlaybackWindow {
     pub(super) fn new(start: Instant) -> Self {
         Self {
             start,
+            first_attempt: None,
             previous: None,
             fps: 0.0,
             at: 0.0,
@@ -52,6 +64,9 @@ impl PlaybackWindow {
     ) -> u64 {
         self.at = at;
         self.fps = fps;
+        // Same nearest-frame rule as concat_export::resolve::quantise.
+        let frame = (at * fps).round() as i64;
+        self.first_attempt.get_or_insert(frame);
         let c = &mut self.counts;
         if work > c.max_work {
             c.max_work = work;
@@ -64,11 +79,11 @@ impl PlaybackWindow {
         c.shown += 1;
         c.max_decode = c.max_decode.max(*decode);
         c.max_draw = c.max_draw.max(*draw);
-        // Same nearest-frame rule as concat_export::resolve::quantise.
-        let frame = (at * fps).round() as i64;
         let Some((last, then)) = self.previous.replace((frame, presented)) else {
             c.max_gap = presented - self.start;
-            return 0;
+            let missed = (frame - self.first_attempt.unwrap_or(frame)).max(0) as u64;
+            c.skipped += missed;
+            return missed;
         };
         c.max_gap = c.max_gap.max(presented - then);
         c.repeated += u64::from(frame == last);
@@ -81,9 +96,20 @@ impl PlaybackWindow {
         (now - self.start >= Duration::from_secs(1)).then(|| self.report(now, "sample"))
     }
 
+    /// A slow draw may cross the end without a following presentation
+    /// to account for the gap. A paused redraw cannot undo missed slots.
+    pub(super) fn end(&mut self, last: i64) -> (u64, bool) {
+        let shown = self.previous.map(|(frame, _)| frame);
+        let next = shown.map(|frame| frame + 1).or(self.first_attempt);
+        let missed = next.map_or(0, |frame| (last + 1 - frame).max(0) as u64);
+        self.counts.skipped += missed;
+        self.finish("end");
+        (missed, shown != Some(last))
+    }
+
     pub(super) fn finish(&mut self, reason: &str) {
         let now = Instant::now();
-        if self.counts.shown + self.counts.failed > 0 {
+        if self.counts.shown + self.counts.failed + self.counts.skipped > 0 {
             self.report(now, reason);
         }
         *self = Self::new(now);
@@ -118,6 +144,31 @@ impl PlaybackWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_never_rounds_past_the_last_picture() {
+        for at in [2.9883, 3.0, 3.02] {
+            assert_eq!(picture_time(at, 3.0, 30.0), 89.0 / 30.0);
+        }
+        assert_eq!(picture_time(1.125, 3.0, 30.0), 1.125);
+        assert_eq!(picture_time(0.02, 0.02, 30.0), 0.0);
+        assert_eq!(last_frame(8.0, 30_000.0 / 1001.0), 239);
+    }
+
+    #[test]
+    fn slow_or_failed_tail_counts_missed_frames_once_and_requests_a_last_picture() {
+        let now = Instant::now();
+        let mut window = PlaybackWindow::new(now);
+        let ok = Ok((Duration::ZERO, Duration::ZERO));
+        let failed = Err("no surface".to_owned());
+        window.record(1.0, 30.0, &ok, now, Duration::ZERO);
+        window.report_if_due(now + Duration::from_secs(2));
+        assert_eq!(window.end(89), (59, true));
+        window.record(88.0 / 30.0, 30.0, &failed, Instant::now(), Duration::ZERO);
+        assert_eq!(window.end(89), (2, true));
+        window.record(89.0 / 30.0, 30.0, &ok, Instant::now(), Duration::ZERO);
+        assert_eq!(window.end(89), (0, false));
+    }
 
     #[test]
     fn a_slow_frame_does_not_cost_an_extra_period_or_cause_a_burst() {

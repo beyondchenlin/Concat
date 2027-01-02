@@ -646,14 +646,27 @@ impl Readers {
                 // parked at the end of a previous play. Prefer a short
                 // forward roll: even one frame back can require decoding
                 // from the file's first keyframe again.
-                Some((rank, warm.aim > target, cost, at))
+                Some((warm.aim > target, rank, cost, at))
             })
             .min()
             .map(|(.., at)| at);
+        // With a cache miss behind every reader, an idle reader really
+        // must seek. Reposition the coldest one, leaving the most recent
+        // one for the other side of a same-file transition. A reader
+        // still in use may be decoding this frame already; join it.
+        let reposition = near.and_then(|at| {
+            let warm = &self.warm[at];
+            if warm.aim <= target || Arc::strong_count(&warm.reader) > 1 {
+                return None;
+            }
+            mine()
+                .find(|(_, w)| w.aim > target && !w.is_kept() && Arc::strong_count(&w.reader) == 1)
+                .map(|(index, _)| index)
+        });
         // At the cap the coldest seeks, as the one reader always did: a
         // seek is an open without the open. One kept for a coming cut goes
         // last, or the cut would find its reader gone.
-        let at = near.or_else(|| {
+        let at = reposition.or(near).or_else(|| {
             (mine().count() >= READERS_PER_KEY)
                 .then(|| {
                     mine()
@@ -665,7 +678,7 @@ impl Readers {
         let mut warm = self.warm.remove(at);
         // A reader claimed from just behind keeps the furthest aim it was
         // given, so the frame racing past it still rolls there.
-        warm.aim = if near.is_some() {
+        warm.aim = if near.is_some() && reposition.is_none() {
             warm.aim.max(target)
         } else {
             target
@@ -2302,6 +2315,69 @@ pub(crate) mod tests {
 
     /// A previous play left a reader at the end. On replay a pull for
     /// the penultimate picture must keep rolling on the active reader.
+    #[test]
+    fn replay_across_a_cache_gap_rolls_more_than_a_prefetch_window() {
+        let path = counting_video("replay-gap", 32, 90);
+        let pool = ReaderPool::new(64 * 1024 * 1024, 2);
+        let read = |index| {
+            let request = FrameRequest::new(&path, FrameRate::THIRTY.time_of_frame(index), 32, 32);
+            pool.frame(&request).expect("decodes")
+        };
+        read(89);
+        read(79);
+        pool.trim(0);
+        let before = pool.stats();
+        let frame = read(88);
+        assert!((i32::from(frame.pixels()[0]) - 176).abs() <= 6);
+        assert_eq!(pool.stats().since(before).decoded, 9);
+        drop(pool);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn replay_uses_the_prepared_cut_before_a_backward_seek() {
+        let path = counting_video("replay-cut", 32, 90);
+        let pool = ReaderPool::new(64 * 1024 * 1024, 2);
+        let request =
+            |index| FrameRequest::new(&path, FrameRate::THIRTY.time_of_frame(index), 32, 32);
+        pool.frame(&request(89)).expect("last frame");
+        pool.trim(0);
+        assert!(
+            pool.prepare(&request(88), Rational::from_int(1))
+                .expect("prepare")
+        );
+        pool.trim(0);
+        let before = pool.stats();
+        pool.frame(&request(88)).expect("cut frame");
+        assert_eq!(pool.stats().since(before).decoded, 0);
+        drop(pool);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn replay_nearby_layers_keep_separate_readers_with_an_empty_cache() {
+        let path = counting_video("replay-layers", 32, 120);
+        let pool = ReaderPool::new(0, 2);
+        let read = |index| {
+            let request = FrameRequest::new(&path, FrameRate::THIRTY.time_of_frame(index), 32, 32);
+            pool.frame(&request).expect("decodes");
+        };
+        for index in [89, 78, 84, 79] {
+            read(index);
+        }
+        let before = pool.stats();
+        for index in [85, 80, 86, 81, 87, 82, 88, 83] {
+            read(index);
+        }
+        assert_eq!(
+            pool.stats().since(before).decoded,
+            8,
+            "one decode per layer"
+        );
+        drop(pool);
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn replay_rolls_forward_instead_of_seeking_back_from_the_end() {
         let path = counting_video("replay-tail", 32, 90);

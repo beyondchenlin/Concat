@@ -286,7 +286,7 @@ impl Engine {
 
     /// The playhead, in seconds: the audio device's clock while playing.
     pub fn position(&self) -> f64 {
-        self.playback.position_now()
+        self.renderer.position()
     }
 
     /// Whether playback is running.
@@ -296,27 +296,18 @@ impl Engine {
 
     /// Starts playback from the playhead (from the start, at the end).
     pub fn play(&self) {
-        let duration = self.duration();
-        let mut at = self.playback.position_now();
-        if at >= duration - 0.01 {
-            at = 0.0;
-        }
-        self.playback.play(at);
-        self.renderer.playing(true, duration);
+        self.renderer.playing(true, self.duration());
     }
 
     /// Stops playback where it is.
     pub fn pause(&self) {
-        self.playback.pause();
         self.renderer.playing(false, self.duration());
-        self.renderer.seek(self.playback.position_now());
     }
 
     /// Moves the playhead and shows the frame there: a scrub.
     pub fn seek(&self, seconds: f64) {
         let seconds = seconds.clamp(0.0, self.duration().max(0.0));
-        self.playback.seek(seconds);
-        self.renderer.seek(seconds);
+        self.renderer.seek_playhead(seconds);
     }
 
     /// Takes the ANativeWindow of the preview's Surface (from
@@ -332,7 +323,7 @@ impl Engine {
         mode: String,
     ) -> Result<String, MobileError> {
         let described = self.renderer.attach(window, width, height, &mode)?;
-        self.renderer.seek(self.playback.position_now());
+        self.renderer.seek(self.position());
         Ok(described)
     }
 
