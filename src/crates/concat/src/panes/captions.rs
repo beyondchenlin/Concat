@@ -74,6 +74,7 @@ pub enum CaptionsMsg {
     LanguageChanged(i32),
     /// Row in the words-on-screen choice: see [`CaptionsPane::split`].
     SplitChanged(i32),
+    AutoOptions(i32, bool, bool),
     /// Vertical placement, from bottom to top.
     PlacementChanged(i32),
     /// Small, medium or large before the style's scale.
@@ -223,6 +224,9 @@ pub struct CaptionsPane {
     /// How heard words are laid on screen: 0 as the style lays them, 1 a
     /// short line, 2 two lines, 3 one word.
     pub split: usize,
+    line_chars: Option<u32>,
+    keep_punctuation: bool,
+    separate_numbers: bool,
     placement: usize,
     size: Option<usize>,
     pub running: bool,
@@ -339,6 +343,11 @@ impl CaptionsPane {
             }
             CaptionsMsg::PlacementChanged(index) => self.placement = index.clamp(0, 2) as usize,
             CaptionsMsg::SizeChanged(index) => self.size = Some(index.clamp(0, 2) as usize),
+            CaptionsMsg::AutoOptions(chars, hide, protect) => {
+                self.line_chars = Some(chars.clamp(6, 24) as u32);
+                self.keep_punctuation = !hide;
+                self.separate_numbers = !protect;
+            }
             CaptionsMsg::SplitChanged(index) => self.split = (index.max(0) as usize).min(3),
             CaptionsMsg::Begin => {
                 if self.running {
@@ -453,6 +462,14 @@ impl CaptionsPane {
                             .zip(lines.iter().filter(|l| !l.text.trim().is_empty()))
                         {
                             cue.original_text = Some(line.text.clone());
+                        }
+                        if automatic {
+                            cues = concat_host::captions::prepare_auto_captions(
+                                cues,
+                                !self.keep_punctuation,
+                                !self.separate_numbers,
+                                subject.speed,
+                            );
                         }
                         self.cues.extend(cues);
                     }
@@ -1024,6 +1041,7 @@ impl CaptionsPane {
             } = &mut command
         {
             *target = concat_host::captions::auto_caption_look(self.look());
+            target.title.caption_line_chars = Some(self.line_chars.unwrap_or(12));
             let Some(session) = studio.session.as_ref() else {
                 return;
             };
@@ -1274,6 +1292,9 @@ impl CaptionsPane {
             placement: self.placement as i32,
             size: self.size.unwrap_or(1) as i32,
             split: self.split as i32,
+            line_chars: self.line_chars.unwrap_or(12) as i32,
+            hide_punctuation: !self.keep_punctuation,
+            protect_numbers: !self.separate_numbers,
             running: self.running,
             progress: before + share * self.pace.floor,
             ceiling: before + share * self.pace.ceiling,

@@ -30,7 +30,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Full 40-column WorkTable model, UTF-8 CSV & Manifest ZIP codec (with strict privacy exclusions,
+ * Full WorkTable model, UTF-8 CSV & Manifest ZIP codec (with strict privacy exclusions,
  * formula-injection protection, long-ID protection, zip-slip defense, and backward compatibility
  * with legacy material-library CSV/ZIP files).
  */
@@ -39,14 +39,14 @@ object MaterialWorkTable {
         "标题|博主|播放量|点赞|评论|收藏|分享|平台|发布日期|主页排序|下载状态|作品编号|作品链接|" +
             "博主主页|博主编号|粉丝|关注|博主获赞|博主作品数|认证|话题|音乐|音乐作者|作品描述|" +
             "画面宽|画面高|时长毫秒|文件字节|码率|帧率|格式|封面|音频|采集时间|下载时间|" +
-            "下载耗时毫秒|SHA256|作品类型|图片数|总页数"
+            "下载耗时毫秒|SHA256|作品类型|图片数|总页数|分享短链"
         ).split("|")
 
     val KEYS: List<String> = (
         "title author views likes comments favorites shares site published rank state id url " +
             "profile authorId followers following totalLikes workCount verified tags music musician description " +
             "width height duration bytes bitrate fps mime cover audio observed time elapsed sha256 " +
-            "mediaType imageCount pageCount"
+            "mediaType imageCount pageCount shareLink"
         ).split(" ")
 
     private val LONG_ID_KEYS = setOf("id", "authorId")
@@ -64,6 +64,7 @@ object MaterialWorkTable {
         val rejected: Int = 0,
         val issues: List<String> = emptyList(),
         val origins: MutableMap<String,MutableList<JSONObject>> = linkedMapOf(),
+        val pendingLinks: Set<String> = emptySet(),
     )
 
     fun formatDate(millis: Long): String =
@@ -130,6 +131,7 @@ object MaterialWorkTable {
     fun cell(row: JSONObject, colIndex: Int): String {
         val key = KEYS.getOrNull(colIndex) ?: return ""
         if (key == "url") return cleanWorkUrl(row)
+        if (key == "shareLink") return shareLink(row).orEmpty()
         val raw = row.opt(key) ?: return ""
         if (raw == JSONObject.NULL) return ""
         val str = raw.toString().trim()
@@ -144,8 +146,31 @@ object MaterialWorkTable {
         return str
     }
 
+    // A public short path may refresh expired CDN URLs. Never transport its query, a
+    // redirect target with credentials, or a link to a different platform.
+    internal fun shortPath(raw: String, site: MaterialSite? = null): String? {
+        if (raw.isBlank()) return null
+        val source = runCatching { MaterialSourceParser(raw) }.getOrNull() ?: return null
+        if (source.workKey.isNotEmpty() || source.isProfile || (site != null && source.site != site)) return null
+        return source.publicDownloadLink().takeIf { it.isNotEmpty() && it == raw }
+    }
+
+    internal fun shareLink(row: JSONObject): String? {
+        val raw = row.optString("shareLink")
+        if (raw.isBlank()) return null
+        val site = MaterialSite.fromCode(workKey(row).substringBefore('-')) ?: return null
+        return shortPath(raw, site)
+    }
+
+    internal fun pendingRow(link: String) = JSONObject().put("url", link).put("state","待解析")
+        .put("site", MaterialSourceParser(link).site.labelZh)
+
+    private fun pendingLink(row: JSONObject): String? =
+        if (row.optString("id").isBlank()) shortPath(row.optString("url")) else null
+
     fun cleanWorkUrl(row: JSONObject): String {
         val key = workKey(row)
+        if (key.isEmpty()) return pendingLink(row).orEmpty()
         val site = MaterialSite.fromCode(key.substringBefore('-')) ?: return ""
         val id = key.substringAfter('-', "")
         if (id.isEmpty()) return ""
@@ -185,8 +210,17 @@ object MaterialWorkTable {
         val out = JSONObject()
         for (i in KEYS.indices) {
             val k = KEYS[i]
-            if (k in EXCLUDED_PRIVACY_KEYS || k == "audio") continue
-            val v = if (k == "url") cleanWorkUrl(row) else row.opt(k)
+            if (k in EXCLUDED_PRIVACY_KEYS || k == "audio" || k == "cover") continue
+            val v = when (k) {
+                "url" -> cleanWorkUrl(row)
+                "shareLink" -> shareLink(row)
+                "profile" -> row.optString(k).takeIf { it.isNotBlank() }?.let { raw ->
+                    val profile = runCatching { MaterialSourceParser(raw) }.getOrNull()
+                    if (profile?.isProfile == true && profile.site.code == workKey(row).substringBefore('-'))
+                        "https://${profile.page.host}${profile.page.path}" else null
+                }
+                else -> row.opt(k)
+            }
             if (v != null && v != JSONObject.NULL && v.toString().isNotBlank()) {
                 out.put(k, v)
             }
@@ -199,7 +233,8 @@ object MaterialWorkTable {
         output.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
         val sb = StringBuilder()
         sb.append(COLUMNS.joinToString(",") { csvCell(it, protectLongId = false) }).append("\r\n")
-        for (row in rows) {
+        for (source in rows) {
+            val row = sanitizeForShare(source)
             for (i in KEYS.indices) {
                 if (i > 0) sb.append(',')
                 val key = KEYS[i]
@@ -303,6 +338,7 @@ object MaterialWorkTable {
             val arr = root.optJSONArray("works") ?: root.optJSONArray("items")
                 ?: throw MaterialReasonException("清单 JSON 缺少 works 列表")
             val result = LinkedHashMap<String, JSONObject>()
+            val pending = linkedSetOf<String>()
             val issues = ArrayList<String>()
             var dups = 0
             var rejected = 0
@@ -312,6 +348,11 @@ object MaterialWorkTable {
                 if (obj == null) { rejected++; continue }
                 val key = workKey(obj)
                 if (key.isEmpty()) {
+                    val link = pendingLink(obj)
+                    if (link != null) {
+                        if (!pending.add(link)) dups++
+                        continue
+                    }
                     rejected++
                     issues.add("第 ${i + 1} 条缺少有效平台和作品编号")
                     continue
@@ -322,7 +363,7 @@ object MaterialWorkTable {
                 clean.put("id", key.substringAfter('-'))
                 result[key] = clean
             }
-            return ParsedWorkList(result, dups, rejected, issues)
+            return ParsedWorkList(result, dups, rejected, issues, pendingLinks = pending)
         }
         val csv = csvText ?: throw MaterialReasonException("压缩包中未找到 manifest.json 或作品表 CSV")
         return parseCsvText(csv)
@@ -356,6 +397,7 @@ object MaterialWorkTable {
             throw MaterialReasonException("CSV 至少需要“作品链接”列，或“平台”和“作品编号”两列")
         }
         val result = LinkedHashMap<String, JSONObject>()
+        val pending = linkedSetOf<String>()
         val issues = ArrayList<String>()
         var dups = 0
         var rejected = 0
@@ -381,6 +423,11 @@ object MaterialWorkTable {
             }
             val key = workKey(obj)
             if (key.isEmpty()) {
+                val link = pendingLink(obj)
+                if (link != null) {
+                    if (!pending.add(link)) dups++
+                    continue
+                }
                 rejected++
                 issues.add("第 ${lineIdx + 1} 行：未识别到有效作品链接或平台编号")
                 continue
@@ -395,7 +442,7 @@ object MaterialWorkTable {
             obj.put("url", cleanWorkUrl(obj))
             result[key] = sanitizeForShare(obj)
         }
-        return ParsedWorkList(result, dups, rejected, issues, origins)
+        return ParsedWorkList(result, dups, rejected, issues, origins, pending)
     }
 
     private fun parseCsvRecords(text: String): List<List<String>> {
@@ -454,6 +501,9 @@ object MaterialWorkTable {
     }
 
     fun exportCsvToDownloads(resolver: ContentResolver, rows: List<JSONObject>): Uri {
+        if (rows.size > MAX_ITEMS) throw MaterialReasonException("单次最多导出 $MAX_ITEMS 条，请分批选择")
+        val csv = ByteArrayOutputStream().also { writeCsv(rows, it) }
+        if (csv.size() > MAX_ARCHIVE_BYTES) throw MaterialReasonException("CSV 超过 8 MiB，请分批选择")
         val stamp = formatDate(System.currentTimeMillis()).replace(":", "").replace(" ", "-")
         val filename = "BK-CUT-作品表-$stamp.csv"
         val collection = if (Build.VERSION.SDK_INT >= 29) {
@@ -461,7 +511,7 @@ object MaterialWorkTable {
         } else {
             MediaStore.Files.getContentUri("external")
         }
-        return resolver.publishMaterial(collection, EXPORT_DOWNLOAD_DIR, filename, "text/csv") { writeCsv(rows, it) }
+        return resolver.publishMaterial(collection, EXPORT_DOWNLOAD_DIR, filename, "text/csv") { csv.writeTo(it) }
     }
 }
 

@@ -41,6 +41,7 @@ internal data class DownloadJob(
     val position: Int = 1,
     val attempt: Int = 0,
     val options: DownloadOptions = DownloadOptions(),
+    val xhsShare: String? = null,
 ) {
     val platform get() = key.substringBefore('-').takeIf { s -> MaterialSite.entries.any { it.code == s } }
         ?: runCatching { MaterialSourceParser(link).site.code }.getOrDefault("ALL")
@@ -57,7 +58,7 @@ internal data class DownloadJob(
     }
 
     fun encode() = JSONObject().put("id", id).put("group", group).put("kind", kind.name)
-        .put("key", key).put("link", link).put("phase", phase.name).put("percent", percent)
+        .put("key", key).put("link", link).put("xhsShare", xhsShare).put("phase", phase.name).put("percent", percent)
         .put("message", message).put("ready", ready).put("origin",origin)
         .put("standard", options.standard).put("cover", options.cover)
         .put("batch",batch).put("trace",trace).put("position",position).put("attempt",attempt).toString()
@@ -69,10 +70,12 @@ internal data class DownloadJob(
             require(UUID.fromString(id).toString() == id)
             val key = o.getString("key")
             val link = o.getString("link")
+            val share = o.optString("xhsShare").takeIf { it.isNotEmpty() }
             if (link.isNotEmpty()) {
                 val parser = MaterialSourceParser(link)
                 require(parser.publicDownloadLink() == link && parser.workKey == key)
-            } else require(key.isEmpty())
+                if (share != null) parser.restoreXhsShare(share)
+            } else require(key.isEmpty() && share == null)
             val phase = DownloadPhase.valueOf(o.getString("phase"))
             val ready = if (o.has("ready")) o.getString("ready") else null
             require((phase == DownloadPhase.PUBLISHING) == (ready != null))
@@ -80,7 +83,7 @@ internal data class DownloadJob(
                 key, link, phase, o.optInt("percent", -1), o.optString("message"), ready,o.optString("origin"),
                 o.optString("batch",o.getString("group")),o.optString("trace",id),
                 o.optInt("position",1),o.optInt("attempt",if (phase == DownloadPhase.QUEUED) 0 else 1),
-                DownloadOptions(o.optBoolean("standard"), o.optBoolean("cover", true)))
+                DownloadOptions(o.optBoolean("standard"), o.optBoolean("cover", true)), share)
         }
     }
 }
@@ -104,7 +107,7 @@ internal fun MaterialSourceParser.publicDownloadLink(): String {
     val host = page.host.lowercase()
     val safe = when (host) {
         "v.kuaishou.com", "v.douyin.com" -> "/[A-Za-z0-9_-]{3,80}/?"
-        "xhslink.com", "www.xhslink.com" -> "/(?:[a-z]/)?[A-Za-z0-9_-]{3,80}/?"
+        "xhslink.com", "www.xhslink.com", "xhslink.cn", "www.xhslink.cn" -> "/(?:[a-z]/)?[A-Za-z0-9_-]{3,80}/?"
         "www.instagram.com", "instagram.com" -> "/share/(?:(?:reel|p)/)?[A-Za-z0-9_-]{3,80}/?"
         else -> return ""
     }
@@ -115,7 +118,11 @@ internal fun DownloadJob.retryRequest(local: JSONObject?): DownloadRequest {
     val updated = if (key.startsWith("KS-") && local != null && MaterialWorkTable.workKey(local) == key)
         MaterialWorkTable.cleanWorkUrl(local).takeIf { it.startsWith("https://v.m.chenzhongtech.com/fw/") }
     else null
-    return DownloadRequest(MaterialSourceParser(updated ?: link), key, previousId = id)
+    val parser = MaterialSourceParser(updated ?: link)
+    val currentShare = local?.takeIf { key.startsWith("XHS-") && MaterialWorkTable.workKey(it) == key }
+        ?.let(MaterialWorkTable::shareLink)
+    (currentShare ?: xhsShare)?.let(parser::restoreXhsShare)
+    return DownloadRequest(parser, key, previousId = id)
 }
 
 internal data class DownloadRequest(
@@ -200,7 +207,8 @@ internal class MaterialDownloads(
             if (old != null && !old.retryable || !selected.add(job.slot)) continue
             if (old != null) replaced.add(old.id)
             val prior = old?.takeIf { input.previousId != null }
-            accepted[job.copy(options = prior?.options ?: options, batch = prior?.batch ?: input.batch ?: group, trace = prior?.trace ?: job.id,
+            accepted[job.copy(xhsShare = p.xhsShare?.takeIf { p.workKey.isNotEmpty() },
+                options = prior?.options ?: options, batch = prior?.batch ?: input.batch ?: group, trace = prior?.trace ?: job.id,
                 position = prior?.position ?: input.position ?: (index+1), attempt = prior?.attempt ?: 0,
                 kind = prior?.kind?.takeUnless { it == DownloadKind.PLAYER } ?: kind)] = input
         }
@@ -235,7 +243,7 @@ internal class MaterialDownloads(
             change(DownloadEdit(remove = setOf(id)))
             throw MaterialReasonException("这条作品已在下载队列中")
         }
-        change(DownloadEdit(put = listOf(job.copy(key = key, link = parser.publicDownloadLink())),
+        change(DownloadEdit(put = listOf(job.copy(key = key, link = parser.publicDownloadLink(), xhsShare = parser.xhsShare)),
             remove = setOfNotNull(other?.id)))
     }
 

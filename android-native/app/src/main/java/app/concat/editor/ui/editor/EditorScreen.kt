@@ -575,6 +575,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             else locale.text("bkcut.mobile.captionPositionSingle"),
                             color = ConcatColors.fgMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    if (panel == null) {
+                        SubtitleRuleAction(view, lane.id, selected?.id, captionLinked, !ui.busy && !assistantOpen, model)
+                    }
                     Switch(checked = captionLinked, onCheckedChange = null, enabled = !ui.busy && !assistantOpen)
                 }
             }

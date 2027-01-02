@@ -2,10 +2,122 @@
 package app.concat.editor.generation
 
 import org.json.JSONObject
+import org.json.JSONArray
+import kotlinx.coroutines.runBlocking
+import app.concat.editor.settings.SubtitleRules
 import org.junit.Assert.*
 import org.junit.Test
 
 class GenerationTest {
+    @Test fun automaticLanCaptionReviewSkipsMissingKeyFailuresAndPreviouslyAttemptedJobs() = runBlocking {
+        val task = JSONObject("""{"kind":"captions","autoReview":true,"snapshot":{"source":{"duration":3}}}""")
+        val payload = JSONObject("""{"text":"保护心血管健康。","segments":[
+            {"timing":"original","start":0,"end":1,"text":"保护心血"},
+            {"timing":"original","start":1,"end":2,"text":"管健康。"}
+        ]}""")
+        val original = payload.toString()
+        val calls = mutableListOf<String>()
+        var ready = false
+        var fail = false
+        val query: suspend (JSONObject) -> Any = { json ->
+            val method = json.getString("method")
+            calls.add(method)
+            when (method) {
+                "captions.modelReady" -> ready
+                "captions.linePlan" -> JSONArray("[[[],[],false],[[],[],false]]")
+                "captions.boundaries" -> if (fail) error("mock timeout") else JSONArray("[1]")
+                else -> throw AssertionError(method)
+            }
+        }
+        suspend fun review(t: JSONObject) = t.autoReviewPayload(payload, query,
+            { SubtitleRules.parse("") }, { t.put("reviewStarted", true) })
+        assertSame(payload, review(task))
+        assertEquals(listOf("captions.modelReady"), calls)
+        assertFalse(task.has("reviewStarted"))
+        calls.clear()
+        ready = true
+        for (skip in listOf(task.copyJson().put("autoReview", false), task.copyJson().put("kind", "text"),
+                task.copyJson().put("cancel", true), task.copyJson().put("preview", true))) {
+            assertSame(payload, review(skip))
+        }
+        assertTrue(calls.isEmpty())
+        fail = true
+        val timedOut = task.copyJson()
+        assertSame(payload, review(timedOut))
+        assertTrue(timedOut.getBoolean("reviewStarted"))
+        fail = false
+        calls.clear()
+        val result = review(task)
+        assertEquals(listOf("captions.modelReady", "captions.linePlan", "captions.boundaries"), calls)
+        assertEquals(listOf("保护心血管", "健康"), validatedSegments(result, 3.0).map { it.text })
+        assertEquals("保护心血管健康。", result.str("text"))
+        assertEquals(original, payload.toString())
+        calls.clear()
+        assertSame(payload, review(task))
+        assertSame(payload, review(timedOut))
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun captionProofreadingProtectsManualEditsAndRejectsStaleReplies() {
+        val task = JSONObject("""{"state":"待校对","snapshot":{"source":{"duration":4}},"payload":{"segments":[
+            {"timing":"original","start":0,"end":1,"text":"今天我们去看大熊"},
+            {"timing":"original","start":1,"end":2,"text":"猫一起走进动物园。"},
+            {"timing":"original","start":2,"end":3,"text":"手改过的文字","originalText":"识别的文字"}
+        ]}}""").put("expires", Long.MAX_VALUE)
+        assertEquals(12, task.captionOptions().getInt("charsPerLine"))
+        val before = task.proofreadingInput()
+        assertEquals(listOf("今天我们去看大熊", "猫一起走进动物园", ""), before.map { it.text })
+        val after = listOf(before[0].copy(text = before[0].text + "猫"),
+            before[1].copy(text = before[1].text.drop(1)), before[2])
+        val edited = task.copyJson()
+        edited.saveBreaks(task, before, after)
+        val result = validatedSegments(edited.getJSONObject("payload"), 4.0)
+        assertEquals(listOf("今天我们去看大熊猫", "一起走进动物园", "手改过的文字"), result.map { it.text })
+        assertEquals("猫一起走进动物园。", result[1].originalText)
+        assertEquals(before.map { it.start to it.end }, result.map { it.start to it.end })
+        assertTrue(runCatching { edited.saveBreaks(task, before, after) }.isFailure)
+        val reset = edited.copyJson()
+        reset.clearBreaks()
+        assertEquals(listOf("今天我们去看大熊","猫一起走进动物园。","手改过的文字"),
+            validatedSegments(reset.getJSONObject("payload"), 4.0).map { it.text })
+        edited.clearBreaks(edited = 1)
+        edited.clearBreaks()
+        assertEquals(result, validatedSegments(edited.getJSONObject("payload"), 4.0))
+        val resized = task.copyJson().put("captionLimit", 10)
+        assertTrue(runCatching { resized.saveBreaks(task, before, after) }.isFailure)
+    }
+
+    @Test fun modelBreakKeepsValidatedOriginalWordTiming() {
+        val task = JSONObject("""{"state":"待校对","snapshot":{"source":{"duration":2}},"payload":{"segments":[
+            {"timing":"original","start":0,"end":1,"text":"今天去看大熊猫","words":[
+              {"start":0,"end":0.5,"text":"今天去看"},{"start":0.5,"end":1,"text":"大熊猫"}]}
+        ]}}""").put("expires", Long.MAX_VALUE)
+        val before = task.proofreadingInput()
+        val edited = task.copyJson()
+        edited.saveBreaks(task, before, listOf(before.single().copy(text = "今天去看\n大熊猫")))
+        val result = validatedSegments(edited.getJSONObject("payload"), 2.0).single()
+        assertEquals(2, result.words!!.length())
+        assertEquals(0.5, result.words!!.getJSONObject(1).getDouble("start"), 0.0)
+        edited.clearBreaks(edited = 0)
+        assertNull(validatedSegments(edited.getJSONObject("payload"), 2.0).single().words)
+    }
+
+    @Test fun rejectedCaptionPlacementOnlyRestoresUncommittedReview() {
+        val task = JSONObject("""{"state":"待核对","priorCaptions":["a"],"payload":{"draft":"仍在这里"}}""")
+        for ((previous, code) in listOf("待校对" to "failed", "待核对" to "invalid")) {
+            task.resumeCaptionReview(previous, code)
+            assertEquals("待核对", task.str("state"))
+            assertTrue(task.has("priorCaptions"))
+        }
+        val saved = task.copyJson().put("target", "already-placed")
+        saved.resumeCaptionReview("待校对", "invalid")
+        assertEquals("待核对", saved.str("state"))
+        task.resumeCaptionReview("待校对", "invalid")
+        assertEquals("待校对", task.str("state"))
+        assertFalse(task.has("priorCaptions"))
+        assertEquals("仍在这里", task.getJSONObject("payload").str("draft"))
+    }
+
     @Test fun syncPermissionDoesNotRetireSpeechJobs() {
         assertTrue(authorizationFailure(Refusal(401)))
         assertFalse(authorizationFailure(Refusal(403)))

@@ -286,6 +286,7 @@ class DownloadInstrumentation : Instrumentation() {
                 check(pending == null) { pending?.status.orEmpty() }
                 val saved = checkNotNull(store.itemByKey(source.workKey))
                 check(saved.downloaded)
+                result.putString("pages", saved.albumFiles.size.toString())
                 result.putString("status", "passed-public-work")
                 result.putString("media", "${saved.key} ${saved.width}x${saved.height} ${saved.durationMs}ms ${saved.bytes}B")
                 finish(Activity.RESULT_OK, result)
@@ -342,6 +343,88 @@ class DownloadInstrumentation : Instrumentation() {
             val album = checkNotNull(restored.itemByKey(jobs.last().key))
             check(album.downloaded && album.albumFiles.size == 2 && album.albumFiles.distinct().size == 2)
             check(album.albumFiles.all { it.readBytes().contentEquals(picture) })
+            if (phase == "archive") kotlinx.coroutines.runBlocking {
+                val short = "https://xhslink.com/o/$seed"
+                Intake().also { it.collect("$short?xsec_token=private", "offline", "", "") }.commit(restored)
+                val offline = MaterialStore(targetContext)
+                check(short in offline.state.value.pendingLinks && offline.state.value.pendingLinks.none { '?' in it })
+                val editor = offline.prefs.edit()
+                for (prefix in listOf("work:", "item:")) {
+                    val name = prefix + video.key
+                    val stale = JSONObject(offline.prefs.getString(name, "{}")!!)
+                    stale.put("importImage.thumb","import-thumb-${java.util.UUID.randomUUID()}.jpg")
+                    editor.putString(name, stale.toString())
+                }
+                check(editor.commit())
+                restored.reload()
+                val stale = checkNotNull(restored.itemByKey(video.key))
+                check(stale.thumbFile == null)
+                restored.execute(restored.prepare("仅原片",listOf(stale)))
+                val cleared = checkNotNull(restored.itemByKey(video.key))
+                check(cleared.thumbFile?.isFile == true && !cleared.downloaded && !cleared.archivedLocally)
+                restored.execute(restored.prepare("移入回收站", listOf(cleared, checkNotNull(restored.itemByKey(album.key)))))
+                val inTrash = restored.state.value.trash.filter { it.key == video.key || it.key == album.key }
+                check(inTrash.size == 2)
+                val blocked = MaterialWorkTable.ParsedWorkList(items = linkedMapOf(video.key to video.row, album.key to album.row))
+                val preview = restored.previewImport(blocked)
+                check(preview.missingCount == 0 && preview.inTrash == 2 && restored.commitImport(blocked, true).isEmpty())
+                val confirmed = restored.state.value.trash.filter { it.key == video.key || it.key == album.key }
+                restored.execute(restored.prepare("删除并留档", confirmed))
+                val reopened = MaterialStore(targetContext)
+                val deleted = MaterialFilterState(quick = MaterialFilterState.QUICK_DELETED)
+                    .apply(reopened.state.value.allWorks, emptyList(), emptyMap())
+                    .filter { it.key == video.key || it.key == album.key }
+                check(deleted.size == 2 && deleted.all { it.hasPreview && !it.downloaded && it.row.getString("state") == "已删除" })
+                check(deleted.all { it.archivedLocally })
+                check(!video.localFile.exists() && album.albumFiles.none { it.exists() })
+                val csv = ByteArrayOutputStream()
+                MaterialWorkTable.writeCsv(deleted.map { it.row }, csv)
+                val parsed = MaterialWorkTable.readSharePackage(csv.toByteArray().inputStream())
+                val keys = reopened.commitImport(parsed, queueMissing = true)
+                check(keys.toSet() == setOf(video.key, album.key))
+                check(keys.all { MaterialSourceParser(reopened.pendingUrlForKey(it)).workKey == it })
+                val mixed = File(targetContext.cacheDir,"mixed.csv")
+                val secondShort = "https://xhslink.com/o/${seed}b"
+                MaterialWorkTable.writeSharePackage(listOf(deleted.first().row, MaterialWorkTable.pendingRow(secondShort)), mixed, false)
+                val intake = Intake().also { it.load(targetContext, listOf(android.net.Uri.fromFile(mixed))) }
+                check(intake.links.keys == setOf(deleted.first().key, secondShort))
+                intake.commit(reopened)
+                check(secondShort in MaterialStore(targetContext).state.value.pendingLinks)
+                store.reload()
+                store.dismissPendingLink(secondShort)
+                check(secondShort !in store.state.value.pendingLinks && short in store.state.value.pendingLinks)
+                val firstTry = queue.admit(DownloadKind.SINGLE, listOf(DownloadRequest(MaterialSourceParser(short)))).single()
+                queue.failed(firstTry.id, "offline")
+                val retry = queue.admit(DownloadKind.SINGLE, listOf(firstTry.retryRequest(null))).single()
+                store.dismissPendingLink(short)
+                check(short in store.state.value.pendingLinks)
+                queue.failed(retry.id, "offline")
+                queue.dismiss(retry.id)
+                val pending = MaterialStore(targetContext).state.value.pendingLinks
+                check(short !in pending && secondShort !in pending)
+                val peerId = "fixture-$seed"
+                store.syncState.edit { db ->
+                    db.child("devices").child(peerId).child("bases").child(video.key)
+                        .put("baseDraftSha","desktop draft".syncDigest()).put("baseNoteSha","desktop note".syncDigest())
+                        .put("label","desktop").put("origins","[{\"batch\":\"desktop\"}]").put("baseRev", 42)
+                }
+                val again = queue.admit(DownloadKind.TABLE, listOf(source(seed + "01", false))).single()
+                check(again.key == video.key)
+                activity.startForegroundService(Intent(activity, MaterialTransferService::class.java)
+                    .putExtra("download_group",again.group))
+                val timeout = SystemClock.elapsedRealtime() + 60000
+                while (queue.jobs.value[again.id]?.live == true && SystemClock.elapsedRealtime() < timeout) Thread.sleep(150)
+                check(queue.jobs.value[again.id] == null)
+                val finalStore = MaterialStore(targetContext)
+                val savedAgain = checkNotNull(finalStore.itemByKey(video.key))
+                check(!savedAgain.archivedLocally && savedAgain.downloaded && savedAgain.localFile!!.readBytes().contentEquals(movie))
+                check(finalStore.itemByKey(album.key)?.archivedLocally == true)
+                val base = finalStore.syncState.snapshot().child("devices").child(peerId).child("bases").child(video.key)
+                check(!base.has("baseDraftSha") && !base.has("baseNoteSha"))
+                check(!base.has("label") && !base.has("origins") && base.getInt("baseRev") == 42)
+                finalStore.syncState.edit { it.child("devices").remove(peerId) }
+                result.putString("archive", "passed: offline-short, stale-thumbnail, trash-skip, local-archive, csv-reimport, mixed-csv, redownload, sync-base")
+            }
             result.putString("checks", "foreground,invalid-video-fallback,320x180,album-two-pages,index-reopen")
             result.putString("status", "passed")
             finish(Activity.RESULT_OK, result)

@@ -37,6 +37,7 @@ class MaterialDownloadTest {
             override fun disconnect() {}
             override fun usingProxy() = false
             override fun getResponseCode(): Int {
+                if (reply.status == -2) throw java.net.UnknownHostException()
                 if (reply.status == -1) throw SocketTimeoutException()
                 return reply.status
             }
@@ -386,6 +387,51 @@ class MaterialDownloadTest {
         assertTrue(p.slides.first().url.endsWith("/big"))
     }
 
+    @Test fun mobileShareRoutesKeepTheFullNoteUrlAndPinRetries() {
+        val short = "https://xhslink.com/o/test123"
+        val key = "1234567890abcdef12345678"
+        val full = "https://www.xiaohongshu.com/discovery/item/$key?xsec_token=test%2Btoken"
+        responses[short] = Reply(status = 302, location = full)
+        responses[full] = Reply("""<script>window.__SETUP_SERVER_STATE__={"LAUNCHER_SSR_STORE_PAGE_DATA":{"noteData":{"noteId":"$key","imageList":[{"url":"https://a.xhscdn.com/pic"}]}}}</script>""")
+        val source = parser(short)
+        source.resolve()
+        assertEquals("https://a.xhscdn.com/pic", source.slides.single().url)
+        assertTrue(requests.all { it.getRequestProperty("User-Agent") == PlatformSession.MOBILE_UA })
+        assertFalse(source.diagnosticLink().contains("token"))
+        assertEquals(short, source.xhsShare)
+        val retry = parser(source.publicDownloadLink())
+        retry.restoreXhsShare(short)
+        responses[short] = Reply(status = 302, location = full.replace(key, "abcdef1234567890abcdef12"))
+        assertTrue(assertThrows(MaterialReasonException::class.java) { retry.resolve() }.message!!.contains("不一致"))
+        assertEquals(short, requests.last().url.toString())
+    }
+
+    @Test fun kuaishouSharedProfileUsesMobileThroughBothHops() {
+        val short = "https://v.kuaishou.com/test123"
+        val full = "https://c.kuaishou.com/fw/user/3xtestowner?shareToken=test"
+        responses[short] = Reply(status = 302, location = full)
+        responses[full] = Reply("<html></html>")
+        val source = parser(short)
+        source.resolve()
+        assertTrue(source.isProfile)
+        assertTrue(requests.all { it.getRequestProperty("User-Agent") == PlatformSession.MOBILE_UA })
+        assertEquals(full, MaterialProfileScan(source).entryUrl(false))
+    }
+
+    @Test fun alternateXhsShareDomainsStillRequireTheSameNoteAndAllowedMedia() {
+        val key = "1234567890abcdef12345678"
+        val short = "https://xhslink.cn/o/test123"
+        val page = "https://www.rednote.com/discovery/item/$key"
+        responses[short] = Reply(status = 302, location = page)
+        responses[page] = Reply("""<script>{"noteId":"$key","imageList":[{"url":"https://a.xhscdn.com/1"}]}</script>""")
+        val p = parser(short)
+        p.resolve()
+        assertEquals("XHS-$key", p.workKey)
+        assertEquals(short, p.xhsShare)
+        assertEquals(1, p.slides.size)
+        assertFalse(MaterialSite.permitted(URL(page), MaterialSite.XHS.loginDomains))
+    }
+
     @Test fun xhsOnlyAcceptsItsOwnMediaAndPreservesOrderOfPictures() {
         val key = "66a1b2c3000000001e01a2b3"
         val link = "https://www.xiaohongshu.com/explore/$key"
@@ -394,6 +440,20 @@ class MaterialDownloadTest {
         p.resolve()
         assertEquals(listOf("2","1"), p.slides.map { it.url.substringAfterLast('/') })
         assertTrue(p.candidates().isEmpty())
+    }
+
+    @Test fun xhsOriginDnsFailureUsesDeclaredVideoInsteadOfAbandoningTheNote() {
+        val key = "1234567890abcdef12345678"
+        val link = "https://www.xiaohongshu.com/discovery/item/$key"
+        val direct = "https://sns-video-bd.xhscdn.com/path/video"
+        val declared = "https://a.xhscdn.com/video"
+        responses[link] = Reply("""<script>{"noteId":"$key","type":"video","video":{"consumer":{"originVideoKey":"path/video"},"media":{"stream":{"h264":[{"masterUrl":"$declared"}]}}}}</script>""")
+        responses[direct] = Reply(status = -2)
+        responses[declared] = Reply(movie)
+        val p = parser(link)
+        p.resolve()
+        fetch(p)
+        assertEquals(listOf(link, direct, declared), requests.map { it.url.toString() })
     }
     @Test fun oldKuaishouRowsTryOneVerifiedMobileEntryAndRetainIt() {
         val desktop = "https://www.kuaishou.com/short-video/abc123"

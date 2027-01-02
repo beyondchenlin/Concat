@@ -216,6 +216,8 @@ impl TitleLook {
             .collect();
         Title {
             caption_layout: None,
+            caption_line_chars: None,
+            caption_balanced: None,
             runs: crate::presets::tidy_runs(runs, &self.content),
             content: self.content.clone(),
             font_family: if self.font_family.trim().is_empty() {

@@ -22,6 +22,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.concat.editor.ConcatApplication
 import app.concat.editor.ui.editor.EditorViewModel
+import app.concat.editor.ui.editor.AutoCaptionReviewToggle
+import app.concat.editor.settings.DEFAULT_CAPTION_REVIEW
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -45,7 +47,9 @@ private fun Actions(vararg choices:String,selected:String,pick:(String)->Unit) {
 @Composable
 internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Boolean=false,
                          text:String="",setText:(String)->Unit={},clip:String?=null,
-                         scanned:LanInvite?=null, speechPosition:(()->Double?)?=null, clips:@Composable ()->Unit={}) {
+                         scanned:LanInvite?=null, speechPosition:(()->Double?)?=null,
+                         autoReview:Boolean=DEFAULT_CAPTION_REVIEW, changeAutoReview:((Boolean)->Unit)?=null,
+                         clips:@Composable ()->Unit={}) {
     val g=(LocalContext.current.applicationContext as ConcatApplication).generation
     val db by g.state.collectAsState()
     val message by g.message.collectAsState()
@@ -114,7 +118,7 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
         }) {Text("确认删除")}},dismissButton={TextButton(onClick={remove=null}) {Text("取消")}})
     send?.let { confirm ->
         AlertDialog(onDismissRequest={send=null},title={Text("发送到已配对电脑？")},
-            text={Text(destination+"\n\n只发送给选定电脑，不上传工程。连接器在领取后清理结果，未领取保留 24 小时。LocalAI 可能另存推理记录。")},
+            text={Text(destination+"\n\n音频或配音文案只发给选定电脑，不上传工程。连接器在领取后清理结果，未领取保留 24 小时。LocalAI 可能另存推理记录。")},
             confirmButton={TextButton(onClick={ send=null; confirm() }){Text("确认发送")}},
             dismissButton={TextButton(onClick={send=null}){Text("取消")}})
     }
@@ -185,6 +189,9 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
                 } else {
                     clips()
                     Actions("生成字幕","转文字",selected=label(kind)) { kind=if(it=="转文字")"text" else "captions" }
+                    if (kind == "captions" && changeAutoReview != null) {
+                        AutoCaptionReviewToggle(autoReview, changeAutoReview)
+                    }
                 }
                 Text("局域网自动发现",style=MaterialTheme.typography.titleMedium)
                 if(chosen.isNotEmpty() && remote==null) Text("服务已移除或停用，请重新选择")
@@ -234,6 +241,7 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
                         val position=if (speechPosition != null) speechPosition() else editor.ui.value.position
                         val selected=if(speech)null else clip
                         val taskKind=kind
+                        val review = taskKind == "captions" && autoReview
                         val selectedModel=model
                         val selectedVoice=when { !speech->""; caps.localAi()->"default";else->voice }
                         act {
@@ -253,9 +261,10 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
                                     if(taskKind=="text") "只取回文字。" else "取回全文和字幕时间，校对后再添加。无时间时只保留文字。"
                             }
                             destination=remote.str("name")+" · "+remote.str("host")+"\n"+modelName(resolved!!)+" · "+details
+                            if (review) destination += "\n已配置 AI 时，自动发送每处断点左右各最多 6 个汉字给当前模型，可能产生费用。"
                             send={ act {
                                 active=withContext(Dispatchers.IO) {
-                                    g.submit(editor,remote,taskKind,selectedModel,selectedVoice,text,selected,preview,position,approved)
+                                    g.submit(editor,remote,taskKind,selectedModel,selectedVoice,text,selected,preview,position,approved,review)
                                 }
                             } }
                         }
@@ -361,6 +370,7 @@ private fun Task(g:Generation,t:JSONObject,editor:EditorViewModel?,remove:()->Un
     val payload=t.optJSONObject("payload")
     val preview=t.optBoolean("preview")
     var expand by rememberSaveable { mutableStateOf(current) }
+    var checking by remember(id) { mutableStateOf(false) }
     var retry by remember { mutableStateOf(false) }
     if(retry && editor!=null)AlertDialog(onDismissRequest={retry=false},
         title={Text("核对原工程并继续？")},
@@ -386,6 +396,7 @@ private fun Task(g:Generation,t:JSONObject,editor:EditorViewModel?,remove:()->Un
             if(t.has("error"))Text(t.str("error"),color=MaterialTheme.colorScheme.error)
             if(t.has("expires"))Text("暂存至 "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(t.getLong("expires"))))
             if(t.unfinished()) {
+                if (status == "接收中" && t.optBoolean("reviewStarted")) Text("正在检查字幕断点")
                 Row {
                     TextButton(onClick={g.retry(id)}) {Text("查询原任务")}
                     if(!t.optBoolean("cancel")) TextButton(onClick={safely {g.cancel(id)}}){Text("取消任务")}
@@ -408,11 +419,12 @@ private fun Task(g:Generation,t:JSONObject,editor:EditorViewModel?,remove:()->Un
                         }}) {Text("复制全文")}
                     } else if(expand && status=="待校对") {
                         Text("时间从所选音频开头算起。修改文字后，该句仅保留整句时间。")
+                        CaptionProofreading(g, t, checking) { checking = it }
                         val lines=payload.getJSONArray("segments")
                         var page by rememberSaveable { mutableIntStateOf(0) }
                         for(i in page until minOf(lines.length(),page+10)) {
                             val item=lines.getJSONObject(i)
-                            OutlinedTextField(item.str("text"),{safely {g.edit(id,i,it)}},modifier=Modifier.fillMaxWidth(),
+                            OutlinedTextField(item.str("text"),{safely {g.edit(id,i,it)}},modifier=Modifier.fillMaxWidth(), enabled = !checking,
                                 label={Text(item.str("start")+" – "+item.str("end")+" 秒")})
                             val words = remember(item) { item.validatedWords() }
                             if (words != null) {
@@ -437,7 +449,7 @@ private fun Task(g:Generation,t:JSONObject,editor:EditorViewModel?,remove:()->Un
                     if(editor==null)Text("回到原工程的网络生成面板继续添加")
                     else Button(onClick={
                         if(status in listOf("待保存","待核对","已入库"))retry=true else g.place(editor,id)
-                    },enabled=status!="待校对" || expand) {
+                    },enabled=!checking && (status!="待校对" || expand)) {
                         Text(when(status) { "待校对"->"添加字幕"; "待保存"->"重试保存"; "待核对"->"核对并继续";else->"添加配音" })
                     }
                 }

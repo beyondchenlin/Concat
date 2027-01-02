@@ -251,8 +251,9 @@ class ConcatApi(val engine: EngineBridge, private val locales: MobileLocaleStore
     /** [style]: one of `captions.styles`' ids; [layout]: words on screen over the style's own, or null for the style's. */
     suspend fun captionsPlace(
         path: String, clipId: String, segments: List<CaptionSegment>, placement: String, size: String, style: String? = null, layout: JSONObject? = null, autoLayout: Boolean = false,
+        replacements: JSONArray = JSONArray(),
     ) = view(
-        method("captions.place").put("path", path).put("clipId", clipId)
+        method("captions.place").put("replacements", replacements).put("path", path).put("clipId", clipId)
             .put("segments", JSONArray().apply { segments.forEach { put(it.toJson()) } })
             .put("placement", placement).put("size", size).put("style", style).put("autoLayout", autoLayout)
             .apply { if (layout != null) put("layout", layout) },
@@ -277,8 +278,8 @@ class ConcatApi(val engine: EngineBridge, private val locales: MobileLocaleStore
         } ?: emptyList()
 
     /** A SubRip file's subtitles as captions where the file times them. */
-    suspend fun captionsImport(path: String, file: String, placement: String, size: String) = view(
-        method("captions.import").put("path", path).put("file", file).put("placement", placement).put("size", size),
+    suspend fun captionsImport(path: String, file: String, placement: String, size: String, replacements: JSONArray = JSONArray()) = view(
+        method("captions.import").put("replacements", replacements).put("path", path).put("file", file).put("placement", placement).put("size", size),
     )
 
     suspend fun captionsCancel(job: String) = request(method("captions.cancel").put("job", job))

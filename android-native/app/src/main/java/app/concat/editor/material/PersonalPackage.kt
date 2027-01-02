@@ -33,6 +33,7 @@ internal object PersonalPackage {
             if (!fields.has(k) || fields.isNull(k)) continue
             val v = fields.optString(k)
             when (k) {
+                "shareLink" -> MaterialWorkTable.shortPath(v, site)?.let { put(k, it) }
                 "profile", "url" -> {
                     val public = v.substringBefore('?').substringBefore('#')
                     if (runCatching { MaterialSite.permitted(java.net.URL(public), site.pageDomains) }.getOrDefault(false)) put(k, public)

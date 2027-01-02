@@ -58,6 +58,7 @@ import app.concat.editor.material.MaterialSite
 import app.concat.editor.material.PlatformSession
 import app.concat.editor.quickcut.TransparentTextPreset
 import app.concat.editor.settings.LocalMobileLocale
+import app.concat.editor.settings.SubtitleRules
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.IconAction
@@ -94,6 +95,8 @@ fun MeHubScreen(
     var filter by rememberSaveable { mutableStateOf("all") } // all, fav, templates, copies, materials, projects
     var templates by remember { mutableStateOf<List<ProjectTemplate>>(emptyList()) }
     var projects by remember { mutableStateOf<List<ProjectInfo>>(emptyList()) }
+    var rules by remember(app) { mutableStateOf(SubtitleRules.read(app)) }
+    var rulesOpen by rememberSaveable { mutableStateOf(false) }
     var accountDialog by remember { mutableStateOf(false) }
     var signedIn by remember { mutableStateOf<Set<MaterialSite>?>(null) }
 
@@ -330,6 +333,13 @@ fun MeHubScreen(
                             value = locale.text("bkcut.me.countProjects", projects.size.toString()),
                             onClick = onJumpToEdit,
                         )
+                        HorizontalDivider(Modifier.padding(start = 48.dp), color = ConcatColors.line)
+                        MeRow(
+                            icon = ConcatIcons.TextMark,
+                            title = "字幕违禁词",
+                            value = if (rules.enabled) "${rules.pairs.size} 条" else "已关闭",
+                            onClick = { rulesOpen = true },
+                        )
                     }
                 }
 
@@ -445,6 +455,13 @@ fun MeHubScreen(
         }
     }
 
+    if (rulesOpen) {
+        SubtitleRulesDialog(rules, { rulesOpen = false }) {
+            it.save(app)
+            rules = it
+            rulesOpen = false
+        }
+    }
     if (accountDialog) {
         AlertDialog(
             onDismissRequest = { accountDialog = false },

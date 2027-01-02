@@ -59,7 +59,7 @@ enum class MaterialSite(
         code = "XHS",
         labelZh = "小红书",
         labelEn = "Xiaohongshu",
-        pageDomains = listOf("xiaohongshu.com", "xhslink.com"),
+        pageDomains = listOf("xiaohongshu.com", "xhslink.com", "xhslink.cn", "rednote.com"),
         mediaDomains = listOf("xhscdn.com"),
         imageDomains = listOf("xhscdn.com"),
         workRegex = Regex("^/(?:explore|discovery/item|item|user/profile/[^/]+)/([a-fA-F0-9]{16,32})/?$"),
@@ -98,7 +98,8 @@ enum class MaterialSite(
     val cookieOrigins: List<String> get() = when (this) {
         LOCAL -> emptyList()
         DY -> listOf("https://www.douyin.com/", "https://douyin.com/")
-        KS -> listOf("https://www.kuaishou.com/", "https://kuaishou.com/", "https://passport.kuaishou.com/")
+        KS -> listOf("https://www.kuaishou.com/", "https://kuaishou.com/", "https://passport.kuaishou.com/",
+            "https://c.kuaishou.com/", "https://live.kuaishou.com/")
         XHS -> listOf("https://www.xiaohongshu.com/", "https://xiaohongshu.com/")
         IG -> listOf("https://www.instagram.com/", "https://instagram.com/", "https://i.instagram.com/")
     }
@@ -171,7 +172,7 @@ data class AlbumSlide(
     val bytes: Long = 0L,
 )
 
-/** Unified local + metadata record backing the 40-column WorkTable and Library UI. */
+/** Unified local + metadata record backing the WorkTable and Library UI. */
 data class MaterialItem(
     val key: String, // e.g. "DY-731234567890"
     val site: MaterialSite,
@@ -187,6 +188,7 @@ data class MaterialItem(
     val studyDraft: String,
     val personal: JSONObject = JSONObject(),
 ) {
+    internal val archivedLocally: Boolean get() = personal.optBoolean("archivedLocal")
     val title: String
         get() {
             val raw = row.optString("title").trim().replace(Regex("\\s+"), " ")
@@ -281,7 +283,7 @@ data class MaterialItem(
                 DownloadPhase.PUBLISHING -> "待确认" to "待核对原片"
             }
         }
-        if (isClearedMedia) return "已清理" to "已清理原片"
+        if (isClearedMedia) return "已删除" to "原片已删除"
         if (personal.has("review")) return "待确认" to "升级后待确认"
         if (personal.optString("failure").isNotBlank()) return "失败" to "下载失败"
         if (isMissingOriginal) return "异常" to "文件缺失或不完整"
@@ -417,8 +419,11 @@ object PlatformSession {
     fun desktopUserAgent(): String = activeDesktopUa
 
     fun hasSession(site: MaterialSite): Boolean {
-        val cookie = runCatching { CookieManager.getInstance().getCookie(site.loginOrigin) }.getOrNull().orEmpty()
-        return hasSessionCookie(site, cookie)
+        val origins = if (site == MaterialSite.KS) site.cookieOrigins + site.loginPage else listOf(site.loginOrigin)
+        return origins.any { origin ->
+            val cookie = runCatching { CookieManager.getInstance().getCookie(origin) }.getOrNull().orEmpty()
+            hasSessionCookie(site, cookie)
+        }
     }
 
     internal fun hasSessionCookie(site: MaterialSite, cookie: String): Boolean {
@@ -433,7 +438,8 @@ object PlatformSession {
         return when (site) {
             MaterialSite.LOCAL -> false
             MaterialSite.DY -> "sessionid" in pairs || "sessionid_ss" in pairs
-            MaterialSite.KS -> "kuaishou.server.web_st" in pairs || "kuaishou.server.web_ph" in pairs
+            MaterialSite.KS -> "kuaishou.server.web_st" in pairs || "kuaishou.server.web_ph" in pairs ||
+                ("passToken" in pairs && pairs["userId"]?.toLongOrNull()?.let { it > 0 } == true)
             MaterialSite.XHS -> {
                 if ("id_token" in pairs || "customer-sso-sid" in pairs) true
                 else {

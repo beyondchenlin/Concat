@@ -84,6 +84,7 @@ export component TextPanel inherits VerticalLayout {
     /// not in the document and survives a change of selection.
     property <bool> pad-locked: false;
     property <float> line-height;
+    property <float> caption-chars;
     property <float> tracking;
     property <float> box-w;
     property <float> box-h;
@@ -112,6 +113,7 @@ export component TextPanel inherits VerticalLayout {
         root.plate-pad-x = root.selected.plate-padding-x * root.frame-h;
         root.plate-pad-y = root.selected.plate-padding-y * root.frame-h;
         root.line-height = root.selected.line-height;
+        root.caption-chars = root.selected.caption-line-chars;
         root.tracking = root.selected.tracking;
         root.box-w = root.selected.text-width * root.frame-w;
         root.box-h = root.selected.text-height * root.frame-h;
@@ -440,6 +442,22 @@ export component TextPanel inherits VerticalLayout {
                 ghost: true;
                 clicked => { root.set-default(); }
             }
+        }
+
+        if CaptionList.on-caption && root.selected.caption-line-chars > 0: Param {
+            label: I18n.t("textPanel.captionLineChars");
+            value <=> root.caption-chars;
+            minimum: 6;
+            maximum: 24;
+            step: 1;
+            default-value: 12;
+            fmt: ParamFormat.steps;
+            changed(v) => { root.set(ClipField.caption-line-chars, Math.round(v)); root.commit(); }
+        }
+        if CaptionList.on-caption && root.selected.caption-line-chars > 0: SwitchRow {
+            label: I18n.t("textPanel.captionBalanced");
+            checked: root.selected.caption-balanced;
+            toggled(on) => { root.set(ClipField.caption-balanced, on ? 1 : 0); root.commit(); }
         }
 
         // A caption's style is its own until it is given to the rest.

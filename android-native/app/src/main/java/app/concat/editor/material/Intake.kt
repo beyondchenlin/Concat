@@ -236,7 +236,13 @@ internal class Intake {
         private set
     private fun table(data:ByteArray,file:String) {
         val parsed=MaterialWorkTable.readSharePackage(data.inputStream())
-        for((key,row) in parsed.items) add(key,row,file,sources=parsed.origins[key].orEmpty())
+        for((key,row) in parsed.items) {
+            add(key,row,file,sources=parsed.origins[key].orEmpty())
+            if (key in entries) MaterialWorkTable.cleanWorkUrl(row).takeIf { it.isNotBlank() }?.let { links[key] = it }
+        }
+        for (link in parsed.pendingLinks) {
+            if (links.put(link, link) != null) duplicates++
+        }
         skipped+=parsed.rejected;duplicates+=parsed.duplicates
     }
     private fun database(context:Context,data:ByteArray,file:String) {
@@ -336,7 +342,7 @@ internal class Intake {
                 else->table(data,file)
             }
         }
-        require(entries.isNotEmpty()) { "没有可导入的作品" }
+        require(entries.isNotEmpty() || links.isNotEmpty()) { "没有可导入的作品" }
     }
     fun commit(store:MaterialStore):String=synchronized(store.downloads) { synchronized(store) {
         check(entries.keys.none {store.activeTransfer(it)}) {"请等待作品下载完成"}
@@ -345,6 +351,10 @@ internal class Intake {
         val live=all.allWorks.associateBy { it.key }
         val blocked=all.trash.map { it.key }.toSet()
         val index=store.prefs.edit()
+        // collect() indexes anonymous links by their public path. Values may still
+        // contain transient query parameters and must not be stored.
+        val pending = links.keys.filter { it !in entries && MaterialWorkTable.shortPath(it) != null }
+        store.savePendingLinks(index, pending)
         var added=0;var merged=0
         val ready=attachable(store)
         val written=mutableListOf<File>()
@@ -365,6 +375,7 @@ internal class Intake {
                 for(name in listOf("note","label","category")) if(!flags.has(name)&&e.flags.has(name)) flags.put(name,e.flags.get(name))
                 index.putString("personal:$key",flags.toString())
                 val row=JSONObject(store.prefs.getString("work:$key","{}")!!)
+                MaterialWorkTable.shareLink(e.row)?.let { row.put("shareLink",it) }
                 e.row.keys().forEach { if(!row.has(it)) row.put(it,e.row.get(it)) }
                 index.putString("work:$key",row.toString())
                 merged++
@@ -377,6 +388,8 @@ internal class Intake {
                 }
                 val item=copyParts(store,parts,written,used)
                 val flags=JSONObject(m?.personal?.toString() ?: e.flags.toString())
+                if (flags.remove("archivedLocal") != null) store.syncState.resetPrivateBase(key)
+                flags.remove("noMedia")
                 for(src in Origins.read(e.flags))Origins.attach(flags,src)
                 if(flags.optString("review")=="1") flags.remove("review")
                 index.putString("personal:$key",flags.toString())
@@ -390,7 +403,7 @@ internal class Intake {
         val counts = ImportCounts(added,merged,duplicates,skipped+entries.size-added-merged,
             links.keys.count { it !in entries })
         store.captureEvent(TaskEvent.CAPTURE,"ALL",added+merged,"离线导入",taskBatch,counts)
-        "已新增 $added 条 · 合并 $merged 条 · 复制 "+written.size+" 个原件"
+        "已新增 $added 条 · 合并 $merged 条 · 待解析 ${pending.size} 条 · 复制 "+written.size+" 个原件"
         } finally {
             if(!indexed)written.forEach { it.delete() }
         }

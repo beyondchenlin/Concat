@@ -19,6 +19,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod subtitle;
+pub use subtitle::{caption_model_ready, suggest_caption_breaks};
+
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const DIRECTORY_TIMEOUT: Duration = Duration::from_secs(15);
 const DASHSCOPE_PAGE_SIZE: u64 = 100;
@@ -980,6 +983,14 @@ fn probe_request(
     } else {
         "Reply with OK."
     };
+    text_request(channel, prompt, tools)
+}
+
+fn text_request(
+    channel: &ModelChannel,
+    prompt: &str,
+    tools: bool,
+) -> Result<(url::Url, Value), CatalogueError> {
     let schema = json!({"type":"object","properties":{"value":{"type":"string","enum":["ok"]}},"required":["value"],"additionalProperties":false});
     // The explicit saved per-request limit includes reasoning tokens. A hidden
     // 64-token clamp makes reasoning-only/truncated results impossible to fix.
@@ -1187,6 +1198,40 @@ mod refresh_publication_tests {
             )
             .unwrap();
         (directory, store, snapshot.channels()[0].clone())
+    }
+
+    #[test]
+    fn caption_model_preflight_uses_only_the_active_channels_mock_status() {
+        use crate::credentials::CredentialStatus;
+        struct FakeVault(CredentialScope, Option<CredentialStatus>);
+        impl CredentialStore for FakeVault {
+            fn status(&self, scope: &CredentialScope) -> Result<CredentialStatus, CredentialError> {
+                assert_eq!(scope, &self.0);
+                self.1.ok_or(CredentialError::Unavailable)
+            }
+            fn read(&self, _: &CredentialScope) -> Result<Option<Secret>, CredentialError> {
+                panic!("preflight needs only status")
+            }
+            fn write(&self, _: &CredentialScope, _: &Secret) -> Result<(), CredentialError> {
+                panic!("preflight must never write")
+            }
+            fn delete(&self, _: &CredentialScope) -> Result<(), CredentialError> {
+                panic!("preflight must never delete")
+            }
+        }
+        let (_dir, store, channel) = fixture();
+        assert!(!caption_model_ready(&store, &UnusedCredential));
+        let snapshot = store
+            .select_model(&store.load().unwrap(), &channel.id, "mock-model")
+            .unwrap();
+        let mut vault = FakeVault(crate::model_settings::scope(&channel).unwrap(), None);
+        assert!(!caption_model_ready(&store, &vault));
+        vault.1 = Some(CredentialStatus::Missing);
+        assert!(!caption_model_ready(&store, &vault));
+        vault.1 = Some(CredentialStatus::Present);
+        assert!(caption_model_ready(&store, &vault));
+        store.select(&snapshot, None).unwrap();
+        assert!(!caption_model_ready(&store, &UnusedCredential));
     }
 
     #[test]

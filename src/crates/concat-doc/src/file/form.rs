@@ -1193,7 +1193,8 @@ over!(Picture = Picture::default();
 over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,
     opacity, align, case, line_height, tracking, max_width, max_height, stroke_color,
-    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, caption_layout, finish, runs, words,
+    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, caption_layout,
+    caption_line_chars, caption_balanced, finish, runs, words,
     word_looks);
 over!(ShapeStyle = ShapeStyle::default();
     kind, width, height, corner_radius, sides, points, inner_radius, fill, gradient, stroke,

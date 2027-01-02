@@ -5,6 +5,21 @@ import app.concat.editor.generation.withoutCursor
 import org.junit.Assert.*
 import org.junit.Test
 class SyncStateTest {
+ @Test fun restoringAnArchiveInvalidatesInflightPullsAndPreservesThePublicRevision(){
+    val peer=JSONObject()
+    val base=peer.child("bases").child("DY-1").put("baseRev",42)
+        .put("label","desktop").put("origins","[{}]")
+        .put("baseDraftSha","draft".syncDigest()).put("baseNoteSha","note".syncDigest())
+    val snapshot=JSONObject(peer.toString())
+    peer.resetArchivedBase("DY-2")
+    peer.requireCurrentBases(snapshot)
+    peer.resetArchivedBase("DY-1")
+    assertThrows(IllegalStateException::class.java){peer.requireCurrentBases(snapshot)}
+    assertEquals(42,base.getInt("baseRev"))
+    assertEquals(1,base.length())
+    peer.requireCurrentBases(JSONObject(peer.toString()))
+    assertEquals("draft" to false,mergeText("","draft",base.optString("baseDraftSha","".syncDigest())))
+ }
  @Test fun clockBoundsAndUtf16(){
     val c=HybridClock.read(JSONObject().put("physicalMs",Long.MAX_VALUE),1)
     assertEquals(300001L,c.physicalMs)

@@ -2977,6 +2977,8 @@ fn caption_source_and_native_layout_survive_file_roundtrip_and_restyle() {
         ..CaptionLook::default()
     };
     look.title.caption_layout = Some(CaptionLayout::Top);
+    look.title.caption_line_chars = Some(10);
+    look.title.caption_balanced = Some(false);
     let lane: LaneId = created(&exec(
         &mut h,
         Command::PlaceCaptions {
@@ -3001,6 +3003,8 @@ fn caption_source_and_native_layout_survive_file_roundtrip_and_restyle() {
         panic!()
     };
     assert_eq!(title.caption_layout, Some(CaptionLayout::Top));
+    assert_eq!(title.caption_line_chars, Some(10));
+    assert_eq!(title.caption_balanced, Some(false));
     let mut restyled = look.clone();
     restyled.offset_x = 0.0;
     restyled.title.color = Color::rgb(255, 0, 0);

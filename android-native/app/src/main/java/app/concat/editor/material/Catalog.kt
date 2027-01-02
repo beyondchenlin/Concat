@@ -56,6 +56,7 @@ internal fun MaterialItem.matchesCatalog(scope: String, terms: String): Boolean 
         "待核对" -> needsReview()
         "已清理" -> personal.has("noMedia") || personal.has("noCover")
         "已删原片" -> personal.has("noMedia")
+        "已删除" -> !downloaded && isClearedMedia
         "已删封面" -> personal.has("noCover")
         "本地收藏", "收藏" -> favorite
         "学习稿" -> studyDraft.isNotBlank()
@@ -111,13 +112,14 @@ internal suspend fun MaterialStore.prepare(action:String, chosen:List<MaterialIt
             when(action) {
                 "仅原片" -> kind=="media"
                 "仅封面" -> kind=="cover" || kind=="thumb"
-                "仅留资料" -> kind in listOf("media","cover","thumb")
+                "仅留资料" -> kind in listOf("media","cover")
+                "删除并留档" -> kind != "thumb" || item.site == MaterialSite.LOCAL
                 "缩略图" -> kind=="thumb" && item.coverFile?.isFile==true
                 "恢复" -> false
                 else -> true
             }
         }.map { it.second }
-        if (targets.isEmpty() && action !in listOf("移入回收站","彻底删除","恢复")) { skip+="无可清理文件";continue }
+        if (targets.isEmpty() && action !in listOf("移入回收站","彻底删除","删除并留档","恢复")) { skip+="无可清理文件";continue }
         if (targets.any { it.canonicalFile != it.absoluteFile || !it.canonicalFile.toPath().startsWith(root.toPath()) ||
                 counts[it.canonicalFile]!=1 || it.canonicalFile in music }) { skip+="共享或外部文件"; continue }
         if (targets.isNotEmpty()) {
@@ -131,6 +133,25 @@ internal suspend fun MaterialStore.prepare(action:String, chosen:List<MaterialIt
         rows.add(item)
     }
     CatalogPlan(action,rows,files,files.sumOf { it.length() },skip)
+}
+
+private fun MaterialStore.keepThumbnail(item: MaterialItem): String? {
+    item.thumbFile?.takeIf { it.isFile && it.length() > 0 }?.let { return it.name }
+    val generated = JSONObject()
+    for (file in listOfNotNull(item.coverFile, item.localFile, item.albumFiles.firstOrNull())) {
+        val video = file == item.localFile || (file != item.coverFile &&
+            (file.extension.lowercase() in setOf("mp4","webm","mov","m4v") ||
+                item.row.optJSONArray("album")?.optJSONObject(0)?.optBoolean("video") == true))
+        try {
+            PersonalPackage.replaceImage(mediaRoot, item.key, generated, "thumb") { target ->
+                if (video) writeThumbnailFromVideo(file, target) else writeThumbnailFromImage(file, target)
+            }
+            return generated.getString("importImage.thumb")
+        } catch (_: Exception) {
+            // A stale or unreadable cover can still be replaced from the original.
+        }
+    }
+    return null
 }
 
 internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withContext(Dispatchers.IO) {
@@ -150,26 +171,41 @@ internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withCont
                 check(live[key] === item && downloads.jobs.value.values.none { it.key==key }) { "作品已更新，请重新选择" }
                 val flags = JSONObject(item.personal.toString())
                 editor.remove("queue:$key")
+                val archive = plan.action == "删除并留档" && item.site != MaterialSite.LOCAL
+                val thumb = if (archive || plan.action in listOf("仅原片","仅留资料")) keepThumbnail(item) else null
                 when (plan.action) {
                     "移入回收站" -> flags.put("trashed",System.currentTimeMillis())
                     "恢复" -> { flags.remove("trashed");flags.put("offline","1") }
-                    "彻底删除" -> {
+                    "彻底删除", "删除并留档" -> {
                         editor.remove("item:$key").remove("work:$key").remove("personal:$key")
+                        if (archive) {
+                            val row = MaterialWorkTable.sanitizeForShare(item.row)
+                            row.remove("cover")
+                            thumb?.let { row.put("importImage.thumb", it) }
+                            editor.putString("work:$key", row.toString())
+                            editor.putString("personal:$key", JSONObject().put("noMedia","1").put("noCover","1")
+                                .put("archivedLocal",true).toString())
+                        }
                         editor.remove(ImportJournal.DRAFT + key).remove(ImportJournal.STAR + key)
                         drafts.remove(key)
                         stars.remove(key)
                         continue
                     }
                     else -> {
-                        if(plan.action=="仅原片" || plan.action=="仅留资料") {
-                            flags.put("noMedia","1")
-                            for (prefix in listOf("item:","work:")) {
-                                val row=JSONObject(prefs.getString(prefix+key,"{}")!!)
+                        val clearMedia = plan.action in listOf("仅原片","仅留资料")
+                        val clearCover = plan.action in listOf("仅封面","仅留资料")
+                        if (clearMedia) flags.put("noMedia","1")
+                        if (clearCover) flags.put("noCover","1")
+                        for (prefix in listOf("item:","work:")) {
+                            val row = JSONObject(prefs.getString(prefix+key,null) ?: continue)
+                            if (clearMedia) {
                                 row.remove("album");row.remove("file")
-                                editor.putString(prefix+key,row.toString())
+                                row.put("importImage.thumb",thumb)
                             }
+                            if (clearCover) row.remove("importImage.cover")
+                            if (plan.action in listOf("仅封面","缩略图")) row.remove("importImage.thumb")
+                            editor.putString(prefix+key,row.toString())
                         }
-                        if(plan.action=="仅封面" || plan.action=="仅留资料") flags.put("noCover","1")
                     }
                 }
                 editor.putString("personal:$key",flags.toString())
@@ -177,7 +213,7 @@ internal suspend fun MaterialStore.execute(plan: CatalogPlan): String = withCont
             val pending=prefs.getStringSet("cleanup",emptySet()).orEmpty().toMutableSet()
             pending.addAll(plan.files.map { it.absolutePath })
             check(editor.putStringSet("cleanup",pending).commit()) { "无法提交索引，已保留文件" }
-            if(plan.action in listOf("移入回收站","恢复","彻底删除"))syncState.touch(plan.rows.map{it.key},"lifecycleRev")
+            if(plan.action in listOf("移入回收站","恢复","彻底删除","删除并留档"))syncState.touch(plan.rows.map{it.key},"lifecycleRev")
             val ok=drafts.commit() and stars.commit()
             var released=0L
             val remaining = pending.toMutableSet()

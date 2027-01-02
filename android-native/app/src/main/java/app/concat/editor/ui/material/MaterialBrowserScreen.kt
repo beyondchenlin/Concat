@@ -22,6 +22,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.concat.editor.concat
 import app.concat.editor.material.BrowserMediaSniffer
 import app.concat.editor.material.MaterialSite
+import app.concat.editor.material.MaterialWorkTable
 import app.concat.editor.material.MaterialSourceParser
 import app.concat.editor.material.MaterialTransferService
 import app.concat.editor.settings.LocalMobileLocale
@@ -177,6 +178,13 @@ internal fun MaterialBrowserScreen(link: String, onBack: () -> Unit, onLogin: (M
     val parser = remember(link) { MaterialSourceParser(link) }
     val store = context.concat.materials
     val original = remember(link) { store.itemByKey(parser.workKey)?.row?.toString() }
+    val short = remember(link) {
+        if (parser.site == MaterialSite.XHS && parser.page.query == null && original != null)
+            MaterialWorkTable.shareLink(JSONObject(original)) else null
+    }
+    val entry = short ?: link
+    // A saved short URL is only an entry point. Recognition still requires the exact work ID.
+    fun canNavigate(raw: String) = raw == short || parser.sameVideoPage(raw)
     var browser by remember { mutableStateOf<WebView?>(null) }
     val revision = remember(link) { AtomicInteger(0) }
     var preview by remember { mutableStateOf<BrowserMediaSniffer.SniffedVideo?>(null) }
@@ -236,13 +244,13 @@ internal fun MaterialBrowserScreen(link: String, onBack: () -> Unit, onLogin: (M
                 revision.incrementAndGet()
                 capturedUrls.clear()
                 sniffedCount = 0
-                browser?.loadUrl(link)
+                browser?.loadUrl(entry)
             }) { Text("重新加载", color = ConcatColors.accent) }
         }
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
-                    configureWebView(this, ctx.desktopWeb(parser.site))
+                    configureWebView(this, short == null && !entry.contains("/discovery/item/") && ctx.desktopWeb(parser.site))
                     isSaveEnabled = false
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -252,7 +260,7 @@ internal fun MaterialBrowserScreen(link: String, onBack: () -> Unit, onLogin: (M
                                 notice = "已阻止跳转外部 App，请继续在网页内播放"
                                 return true
                             }
-                            if (!parser.sameVideoPage(raw)) {
+                            if (!canNavigate(raw)) {
                                 notice = "请在平台账号中登录，再重新加载作品"
                                 return true
                             }
@@ -264,7 +272,7 @@ internal fun MaterialBrowserScreen(link: String, onBack: () -> Unit, onLogin: (M
                             preview = null
                             capturedUrls.clear()
                             sniffedCount = 0
-                            if (!parser.sameVideoPage(url)) {
+                            if (!canNavigate(url)) {
                                 view.stopLoading()
                                 notice = "请在平台账号中登录，再重新加载作品"
                             } else {
@@ -306,7 +314,7 @@ internal fun MaterialBrowserScreen(link: String, onBack: () -> Unit, onLogin: (M
                         }
                     }
                     browser = this
-                    loadUrl(link)
+                    loadUrl(entry)
                 }
             },
             onRelease = { view ->

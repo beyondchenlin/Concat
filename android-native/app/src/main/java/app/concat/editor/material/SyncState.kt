@@ -22,6 +22,23 @@ internal data class HybridClock(val physicalMs:Long,val logical:Long,val nodeId:
 }
 internal fun JSONObject.child(key:String):JSONObject = optJSONObject(key) ?: JSONObject().also {put(key,it)}
 
+// A pull reads a peer snapshot before making network requests. A concurrent
+// restore must invalidate that snapshot before it can merge or overwrite bases.
+internal fun JSONObject.requireCurrentBases(snapshot: JSONObject) {
+    check(optLong("baseGeneration") == snapshot.optLong("baseGeneration")) {
+        "本机已恢复原片，请重新同步"
+    }
+}
+
+internal fun JSONObject.resetArchivedBase(key: String) {
+    val base = optJSONObject("bases")?.optJSONObject(key) ?: return
+    base.remove("baseDraftSha")
+    base.remove("baseNoteSha")
+    base.remove("label")
+    base.remove("origins")
+    put("baseGeneration", optLong("baseGeneration") + 1)
+}
+
 // All instances share a file monitor. Never acquire the store or a network connection inside edit.
 internal class SyncState(context:Context) {
     val dir=File(context.noBackupFilesDir,"sync")
@@ -36,6 +53,12 @@ internal class SyncState(context:Context) {
         val out=file.startWrite()
         try {out.write(db.toString().toByteArray());file.finishWrite(out)}
         catch(e:Throwable){file.failWrite(out);throw e}
+    }
+    // Archiving discards local private data. Re-downloading must not turn those
+    // empty fields into deletions of desktop text, labels or origin records.
+    fun resetPrivateBase(key: String) = edit { db ->
+        val devices = db.child("devices")
+        for (id in devices.keys()) devices.child(id).resetArchivedBase(key)
     }
     fun touch(keys:Collection<String>,vararg facets:String) {
         if(keys.isEmpty())return

@@ -83,6 +83,7 @@ import app.concat.editor.material.MaterialBubbleService
 import app.concat.editor.material.MaterialDiagnostics
 import app.concat.editor.material.MaterialFilterState
 import app.concat.editor.material.MaterialItem
+import app.concat.editor.material.MaterialProfileScan
 import app.concat.editor.material.hasCompleteOriginal
 import app.concat.editor.material.MaterialSite
 import app.concat.editor.material.MaterialSourceParser
@@ -132,7 +133,16 @@ sealed interface MaterialRoute {
     ) : MaterialRoute
 
     data class Creator(val creatorKey: String, val anchorKey: String) : MaterialRoute
-    data class ProfileProbe(val url: String) : MaterialRoute
+    // Survives the account screen, but never serialize signed card URLs or a WebView.
+    class ProfileProbe(url: String) : MaterialRoute {
+        internal val home = runCatching { MaterialSourceParser(url) }.getOrNull()?.takeIf { it.isProfile }
+        internal val scan = home?.let(::MaterialProfileScan)
+        internal val cards = mutableStateListOf<MaterialProfileScan.Card>()
+        internal val selected = mutableStateListOf<String>()
+        internal var desktop: Boolean? = null
+        internal var retryAt = 0L
+        internal var rateLimited = false
+    }
     data class Login(val site: MaterialSite) : MaterialRoute
     data class Browser(val link: String) : MaterialRoute
     data class WorkTable(
@@ -145,6 +155,7 @@ sealed interface MaterialRoute {
         val creatorKey: String = "",
         val siteFilter: String = "",
         val selectedKeys: List<String> = emptyList(),
+        val history: Boolean = false,
     ) : MaterialRoute
 
     data class ImportList(val uri: Uri) : MaterialRoute
@@ -289,8 +300,9 @@ fun MaterialLibraryScreen(
     val jobsByKey = remember(jobs) {
         jobs.values.filter { it.key.isNotBlank() }.associateBy { it.key }
     }
-    val pendingLinkCount = remember(jobs) {
-        jobs.values.count { it.key.isBlank() || it.phase == DownloadPhase.FAILED || it.phase == DownloadPhase.INTERRUPTED || it.phase == DownloadPhase.PAUSED }
+    val pendingLinkCount = remember(jobs, ui.pendingLinks) {
+        val saved = ui.pendingLinks - jobs.values.map { it.link }.toSet()
+        saved.size + jobs.values.count { it.key.isBlank() || it.phase == DownloadPhase.FAILED || it.phase == DownloadPhase.INTERRUPTED || it.phase == DownloadPhase.PAUSED }
     }
 
     LaunchedEffect(workToolsItem?.key, selecting, filter) {
@@ -874,6 +886,10 @@ fun MaterialLibraryScreen(
                 showLibraryTools = false
                 showPendingLinksSheet = true
             }
+            SheetOptionRow("全部链接清单", icon = ConcatIcons.Export, detail = "导出或分享网络作品，包含已删除、回收站和待解析短链") {
+                showLibraryTools = false
+                onOpenRoute(MaterialRoute.ShareList(history = true))
+            }
             SheetOptionRow("存储管理", icon = ConcatIcons.Folder) {
                 showLibraryTools = false
                 showStorageSheet = true
@@ -1165,7 +1181,11 @@ fun MaterialLibraryScreen(
                 val (loggedIn, hasCookies) = accountSessions[site] ?: (false to false)
                 SheetOptionRow(
                     label = site.labelZh,
-                    detail = if (loggedIn) "已检测到登录态 · 点击管理网页" else "未登录 · 点击打开电脑版登录",
+                    detail = when {
+                        loggedIn -> "已检测到登录记录 · 点击管理网页"
+                        hasCookies -> "登录状态待确认 · 点击查看平台网页"
+                        else -> "未检测到登录记录 · 点击登录"
+                    },
                     icon = ConcatIcons.Lock,
                     accent = loggedIn,
                 ) {

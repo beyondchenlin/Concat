@@ -158,10 +158,14 @@ pub(crate) fn title(
             ),
         );
     }
+    let caption_line_chars = f.u32("captionLineChars");
+    let caption_balanced = f.bool("captionBalanced");
     kept.rest(path, &f);
     Title {
         content,
         caption_layout,
+        caption_line_chars,
+        caption_balanced,
         font_family,
         font_size,
         font_weight,

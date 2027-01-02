@@ -184,7 +184,7 @@ export enum ClipField {
     volume, speed, preserve-pitch, fade-in, fade-out,
     flip-h, flip-v, blend, crop-left, crop-top, crop-right, crop-bottom,
     font-size, font-weight, italic, underline, strikethrough, text-case, text-opacity, align,
-    line-height, tracking, text-width, text-height,
+    line-height, tracking, text-width, text-height, caption-line-chars, caption-balanced,
     /// the background's opacity is its colour's alpha;
     /// its corner radius is a fraction of frame height
     background-opacity, background-radius,
@@ -652,6 +652,8 @@ export struct SelectedClipData {
     plate-padding-x: float,
     plate-padding-y: float,
     line-height: float,
+    caption-line-chars: float,
+    caption-balanced: bool,
     tracking: float,
     /// the widest a line runs before wrapping, as a fraction of the frame;
     /// zero for no limit

@@ -346,7 +346,7 @@ class MaterialTransferService : Service() {
         files.discardStage()
         files.prepare()
         val temp = File(files.stage, "video.mp4")
-        val targetLink = parser.publicDownloadLink().ifBlank { parser.page.toString() }
+        val targetLink = parser.fallbackLink
         val info = JSONObject(parser.facts.toString())
         val resolvedParser: MaterialSourceParser
         val key: String
@@ -365,6 +365,8 @@ class MaterialTransferService : Service() {
 
             // Short links may reach Scheme B before workId was resolved; derive canonical identity from yt-dlp info.
             resolvedParser = if (parser.workKey.isNotEmpty()) {
+                if (parser.site == MaterialSite.XHS && outcome.extractedId != parser.workId)
+                    throw MaterialReasonException("跳转后作品不一致，已停止")
                 parser
             } else {
                 val candidateUrl = outcome.webpageUrl.takeIf { it.isNotBlank() }
@@ -507,6 +509,13 @@ class MaterialTransferService : Service() {
         private fun enqueue(context: Context, store: MaterialStore, kind: DownloadKind, inputs: List<DownloadRequest>,
                             options: DownloadOptions = DownloadOptions.defaults(context)) {
             val queue = store.downloads
+            for (request in inputs) {
+                val source = request.source
+                if (source.site != MaterialSite.XHS || source.workKey.isEmpty() || source.xhsShare != null ||
+                    source.page.query != null || request.player != null || request.resolved) continue
+                val row = store.itemByKey(source.workKey)?.row ?: continue
+                MaterialWorkTable.shareLink(row)?.let(source::restoreXhsShare)
+            }
             val accepted = queue.admit(kind, inputs, options)
             if (accepted.isEmpty()) throw MaterialReasonException("没有可加入的任务，请查看下载队列")
             try {
@@ -569,8 +578,9 @@ class MaterialTransferService : Service() {
         }
 
         internal fun submitCollected(context: Context, batch: Intake, options: DownloadOptions = DownloadOptions.defaults(context)) = command(context) { store ->
+            val blocked = store.state.value.trash.mapTo(hashSetOf()) { it.key }
             val requests=batch.links.values.map { link -> DownloadRequest(MaterialSourceParser(link),origin=batch.origin.toString(),batch=batch.taskBatch) }
-                .filter { it.source.workKey.isBlank() || store.itemByKey(it.source.workKey)?.downloaded!=true }
+                .filter { it.source.workKey.isBlank() || (it.source.workKey !in blocked && store.itemByKey(it.source.workKey)?.downloaded!=true) }
             if(requests.isNotEmpty())enqueue(context,store,DownloadKind.TABLE,requests,options)
         }
 
@@ -590,6 +600,8 @@ class MaterialTransferService : Service() {
 
         fun startBackfill(context: Context, keys: List<String>? = null, options: DownloadOptions = DownloadOptions.defaults(context)) = command(context) { store ->
             val inputs = (keys ?: store.pendingQueueKeys()).mapNotNull { key ->
+                if (key in store.state.value.pendingLinks && MaterialWorkTable.shortPath(key) != null)
+                    return@mapNotNull DownloadRequest(MaterialSourceParser(key))
                 val url = store.pendingUrlForKey(key)
                 if (url.isBlank()) return@mapNotNull null
                 DownloadRequest(MaterialSourceParser(url), expectedKey = key)
@@ -616,6 +628,7 @@ class MaterialTransferService : Service() {
         }
 
         internal fun dismiss(context: Context, id: String) = command(context) { it.downloads.dismiss(id) }
+        internal fun dismissPendingLink(context: Context, link: String) = command(context) { it.dismissPendingLink(link) }
 
         internal fun reconcile(context: Context, id: String) = command(context) {
             try {

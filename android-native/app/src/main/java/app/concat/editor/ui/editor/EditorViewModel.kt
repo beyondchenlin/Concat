@@ -55,6 +55,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import app.concat.editor.settings.SubtitleRules
 import app.concat.editor.ui.material.videoStudy
 import app.concat.editor.ui.material.cancelStudy
 import app.concat.editor.ui.material.selectedShots
@@ -513,7 +514,17 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                         it.remove("titles")
                         it.put("state","待核对").put("priorCaptions",org.json.JSONArray(before))
                     }
-                    view=api.captionsPlace(path,clip,segments,"bottom","medium","concat.classic",autoLayout=true)
+                    view = try {
+                        api.captionsPlace(path, clip, segments, "bottom", "medium", "concat.classic",
+                            layout = task.captionOptions(), autoLayout = true, replacements = SubtitleRules.read(app).wire())
+                    } catch (error: ApiException) {
+                        if (error.code != "invalid") throw error
+                        g.update(id) { it.resumeCaptionReview(task.str("state"), error.code) }
+                        if (error.message.contains("caption exceeds")) {
+                            throw IllegalStateException("字幕超过可用行数，请增加每行字数或缩短字幕后重试", error)
+                        }
+                        throw IllegalStateException(error.message, error)
+                    }
                     val added=view.clips.filter { it.caption && it.id !in before }
                     target=added.map { it.trackId }.distinct().singleOrNull() ?: error("请核对新字幕轨")
                     check(view.createdId==null || view.createdId==target) { "字幕轨回执不一致" }
@@ -558,7 +569,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                         onFailure(api.locale.text("captions.clipNoLongerTimeline"))
                         return@withLock
                     }
-                    val committed = api.captionsPlace(path, source.clipId, segments, placement, size, style, layout, autoLayout = autoLayout)
+                    val committed = api.captionsPlace(path, source.clipId, segments, placement, size, style, layout, autoLayout = autoLayout,
+                        replacements = SubtitleRules.read(app).wire())
                     saveSoon()
                     val oldTitles = before.clips.mapTo(mutableSetOf()) { it.id }
                     val newIds = committed.clips.filter { it.caption && it.id !in oldTitles }
@@ -1263,6 +1275,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    internal fun applySubtitleRules(snapshot: ProjectView, commands: List<JSONObject>) {
+        if (commands.isEmpty()) return
+        change("字幕违禁词") {
+            if (_ui.value.view !== snapshot) return@change null
+            apply(Commands.batch(commands))
+        }
+    }
+
     internal fun saveText(draft: TextDraft) {
         if (draft.content.isBlank()) return
         val state = _ui.value
@@ -1447,7 +1467,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 val file = File.createTempFile("timeline-", ".srt", app.cacheDir)
                 try {
                     file.writeBytes(bytes)
-                    api.captionsImport(path, file.absolutePath, placement, size)
+                    api.captionsImport(path, file.absolutePath, placement, size, SubtitleRules.read(app).wire())
                 } finally {
                     file.delete()
                 }

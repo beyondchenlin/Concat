@@ -138,7 +138,7 @@ internal fun IntakePanel(store:MaterialStore,shown:List<MaterialItem>,chosen:Lis
                 close()
             }){Text("筛选")}
             "清单与旧库"->TextButton(enabled=!busy,onClick={picker.launch(arrayOf("*/*"))}){Text("选择文件")}
-            "确认收录"->TextButton(enabled=!busy && pending?.links?.keys?.any { it.startsWith("https://") }!=true,onClick={commit(false)}){Text("离线收录")}
+            "确认收录"->TextButton(enabled=!busy,onClick={commit(false)}){Text("离线收录")}
             "存储恢复"->TextButton(enabled=!busy && audit?.let { it.gone.isNotEmpty() || it.retry.isNotEmpty() }==true,onClick={
                 val checked=audit ?: return@TextButton
                 runIO {

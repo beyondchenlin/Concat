@@ -470,6 +470,50 @@ impl EditorApi {
     }
 
     fn call_with_native_save(&self, request: &str) -> String {
+        // This pass is offline. The subsequent provider request accepts
+        // short windows only, never this local planning payload.
+        if request.contains("captions.linePlan")
+            && let Ok(value) = serde_json::from_str::<Value>(request)
+            && value["method"] == "captions.linePlan"
+        {
+            let plans = (|| {
+                let cap = value.get("cap")?.as_u64()?.clamp(6, 24) as usize;
+                let cues: Vec<(String, String, bool)> =
+                    serde_json::from_value(value.get("cues")?.clone()).ok()?;
+                Some(concat_host::captions::caption_review_plan(&cues, cap))
+            })();
+            return serde_json::json!({"result":plans.unwrap_or_default()}).to_string();
+        }
+        // Native UI only. No editor mutex, project access or agent tools are
+        // needed for a batch of optional subtitle boundary suggestions.
+        if (request.contains("captions.modelReady") || request.contains("captions.boundaries"))
+            && let Ok(value) = serde_json::from_str::<Value>(request)
+            && let Some(method @ ("captions.modelReady" | "captions.boundaries")) =
+                value["method"].as_str()
+        {
+            let result = (|| {
+                let _lease = crate::mobile_assistant::reserve_model_settings().ok()?;
+                let dirs = AppDirs::locate().ok()?;
+                let store = concat_agent::configuration::ConfigurationStore::new(
+                    dirs.config.join("bk-cat").join("model-settings"),
+                );
+                if method == "captions.modelReady" {
+                    let vault = concat_agent::credentials::platform_store().ok()?;
+                    return Some(Value::Bool(
+                        concat_agent::network::catalogue::caption_model_ready(
+                            &store,
+                            vault.as_ref(),
+                        ),
+                    ));
+                }
+                let windows: Vec<(String, String)> =
+                    serde_json::from_value(value.get("windows")?.clone()).ok()?;
+                let offsets =
+                    concat_agent::network::catalogue::suggest_caption_breaks(&store, &windows)?;
+                Some(serde_json::json!(offsets))
+            })();
+            return serde_json::json!({"result":result.unwrap_or(Value::Bool(false))}).to_string();
+        }
         if request.contains("generation.snapshot")
             && let Ok(value) = serde_json::from_str::<Value>(request)
             && value["method"] == "generation.snapshot"

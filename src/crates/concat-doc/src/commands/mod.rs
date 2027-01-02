@@ -235,6 +235,19 @@ pub struct Cue {
     pub heard: Option<ItemId>,
 }
 
+impl Cue {
+    /// An intentional mask made entirely of spaces still occupies its original
+    /// interval. Ignore blank input that never contained any caption text.
+    pub fn has_caption_text(&self) -> bool {
+        !self.words.trim().is_empty()
+            || (!self.words.is_empty()
+                && self
+                    .original_text
+                    .as_ref()
+                    .is_some_and(|s| !s.trim().is_empty()))
+    }
+}
+
 /// Where one clip of a drag is going: `ClipMove`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct ClipMove {

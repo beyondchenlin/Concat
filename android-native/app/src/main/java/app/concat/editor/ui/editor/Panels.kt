@@ -465,7 +465,17 @@ internal fun TextPanel(
                 for ((title, id) in listOf("左对齐" to "left", "居中" to "center", "右对齐" to "right"))
                     ChoiceChip(title, string("align", "center") == id, onClick = { set("align", id) })
             }
-            ChoiceChip("中文自动断行", smartWrap, onClick = { smartWrap = !smartWrap })
+            if (caption && responsive) {
+                val cap = number("captionLineChars", 16.0).toInt().coerceIn(6, 24)
+                val balanced = extras.optBoolean("captionBalanced", style?.optBoolean("captionBalanced", true) ?: true)
+                CaptionLineLimit(cap) { set("captionLineChars", it) }
+                CaptionToggle("textPanel.captionBalanced", balanced) {
+                    if (style?.has("captionLineChars") != true) set("captionLineChars", cap)
+                    set("captionBalanced", it)
+                }
+            } else {
+                ChoiceChip("中文自动断行", smartWrap, onClick = { smartWrap = !smartWrap })
+            }
             slider("行距", "lineHeight", 0.8f..2.5f, 1.2)
             slider("字距", "tracking", -0.01f..0.04f)
         } else {

@@ -8,6 +8,17 @@ internal var android.content.Context.captionModelChoice: String?
         getSharedPreferences("local-caption-model", android.content.Context.MODE_PRIVATE).edit().putString("chosen", value).apply()
     }
 
+// Shared by on-device and LAN caption recognition. Readiness is checked
+// again for every new draft, so a missing credential is never a sticky opt-out.
+internal const val DEFAULT_CAPTION_REVIEW = true
+internal var android.content.Context.autoCaptionReview: Boolean
+    get() = getSharedPreferences("local-caption-model", android.content.Context.MODE_PRIVATE)
+        .getBoolean("auto-review", DEFAULT_CAPTION_REVIEW)
+    set(value) {
+        getSharedPreferences("local-caption-model", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("auto-review", value).apply()
+    }
+
 // Map stable built-in identifiers only; unknown and user-provided text stays unchanged.
 
 fun MobileLocale.captionStageText(stage: String): String = when (stage) {

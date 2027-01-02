@@ -72,6 +72,7 @@ internal class MaterialSync(val client:MaterialSyncClient){
         val local=all().associateBy {it.key}
         val hashes=rows.flatMap{row->
             val existing=local[row.str("key")]
+            if (existing?.archivedLocally == true) return@flatMap emptyList<String>()
             val images=row.optJSONObject("previews")
             listOf("cover","thumb","avatar").mapNotNull{role->
                 if(existing!=null && (existing.isClearedCover || PersonalPackage.image(store.mediaRoot,existing.key,existing.row,role)!=null))null
@@ -107,6 +108,7 @@ internal class MaterialSync(val client:MaterialSyncClient){
                 if(observed>HybridClock.read(state.optJSONObject("clock")))state.put("clock",observed.json())
             }
             val state=sync.snapshot()
+            state.child("devices").child(id).requireCurrentBases(db)
             val revisions=state.child("revisions")
             val publicToSend=mutableSetOf<String>()
             val writer=store.prefs.edit()
@@ -117,6 +119,7 @@ internal class MaterialSync(val client:MaterialSyncClient){
                 check(!store.activeTransfer(key)){"下载中，稍后继续同步"}
                 seen.add(key)
                 val existing=live[key]
+                if (existing?.archivedLocally == true) continue
                 val base=db.child("bases").child(key)
                 if(r.optBoolean("purged")){
                     if(existing!=null) {
@@ -208,6 +211,7 @@ internal class MaterialSync(val client:MaterialSyncClient){
             for(r in rows){
                 val key=r.str("key")
                 val item=latest[key]?:continue
+                if (item.archivedLocally) continue
                 val base=db.child("bases").child(key)
                 val local=item.wire()
                 // A row merged with unsent local edits must still be eligible for push.
@@ -258,7 +262,10 @@ internal class MaterialSync(val client:MaterialSyncClient){
         }
         if(reset)for(k in priorKeys-seen)db.child("bases").remove(k)
         db.put("lastSyncedCursor",to)
-        savePeer{p->for(k in listOf("libraryId","lastSyncedCursor","bases","blocked","blockedEdit","purged"))p.put(k,db.opt(k))}
+        savePeer { p ->
+            p.requireCurrentBases(db)
+            for(k in listOf("libraryId","lastSyncedCursor","bases","blocked","blockedEdit","purged"))p.put(k,db.opt(k))
+        }
         return to
     }
     private fun metadata() {
@@ -314,7 +321,7 @@ internal class MaterialSync(val client:MaterialSyncClient){
     }
     private fun op(item:MaterialItem,db:JSONObject,revisions:JSONObject):JSONObject?{
         val key=item.key
-        if(!workKey.matches(key))return null
+        if(!workKey.matches(key) || item.archivedLocally)return null
         val row=item.wire()
         val base=db.child("bases").child(key)
         if(base.optBoolean("draftLocalOnly"))row.remove("studyDraft")
@@ -335,10 +342,11 @@ internal class MaterialSync(val client:MaterialSyncClient){
         synchronized(monitor){
             metadata()
             if(manual){
-                val db=peer
-                val rev=sync.snapshot().child("revisions")
+                val (state, items) = synchronized(store) { sync.snapshot() to all() }
+                val db=state.child("devices").child(id)
+                val rev=state.child("revisions")
                 val batch=mutableListOf<JSONObject>()
-                for(item in all()){
+                for(item in items){
                     if(!workKey.matches(item.key))continue
                     val base=db.child("bases").child(item.key)
                     val operation=op(item,db,rev)?:continue
@@ -387,7 +395,7 @@ internal class MaterialSync(val client:MaterialSyncClient){
             }
             synchronized(store.downloads){synchronized(store){
                 val item=store.itemByKey(key)?:return
-                if(store.activeTransfer(key)||item.hasCompleteOriginal())return
+                if(store.activeTransfer(key)||item.hasCompleteOriginal()||item.archivedLocally)return
                 store.imports.requireReady()
                 val flags=item.personal.copyJson()
                 flags.remove("noMedia")
@@ -436,7 +444,7 @@ internal class MaterialSync(val client:MaterialSyncClient){
     }
     suspend fun originals(mode:Int,selected:String){
         sync(true)
-        val snapshot=all().filter{!it.personal.has("trashed") && (selected.isEmpty()||it.key==selected)}
+        val snapshot=all().filter{!it.archivedLocally && !it.personal.has("trashed") && (selected.isEmpty()||it.key==selected)}
         for(item in snapshot){
             val key=item.key
             if(!workKey.matches(key))continue
@@ -463,7 +471,7 @@ internal class MaterialSync(val client:MaterialSyncClient){
         val records=peer.child("purged")
         val keys=records.keys().asSequence().toSet()
         if(clear){
-            val candidates=all().filter{it.key in keys && it.wire().stableDigest()==peer.child("blocked").str(it.key)}
+            val candidates=all().filter{!it.archivedLocally && it.key in keys && it.wire().stableDigest()==peer.child("blocked").str(it.key)}
             if(candidates.isNotEmpty())store.execute(store.prepare("彻底删除",candidates))
         }
         savePeer{p->for(key in keys){

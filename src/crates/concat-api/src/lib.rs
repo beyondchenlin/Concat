@@ -39,6 +39,7 @@ mod project_close_tests;
 #[cfg(test)]
 mod project_duplicate_tests;
 pub mod rpc;
+mod subtitle_rules;
 pub mod wire;
 
 use std::collections::BTreeMap;
@@ -721,6 +722,7 @@ impl Api {
                 self.transcribe(&path, &clip_id, model, language)?,
             )),
             Request::CaptionsPlace {
+                replacements,
                 path,
                 clip_id,
                 segments,
@@ -734,6 +736,7 @@ impl Api {
                 &clip_id,
                 &segments,
                 CaptionLayout {
+                    replacements: &replacements,
                     placement: placement.as_deref(),
                     size: size.as_deref(),
                     style: style.as_deref(),
@@ -745,11 +748,18 @@ impl Api {
                 self.caption_styles(language.as_deref().unwrap_or("en")),
             )),
             Request::CaptionsImport {
+                replacements,
                 path,
                 file,
                 placement,
                 size,
-            } => view(self.import_captions(&path, &file, placement.as_deref(), size.as_deref())?),
+            } => view(self.import_captions(
+                &path,
+                &file,
+                placement.as_deref(),
+                size.as_deref(),
+                &replacements,
+            )?),
             Request::CaptionsList { path, lane_id } => Ok(Reply::Captions(
                 self.list_captions(&path, lane_id.as_deref())?,
             )),
@@ -1780,41 +1790,37 @@ impl Api {
         };
         // `facts` has read the id: the captions are heard in that clip.
         let clip: Option<ItemId> = clip_id.parse().ok();
-        let lines = if auto_layout {
-            segments
-                .iter()
-                .map(|s| concat_speech::transcribe::Segment {
-                    start: s.start,
-                    end: s.end,
-                    text: s.text.clone(),
-                    words: s
-                        .words
-                        .as_deref()
-                        .map(|w| segment_words(s, w))
-                        .unwrap_or_default(),
-                })
-                .collect()
-        } else {
-            resplit(segments, split)
+        let original = |s: &CaptionSegment| concat_speech::transcribe::Segment {
+            start: s.start,
+            end: s.end,
+            text: s.text.clone(),
+            words: s
+                .words
+                .as_deref()
+                .map(|w| segment_words(s, w))
+                .unwrap_or_default(),
         };
-        let heard: Vec<Heard> = lines
-            .into_iter()
-            .map(|segment| Heard {
-                start: segment.start,
-                end: segment.end,
-                text: segment.text,
-                words: segment
-                    .words
-                    .into_iter()
-                    .map(|word| HeardWord {
-                        start: word.start,
-                        end: word.end,
-                        text: word.text,
-                        keyword: word.keyword,
-                    })
-                    .collect(),
-            })
-            .collect();
+        let timed = |lines: Vec<concat_speech::transcribe::Segment>| {
+            let heard: Vec<Heard> = lines
+                .into_iter()
+                .map(|segment| Heard {
+                    start: segment.start,
+                    end: segment.end,
+                    text: segment.text,
+                    words: segment
+                        .words
+                        .into_iter()
+                        .map(|word| HeardWord {
+                            start: word.start,
+                            end: word.end,
+                            text: word.text,
+                            keyword: word.keyword,
+                        })
+                        .collect(),
+                })
+                .collect();
+            heard_cues(&heard, clip, start, speed)
+        };
         let cues = if auto_layout {
             let mut exact = concat_host::captions::auto_cues(
                 segments
@@ -1830,19 +1836,50 @@ impl Api {
                 duration,
             )
             .map_err(ApiError::invalid)?;
-            for (cue, timed) in exact.iter_mut().zip(heard_cues(&heard, clip, start, speed)) {
+            for (cue, timed) in exact
+                .iter_mut()
+                .zip(timed(segments.iter().map(original).collect()))
+            {
                 cue.times = timed.times;
                 cue.heard = clip;
             }
-            exact
+            let options = layout.layout.unwrap_or_default();
+            subtitle_rules::prepare_auto(
+                exact,
+                options.hide_punctuation.unwrap_or(false),
+                options.protect_numbers.unwrap_or(true),
+                speed,
+                layout.replacements,
+            )?
         } else {
-            heard_cues(&heard, clip, start, speed)
+            // A word-based style can split one source or join several. Match
+            // against each original segment once, never the regrouped text.
+            let rules = subtitle_rules::Rules::new(layout.replacements)?;
+            let mut out = Vec::new();
+            let mut first = 0;
+            for (i, segment) in segments.iter().enumerate() {
+                if !rules.matches(segment.text.trim()) {
+                    continue;
+                }
+                out.extend(timed(resplit(&segments[first..i], split)));
+                for mut cue in timed(vec![original(segment)]) {
+                    cue.original_text = segment.original_text.clone();
+                    rules.apply_to(&mut cue);
+                    out.push(cue);
+                }
+                first = i + 1;
+            }
+            out.extend(timed(resplit(&segments[first..], split)));
+            out
         };
         if cues.is_empty() {
             return Err(ApiError::invalid("there are no words to place"));
         }
         let command = if auto_layout {
-            let look = concat_host::captions::auto_caption_look((offset, font_size));
+            let mut look = concat_host::captions::auto_caption_look((offset, font_size));
+            if let Some(cap) = layout.layout.and_then(|options| options.chars_per_line) {
+                look.title.caption_line_chars = Some(cap.clamp(6, 24));
+            }
             {
                 let session = self.session(path)?;
                 let frame = session.frame();
@@ -1979,14 +2016,15 @@ impl Api {
         file: &str,
         placement: Option<&str>,
         size: Option<&str>,
+        replacements: &[(String, String)],
     ) -> Result<EditorView, ApiError> {
         let look = caption_look(placement, size)?;
         let bytes = std::fs::read(file)
             .map_err(|error| ApiError::invalid(format!("could not read the subtitles: {error}")))?;
         let cues = concat_host::srt::parse(&concat_host::srt::decode(&bytes));
-        let Some(command) =
-            concat_host::captions::place_captions(concat_host::srt::to_captions(cues), look, None)
-        else {
+        let mut cues = concat_host::srt::to_captions(cues);
+        subtitle_rules::apply(&mut cues, replacements)?;
+        let Some(command) = concat_host::captions::place_captions(cues, look, None) else {
             return Err(ApiError::invalid("there are no subtitles in the file"));
         };
         self.apply_doc(path, command)
@@ -3162,6 +3200,7 @@ struct Facts {
 
 /// How [`Request::CaptionsPlace`] lays its captions out, as asked.
 struct CaptionLayout<'a> {
+    replacements: &'a [(String, String)],
     placement: Option<&'a str>,
     size: Option<&'a str>,
     style: Option<&'a str>,
@@ -4246,10 +4285,23 @@ mod tests {
         .unwrap();
         let request: Request = serde_json::from_value(json!({
             "method": "captions.import", "path": path, "file": file.to_string_lossy(),
-            "placement": "bottom", "size": "large"
+            "placement": "bottom", "size": "large",
+            "replacements":[["Hello","   "],["Again","二型🍬"],["🍬","不应再次替换"]]
         }))
         .expect("parses");
         ok(api.dispatch(request));
+        for (_, item) in clips(&api, &path) {
+            if let dm::Content::Title(t) = item.content {
+                assert_eq!(
+                    t.content,
+                    if secs(item.start) < 2. {
+                        "   "
+                    } else {
+                        "二型🍬"
+                    }
+                );
+            }
+        }
         let mut starts: Vec<f64> = clips(&api, &path)
             .into_iter()
             .filter(|(_, item)| matches!(item.content, dm::Content::Title(_)))
@@ -4264,6 +4316,7 @@ mod tests {
         let empty = scratch.path().join("empty.srt");
         std::fs::write(&empty, "not subtitles").unwrap();
         err(api.dispatch(Request::CaptionsImport {
+            replacements: Vec::new(),
             path: path.clone(),
             file: empty.to_string_lossy().into_owned(),
             placement: None,
@@ -4333,6 +4386,7 @@ mod tests {
                 .all(|(_, clip)| !matches!(clip.content, dm::Content::Title(_)))
         );
         err(api.dispatch(Request::CaptionsPlace {
+            replacements: Vec::new(),
             path: path.clone(),
             clip_id: clip_id.clone(),
             segments: Vec::new(),
@@ -4371,6 +4425,108 @@ mod tests {
                 .iter()
                 .all(|(_, c)| !matches!(c.content, dm::Content::Title(_)))
         );
+        // The mobile review hides the leading dot. Recover it from the
+        // original only when the display is still the unedited cleaned text.
+        let request: Request = serde_json::from_value(json!({
+            "method":"captions.place","path":path,"clipId":clip_id,
+            "autoLayout":true,"layout":{"charsPerLine":10,"hidePunctuation":true,"protectNumbers":true},
+            "segments":[{"start":0.0,"end":1.0,"text":"上涨6","originalText":"上涨6"},
+                        {"start":1.0,"end":2.0,"text":"3% 比昨天多","originalText":".3%，比昨天多。"}]
+        })).unwrap();
+        let placed = view(ok(api.dispatch(request)));
+        let doc = placed.document().unwrap();
+        let mut parts = doc
+            .items
+            .iter()
+            .filter_map(|(_, item)| match &item.content {
+                dm::Content::Title(t) => Some((item.start, t)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        parts.sort_by_key(|p| p.0);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].1.content, "上涨6.3%");
+        assert_eq!(parts[1].1.content, "比昨天多");
+        assert_eq!(parts[0].1.caption_line_chars, Some(10));
+        assert_eq!((parts[1].0 - parts[0].0).display_seconds(), 1.);
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        // Repairing a split unit must neither invent a new match nor
+        // remove an original match. Replacements do not cascade.
+        for (source, expected) in [
+            ("公斤", ["重量300公斤", "左右"]),
+            ("斤左右", ["重量300公", "替换"]),
+        ] {
+            let request = serde_json::from_value(json!({
+                "method":"captions.place","path":path,"clipId":clip_id,
+                "autoLayout":true,"layout":{"hidePunctuation":true,"protectNumbers":true},
+                "segments":[{"start":0.0,"end":1.0,"text":"重量300公"},
+                            {"start":1.0,"end":2.0,"text":"斤左右。"}],
+                "replacements":[[source,"替换"],["替换","错误"]]
+            }))
+            .unwrap();
+            let placed = view(ok(api.dispatch(request)));
+            let doc = placed.document().unwrap();
+            let mut lines = doc
+                .items
+                .iter()
+                .filter_map(|(_, item)| match &item.content {
+                    dm::Content::Title(t) => Some((item.start, t.content.as_str())),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            lines.sort_by_key(|item| item.0);
+            assert_eq!(
+                lines.iter().map(|item| item.1).collect::<Vec<_>>(),
+                expected
+            );
+            ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        }
+        // A literal phrase survives one-word layout. Regrouping two
+        // different source segments must never create a new match.
+        for (words_per_line, separate, value) in
+            [(1, false, "🍬"), (1, false, "   "), (0, true, "wrong")]
+        {
+            let mut segments = vec![json!({"start":0.0,"end":1.0,"text":"bad word","words":[
+                {"start":0.0,"end":0.4,"text":"bad"},{"start":0.4,"end":1.0,"text":"word"}
+            ]})];
+            if separate {
+                segments = vec![
+                    json!({"start":0.0,"end":0.4,"text":"bad","words":[{"start":0.0,"end":0.4,"text":"bad"}]}),
+                    json!({"start":0.4,"end":1.0,"text":"word","words":[{"start":0.4,"end":1.0,"text":"word"}]}),
+                ];
+            }
+            let request = serde_json::from_value(json!({
+                "method":"captions.place","path":path,"clipId":clip_id,
+                "layout":{"wordsPerLine":words_per_line,"linesPerScreen":1,"charsPerLine":32},
+                "segments":segments, "replacements":[["bad word", value],["🍬","wrong"]]
+            }))
+            .unwrap();
+            let placed = view(ok(api.dispatch(request)));
+            let doc = placed.document().unwrap();
+            let mut lines = doc
+                .items
+                .iter()
+                .filter_map(|(_, item)| match &item.content {
+                    dm::Content::Title(t) => Some((item.start, t.content.as_str())),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            lines.sort_by_key(|item| item.0);
+            if separate {
+                assert_eq!(
+                    lines
+                        .iter()
+                        .map(|item| item.1)
+                        .collect::<String>()
+                        .replace(' ', ""),
+                    "badword"
+                );
+            } else {
+                assert_eq!(lines.len(), 1);
+                assert_eq!(lines[0].1, value);
+            }
+            ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        }
         let long = "caption ".repeat(100);
         let request: Request = serde_json::from_value(json!({
             "method":"captions.place","path":path,"clipId":clip_id,
@@ -4379,6 +4535,7 @@ mod tests {
         .unwrap();
         err(api.dispatch(request));
         err(api.dispatch(Request::CaptionsPlace {
+            replacements: Vec::new(),
             path,
             clip_id: "no-such-clip".to_owned(),
             segments: vec![CaptionSegment {
@@ -4642,6 +4799,7 @@ mod tests {
         ];
         for (style, layout) in layouts {
             err(api.dispatch(Request::CaptionsPlace {
+                replacements: Vec::new(),
                 auto_layout: false,
                 path: path.clone(),
                 clip_id: clip_id.clone(),

@@ -71,6 +71,10 @@ class MaterialDownloaderUpgradeTest {
         assertFalse(PlatformSession.hasSessionCookie(MaterialSite.XHS, "web_session=030037a1b2c3d4e5f6"))
         assertTrue(PlatformSession.hasSessionCookie(MaterialSite.XHS, "a1=abc; web_session=040069a1b2c3d4e5f6"))
         assertTrue(PlatformSession.hasSessionCookie(MaterialSite.XHS, "id_token=jwt_token_value"))
+        assertFalse(PlatformSession.hasSessionCookie(MaterialSite.KS, "did=guest; userId=123"))
+        assertFalse(PlatformSession.hasSessionCookie(MaterialSite.KS, "passToken=test; userId=0"))
+        assertTrue(PlatformSession.hasSessionCookie(MaterialSite.KS, "passToken=test; userId=123"))
+        assertTrue(PlatformSession.hasSessionCookie(MaterialSite.KS, "kuaishou.server.web_st=test"))
     }
 
     @Test fun netscapeCookieCodecFiltersForeignDomainsAndExportsCleanly() {
@@ -167,6 +171,7 @@ class MaterialDownloaderUpgradeTest {
     @Test fun ytDlpTriggerPolicyRespectsSiteAndFatalErrors() {
         assertTrue(YtDlpFallbackEngine.shouldTrigger(MaterialSite.IG, MaterialReasonException("Ins 未提供视频地址")))
         assertTrue(YtDlpFallbackEngine.shouldTrigger(MaterialSite.XHS, MaterialReasonException("页面未提供可下载的图片或视频")))
+        assertFalse(YtDlpFallbackEngine.shouldTrigger(MaterialSite.XHS, MaterialReasonException("请登录", pauseSite = true)))
         assertTrue(YtDlpFallbackEngine.shouldTrigger(MaterialSite.DY, MaterialReasonException("视频线路超时")))
         assertFalse(YtDlpFallbackEngine.shouldTrigger(MaterialSite.KS, MaterialReasonException("未解析到媒体")))
         assertFalse(YtDlpFallbackEngine.shouldTrigger(MaterialSite.IG, UnknownHostException("offline")))

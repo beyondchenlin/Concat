@@ -480,6 +480,13 @@ fn set_title(text: &mut Title, field: ClipField, value: f64) {
                 _ => TextAlign::Center,
             }
         }
+        ClipField::CaptionLineChars if text.caption_layout.is_some() => {
+            text.caption_line_chars = Some(value.round().clamp(6.0, 24.0) as u32);
+        }
+        ClipField::CaptionBalanced if text.caption_layout.is_some() => {
+            text.caption_line_chars.get_or_insert(16);
+            text.caption_balanced = Some(value != 0.0);
+        }
         ClipField::LineHeight => text.line_height = value.clamp(0.7, 2.5),
         ClipField::Tracking => text.tracking = value.clamp(-0.05, 0.3),
         ClipField::TextWidth => text.max_width = value.clamp(0.0, 2.0),

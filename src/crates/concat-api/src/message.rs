@@ -278,6 +278,9 @@ pub enum Request {
     /// are.
     #[serde(rename = "captions.place")]
     CaptionsPlace {
+        /// Literal, case-sensitive (source, replacement) pairs applied once per subtitle.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        replacements: Vec<(String, String)>,
         /// The project folder.
         path: String,
         /// The clip the words were heard in.
@@ -290,7 +293,7 @@ pub enum Request {
         /// "small", "medium" or "large"; medium when absent.
         #[serde(default)]
         size: Option<String>,
-        /// New generated speech captions use responsive one/two-line layout.
+        /// Use responsive automatic lines within the original speech intervals.
         #[serde(default)]
         auto_layout: bool,
         /// The style, as [`Request::CaptionsStyles`] names one
@@ -318,6 +321,9 @@ pub enum Request {
     /// one undo step. A file that is not UTF-8 is read as best it can be.
     #[serde(rename = "captions.import")]
     CaptionsImport {
+        /// Literal, case-sensitive (source, replacement) pairs applied once per subtitle.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        replacements: Vec<(String, String)>,
         /// The project folder.
         path: String,
         /// The `.srt` file to read.
@@ -1052,6 +1058,12 @@ pub struct CaptionWord {
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptionLayoutChange {
+    /// Clean sentence punctuation on unedited automatic captions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_punctuation: Option<bool>,
+    /// Reunite a numeric continuation across adjacent automatic captions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protect_numbers: Option<bool>,
     /// Characters a line holds, about.
     #[serde(default)]
     pub chars_per_line: Option<u32>,

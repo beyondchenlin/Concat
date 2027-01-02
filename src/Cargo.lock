@@ -1552,6 +1552,7 @@ name = "concat-text"
 version = "0.2.15"
 dependencies = [
  "fontdb 0.23.0",
+ "icu_segmenter",
  "memmap2",
  "png 0.18.1",
  "rustybuzz",

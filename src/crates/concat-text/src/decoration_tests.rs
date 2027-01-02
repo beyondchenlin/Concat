@@ -48,6 +48,8 @@ const HANKEN_REGULAR: &[u8] = include_bytes!("../fonts/HankenGrotesk-Regular.ttf
 fn title(content: &str, family: &str) -> TitleStyle {
     TitleStyle {
         caption_layout: None,
+        caption_line_chars: None,
+        caption_balanced: None,
         content: content.to_owned(),
         font_family: family.to_owned(),
         font_size: SIZE,

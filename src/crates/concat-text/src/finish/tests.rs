@@ -14,6 +14,8 @@ const BLUE: Rgba = [0, 0, 255, 255];
 fn title(content: &str, finish: Finish) -> TitleStyle {
     TitleStyle {
         caption_layout: None,
+        caption_line_chars: None,
+        caption_balanced: None,
         content: content.to_owned(),
         font_family: "Archivo Black".to_owned(),
         font_size: 0.4,

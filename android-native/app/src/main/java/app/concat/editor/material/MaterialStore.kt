@@ -35,6 +35,7 @@ data class MaterialLibraryUi(
     val extractedAudios: List<MaterialItem> = emptyList(),
     val favorites: List<MaterialItem> = emptyList(),
     val pendingQueueKeys: List<String> = emptyList(),
+    val pendingLinks: Set<String> = emptySet(),
     val busy: Boolean = false,
     val progressPercent: Int = -1,
     val statusText: String = "",
@@ -48,7 +49,7 @@ data class MaterialLibraryUi(
 /**
  * Process-wide reactive repository for BK CUT's native Material Library.
  * Keeps large downloaded media outside ProfileTransferActivity's 8 GiB archive directory,
- * while persisting 40-column metadata, favorites, private study drafts and backfill queue cleanly.
+ * while persisting metadata, favorites, private study drafts and backfill queue cleanly.
  */
 class MaterialStore(internal val context: Context) {
     internal val syncState by lazy { SyncState(context) }
@@ -56,6 +57,13 @@ class MaterialStore(internal val context: Context) {
 
     internal fun commitImported(editor: SharedPreferences.Editor) {
         imports.commit(editor::commit, { ImportJournal.finish(prefs, studyPrefs, favPrefs) }, ::reload)
+    }
+
+    internal fun restoreOriginalFlags(key: String, flags: JSONObject) {
+        if (flags.remove("archivedLocal") != null) syncState.resetPrivateBase(key)
+        flags.remove("noMedia")
+        flags.remove("offline")
+        if (flags.optString("review") == "1") flags.remove("review")
     }
 
     internal fun commitRestoredOriginal(key: String, writer: SharedPreferences.Editor) {
@@ -104,7 +112,30 @@ class MaterialStore(internal val context: Context) {
             runCatching { DownloadJob.decode(value) }.getOrNull()?.takeIf { name == PREFIX_DOWNLOAD + it.id }
         }
         downloads.restore(previous)
+        val oldLinks = previous.filter { it.key.isEmpty() }.mapNotNull { MaterialWorkTable.shortPath(it.link) }
+        if (oldLinks.isNotEmpty()) savePendingLinks(prefs.edit(), oldLinks).apply()
         reload()
+    }
+
+    internal fun savePendingLinks(editor: SharedPreferences.Editor, links: Collection<String>): SharedPreferences.Editor {
+        if (links.isNotEmpty()) {
+            require(links.all { MaterialWorkTable.shortPath(it) != null })
+            editor.putStringSet("pendingShortLinks", prefs.getStringSet("pendingShortLinks", emptySet()).orEmpty() + links)
+        }
+        return editor
+    }
+
+    internal fun dismissPendingLink(link: String) = synchronized(downloads) {
+        synchronized(this) {
+            // A stale sheet must not remove a link that is now owned by a new job.
+            if (downloads.jobs.value.values.none { it.link == link }) {
+                val pending = prefs.getStringSet("pendingShortLinks", emptySet()).orEmpty()
+                if (link in pending) {
+                    check(prefs.edit().putStringSet("pendingShortLinks", pending - link).commit())
+                    reload()
+                }
+            }
+        }
     }
 
     @Synchronized
@@ -129,6 +160,7 @@ class MaterialStore(internal val context: Context) {
             val itKeys = itemJson.keys()
             while (itKeys.hasNext()) {
                 val ik = itKeys.next()
+                if (ik == "shareLink" && MaterialWorkTable.shortPath(workJson.optString(ik), site) != null) continue
                 val v = itemJson.opt(ik)
                 if (v != null && v != JSONObject.NULL && v.toString().isNotEmpty()) merged.put(ik, v)
             }
@@ -149,13 +181,18 @@ class MaterialStore(internal val context: Context) {
                 }
             }
             val downloaded = videoFile != null || (albumArr != null && albumArr.length() > 0 && albumFiles.size == albumArr.length())
-            merged.put("state", if (downloaded) "已下载" else "仅清单")
             val thumb = PersonalPackage.image(dir, key, merged, "thumb")
             val cover = PersonalPackage.image(dir, key, merged, "cover")
             val avatar = PersonalPackage.image(dir, key, merged, "avatar")
             val fav = favPrefs.getBoolean(key, false)
             val draft = studyPrefs.getString(key, "").orEmpty()
             val personal = runCatching { JSONObject(prefs.getString("personal:$key", "{}")!!) }.getOrDefault(JSONObject())
+            merged.put("state", when {
+                personal.has("trashed") -> "回收站"
+                downloaded -> "已下载"
+                personal.has("noMedia") -> "已删除"
+                else -> "仅清单"
+            })
             val bucket = if (personal.has("trashed")) trash else items
             if (bucket === items) {
                 if (videoFile != null) bytesSum += videoFile.length()
@@ -193,6 +230,8 @@ class MaterialStore(internal val context: Context) {
                 extractedAudios = audios,
                 favorites = favs,
                 pendingQueueKeys = pending,
+                pendingLinks = prefs.getStringSet("pendingShortLinks", emptySet()).orEmpty()
+                    .mapNotNullTo(linkedSetOf()) { link -> MaterialWorkTable.shortPath(link) },
                 totalBytes = bytesSum,
             )
         }
@@ -334,7 +373,7 @@ class MaterialStore(internal val context: Context) {
             }
         }
         for (item in items) {
-            if (item.site == MaterialSite.LOCAL) {
+            if (item.site == MaterialSite.LOCAL || item.archivedLocally) {
                 skipped++
                 continue
             }
@@ -349,6 +388,8 @@ class MaterialStore(internal val context: Context) {
             }
             try {
                 val parser = MaterialSourceParser(url)
+                if (parser.site == MaterialSite.XHS && parser.workKey == item.key)
+                    MaterialWorkTable.shareLink(item.row)?.let(parser::restoreXhsShare)
                 parser.resolve()
                 if (parser.isProfile || (parser.workKey.isNotBlank() && parser.workKey != item.key)) {
                     failed++
@@ -382,7 +423,7 @@ class MaterialStore(internal val context: Context) {
                     val hasItem = prefs.contains(PREFIX_ITEM + item.key)
                     val personal = runCatching { JSONObject(prefs.getString("personal:${item.key}", "{}") ?: "{}") }.getOrDefault(JSONObject())
                     // Never resurrect a purged or trashed work after concurrent deletion.
-                    if ((!hasWork && !hasItem) || personal.has("trashed")) return@synchronized false
+                    if ((!hasWork && !hasItem) || personal.has("trashed") || personal.optBoolean("archivedLocal")) return@synchronized false
                     if (restoreCover) personal.remove("noCover")
                     personal.remove("previewStatus")
                     personal.remove("previewReason")
@@ -409,7 +450,7 @@ class MaterialStore(internal val context: Context) {
                     if (!imports.ready) return@synchronized
                     if (!prefs.contains(PREFIX_WORK + item.key) && !prefs.contains(PREFIX_ITEM + item.key)) return@synchronized
                     val personal = runCatching { JSONObject(prefs.getString("personal:${item.key}", "{}") ?: "{}") }.getOrDefault(JSONObject())
-                    if (personal.has("trashed")) return@synchronized
+                    if (personal.has("trashed") || personal.optBoolean("archivedLocal")) return@synchronized
                     personal.put("previewStatus", "失败")
                     personal.put("previewReason", (e.message ?: e.javaClass.simpleName).take(120))
                     prefs.edit().putString("personal:${item.key}", personal.toString()).apply()
@@ -485,9 +526,20 @@ class MaterialStore(internal val context: Context) {
             check(!_state.value.trash.any { it.key == job.key }) { "请先从回收站恢复这条作品" }
         }
         var refresh = false
-        for (id in edit.remove) writer.remove(PREFIX_DOWNLOAD + id)
+        val pending = prefs.getStringSet("pendingShortLinks", emptySet()).orEmpty().toMutableSet()
+        for (id in edit.remove) {
+            writer.remove(PREFIX_DOWNLOAD + id)
+            // Dismissal, duplicate resolution and profile completion retire the
+            // anonymous link too. A replacement retry re-adds it below.
+            val previous = downloads.jobs.value[id]
+            if (previous != null && previous.key.isEmpty() && pending.remove(previous.link)) refresh = true
+        }
         for (job in edit.put) {
             writer.putString(PREFIX_DOWNLOAD + job.id, job.encode())
+            val previous = downloads.jobs.value[job.id]
+            if (job.key.isEmpty() && previous == null && MaterialWorkTable.shortPath(job.link) != null) {
+                if (pending.add(job.link)) refresh = true
+            }
             if(job.key.isNotEmpty() && job.origin.isNotEmpty() && downloads.jobs.value[job.id]?.key != job.key) {
                 val flags=JSONObject(prefs.getString("personal:"+job.key,"{}")!!)
                 Origins.attach(flags,JSONObject(job.origin))
@@ -495,13 +547,23 @@ class MaterialStore(internal val context: Context) {
                 refresh=true
             }
             val name = PREFIX_WORK + job.key
-            if (job.key.isNotBlank() && !prefs.contains(name) && !prefs.contains(PREFIX_ITEM + job.key)) {
-                val row = JSONObject().put("url", job.link).put("observed", System.currentTimeMillis())
+            if (job.key.isBlank() || previous?.key == job.key) continue
+            val short = job.xhsShare ?: previous?.takeIf { it.key.isEmpty() }?.link
+                ?.let { MaterialWorkTable.shortPath(it, MaterialSite.fromCode(job.platform)) }
+            if (short != null || (!prefs.contains(name) && !prefs.contains(PREFIX_ITEM + job.key))) {
+                val row = JSONObject(prefs.getString(name, "{}")!!)
+                if (!row.has("url")) row.put("url", job.link)
+                if (!row.has("observed")) row.put("observed", System.currentTimeMillis())
+                if (short != null) {
+                    pending.remove(short)
+                    row.put("shareLink", short)
+                }
                 if (job.link.contains("/note/")) row.put("mediaType", "图集")
                 writer.putString(name, row.toString())
                 refresh = true
             }
         }
+        if (pending != prefs.getStringSet("pendingShortLinks", emptySet())) writer.putStringSet("pendingShortLinks", pending)
         val key = edit.clearPending
         if (key.isNotBlank()) {
             writer.remove(PREFIX_QUEUE + key)
@@ -513,10 +575,8 @@ class MaterialStore(internal val context: Context) {
             val current = itemByKey(key)
             check(current?.hasCompleteOriginal()!=true || current.row.optString("file")==data.optString("file") && current.row.optJSONArray("album")?.toString()==data.optJSONArray("album")?.toString())
             val personal = JSONObject(prefs.getString("personal:$key", "{}")!!)
-            personal.remove("noMedia")
-            personal.remove("offline")
+            restoreOriginalFlags(key, personal)
             if (data.optString("cover").isNotEmpty()) personal.remove("noCover")
-            if(personal.optString("review")=="1") personal.remove("review")
             writer.putString("personal:$key", personal.toString())
             val work = JSONObject(prefs.getString(PREFIX_WORK + key, "{}") ?: "{}")
             val item = JSONObject(prefs.getString(PREFIX_ITEM + key, "{}") ?: "{}")
@@ -554,15 +614,23 @@ class MaterialStore(internal val context: Context) {
         val updated: Int,
         val alreadyLocal: Int,
         val missingCount: Int,
+        val inTrash: Int,
     )
 
     fun previewImport(parsed: MaterialWorkTable.ParsedWorkList): ImportPreview {
-        val byKey = _state.value.allWorks.associateBy { it.key }
+        val snapshot = _state.value
+        val byKey = snapshot.allWorks.associateBy { it.key }
+        val blocked = snapshot.trash.mapTo(hashSetOf()) { it.key }
+        var inTrash = 0
         var added = 0
         var updated = 0
         var alreadyLocal = 0
         var missing = 0
         for ((key, _) in parsed.items) {
+            if (key in blocked) {
+                inTrash++
+                continue
+            }
             val cur = byKey[key]
             if (cur == null) {
                 added++
@@ -572,7 +640,7 @@ class MaterialStore(internal val context: Context) {
                 if (cur.downloaded) alreadyLocal++ else missing++
             }
         }
-        return ImportPreview(parsed, added, updated, alreadyLocal, missing)
+        return ImportPreview(parsed, added, updated, alreadyLocal, missing + parsed.pendingLinks.size, inTrash)
     }
 
     @Synchronized
@@ -581,6 +649,10 @@ class MaterialStore(internal val context: Context) {
         val byKey = _state.value.allWorks.associateBy { it.key }
         val queued = ArrayList<String>()
         val editor = prefs.edit()
+        if (parsed.pendingLinks.isNotEmpty()) {
+            savePendingLinks(editor, parsed.pendingLinks)
+            if (queueMissing) queued.addAll(parsed.pendingLinks)
+        }
         val file=MessageDigest.getInstance("SHA-256").apply {
             for ((key,record) in parsed.items) {
                 update(key.toByteArray());update(record.toString().toByteArray())
@@ -601,6 +673,7 @@ class MaterialStore(internal val context: Context) {
             merged.put("sourceSnapshot", incoming)
             val importUrl = MaterialWorkTable.importLink(cur?.row, incoming)
             if (importUrl.isNotBlank()) merged.put("url", importUrl)
+            MaterialWorkTable.shareLink(incoming)?.let { merged.put("shareLink", it) }
             val keys = incoming.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
@@ -620,7 +693,7 @@ class MaterialStore(internal val context: Context) {
                 }
                 if (!downloaded && prefs.contains(PREFIX_QUEUE + key)) editor.putString(PREFIX_QUEUE + key, importUrl)
             }
-            if (queueMissing && !downloaded && cur?.personal?.has("noMedia") != true && cur?.personal?.has("offline") != true) {
+            if (queueMissing && !downloaded) {
                 val url = importUrl
                 if (url.isNotEmpty()) {
                     editor.putString(PREFIX_QUEUE + key, url)

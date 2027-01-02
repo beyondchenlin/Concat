@@ -24,6 +24,8 @@ unicode-bidi = "0.3"
 # Where a line may wrap, by UAX #14: at spaces, and between the characters
 # of scripts that have none.
 unicode-linebreak = "0.1"
+# The same offline word dictionary used by concat-doc.
+icu_segmenter = "2.3"
 # A character's script, for the marks that belong with the one before.
 unicode-script = "0.5"
 # Fill, stroke and anti-aliasing of those paths, and the PNG encoder.

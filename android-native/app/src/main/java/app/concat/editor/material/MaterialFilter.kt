@@ -151,6 +151,7 @@ data class MaterialFilterState(
             6 -> statusValue(item, job, 6) // 已清理
             7 -> flagValue(item, 7) // 本地收藏
             QUICK_AUDIO -> flagValue(item, 5) // 已分离音频 (Decision 2A)
+            QUICK_DELETED -> !item.downloaded && item.isClearedMedia
             else -> true // 全部 / 回收站
         }
         if (!quickOk) return false
@@ -218,7 +219,7 @@ data class MaterialFilterState(
         val hasSourceScope = recommendation.isNotEmpty() || fileBatch.isNotBlank() || sourceAt.isNotBlank() ||
             batch.isNotBlank() || keyword.isNotBlank() || order.isNotBlank() || task.isNotBlank() || plan.isNotBlank()
         val hay = StringBuilder()
-        for (k in listOf("title", "description", "author", "authorId", "id", "tags")) {
+        for (k in listOf("title", "description", "author", "authorId", "id", "tags", "url", "shareLink")) {
             hay.append(' ').append(item.row.optString(k))
         }
         hay.append(' ').append(item.studyDraft)
@@ -285,10 +286,11 @@ data class MaterialFilterState(
     companion object {
         const val QUICK_AUDIO = 8
         const val QUICK_TRASH = 9
+        const val QUICK_DELETED = 10
 
         val QUICK_SCOPES = listOf(
             "全部", "有视频", "有封面", "图文", "仅信息",
-            "待下载", "已清理", "本地收藏", "已分离音频", "回收站",
+            "待下载", "已清理", "本地收藏", "已分离音频", "回收站", "已删除",
         )
 
         val SORT_LABELS = listOf(

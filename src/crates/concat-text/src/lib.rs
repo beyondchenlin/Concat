@@ -38,6 +38,8 @@
 //! stores them, so a title looks the same at 720p and 4K. Everything here
 //! converts to pixels once, at the top.
 
+mod caption_lines;
+pub use caption_lines::{caption_line_plan, quantity_continuation};
 mod colour_glyphs;
 #[cfg(test)]
 mod decoration_tests;
@@ -147,6 +149,10 @@ pub struct TitleStyle {
     pub max_height: f64,
     /// Adaptive caption anchor, absent for ordinary titles.
     pub caption_layout: Option<CaptionLayout>,
+    /// Non-space characters per line for balanced captions. None keeps legacy wrapping.
+    pub caption_line_chars: Option<u32>,
+    /// False fills each line before starting the next one.
+    pub caption_balanced: Option<bool>,
     /// Stretches of the words in a look of their own over the rest; see
     /// [`TitleRun`]. Empty for a title in one look.
     pub runs: Vec<TitleRun>,
@@ -282,7 +288,7 @@ pub enum Error {
     BadFont,
     /// PNG encoding failed.
     Encode(String),
-    /// A proposed automatic caption cannot fit one or two lines at its chosen size.
+    /// A proposed automatic caption cannot fit the available lines at its chosen size.
     CaptionOverflow,
 }
 
@@ -295,7 +301,7 @@ impl fmt::Display for Error {
             Error::Encode(why) => write!(f, "PNG encoding failed: {why}"),
             Error::CaptionOverflow => write!(
                 f,
-                "caption exceeds two lines; shorten the text or choose a smaller size"
+                "caption exceeds available lines; shorten the text or choose a smaller size"
             ),
         }
     }
@@ -1971,7 +1977,22 @@ fn paint(
                 turn_of: turn_of.get(at..at + text.len()).unwrap_or(&[]),
             };
             if style.caption_layout.is_some() {
-                if let Some(lines) = setter.caption_wrap(&para, wrap_w, !check_only) {
+                let wrapped = match style.caption_line_chars {
+                    Some(limit) => caption_lines::wrap(
+                        text,
+                        limit.clamp(6, 24) as usize,
+                        style.caption_balanced.unwrap_or(true),
+                        |r| setter.set(&para, r, false).width <= wrap_w,
+                    )
+                    .map(|ranges| {
+                        ranges
+                            .into_iter()
+                            .map(|r| setter.set(&para, r, !check_only))
+                            .collect()
+                    }),
+                    None => setter.caption_wrap(&para, wrap_w, !check_only),
+                };
+                if let Some(lines) = wrapped {
                     lines
                 } else {
                     overlong = true;
@@ -1987,8 +2008,15 @@ fn paint(
         })
         .collect();
     if check_only {
+        // Normal speech fits one or two rows. Allow a 22-character timed
+        // phrase even at the smallest six-character setting, without retiming.
+        let max_rows = if style.caption_line_chars.is_some() {
+            4
+        } else {
+            2
+        };
         if style.caption_layout.is_some()
-            && (overlong || lines.len() > 2 || lines.iter().any(|l| l.width > wrap_w))
+            && (overlong || lines.len() > max_rows || lines.iter().any(|l| l.width > wrap_w))
         {
             return Err(Error::CaptionOverflow);
         }
@@ -2828,6 +2856,8 @@ mod tests {
             max_width: 0.0,
             max_height: 0.0,
             caption_layout: None,
+            caption_line_chars: None,
+            caption_balanced: None,
             runs: Vec::new(),
             finish: None,
         }
@@ -2921,6 +2951,34 @@ mod tests {
             );
             assert!(widths[0] * 2 >= widths[1], "tiny orphan: {rows:?}");
         }
+    }
+
+    #[test]
+    fn balanced_caption_uses_real_fonts_and_respects_explicit_breaks() {
+        let fonts = Fonts::new();
+        for (n, limit, expected) in [
+            (12, 12, vec![12]),
+            (16, 12, vec![8, 8]),
+            (17, 10, vec![8, 9]),
+            (21, 10, vec![7, 7, 7]),
+            (22, 6, vec![5, 5, 6, 6]),
+        ] {
+            let mut look = speech_style(&"字".repeat(n));
+            look.caption_line_chars = Some(limit);
+            for (w, h) in [(540, 960), (960, 540), (720, 720)] {
+                check_caption_layout(&fonts, &look, w, h).unwrap();
+                let frame = render_frame(&fonts, &look, w, h).unwrap();
+                let counts: Vec<_> = speech_rows(&frame)
+                    .iter()
+                    .map(|(y, _, _)| frame.words.iter().filter(|word| word.y == *y).count())
+                    .collect();
+                assert_eq!(counts, expected, "{w}x{h}, {n} chars");
+            }
+        }
+        let mut look = speech_style("手动换行\n这里保持原样");
+        look.caption_line_chars = Some(12);
+        let preview = render_frame(&fonts, &look, 540, 960).unwrap();
+        assert_eq!(speech_rows(&preview).len(), 2);
     }
 
     #[test]

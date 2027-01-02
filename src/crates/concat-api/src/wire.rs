@@ -825,6 +825,12 @@ pub struct TextStyle {
     /// Automatic-caption profile: bottom, middle, top, or a future profile kept as its JSON.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_layout: Option<serde_json::Value>,
+    /// Non-space characters per line for balanced captions. None keeps legacy wrapping.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_line_chars: Option<u32>,
+    /// False fills each line before starting the next one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_balanced: Option<bool>,
     /// Outline colour.
     pub stroke_color: String,
     /// Outline thickness.
@@ -1108,6 +1114,8 @@ impl TextStyle {
             tracking: title.tracking,
             max_width: title.max_width,
             max_height: title.max_height,
+            caption_line_chars: title.caption_line_chars,
+            caption_balanced: title.caption_balanced,
             caption_layout: match title.caption_layout.as_ref() {
                 Some(m::CaptionLayout::Bottom) => Some(serde_json::json!("bottom")),
                 Some(m::CaptionLayout::Middle) => Some(serde_json::json!("middle")),
@@ -1197,6 +1205,8 @@ impl TextStyle {
             tracking: self.tracking,
             max_width: self.max_width,
             max_height: self.max_height,
+            caption_line_chars: self.caption_line_chars,
+            caption_balanced: self.caption_balanced,
             caption_layout: self
                 .caption_layout
                 .as_ref()
@@ -1680,7 +1690,12 @@ fn strict_template_style<'de, D: Deserializer<'de>>(de: D) -> Result<TextStyle, 
         .ok_or_else(|| D::Error::custom("Template style must be an object"))?;
     let fields = serde_json::to_value(TextStyle::default()).map_err(D::Error::custom)?;
     for name in object.keys() {
-        if fields.get(name).is_none() && name != "captionLayout" {
+        if fields.get(name).is_none()
+            && !matches!(
+                name.as_str(),
+                "captionLayout" | "captionLineChars" | "captionBalanced"
+            )
+        {
             return Err(D::Error::custom(format!(
                 "Unknown template style field {name}"
             )));
@@ -3864,6 +3879,8 @@ mod tests {
         }
         let normal = serde_json::to_value(TextStyle::default()).unwrap();
         assert!(normal.get("captionLayout").is_none());
+        assert!(normal.get("captionLineChars").is_none());
+        assert!(normal.get("captionBalanced").is_none());
     }
 
     #[test]
@@ -3873,7 +3890,7 @@ mod tests {
         let sequence = document.view.showing.unwrap();
         let place: Command = serde_json::from_value(serde_json::json!({
             "op":"placeCaptions",
-            "look":{"offsetX":0.125,"offsetY":-0.25,"style":{"captionLayout":"top"}},
+            "look":{"offsetX":0.125,"offsetY":-0.25,"style":{"captionLayout":"top","captionLineChars":10,"captionBalanced":false}},
             "cues":[{"start":0.0,"duration":1.0,"text":"corrected","originalText":"original"}]
         }))
         .unwrap();
@@ -3887,6 +3904,8 @@ mod tests {
             panic!("title");
         };
         assert_eq!(title.caption_layout, Some(m::CaptionLayout::Top));
+        assert_eq!(title.caption_line_chars, Some(10));
+        assert_eq!(title.caption_balanced, Some(false));
         let movement: Command = serde_json::from_value(serde_json::json!({
             "op":"setCaptionPosition","timelineId":sequence.to_string(),"trackId":lane.to_string(),
             "clipId":item.to_string(),"all":true,"offsetX":0.5,"offsetY":-0.5

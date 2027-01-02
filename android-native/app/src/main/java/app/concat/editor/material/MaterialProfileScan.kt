@@ -11,6 +11,16 @@ internal class MaterialProfileScan(private val home: MaterialSourceParser) {
     private val keys = hashSetOf<String>()
     private var idle = 0
     private var limit = 50
+    private val owner = home.page.path.trimEnd('/').substringAfterLast('/')
+    private val desktopProfile = if (home.site == MaterialSite.KS) home.site.profileUrl(owner) else ""
+    val mobileShare = home.site == MaterialSite.KS && home.page.path.startsWith("/fw/user/") &&
+        home.page.host.equals("c.kuaishou.com", ignoreCase = true) && !home.page.query.isNullOrBlank()
+
+    fun entryUrl(desktop: Boolean): String {
+        if (desktopProfile.isEmpty()) return home.page.toString()
+        if (desktop) return desktopProfile
+        return if (mobileShare) home.page.toString() else "https://c.kuaishou.com/fw/user/$owner"
+    }
 
     fun begin() {
         idle = 0
@@ -21,7 +31,7 @@ internal class MaterialProfileScan(private val home: MaterialSourceParser) {
         if (!home.isProfile || url == null) return false
         val current = runCatching { MaterialSourceParser(url) }.getOrNull() ?: return false
         return current.site == home.site && current.isProfile &&
-            current.page.path.trimEnd('/').substringAfterLast('/') == home.page.path.trimEnd('/').substringAfterLast('/')
+            current.page.path.trimEnd('/').substringAfterLast('/') == owner
     }
 
     fun read(data: JSONObject): Step {
@@ -41,7 +51,7 @@ internal class MaterialProfileScan(private val home: MaterialSourceParser) {
             val row = JSONObject().put("site", home.site.labelZh).put("id", source.workId)
                 .put("url", link).put("title", title).put("rank", keys.size)
                 .put("author", data.optString("author").take(100))
-                .put("profile", "https://${home.page.host}${home.page.path}")
+                .put("profile", desktopProfile.ifEmpty { "https://${home.page.host}${home.page.path}" })
                 .put("followers", data.optString("followers").take(32))
                 .put("views", card.optString("views").take(32)).put("likes", card.optString("likes").take(32))
             if (link.contains("/note/")) row.put("mediaType", "图集")
@@ -52,7 +62,11 @@ internal class MaterialProfileScan(private val home: MaterialSourceParser) {
         val stop = when {
             gate == 2 -> "仅显示公开作品，已停止翻页"
             keys.size >= limit -> "本批已收录 50 条候选"
+            mobileShare && keys.isNotEmpty() && data.optInt("reported") > keys.size &&
+                (idle >= 3 || data.optBoolean("end")) -> "主页共 ${data.optInt("reported")} 条，网页可读"
             data.optBoolean("end") -> "已到页尾"
+            home.site == MaterialSite.KS && idle >= 3 && keys.isEmpty() ->
+                if (data.optBoolean("login")) "未发现作品，请点账号确认登录" else "未发现作品，请切换版本或重新分享主页"
             idle >= 6 -> if (keys.isEmpty()) "未发现公开作品" else "连续 6 次没有新增，已暂停"
             else -> null
         }

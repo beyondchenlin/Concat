@@ -1472,7 +1472,7 @@ fn key_of(faces: &[u8], painting: Painting<'_>, width: u32, height: u32) -> u64 
                 };
             bytes.extend_from_slice(format!("{painted:?}").as_bytes());
             if style.caption_layout.is_some() {
-                bytes.extend_from_slice(b":speech-caption-native-layout-v3");
+                bytes.extend_from_slice(b":speech-caption-native-layout-v4");
             }
         }
         // Every word's look at this moment is in the style painted, and
@@ -1752,6 +1752,8 @@ pub fn title_style(style: &Title) -> TitleStyle {
         line_height: style.line_height,
         max_width: style.max_width,
         max_height: style.max_height,
+        caption_line_chars: style.caption_line_chars,
+        caption_balanced: style.caption_balanced,
         caption_layout: style
             .caption_layout
             .as_ref()

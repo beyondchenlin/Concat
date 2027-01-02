@@ -63,6 +63,9 @@ class MaterialFilterTest {
         assertEquals(listOf("KS-2"), MaterialFilterState(quick = 5).apply(all, trash, emptyMap()).map { it.key })
         // Quick: 已清理 (index 6)
         assertEquals(listOf("XHS-3"), MaterialFilterState(quick = 6).apply(all, trash, emptyMap()).map { it.key })
+        val onlyCover = item("DY-4", downloaded = true, personal = JSONObject().put("noCover", "1"))
+        assertEquals(listOf("XHS-3"), MaterialFilterState(quick = MaterialFilterState.QUICK_DELETED)
+            .apply(all + onlyCover, trash, emptyMap()).map { it.key })
         // Quick: 本地收藏 (index 7)
         assertEquals(listOf("DY-1"), MaterialFilterState(quick = 7).apply(all, trash, emptyMap()).map { it.key })
         // Quick: 回收站 (index 9)
@@ -81,7 +84,7 @@ class MaterialFilterTest {
     @Test
     fun `statusBadge simplifies 0_9_26 labels`() {
         val cleared = item("DY-10", downloaded = false, personal = JSONObject().put("noMedia", "1"))
-        assertEquals("已清理" to "已清理原片", cleared.statusBadge(null))
+        assertEquals("已删除" to "原片已删除", cleared.statusBadge(null))
 
         val failed = item("DY-11", downloaded = false, personal = JSONObject().put("failure", "网络错误"))
         assertEquals("失败" to "下载失败", failed.statusBadge(null))

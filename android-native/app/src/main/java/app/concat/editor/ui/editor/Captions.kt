@@ -4,6 +4,8 @@
 package app.concat.editor.ui.editor
 
 import app.concat.editor.settings.captionModelChoice
+import app.concat.editor.settings.autoCaptionReview
+import app.concat.editor.settings.DEFAULT_CAPTION_REVIEW
 import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -90,11 +92,50 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 /** The languages offered; null is "find it by ear". */
 val CAPTION_LANGUAGES: List<String?> = listOf(
     null, "en", "es", "fr", "de", "pt", "it", "nl", "ar", "hi", "ur", "tr", "ru", "ja", "ko", "zh",
 )
+
+@Composable
+internal fun CaptionLineLimit(value: Int, change: (Int) -> Unit) {
+    val locale = app.concat.editor.settings.LocalMobileLocale.current
+    app.concat.editor.ui.components.ValueSlider(
+        locale.text("textPanel.captionLineChars"), value.toFloat(), 6f..24f,
+        { it.roundToInt().toString() }, { change(it.roundToInt()) }, steps = 17,
+    )
+}
+
+@Composable
+internal fun CaptionToggle(key: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(app.concat.editor.settings.LocalMobileLocale.current.text(key), Modifier.weight(1f), color = ConcatColors.fg)
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = change)
+    }
+}
+
+@Composable
+internal fun AutoCaptionReviewToggle(enabled: Boolean, change: (Boolean) -> Unit) {
+    CaptionToggle("textPanel.captionSemantic", enabled, change)
+    if (enabled) Text("已配置 AI 时自动检查中文断点，每处仅发送左右各最多 6 个汉字，最多移动 2 字。可能产生模型费用。未配置或调用失败时自动跳过。",
+        color = ConcatColors.fgMuted, fontSize = 12.sp)
+}
+
+// Preserve an isolated decimal point until the shared engine can validate
+// both adjacent intervals. The original text is also needed for ".3%" and "6.".
+internal fun reviewCaptions(raw: List<CaptionSegment>, ui: CaptionsUi): List<CaptionSegment> {
+    val auto = ui.style == "concat.classic" && ui.layout == "style"
+    return raw.mapIndexedNotNull { i, segment ->
+        val text = segment.text.trim()
+        val decimal = auto && ui.protectNumbers && (text == "." || text == "．") &&
+            raw.getOrNull(i - 1)?.text?.trimEnd()?.lastOrNull()?.isDigit() == true &&
+            raw.getOrNull(i + 1)?.text?.trimStart()?.firstOrNull()?.isDigit() == true
+        val display = if (decimal || (auto && !ui.hidePunctuation)) text else CaptionDisplayText.clean(text)
+        if (display.isBlank()) null else segment.copy(text = display, originalText = segment.text)
+    }
+}
 
 enum class CaptionsStep { Setup, Hearing, Review }
 
@@ -149,6 +190,12 @@ data class CaptionsUi(
     val placement: String = "bottom",
     val size: String = "medium",
     val layout: String = "style",
+    val lineChars: Int = 12,
+    val hidePunctuation: Boolean = true,
+    val protectNumbers: Boolean = true,
+    val semantic: Boolean = DEFAULT_CAPTION_REVIEW,
+    val boundaryReport: String? = null,
+    val suggestedLines: Set<Int> = emptySet(),
     val style: String = "concat.classic",
     val styles: List<CaptionStyleCard> = emptyList(),
     val stage: String = "",
@@ -159,6 +206,18 @@ data class CaptionsUi(
     val importing: Boolean = false,
 )
 
+internal fun JobTracker.stopCaptionJob(): String? = job.also { stop() }
+
+internal fun CaptionsUi.resized(limit: Int): CaptionsUi {
+    val cap = limit.coerceIn(6, 24)
+    if (placing || cap == lineChars) return this
+    if (suggestedLines.isEmpty()) return copy(lineChars = cap)
+    return copy(lineChars = cap, suggestedLines = emptySet(), boundaryReport = null,
+        segments = segments.mapIndexed { index, cue ->
+            if (index in suggestedLines) cue.copy(text = cue.text.replace("\n", "")) else cue
+        })
+}
+
 /**
  * Captions for one project: `captions.transcribe` as a job, its words
  * held for correcting, then `captions.place` through the editor, one undo
@@ -167,12 +226,15 @@ data class CaptionsUi(
  */
 class CaptionsViewModel(application: Application, private val path: String) : AndroidViewModel(application) {
     private val api = application.concat.api
+    private var boundaryJob: kotlinx.coroutines.Job? = null
     private val _ui = MutableStateFlow(CaptionsUi(
         model = application.captionModelChoice,
+        semantic = application.autoCaptionReview,
         language = if (api.locale.code.startsWith("zh", ignoreCase = true)) "zh" else null,
     ))
     private var source: CaptionSource? = null
-    private var importedPlaybackTime = false
+    var importedPlaybackTime = false
+        private set
     private var requestEpoch = 0L
     val ui: StateFlow<CaptionsUi> = _ui
     private val tracker = JobTracker("captions", ::handle)
@@ -191,16 +253,29 @@ class CaptionsViewModel(application: Application, private val path: String) : An
             "captions.progress" -> _ui.update { it.copy(stage = event.optString("stage"), fraction = event.optDouble("fraction", 0.0).toFloat()) }
             "captions.done" -> {
                 tracker.stop()
-                val segments = CaptionSegment.list(event.optJSONArray("segments")).mapNotNull { segment ->
-                    val display = CaptionDisplayText.clean(segment.text)
-                    if (display.isBlank()) null else segment.copy(text = display, originalText = segment.text)
-                }
-                _ui.update {
-                    it.copy(
-                        step = if (segments.isEmpty()) CaptionsStep.Setup else CaptionsStep.Review,
-                        segments = segments,
-                        error = if (segments.isEmpty()) api.locale.text("captions.nothingSaidClip") else null,
-                    )
+                val options = _ui.value
+                val segments = reviewCaptions(CaptionSegment.list(event.optJSONArray("segments")), options)
+                if (segments.isNotEmpty() && options.semantic && options.style == "concat.classic" && options.layout == "style") {
+                    val epoch = requestEpoch
+                    boundaryJob = viewModelScope.launch {
+                        val result = automaticCaptionReview(options.semantic, api::request, segments,
+                            options.lineChars, { app.concat.editor.settings.SubtitleRules.read(getApplication<Application>()) }) {
+                            _ui.update { it.copy(stage = "boundaries") }
+                        }
+                        if (epoch == requestEpoch) _ui.update { it.copy(step = CaptionsStep.Review,
+                            segments = result.first, boundaryReport = result.second, error = null,
+                            suggestedLines = result.first.indices.filterTo(mutableSetOf()) { i ->
+                                '\n' in result.first[i].text && result.first[i].text != segments[i].text
+                            }) }
+                    }
+                } else {
+                    _ui.update {
+                        it.copy(
+                            step = if (segments.isEmpty()) CaptionsStep.Setup else CaptionsStep.Review,
+                            segments = segments, boundaryReport = null, suggestedLines = emptySet(),
+                            error = if (segments.isEmpty()) api.locale.text("captions.nothingSaidClip") else null,
+                        )
+                    }
                 }
             }
             "captions.failed" -> {
@@ -222,6 +297,13 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     fun chooseLanguage(code: String?) = _ui.update { it.copy(language = code) }
     fun choosePlacement(value: String) = _ui.update { it.copy(placement = value) }
     fun chooseSize(value: String) = _ui.update { it.copy(size = value) }
+    fun lineChars(value: Int) = _ui.update { it.resized(value) }
+    fun hidePunctuation(value: Boolean) = _ui.update { it.copy(hidePunctuation = value) }
+    fun semantic(value: Boolean) {
+        getApplication<Application>().autoCaptionReview = value
+        _ui.update { it.copy(semantic = value) }
+    }
+    fun protectNumbers(value: Boolean) = _ui.update { it.copy(protectNumbers = value) }
     fun chooseLayout(value: String) = _ui.update { it.copy(layout = value) }
     fun chooseStyle(value: String) = _ui.update { it.copy(style = value) }
     fun dismissError() = _ui.update { it.copy(error = null) }
@@ -254,25 +336,25 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     }
 
     fun cancel() {
-        val job = tracker.job
-        if (job == null) {
-            requestEpoch++
-            tracker.stop()
-            _ui.update { it.copy(step = CaptionsStep.Setup) }
-            return
-        }
-        viewModelScope.launch {
+        // Stop delivery before suspending. A queued done event must never
+        // start a model request after cancellation or replace the next draft.
+        requestEpoch++
+        val job = tracker.stopCaptionJob()
+        boundaryJob?.cancel()
+        _ui.update { it.copy(step = CaptionsStep.Setup) }
+        if (job != null) viewModelScope.launch {
             try {
                 api.captionsCancel(job)
-            } catch (error: Exception) {
-                tracker.stop()
-                _ui.update { it.copy(step = CaptionsStep.Setup) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // The native job may already have finished.
             }
         }
     }
 
     fun editSegment(index: Int, text: String) = _ui.update { ui ->
-        if (ui.placing) ui else ui.copy(segments = ui.segments.mapIndexed { i, segment ->
+        if (ui.placing) ui else ui.copy(suggestedLines = ui.suggestedLines - index, segments = ui.segments.mapIndexed { i, segment ->
             if (i == index) segment.copy(text = text) else segment
         })
     }
@@ -302,7 +384,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
                 } else {
                     source = captured
                     importedPlaybackTime = true
-                    _ui.update { it.copy(importing = false, step = CaptionsStep.Review, segments = segments) }
+                    _ui.update { it.copy(importing = false, step = CaptionsStep.Review, segments = segments, boundaryReport = null, suggestedLines = emptySet()) }
                 }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
@@ -327,9 +409,12 @@ class CaptionsViewModel(application: Application, private val path: String) : An
             return
         }
         _ui.update { it.copy(placing = true, error = null) }
+        val automatic = !importedPlaybackTime && now.style == "concat.classic" && now.layout == "style"
+        val layout = if (automatic) JSONObject().put("charsPerLine", now.lineChars)
+            .put("protectNumbers", now.protectNumbers).put("hidePunctuation", now.hidePunctuation)
+            else captionLayout(now.layout)
         editor.placeCaptionTrack(captured, segments, now.placement, now.size,
-            autoLayout = !importedPlaybackTime && now.style == "concat.classic" && now.layout == "style",
-            style = now.style, layout = captionLayout(now.layout),
+            autoLayout = automatic, style = now.style, layout = layout,
             onSuccess = {
                 source = null
                 _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList(), placing = false) }
@@ -338,10 +423,10 @@ class CaptionsViewModel(application: Application, private val path: String) : An
             onFailure = { message ->
                 val locale = api.locale.code
                 val row = Regex("caption (\\d+):").find(message)?.groupValues?.getOrNull(1)
-                val explain = if (message.contains("caption exceeds two lines")) when (locale) {
-                    "zh-Hans" -> (row?.let { "第${it}条字幕超出两行。" } ?: "有字幕超出两行。") +
-                        "请缩短该条字幕，或选择较小字号，再添加。"
-                    "zh-Hant" -> (row?.let { "第${it}條字幕超出兩行。" } ?: "有字幕超出兩行。") +
+                val explain = if (message.contains("caption exceeds")) when (locale) {
+                    "zh-Hans" -> (row?.let { "第${it}条字幕超出可用行数。" } ?: "有字幕超出可用行数。") +
+                        "请增加每行字数、缩短该条字幕或选择较小字号，再添加。"
+                    "zh-Hant" -> (row?.let { "第${it}條字幕超出可用行數。" } ?: "有字幕超出可用行數。") +
                         "請縮短該條字幕，或選擇較小字號，再新增。"
                     else -> message
                 } else message
@@ -394,7 +479,9 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
     }
     if (network) {
         ToolPanel("网络生成 · 语音识别", onClose = onDismiss, scroll = false) {
-            app.concat.editor.generation.NetworkPane({ network=false }, editor, clip=ui.clipId?.takeIf { initialized && it in ids }) {
+            app.concat.editor.generation.NetworkPane({ network=false }, editor,
+                clip = ui.clipId?.takeIf { initialized && it in ids },
+                autoReview = ui.semantic, changeAutoReview = captions::semantic) {
                 SectionLabel(locale.text("bkcut.mobile.clip"))
                 ChoiceChips(sound.map { it.id }, ui.clipId ?: "", { id ->
                     val clip = sound.first { it.id == id }
@@ -468,6 +555,12 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     CaptionStyleCards(ui.styles, ui.style, captions::chooseStyle)
                     SectionLabel(stringResource(R.string.captions_wordsOnScreen))
                     ChoiceChips(CAPTION_LAYOUTS, CAPTION_LAYOUTS.first { it.first == ui.layout }, { stringResource(it.second) }) { captions.chooseLayout(it.first) }
+                    if (ui.style == "concat.classic" && ui.layout == "style") {
+                        CaptionLineLimit(ui.lineChars, captions::lineChars)
+                        CaptionToggle("textPanel.captionHidePunctuation", ui.hidePunctuation, captions::hidePunctuation)
+                        CaptionToggle("textPanel.captionProtectNumbers", ui.protectNumbers, captions::protectNumbers)
+                        AutoCaptionReviewToggle(ui.semantic, captions::semantic)
+                    }
                     SectionLabel(locale.text("bkcut.mobile.speechModel"))
                     OutlinedButton(onClick = { network=true }, enabled = !ui.importing, modifier=Modifier.fillMaxWidth()) {
                         Text("网络生成 · 局域网电脑")
@@ -485,7 +578,7 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     ) { Text(locale.text("captions.transcribeClipVoice")) }
                 }
                 CaptionsStep.Hearing -> {
-                    JobProgress(locale.captionStageText(ui.stage), ui.fraction)
+                    JobProgress(if (ui.stage == "boundaries") "正在检查字幕断点" else locale.captionStageText(ui.stage), ui.fraction)
                     SectionLabel(locale.text("bkcut.mobile.continuesAfterPanelClose"))
                     OutlinedButton(onClick = captions::cancel, modifier = Modifier.fillMaxWidth()) { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.cancel")) }
                 }
@@ -495,6 +588,10 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ui.error?.let { error -> item { Text(error, color = ConcatColors.warn, fontSize = 12.sp) } }
                         item { SectionLabel(locale.text("bkcut.mobile.captionsDetected", ui.segments.size.toString())) }
+                        if (!captions.importedPlaybackTime && ui.style == "concat.classic" && ui.layout == "style") {
+                            item { CaptionLineLimit(ui.lineChars, captions::lineChars) }
+                        }
+                        ui.boundaryReport?.let { report -> item { Text(report, color = ConcatColors.fgMuted, fontSize = 12.sp) } }
                         item {
                             ChoiceChips(listOf("small", "medium", "large"), ui.size, { when (it) {
                                 "small" -> locale.text("common.small"); "medium" -> locale.text("common.medium"); else -> locale.text("common.large")

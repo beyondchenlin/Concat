@@ -7,6 +7,8 @@ import app.concat.editor.ConcatApplication
 import app.concat.editor.material.wifiNetwork
 import app.concat.editor.api.CaptionSegment
 import app.concat.editor.ui.editor.EditorViewModel
+import app.concat.editor.settings.autoCaptionReview
+import app.concat.editor.settings.SubtitleRules
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
@@ -38,7 +40,8 @@ internal fun JSONObject.validatedWords(): org.json.JSONArray? {
     val text = opt("text") as? String ?: return null
     var cursor = optDouble("start")
     val end = optDouble("end")
-    if (words.length() !in 1..1024 || text != optString("originalText", text) ||
+    val original = optString("originalText", text)
+    if (words.length() !in 1..1024 || (text != original && !has("boundaryGroup")) ||
         !cursor.isFinite() || !end.isFinite()) return null
     val joined = StringBuilder()
     for (i in 0 until words.length()) {
@@ -51,7 +54,7 @@ internal fun JSONObject.validatedWords(): org.json.JSONArray? {
         cursor = stop
         joined.append(token)
     }
-    return words.takeIf { joined.toString().trim() == text }
+    return words.takeIf { joined.toString().trim() == original }
 }
 
 internal fun validatedSegments(payload: JSONObject, duration: Double): List<CaptionSegment> {
@@ -227,7 +230,8 @@ internal class Generation(val app: ConcatApplication) {
             .put("clip",clip).put("extract",extract).put("cancel",cancel)) as JSONObject
 
     suspend fun submit(editor:EditorViewModel,d:JSONObject,kind:String,model:String,voice:String,text:String,
-               clip:String?,preview:Boolean,at:Double,approved:JSONObject?=null):String {
+               clip:String?,preview:Boolean,at:Double,approved:JSONObject?=null,
+               autoReview:Boolean=app.autoCaptionReview):String {
         val id=UUID.randomUUID().toString()
         val path=editor.path
         val script=if(kind=="tts")"" else when(app.api.locale.code) {
@@ -239,6 +243,7 @@ internal class Generation(val app: ConcatApplication) {
         val row=JSONObject().put("request",id).put("created",now()).put("state","准备").put("snapshot",frozen)
             .put("pin",d.str("pin")).put("account",d.str("account")).put("name",d.str("name"))
             .put("kind",kind).put("model",model).put("voice",voice).put("preview",preview)
+            .put("autoReview",kind=="captions" && autoReview)
             .put("projectName",editor.ui.value.view?.name).put("path",path).put("at",at).put("clip",clip)
         launch(id,register={ commit { it.getJSONObject("jobs").put(id,row) } }) {
             var input:File?=null
@@ -374,7 +379,7 @@ internal class Generation(val app: ConcatApplication) {
             }
         }
     }
-    private fun download(t:JSONObject,remote:Desktop,m:JSONObject,model:String) {
+    private suspend fun download(t:JSONObject,remote:Desktop,m:JSONObject,model:String) {
         val id=t.taskId()
         val tmp=File(dir,"$id.part")
         val speech=t.str("kind")=="tts"
@@ -397,6 +402,21 @@ internal class Generation(val app: ConcatApplication) {
             }
             val duration=t.optJSONObject("snapshot")?.optJSONObject("source")?.optDouble("duration")?:0.0
             val state=receivedState(t.str("kind"),payload,duration)
+            if (state == "待校对" && payload != null && app.autoCaptionReview) {
+                payload = t.autoReviewPayload(payload, request = { query ->
+                    // Recheck cancellation before each batch and respect a
+                    // switch turned off while the computer was processing.
+                    check(app.autoCaptionReview)
+                    checkNotNull(record(id)).checkActive()
+                    app.api.request(query)
+                }, rules = { SubtitleRules.read(app) }, onReady = {
+                    update(id) {
+                        it.checkActive()
+                        check(!it.optBoolean("reviewStarted"))
+                        it.put("reviewStarted", true)
+                    }
+                })
+            }
             update(id) {
                 it.checkActive()
                 if(state=="仅全文")it.put("error","没有可用的原始分段时间，已保留全文。")
@@ -438,6 +458,7 @@ internal class Generation(val app: ConcatApplication) {
     }
     fun edit(id:String,index:Int,text:String) = update(id) {
         check(it.str("state")=="待校对" && now()<it.getLong("expires"))
+        it.clearBreaks(edited = index)
         val segment=it.getJSONObject("payload").getJSONArray("segments").getJSONObject(index)
         if(!segment.has("originalText"))segment.put("originalText",segment.str("text"))
         segment.put("text",text)

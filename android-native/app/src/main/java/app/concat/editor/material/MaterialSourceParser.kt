@@ -24,7 +24,7 @@ import java.util.Locale
 /**
  * Pure Kotlin 4-platform share-link & public page parser (Douyin, Kuaishou, Xiaohongshu, Instagram).
  * Enforces HTTPS domain allowlists on every redirect, excludes watermarked variants, supports
- * videos, single images, albums and mixed carousels, and extracts the 40-column WorkTable snapshot.
+ * videos, single images, albums and mixed carousels, and extracts the WorkTable snapshot.
  */
 class MaterialSourceParser internal constructor(
     rawText: String,
@@ -39,6 +39,10 @@ class MaterialSourceParser internal constructor(
         private set
     var workId: String
         private set
+    // Keep the public short path so a retry can obtain fresh share parameters for the same note.
+    internal var xhsShare: String? = null
+        private set
+    private var signedEntry: String? = null
     val facts: JSONObject by lazy { JSONObject() }
 
     var author: String = ""
@@ -78,6 +82,8 @@ class MaterialSourceParser internal constructor(
         page = parsed
         workId = site.extractWorkId(page)
         checkIdentity(page)
+        rememberEntry(page)
+        if (site == MaterialSite.XHS && workId.isEmpty()) xhsShare = publicDownloadLink().ifEmpty { null }
         routes = MaterialVideoRoutes(site)
         album = MaterialAlbum(site)
     }
@@ -88,9 +94,25 @@ class MaterialSourceParser internal constructor(
     val workKey: String
         get() = if (workId.isEmpty()) "" else "${site.code}-$workId"
 
+    internal fun restoreXhsShare(link: String) {
+        require(site == MaterialSite.XHS && workId.isNotEmpty() && MaterialSourceParser(link).xhsShare == link)
+        xhsShare = link
+    }
+
+    // Only keep access parameters in this request, never in the queue or exported work.
+    private fun rememberEntry(url: URL) {
+        if (site != MaterialSite.XHS || workId.isBlank() || site.extractWorkId(url) != workId ||
+            !site.workRegex.matches(url.path) || url.parameters("xsec_token").singleOrNull().isNullOrBlank()) return
+        val query = url.query.split('&').filter { it.substringBefore('=') in setOf("xsec_token", "xsec_source") }
+        if (query.isNotEmpty()) signedEntry = "https://${url.host}${url.path}?" + query.joinToString("&")
+    }
+
+    internal val fallbackLink: String
+        get() = xhsShare ?: signedEntry ?: publicDownloadLink().ifBlank { page.toString() }
+
     internal val browserLink: String?
         get() = if (workId.isBlank() || slides.isNotEmpty() || album.incomplete || page.path.contains("/note/") ||
-            page.path.contains("/slides/")) null else publicDownloadLink()
+            page.path.contains("/slides/")) null else signedEntry ?: publicDownloadLink()
 
     internal fun sameVideoPage(raw: String?): Boolean {
         if (raw.isNullOrBlank() || browserLink == null) return false
@@ -158,6 +180,8 @@ class MaterialSourceParser internal constructor(
 
     fun resolve(onIdentified: () -> Unit = {}) {
         if (isProfile) return
+        // For a bound retry keep workId pinned through all redirects.
+        if (workId.isNotEmpty()) xhsShare?.let { page = URL(it) }
         if (site == MaterialSite.DY && workId.isNotEmpty()) {
             val isNote = (page.path ?: "").matches(Regex(".*/(note|slides)/.*"))
             page = URL("https://www.iesdouyin.com/share/${if (isNote) "slides" else "video"}/$workId/")
@@ -331,6 +355,7 @@ class MaterialSourceParser internal constructor(
                     prefix.contains("ROUTER_DATA") ||
                     prefix.contains("INIT_STATE") ||
                     prefix.contains("INITIAL_STATE") ||
+                    (site == MaterialSite.XHS && prefix.contains("__SETUP_SERVER_STATE__")) ||
                     prefix.contains("APOLLO_STATE") ||
                     prefix.contains("_sharedData")
                 if (!interesting) continue
@@ -409,6 +434,10 @@ class MaterialSourceParser internal constructor(
                 } catch (e: MaterialInvalidMediaException) {
                     last = e.message ?: last
                     MaterialDiagnostics.failure("download.candidate", e)
+                } catch (e: java.net.UnknownHostException) {
+                    // The synthesized XHS origin is optional. The page may declare another CDN.
+                    if (candidate.kind != "xhs_origin" || attempt == total) throw e
+                    last = "原片域名不可用"
                 } catch (e: SocketTimeoutException) {
                     if (site != MaterialSite.DY && attempt == total) throw e
                     last = "视频线路超时"
@@ -607,6 +636,7 @@ class MaterialSourceParser internal constructor(
                 checkIdentity(current)
                 if (LOGIN_PATH.matches(current.path)) throw MaterialReasonException("请在平台账号中登录后重试", pauseSite = true)
                 if (workId.isEmpty()) workId = site.extractWorkId(current)
+                rememberEntry(current)
             }
             if (video && isWatermarked(current)) {
                 throw MaterialReasonException("平台只返回带水印版本，未保存")
@@ -623,6 +653,10 @@ class MaterialSourceParser internal constructor(
             conn.readTimeout = if (portrait) 2500 else 18000
             conn.setRequestProperty("Accept-Encoding", "identity")
             val useDesktop = (!lookup || sendLookupSession) && !isMobileShareHost(current)
+            if (!video && (site == MaterialSite.XHS || site == MaterialSite.KS)) {
+                MaterialDiagnostics.event("page.route", "${site.code} host=${current.host} desktop=$useDesktop " +
+                    "profile=${site.isProfilePath(current.path)} work=${site.extractWorkId(current).isNotEmpty()}")
+            }
             conn.setRequestProperty("User-Agent", if (useDesktop) PlatformSession.desktopUserAgent() else PlatformSession.MOBILE_UA)
             if (sendLookupSession) {
                 conn.setRequestProperty("Referer", "https://www.instagram.com/")
@@ -685,6 +719,10 @@ class MaterialSourceParser internal constructor(
 
     private fun isMobileShareHost(url: URL): Boolean {
         val host = url.host.lowercase(Locale.ROOT)
+        if (site == MaterialSite.XHS && (MaterialSite.permitted(url, listOf("xhslink.com", "xhslink.cn")) ||
+                url.path.startsWith("/discovery/item/") || url.path.startsWith("/item/"))) return true
+        // The desktop variant of the shared user page redirects to the live streaming shell.
+        if (site == MaterialSite.KS && host == "c.kuaishou.com" && url.path.startsWith("/fw/user/")) return true
         return host == "v.douyin.com" || host == "v.kuaishou.com" ||
             host.endsWith("iesdouyin.com") || host.endsWith("chenzhongtech.com")
     }

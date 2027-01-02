@@ -144,7 +144,7 @@ internal fun CatalogScreen(initial: String, back: () -> Unit, feed: (String) -> 
             placeholder={Text("例：旅行 -广告 点赞>=100 时长<60",style=ConcatType.caption)},
             colors=OutlinedTextFieldDefaults.colors(focusedTextColor=ConcatColors.fg,unfocusedTextColor=ConcatColors.fg))
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-            listOf("全部","有视频","图集","有封面","仅信息","待下载","已清理","收藏","学习稿","博主","待核对","回收站").forEach { title ->
+            listOf("全部","有视频","图集","有封面","仅信息","待下载","已清理","收藏","学习稿","博主","待核对","回收站","已删除").forEach { title ->
                 ChoiceChip(title,tab==title,{tab=title;author="";clear()},enabled=!busy)
             }
         }
@@ -160,7 +160,7 @@ internal fun CatalogScreen(initial: String, back: () -> Unit, feed: (String) -> 
             },enabled=!busy)
             if (trash) {
                 ChoiceChip("恢复",false,{plan("恢复")},enabled=!busy)
-                ChoiceChip("彻底删除",false,{plan("彻底删除")},enabled=!busy)
+                ChoiceChip("删除并留档",false,{plan("删除并留档")},enabled=!busy)
                 ChoiceChip("选满30天",false,{checked=shown.filter { it.age()>=30 }.map { it.key }.toSet()},enabled=!busy)
             } else {
                 ChoiceChip(if(chosen.isNotEmpty() && chosen.all {it.favorite})"取消收藏" else "收藏",false,{
@@ -243,7 +243,7 @@ internal fun CatalogScreen(initial: String, back: () -> Unit, feed: (String) -> 
                     Text(when(p.action) {
                         "移入回收站" -> "保留原件和学习稿，可离线恢复。满 30 天可集中选择。"
                         "恢复" -> "恢复现有记录和文件，不自动联网。"
-                        "彻底删除" -> "将永久删除这些记录、学习稿和库内文件，无法撤销。"
+                        "删除并留档" -> "删除文件、收藏和学习稿。网络作品的链接、资料和可用缩略图将保存在「已删除」。本地导入文件无法恢复。"
                         else -> "所选文件将被永久清理，作品资料与学习稿仍保留。"
                     })
                 }

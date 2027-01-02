@@ -67,8 +67,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.concat.editor.concat
@@ -79,7 +81,6 @@ import app.concat.editor.material.MaterialSourceParser
 import app.concat.editor.material.MaterialStore
 import app.concat.editor.material.DownloadKind
 import app.concat.editor.material.DownloadPhase
-import app.concat.editor.material.MaterialProfileScan
 import app.concat.editor.material.MaterialDiagnostics
 import app.concat.editor.material.PlatformSession
 import app.concat.editor.material.MaterialTransferService
@@ -332,7 +333,7 @@ fun MaterialCreatorScreen(
  * WorkTable screen aligned 1:1 with 0.9.26 TableActivity + Decision 6A:
  * - Shares WorkBoard (quick scopes, sort, filter, multi-select, bottom selection bar)
  * - Default vertical summary list (checkbox + thumbnail + 3-line summary) matching 0.9.26
- * - One-tap toggle in top bar to switch to the 40-column horizontal grid view (Decision 6A)
+ * - One-tap toggle in top bar to switch to the horizontal grid view (Decision 6A)
  * - Clicking title opens unified Task Details; CSV export respects current filter/selection
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -361,7 +362,7 @@ fun MaterialTableScreen(
     var filter by remember(initialFilter) { mutableStateOf(initialFilter ?: MaterialFilterState()) }
     var selecting by remember(startSelecting) { mutableStateOf(startSelecting) }
     var selectedKeys by remember { mutableStateOf(emptySet<String>()) }
-    var wideGridMode by remember { mutableStateOf(false) } // Decision 6A: default vertical list, toggleable to 40-col grid
+    var wideGridMode by remember { mutableStateOf(false) } // Decision 6A: default vertical list, toggleable to grid
     var detailItem by remember { mutableStateOf<MaterialItem?>(null) }
     var showSortSheet by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -587,7 +588,7 @@ fun MaterialTableScreen(
             )
         }
 
-        // Content: Default 0.9.26 vertical summary list OR toggleable 40-column horizontal grid (Decision 6A)
+        // Content: Default 0.9.26 vertical summary list OR toggleable horizontal grid (Decision 6A)
         if (wideGridMode) {
             val hScroll = rememberScrollState()
             Column(Modifier.weight(1f).fillMaxWidth().horizontalScroll(hScroll)) {
@@ -914,33 +915,54 @@ fun MaterialShareListScreen(
 
     var siteScope by remember { mutableStateOf(route.siteFilter) }
     val selectedKeySet = remember(route.selectedKeys) { route.selectedKeys.toSet() }
-    val candidates = remember(ui.allWorks, route, siteScope, selectedKeySet) {
-        ui.allWorks.filter { item ->
-            (selectedKeySet.isEmpty() || item.key in selectedKeySet) &&
+    val withWritePermission = rememberMaterialWritePermission()
+    val records = remember(ui.allWorks, ui.trash, ui.pendingLinks, route, selectedKeySet) {
+        val works = if (route.history) ui.allWorks + ui.trash else ui.allWorks
+        val records = works.filter { item ->
+            (!route.history || item.site != MaterialSite.LOCAL) &&
+                (selectedKeySet.isEmpty() || item.key in selectedKeySet) &&
                 (route.singleKey.isEmpty() || item.key == route.singleKey) &&
-                (route.creatorKey.isEmpty() || item.creatorKey == route.creatorKey) &&
-                (siteScope.isEmpty() || item.site.code == siteScope)
+                (route.creatorKey.isEmpty() || item.creatorKey == route.creatorKey)
+        }.associateTo(linkedMapOf()) { it.key to it.row }
+        if (route.history) for (link in ui.pendingLinks) {
+            records[link] = MaterialWorkTable.pendingRow(link)
         }
+        records
     }
-    val checked = remember(candidates, selectedKeySet) {
-        mutableStateListOf<String>().apply {
-            candidates.filter { selectedKeySet.isNotEmpty() || it.downloaded || route.singleKey.isNotEmpty() }.forEach { add(it.key) }
-        }
+    val candidates = remember(records, siteScope) {
+        if (siteScope.isEmpty()) records else records.filterValues { MaterialSite.fromCode(it.optString("site"))?.code == siteScope }
     }
+    // Only initialize once. Neither a library refresh nor changing a filter grants
+    // permission to reselect a previously unchecked record.
+    var selected by remember(route) {
+        mutableStateOf(records.filterValues { row ->
+            route.history || selectedKeySet.isNotEmpty() || row.optString("state") == "已下载" || route.singleKey.isNotEmpty()
+        }.keys.toSet())
+    }
+    val checked = remember(selected, candidates) { candidates.keys.intersect(selected) }
+    fun select(key: String, value: Boolean) { selected = if (value) selected + key else selected - key }
     var busy by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
 
-    fun shareAs(asZip: Boolean) {
-        val rows = candidates.filter { it.key in checked }.map { it.row }
+    fun shareAs(asZip: Boolean, save: Boolean = false) {
+        val rows = checked.mapNotNull(candidates::get)
         if (rows.isEmpty()) return
         busy = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { store.buildShareChooserIntent(rows, asZip, locale.text("bkcut.material.shareList")) }
+                runCatching {
+                    if (save) {
+                        MaterialWorkTable.exportCsvToDownloads(context.contentResolver, rows)
+                        null
+                    } else store.buildShareChooserIntent(rows, asZip, locale.text("bkcut.material.shareList"))
+                }
             }
             busy = false
-            result.onSuccess { intent -> context.startActivity(intent) }
+            result.onSuccess { intent ->
+                if (intent != null) context.startActivity(intent)
+                else Toast.makeText(context, "已导出 ${rows.size} 条至 Download/BK CUT/", Toast.LENGTH_LONG).show()
+            }
                 .onFailure { err -> Toast.makeText(context, err.message ?: "生成清单失败", Toast.LENGTH_LONG).show() }
         }
     }
@@ -948,11 +970,13 @@ fun MaterialShareListScreen(
     Column(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding().padding(horizontal = Spacing.lg)) {
         Row(Modifier.fillMaxWidth().padding(vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             IconAction(ConcatIcons.ChevronLeft, locale.text("mobile.back"), onClick = onBack)
-            Text(locale.text("bkcut.material.shareList"), style = ConcatType.title, color = ConcatColors.fg, modifier = Modifier.weight(1f))
+            Text(if (route.history) "全部链接清单" else locale.text("bkcut.material.shareList"), style = ConcatType.title, color = ConcatColors.fg, modifier = Modifier.weight(1f))
+            TextButton(enabled = !busy && checked.isNotEmpty(), onClick = {
+                withWritePermission { shareAs(false, save = true) }
+            }) { Text("导出 CSV", color = ConcatColors.accent) }
             TextButton(onClick = {
                 val allSelected = checked.size == candidates.size && candidates.isNotEmpty()
-                checked.clear()
-                if (!allSelected) candidates.forEach { checked.add(it.key) }
+                selected = if (allSelected) selected - candidates.keys else selected + candidates.keys
             }) {
                 Text(if (checked.size == candidates.size && candidates.isNotEmpty()) "取消全选" else "全选", color = ConcatColors.accent)
             }
@@ -972,22 +996,23 @@ fun MaterialShareListScreen(
             modifier = Modifier.padding(vertical = Spacing.sm),
         )
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(candidates, key = { it.key }) { item ->
+            items(candidates.entries.toList(), key = { it.key }) { item ->
                 val isChecked = item.key in checked
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(Radii.md))
                         .background(ConcatColors.launchPanel)
-                        .clickable { if (isChecked) checked.remove(item.key) else checked.add(item.key) }
+                        .clickable { select(item.key, !isChecked) }
                         .padding(horizontal = Spacing.md, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = isChecked, onCheckedChange = { if (it) checked.add(item.key) else checked.remove(item.key) })
+                    Checkbox(checked = isChecked, onCheckedChange = { select(item.key, it) })
                     Spacer(Modifier.width(Spacing.sm))
                     Column(Modifier.weight(1f)) {
-                        Text(item.title, style = ConcatType.body, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${item.author} · ${item.site.labelZh} · ${if (item.downloaded) "已下载" else "仅链接"}", style = ConcatType.caption, color = ConcatColors.fgDim)
+                        val row = item.value
+                        Text(row.optString("title").ifBlank { item.key }, style = ConcatType.body, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOf(row.optString("author"), row.optString("site"), row.optString("state")).filter { it.isNotBlank() }.joinToString(" · "), style = ConcatType.caption, color = ConcatColors.fgDim)
                     }
                 }
             }
@@ -1042,7 +1067,7 @@ fun MaterialImportListScreen(
             else -> {
                 val p = preview!!
                 Text(
-                    "共 ${p.parsed.items.size} 条 · 新增 ${p.added} · 更新 ${p.updated} · 本机已有 ${p.alreadyLocal} · 待补下载 ${p.missingCount}",
+                    "共 ${p.parsed.items.size + p.parsed.pendingLinks.size} 条 · 新增 ${p.added} · 更新 ${p.updated} · 待解析 ${p.parsed.pendingLinks.size} · 本机已有 ${p.alreadyLocal} · 待补下载 ${p.missingCount}",
                     style = ConcatType.label,
                     color = ConcatColors.fgMuted,
                     modifier = Modifier.padding(vertical = Spacing.sm),
@@ -1055,8 +1080,12 @@ fun MaterialImportListScreen(
                         modifier = Modifier.padding(bottom = Spacing.sm),
                     )
                 }
+                if (p.inTrash > 0) Text("回收站中的 ${p.inTrash} 条将跳过，请先恢复后再导入。", style = ConcatType.caption, color = ConcatColors.warn)
                 val entries = remember(p) { p.parsed.items.entries.toList() }
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(p.parsed.pendingLinks.toList(), key = { it }) { link ->
+                        Text("待解析 · $link", style = ConcatType.caption, color = ConcatColors.fgMuted)
+                    }
                     items(entries, key = { it.key }) { (key, row) ->
                         Column(
                             Modifier
@@ -1120,15 +1149,16 @@ fun MaterialImportListScreen(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun MaterialProfileProbeScreen(
-    profileUrl: String,
+    route: MaterialRoute.ProfileProbe,
     onBack: () -> Unit,
     onOpenLogin: (MaterialSite) -> Unit,
 ) {
     val downloadPrompt = rememberDownloadPrompt()
     val context = LocalContext.current
     val locale = LocalMobileLocale.current
-    val parsed = remember(profileUrl) { runCatching { MaterialSourceParser(profileUrl) }.getOrNull() }
-    if (parsed == null || !parsed.isProfile) {
+    val parsed = route.home
+    val scan = route.scan
+    if (parsed == null || scan == null) {
         LaunchedEffect(Unit) { onBack() }
         return
     }
@@ -1137,16 +1167,17 @@ fun MaterialProfileProbeScreen(
         runCatching { context.assets.open("bkcut-material-profile.js").bufferedReader().use { it.readText() } }.getOrDefault("")
     }
     var scanning by remember { mutableStateOf(false) }
-    var pageFailed by remember(profileUrl) { mutableStateOf(false) }
-    var limitUntil by remember { mutableStateOf(0L) }
-    var rateLimited by remember { mutableStateOf(false) }
-    var desktopMode by remember(site) { mutableStateOf(context.desktopWeb(site)) }
+    var pageFailed by remember(route) { mutableStateOf(route.rateLimited && route.retryAt > android.os.SystemClock.elapsedRealtime()) }
+    var limitUntil by route::retryAt
+    var rateLimited by route::rateLimited
+    var desktopMode by remember(route) {
+        mutableStateOf(route.desktop ?: if (site == MaterialSite.KS) !scan.mobileShare else context.desktopWeb(site))
+    }
     var showResults by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("正在读取${site.labelZh}主页") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    val scan = remember(profileUrl) { MaterialProfileScan(parsed) }
-    val discoveredLinks = remember(profileUrl) { mutableStateListOf<MaterialProfileScan.Card>() }
-    val selectedLinks = remember(profileUrl) { mutableStateListOf<String>() }
+    val discoveredLinks = route.cards
+    val selectedLinks = route.selected
     val store = context.concat.materials
     val library by store.state.collectAsStateWithLifecycle()
     val downloaded = remember(library.downloadedWorks) { library.downloadedWorks.mapTo(hashSetOf()) { it.key } }
@@ -1190,7 +1221,8 @@ fun MaterialProfileProbeScreen(
             }
             val step = scan.read(data)
             discoveredLinks.addAll(step.added)
-            val summary = "items="+(data.optJSONArray("items")?.length() ?: 0)+
+            val summary = "${site.code} desktop=$desktopMode cards=${data.optInt("cards")} rendered=${data.optBoolean("rendered")} " +
+                "reported=${data.optInt("reported")} items="+(data.optJSONArray("items")?.length() ?: 0)+
                 " added="+step.added.size+" total="+discoveredLinks.size+
                 " scroll="+data.optInt("scroll",-1)+" height="+data.optInt("height",-1)+
                 " gate="+data.optInt("gate")+" end="+data.optBoolean("end")
@@ -1229,7 +1261,7 @@ fun MaterialProfileProbeScreen(
     Column(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             IconAction(ConcatIcons.ChevronLeft, locale.text("mobile.back"), onClick = onBack)
-            Text(statusText, style = ConcatType.label, color = ConcatColors.fg, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(statusText, style = ConcatType.label, color = ConcatColors.fg, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             TextButton(onClick = { showResults = !showResults }) {
                 Text(if (showResults) "网页" else "作品(${discoveredLinks.size})", color = ConcatColors.accent)
             }
@@ -1238,8 +1270,11 @@ fun MaterialProfileProbeScreen(
                 scanning = false
                 pageFailed = false
                 desktopMode = !desktopMode
-                context.saveDesktopWeb(site, desktopMode)
-                webViewRef?.let { configureWebView(it, desktopMode); it.loadUrl(profileUrl) }
+                route.desktop = desktopMode
+                showResults = false
+                statusText = "正在读取${site.labelZh}主页"
+                if (site != MaterialSite.KS) context.saveDesktopWeb(site, desktopMode)
+                webViewRef?.let { configureWebView(it, desktopMode); it.loadUrl(scan.entryUrl(desktopMode)) }
             }) {
                 Text(if (desktopMode) "电脑版" else "手机版", color = ConcatColors.fgMuted)
             }
@@ -1253,7 +1288,12 @@ fun MaterialProfileProbeScreen(
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                                 if (!req.isForMainFrame) return false
-                                return !scan.sameProfile(req.url.toString())
+                                if (scan.sameProfile(req.url.toString())) return false
+                                if (req.url.path?.contains("login", ignoreCase = true) == true) {
+                                    scanning = false
+                                    statusText = "请点账号登录后返回主页"
+                                }
+                                return true
                             }
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                 if (!request.isForMainFrame || !scan.sameProfile(request.url.toString())) return
@@ -1284,11 +1324,13 @@ fun MaterialProfileProbeScreen(
                             }
                             override fun onPageFinished(view: WebView, url: String) {
                                 if (!scanning && !pageFailed && scan.sameProfile(url) && statusText.startsWith("正在读取")) {
-                                    statusText = "可探测主页"
+                                    statusText = if (discoveredLinks.isEmpty()) "点探测读取作品"
+                                        else "已保留 ${discoveredLinks.size} 条，可继续探测"
                                 }
                             }
                         }
-                        loadUrl(profileUrl)
+                        if (pageFailed) statusText = "平台限流，请稍后重载"
+                        else loadUrl(scan.entryUrl(desktopMode))
                         webViewRef = this
                     }
                 },
@@ -1324,47 +1366,49 @@ fun MaterialProfileProbeScreen(
 
         Row(
             Modifier.fillMaxWidth().background(ConcatColors.launchPanel).padding(Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GhostButton("账号", onClick = { scanning = false; onOpenLogin(site) }, height = 38.dp)
-            GhostButton(if (pageFailed) "重载主页" else if (scanning) "暂停探测" else if (discoveredLinks.isEmpty()) "探测 50 条" else "继续 50 条",
+            ProfileAction("账号", Modifier.weight(1f)) { scanning = false; onOpenLogin(site) }
+            ProfileAction(if (pageFailed) "重载" else if (scanning) "暂停" else if (discoveredLinks.isEmpty()) "探测" else "继续",
+                Modifier.weight(1f),
                 onClick = {
                     if (android.os.SystemClock.elapsedRealtime() < limitUntil) {
                         if (rateLimited) statusText = "平台限流，请稍后再试"
                         else Toast.makeText(context,"请检查网络，10 秒后可手动重载",Toast.LENGTH_SHORT).show()
-                        return@GhostButton
+                        return@ProfileAction
                     }
                     if (pageFailed) {
                         pageFailed = false
                         statusText = "正在读取主页"
-                        webViewRef?.loadUrl(profileUrl)
-                        return@GhostButton
+                        webViewRef?.loadUrl(scan.entryUrl(desktopMode))
+                        return@ProfileAction
                     }
                     if (scanning) {
                         statusText = "手动暂停 · "+discoveredLinks.size+" 条"
                         store.captureEvent(app.concat.editor.material.TaskEvent.PROBE,site.code,discoveredLinks.size,statusText,scan.batch)
                     }
                     scanning = !scanning
+                    if (scanning) statusText = "正在探测 · 每批最多 50 条"
                     showResults = !scanning && discoveredLinks.isNotEmpty()
-                },
-                height = 38.dp, modifier = Modifier.weight(1f))
+                })
             val allPicked = pending.isNotEmpty() && pending.all { it.key in selectedLinks }
-            GhostButton(if (allPicked) "取消" else "全选", enabled = pending.isNotEmpty(), onClick = {
+            ProfileAction(if (allPicked) "取消" else "全选", Modifier.weight(1f), enabled = pending.isNotEmpty()) {
                 selectedLinks.clear()
                 if (!allPicked) selectedLinks.addAll(pending.map { it.key })
                 showResults = true
-            }, height = 38.dp)
+            }
             val chosen = pending.filter { it.key in selectedLinks }
-            GhostButton("收录", enabled=chosen.isNotEmpty(),height=38.dp,onClick={
+            ProfileAction("收录", Modifier.weight(1f), enabled = chosen.isNotEmpty()) {
                 scanning=false
                 MaterialTransferService.submitProfile(context,chosen,download=false)
                 onBack()
-            })
-            AccentButton(
-                "下载(${chosen.size})",
+            }
+            ProfileAction(
+                if (chosen.isEmpty()) "下载" else "下载(${chosen.size})",
+                Modifier.weight(1.6f),
                 enabled = chosen.isNotEmpty(),
-                height = 38.dp,
+                primary = true,
                 onClick = {
                     scanning = false
                     downloadPrompt.request(chosen.size) {
@@ -1374,6 +1418,20 @@ fun MaterialProfileProbeScreen(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun ProfileAction(text: String, modifier: Modifier, enabled: Boolean = true, primary: Boolean = false, onClick: () -> Unit) {
+    val accent = enabled && primary
+    Box(
+        modifier.height(42.dp).clip(CircleShape)
+            .background(if (accent) ConcatColors.accent else ConcatColors.raised)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = ConcatType.label.copy(fontSize = 14.sp), maxLines = 1,
+            color = if (accent) ConcatColors.onAccent else if (enabled) ConcatColors.fg else ConcatColors.fgDim)
     }
 }
 
@@ -1389,9 +1447,13 @@ fun MaterialLoginScreen(
     var hostLabel by remember(site) { mutableStateOf(site.labelZh) }
     var loginWebView by remember { mutableStateOf<WebView?>(null) }
     var retryAt by remember(site) { mutableStateOf<Long?>(null) }
+    var connectionFailed by remember(site) { mutableStateOf(false) }
+    var firstEntry by remember(site) { mutableStateOf(true) }
     var desktop by remember(site) { mutableStateOf(context.desktopWeb(site)) }
-    var entry by remember(site) { mutableStateOf(site.loginPage) }
+    // Sign in on the content site first so its own web session is established.
+    var entry by remember(site) { mutableStateOf(if (site == MaterialSite.KS) site.homePage else site.loginPage) }
     var pageLoading by remember(site) { mutableStateOf(false) }
+    var observedSession by remember(site) { mutableStateOf<Boolean?>(null) }
     var status by remember(site) {
         mutableStateOf(
             if (desktop) "正在加载电脑版登录页…（默认扫码，可切手机号/验证码登录）"
@@ -1400,10 +1462,12 @@ fun MaterialLoginScreen(
     }
     fun load(url: String, mode: Boolean = desktop) {
         val wait = (retryAt ?: 0L) - android.os.SystemClock.elapsedRealtime()
-        if (wait > 0) {
+        if (wait > 0 && !(connectionFailed && url != entry)) {
             Toast.makeText(context, "${(wait+999L)/1000L} 秒后可重载", Toast.LENGTH_SHORT).show()
             return
         }
+        connectionFailed = false
+        firstEntry = false
         desktop = mode
         context.saveDesktopWeb(site, mode)
         entry = url
@@ -1411,6 +1475,53 @@ fun MaterialLoginScreen(
             it.stopLoading()
             configureWebView(it, mode)
             it.loadUrl(url)
+        }
+    }
+
+    fun sessionHint(found: Boolean) = when {
+        found -> "检测到登录记录，请在网页确认账号后点完成"
+        site == MaterialSite.KS -> "请在快手网页点登录，确认头像后点完成。也可切换登录入口"
+        else -> "请在网页内登录，完成后点右上角「完成」"
+    }
+    // The HTML shell can finish while the scripts for the login form fail to load.
+    // Only ask about visible controls, never their values or the contents of the page.
+    LaunchedEffect(site, loginWebView, pageLoading, observedSession, entry) {
+        val view = loginWebView ?: return@LaunchedEffect
+        if (site != MaterialSite.KS || pageLoading || observedSession != false) return@LaunchedEffect
+        val current = view.url
+        delay(3000)
+        if (view !== loginWebView || view.url != current || pageLoading || observedSession != false) return@LaunchedEffect
+        view.evaluateJavascript("""Array.from(document.querySelectorAll(
+            'button,input:not([type=hidden]),a[href],iframe,canvas,[role=button],img'
+        )).some(el => {
+            const r = el.getBoundingClientRect()
+            return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility === 'visible'
+        })""") { visible ->
+            if (view !== loginWebView || view.url != current || pageLoading || observedSession != false)
+                return@evaluateJavascript
+            if (visible == "false") {
+                status = "快手登录页未显示可用控件，请检查网络后重载或切换入口"
+                MaterialDiagnostics.event("login.empty", "KS desktop=$desktop")
+            }
+        }
+    }
+    LaunchedEffect(pageLoading, entry) {
+        if (site == MaterialSite.KS && pageLoading) {
+            delay(12_000)
+            if (pageLoading) status = "网页加载较慢，若登录框未出现，请切换登录入口"
+        }
+    }
+    // QR and modal logins can finish without a navigation or another onPageFinished.
+    LaunchedEffect(site, loginWebView, pageLoading, observedSession) {
+        if (site != MaterialSite.KS || loginWebView == null || pageLoading || observedSession == null) return@LaunchedEffect
+        while (true) {
+            delay(1500)
+            val found = withContext(Dispatchers.IO) { PlatformSession.hasSession(site) }
+            if (observedSession != null && found != observedSession) {
+                observedSession = found
+                status = sessionHint(found)
+                MaterialDiagnostics.event("login.change", "${site.code} session=$found")
+            }
         }
     }
 
@@ -1438,7 +1549,7 @@ fun MaterialLoginScreen(
             ChoiceChip("电脑版", desktop, { if (!desktop) load(entry, true) })
             ChoiceChip("手机版", !desktop, { if (desktop) load(entry, false) })
             if (site.homePage != site.loginPage) GhostButton(
-                if (entry == site.loginPage) "从主页登录" else "返回登录页",
+                if (entry == site.loginPage) "从主页登录" else "切换登录入口",
                 { load(if (entry == site.loginPage) site.homePage else site.loginPage) }, height = 32.dp)
         }
         Text(status, Modifier.padding(Spacing.sm), style = ConcatType.caption, color = ConcatColors.fgMuted)
@@ -1465,6 +1576,7 @@ fun MaterialLoginScreen(
                         }
 
                         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                            observedSession = null
                             val u = runCatching { URL(url) }.getOrNull()
                             if (u == null || !MaterialSite.permitted(u, site.loginDomains)) {
                                 pageLoading = false
@@ -1481,6 +1593,7 @@ fun MaterialLoginScreen(
 
                         override fun onPageFinished(view: WebView, url: String) {
                             if (view.url != url || !pageLoading) return
+                            firstEntry = false
                             pageLoading = false
                             // Return only a boolean. Never read account fields or send page content to the log.
                             view.evaluateJavascript("""document.contentType === "application/json" ||
@@ -1489,10 +1602,10 @@ fun MaterialLoginScreen(
                                 if (view !== loginWebView || view.url != url) return@evaluateJavascript
                                 val session = PlatformSession.hasSession(site)
                                 MaterialDiagnostics.event("login.loaded", "${site.code} desktop=$desktop session=$session errorPage=$failed")
-                                status = when {
-                                    failed == "true" -> "平台返回错误页，请检查网络或切换入口后重试"
-                                    session -> "检测到登录记录，请在网页确认账号后点完成"
-                                    else -> "请在网页内登录，完成后点右上角「完成」"
+                                if (failed == "true") status = "平台返回错误页，请检查网络或切换入口后重试"
+                                else {
+                                    observedSession = session
+                                    status = sessionHint(session)
                                 }
                             }
                         }
@@ -1500,17 +1613,33 @@ fun MaterialLoginScreen(
                         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                             if (!request.isForMainFrame) return
                             pageLoading = false
-                            status = describeWebError(error) + "，请检查网络后重载"
+                            connectionFailed = error.errorCode in listOf(WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT,
+                                WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_IO)
+                            status = describeWebError(error) + if (site == MaterialSite.KS && connectionFailed) "，请切换登录入口" else "，请检查网络后重载"
                             MaterialDiagnostics.event("login.error", "${site.code} desktop=$desktop code=${error.errorCode} $status")
                             retryAt = when (error.errorCode) {
                                 WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT, WebViewClient.ERROR_HOST_LOOKUP,
                                 WebViewClient.ERROR_IO -> android.os.SystemClock.elapsedRealtime()+10_000L
                                 else -> null
                             }
+                            // Try the official account form once when the initial home request cannot
+                            // connect. Never interrupt an ongoing login, retry a challenge or loop.
+                            if (site == MaterialSite.KS && firstEntry && connectionFailed &&
+                                request.url.toString() == site.homePage && entry == site.homePage) {
+                                firstEntry = false
+                                status = "快手主页连接失败，正在切换到账号登录页"
+                                view.post {
+                                    if (view === loginWebView && connectionFailed && entry == site.homePage)
+                                        load(site.loginPage)
+                                }
+                            }
                         }
 
                         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
                             if (!request.isForMainFrame) return
+                            firstEntry = false
+                            pageLoading = false
+                            connectionFailed = false
                             retryAt = if (errorResponse.statusCode == 429) {
                                 val seconds = errorResponse.responseHeaders?.entries
                                     ?.firstOrNull { it.key.equals("Retry-After", true) }?.value?.toLongOrNull()?.coerceIn(60,86400) ?: 60L

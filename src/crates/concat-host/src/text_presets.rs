@@ -346,6 +346,8 @@ impl PresetStyle {
             .collect();
         Title {
             caption_layout: None,
+            caption_line_chars: None,
+            caption_balanced: None,
             runs: tidy_runs(runs, &content),
             content,
             font_family: self

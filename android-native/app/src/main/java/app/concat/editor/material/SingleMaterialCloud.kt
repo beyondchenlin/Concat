@@ -233,9 +233,6 @@ internal class SingleMaterialCloud(
                     .put("imageCount", (0 until album.length()).count { !album.getJSONObject(it).getBoolean("video") })
                     .put("mediaType", if (album.length() > 1) "图集" else "单图")
                 row.put("bytes", bytes)
-                flags.remove("noMedia")
-                flags.remove("offline")
-                if (flags.optString("review") == "1") flags.remove("review")
                 row.put("state", "已下载")
             }
             check(head == this.head()) { "云端版本已变化，请重新核对" }
@@ -243,6 +240,7 @@ internal class SingleMaterialCloud(
                 fresh()
                 checkOriginal()
                 store.imports.requireReady()
+                if (original) store.restoreOriginalFlags(key, flags)
                 val writer = store.prefs.edit().putString("personal:$key", flags.toString())
                     .putString("work:$key", row.toString()).putString("item:$key", row.toString())
                 if (draft.isNotBlank()) writer.putInt(ImportJournal.STAMP, ImportJournal.PENDING)

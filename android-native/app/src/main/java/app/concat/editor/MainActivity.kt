@@ -511,7 +511,7 @@ private fun WorkbenchShell(
                 onShareCreator = { pushMaterialRoute(MaterialRoute.ShareList(creatorKey = activeMaterialRoute.creatorKey)) },
             )
             is MaterialRoute.ProfileProbe -> MaterialProfileProbeScreen(
-                profileUrl = activeMaterialRoute.url,
+                route = activeMaterialRoute,
                 onBack = ::popMaterialRoute,
                 onOpenLogin = { site -> pushMaterialRoute(MaterialRoute.Login(site)) },
             )

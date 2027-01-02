@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 
+import { NumberField } from "../primitives/number-field.slint";
+import { SwitchRow } from "../inspector/controls.slint";
 import { ResizeBox } from "../primitives/resize-box.slint";
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
@@ -47,6 +49,7 @@ export global CaptionStyles {
     /// The id of the style picked.
     in property <string> picked-id;
     callback picked(id: string);
+    callback auto-options(chars: int, hide: bool, protect: bool);
 }
 
 /// A caption style's card: its picture, its name under it, and an accent
@@ -457,6 +460,9 @@ export struct CaptionsSheetData {
     size: int,
     /// How heard words are cut: 0 by style, 1 a short line, 2 two lines, 3 one word.
     split: int,
+    line-chars: int,
+    hide-punctuation: bool,
+    protect-numbers: bool,
     running: bool,
     /// 0..1: where the transcription surely is.
     progress: float,
@@ -663,6 +669,27 @@ export component CaptionsForm inherits VerticalLayout {
             chose(index) => { root.split-changed(index); }
         }
 
+        if root.from-voice && !root.data.running && root.data.split == 0 && CaptionStyles.picked-id == "concat.classic": VerticalLayout {
+            DialogRow {
+                label: I18n.t("textPanel.captionLineChars");
+                NumberField {
+                    minimum: 6;
+                    maximum: 24;
+                    value: root.data.line-chars;
+                    changed(v) => { CaptionStyles.auto-options(Math.round(v), root.data.hide-punctuation, root.data.protect-numbers); }
+                }
+            }
+            SwitchRow {
+                label: I18n.t("textPanel.captionHidePunctuation");
+                checked: root.data.hide-punctuation;
+                toggled(v) => { CaptionStyles.auto-options(root.data.line-chars, v, root.data.protect-numbers); }
+            }
+            SwitchRow {
+                label: I18n.t("textPanel.captionProtectNumbers");
+                checked: root.data.protect-numbers;
+                toggled(v) => { CaptionStyles.auto-options(root.data.line-chars, root.data.hide-punctuation, v); }
+            }
+        }
         if root.with-list && !root.data.running && CaptionList.rows.length > 0: CaptionListSection {}
 
         Rectangle {

@@ -259,7 +259,7 @@ internal fun MaterialBatchToolsSheet(
                 onDismiss(); onShareSelected()
             }
         }
-        SheetOptionRow(if (isTrash) "恢复或彻底删除" else "清理", icon = ConcatIcons.Trash, danger = true) {
+        SheetOptionRow(if (isTrash) "恢复或删除并留档" else "清理", icon = ConcatIcons.Trash, danger = true) {
             onDismiss(); onOpenClean()
         }
     }
@@ -387,10 +387,10 @@ internal fun MaterialCleanSheet(
         val explain = when (activePlan.action) {
             "移入回收站" -> "保留记录与学习稿，30 天内可离线恢复。被剪辑工程引用的文件已自动保护跳过。"
             "恢复" -> "仅恢复记录和现存文件，不自动联网。"
-            "彻底删除" -> "记录、个人学习稿和库内文件将永久删除，无法撤销。公共音乐与工程外文件不受影响。"
-            "仅原片" -> "删除本地视频/图集原片，保留封面、资料与学习稿。被工程引用的文件已自动跳过。"
+            "删除并留档" -> "删除库内文件、收藏和学习稿。网络作品保留链接、资料和可用缩略图，可在「已删除」中重新下载。本地导入文件没有网络链接，删除后无法恢复。"
+            "仅原片" -> "删除本地视频/图集原片，保留封面、资料与学习稿，可在「已删除」中查找。被工程引用的文件已自动跳过。"
             "仅封面" -> "删除独立封面与缩略图，保留原片、资料与学习稿。"
-            "仅留资料" -> "删除原片与封面，保留文字、链接与学习稿。"
+            "仅留资料" -> "删除原片与封面，保留缩略图、链接和学习稿，可在「已删除」中查找。"
             else -> "仅清理可从独立封面重建的缩略图缓存。"
         }
         MaterialActionSheet(
@@ -434,11 +434,11 @@ internal fun MaterialCleanSheet(
         if (error.isNotBlank()) SheetNote(error)
         if (isTrash) {
             SheetOptionRow("恢复作品", icon = ConcatIcons.Reset, accent = true, enabled = !busy) { prepareAction("恢复") }
-            SheetOptionRow("彻底删除", icon = ConcatIcons.Trash, danger = true, enabled = !busy) { prepareAction("彻底删除") }
+            SheetOptionRow("删除并留档", icon = ConcatIcons.Trash, danger = true, enabled = !busy) { prepareAction("删除并留档") }
         } else {
-            SheetOptionRow("仅删原片（保留封面与学习稿）", icon = ConcatIcons.Film, enabled = !busy) { prepareAction("仅原片") }
+            SheetOptionRow("删除原片（保留封面与学习稿）", icon = ConcatIcons.Film, enabled = !busy) { prepareAction("仅原片") }
             SheetOptionRow("仅删封面与缩略图（保留原片）", icon = ConcatIcons.Image, enabled = !busy) { prepareAction("仅封面") }
-            SheetOptionRow("仅留资料（删原片与封面）", icon = ConcatIcons.Book, enabled = !busy) { prepareAction("仅留资料") }
+            SheetOptionRow("保留缩略图和资料（删原片与封面）", icon = ConcatIcons.Book, enabled = !busy) { prepareAction("仅留资料") }
             SheetDivider()
             SheetOptionRow("移入回收站", icon = ConcatIcons.Trash, danger = true, enabled = !busy) { prepareAction("移入回收站") }
         }
@@ -792,6 +792,7 @@ internal fun MaterialPendingLinksSheet(
         jobs.values.filter { it.key.isBlank() || it.phase == DownloadPhase.FAILED || it.phase == DownloadPhase.INTERRUPTED || it.phase == DownloadPhase.PAUSED }
             .sortedBy { it.position }
     }
+    val savedLinks = remember(ui.pendingLinks, jobs) { ui.pendingLinks - jobs.values.map { it.link }.toSet() }
     val profiles = remember(ui.allWorks) {
         ui.allWorks.mapNotNull { item ->
             item.profileUrl.takeIf { it.isNotBlank() }?.let { url -> Triple(item.author, item.site.labelZh, url) }
@@ -801,17 +802,29 @@ internal fun MaterialPendingLinksSheet(
 
     MaterialActionSheet(
         title = "待解析与博主主页",
-        subtitle = "待处理链接 ${pendingJobs.size} 条 · 博主主页 ${profiles.size} 个",
+        subtitle = "待处理链接 ${pendingJobs.size + savedLinks.size} 条 · 博主主页 ${profiles.size} 个",
         scrollable = false,
         onDismiss = onDismiss,
     ) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GhostButton("待解析链接 (${pendingJobs.size})", onClick = { tab = 0 }, height = 34.dp, modifier = Modifier.weight(1f))
+            GhostButton("待解析链接 (${pendingJobs.size + savedLinks.size})", onClick = { tab = 0 }, height = 34.dp, modifier = Modifier.weight(1f))
             GhostButton("博主主页 (${profiles.size})", onClick = { tab = 1 }, height = 34.dp, modifier = Modifier.weight(1f))
         }
         LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 420.dp)) {
             if (tab == 0) {
-                if (pendingJobs.isEmpty()) {
+                items(savedLinks.toList(), key = { it }) { link ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            SheetOptionRow("重新解析", detail = link, icon = ConcatIcons.Link) {
+                                MaterialTransferService.submitLink(context, link)
+                            }
+                        }
+                        TextButton(onClick = { MaterialTransferService.dismissPendingLink(context, link) }) {
+                            Text("移除", color = ConcatColors.fgDim)
+                        }
+                    }
+                }
+                if (pendingJobs.isEmpty() && savedLinks.isEmpty()) {
                     item { SheetNote("当前没有待解析短链或中断任务。") }
                 } else {
                     items(pendingJobs, key = { it.id }) { job ->
@@ -837,12 +850,12 @@ internal fun MaterialPendingLinksSheet(
                                         Text("重试解析", color = ConcatColors.accent)
                                     }
                                 }
-                                if (job.link.isNotBlank()) {
+                                if (job.link.isNotBlank() && job.key.isNotBlank()) {
                                     TextButton(onClick = { onDismiss(); onOpenBrowser(job.link) }) {
                                         Text("浏览器识别", color = ConcatColors.fg)
                                     }
                                 }
-                                TextButton(onClick = { MaterialTransferService.dismiss(context, job.id) }) {
+                                TextButton(enabled = !job.live && job.ready == null, onClick = { MaterialTransferService.dismiss(context, job.id) }) {
                                     Text("移除", color = ConcatColors.fgDim)
                                 }
                             }

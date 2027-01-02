@@ -300,7 +300,7 @@ impl Ed<'_> {
         look: &CaptionLook,
         lane: Option<LaneId>,
     ) -> Result<(), CommandError> {
-        let mut cues: Vec<&Cue> = cues.iter().filter(|c| !c.words.trim().is_empty()).collect();
+        let mut cues: Vec<&Cue> = cues.iter().filter(|c| c.has_caption_text()).collect();
         if cues.is_empty() {
             return Ok(());
         }

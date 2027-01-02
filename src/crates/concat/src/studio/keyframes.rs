@@ -1327,6 +1327,19 @@ impl Studio {
             plate_padding_x: text.plate_padding_x as f32,
             plate_padding_y: text.plate_padding_y as f32,
             line_height: text.line_height as f32,
+            caption_line_chars: if matches!(
+                text.caption_layout,
+                Some(
+                    model::CaptionLayout::Top
+                        | model::CaptionLayout::Middle
+                        | model::CaptionLayout::Bottom
+                )
+            ) {
+                text.caption_line_chars.unwrap_or(16).clamp(6, 24) as f32
+            } else {
+                0.0
+            },
+            caption_balanced: text.caption_balanced.unwrap_or(true),
             tracking: text.tracking as f32,
             text_width: text.max_width as f32,
             text_height: text.max_height as f32,

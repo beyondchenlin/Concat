@@ -24,6 +24,15 @@ public final class CaptionDisplayText {
         boolean separator = false;
         for (int i = 0; i < cps.length; i++) {
             int c = cps[i], prev = i > 0 ? cps[i-1] : -1, next = i+1 < cps.length ? cps[i+1] : -1;
+            if (c == '.' || c == 0xFF0E) {
+                int left = i - 1, right = i + 1;
+                while (left >= 0 && (Character.isWhitespace(cps[left]) || Character.isSpaceChar(cps[left]))) left--;
+                while (right < cps.length && (Character.isWhitespace(cps[right]) || Character.isSpaceChar(cps[right]))) right++;
+                if (left >= 0 && right < cps.length && digit(cps[left]) && digit(cps[right])) {
+                    prev = cps[left];
+                    next = cps[right];
+                }
+            }
             // Commas are numeric only in an unambiguous thousands group.
             boolean grouping = (c == ',' || c == 0xFF0C) && digit(prev)
                 && i+3 < cps.length && digit(cps[i+1]) && digit(cps[i+2])

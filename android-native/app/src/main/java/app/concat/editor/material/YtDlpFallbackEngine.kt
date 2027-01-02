@@ -48,6 +48,7 @@ object YtDlpFallbackEngine {
         if (error is UnknownHostException) return false
         if (error is MaterialReasonException) {
             if (error.pauseBatch) return false
+            if (site == MaterialSite.XHS && error.pauseSite) return false
             val msg = error.message.orEmpty()
             if (msg.contains("带水印") || msg.contains("不一致") || msg.contains("已在下载队列") ||
                 msg.contains("超过 512 MiB") || msg.contains("存储空间不足") || msg.contains("作品页不可用（404）") ||

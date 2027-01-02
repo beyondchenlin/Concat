@@ -63,6 +63,10 @@ pub struct Title {
     pub max_height: f64,
     /// Responsive caption layout; absent for ordinary and earlier titles.
     pub caption_layout: Option<CaptionLayout>,
+    /// Non-space characters per line for balanced captions. None keeps legacy wrapping.
+    pub caption_line_chars: Option<u32>,
+    /// False fills each line before starting the next one.
+    pub caption_balanced: Option<bool>,
     /// The outline's colour.
     pub stroke_color: Color,
     /// The outline's thickness; zero is none.
@@ -114,6 +118,8 @@ impl Default for Title {
             max_width: 0.0,
             max_height: 0.0,
             caption_layout: None,
+            caption_line_chars: None,
+            caption_balanced: None,
             stroke_color: Color::BLACK,
             stroke_width: 0.0,
             shadow: true,

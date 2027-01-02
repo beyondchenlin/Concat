@@ -358,6 +358,8 @@ impl Painter {
             max_width: 0.0,
             max_height: 0.0,
             caption_layout: None,
+            caption_line_chars: None,
+            caption_balanced: None,
             runs: Vec::new(),
             finish: None,
         };

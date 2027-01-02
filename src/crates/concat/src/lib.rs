@@ -2200,6 +2200,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }));
     }
     app.global::<crate::ui::CaptionStyles>()
+        .on_auto_options(on_window!(
+            |state, chars: i32, hide: bool, protect: bool| {
+                state.handle(Msg::Captions(CaptionsMsg::AutoOptions(
+                    chars, hide, protect,
+                )));
+            }
+        ));
+    app.global::<crate::ui::CaptionStyles>()
         .on_picked(on_window!(|state, id: SharedString| {
             state.prefs.caption_look = Some(id.to_string());
             state.prefs.save(&state.host.dirs);

@@ -42,6 +42,42 @@ class MaterialQueueTest {
             .put("file", "${files.target.name}/video.mp4").put("bytes", 3)
     }
 
+    @Test fun interruptedXhsNoteCanRefreshItsShortLinkWithoutSavingQueryParameters() {
+        val short = "https://xhslink.com/o/example"
+        val canonical = "https://www.xiaohongshu.com/explore/1234567890abcdef12345678"
+        val job = submit("$short?secret=1").single()
+        queue.begin(job.id)
+        val note = MaterialSourceParser("$canonical?xsec_token=secret")
+        note.restoreXhsShare(short)
+        queue.bind(job.id, note)
+        assertFalse(stored.getValue(job.id).contains("secret"))
+        val restarted = newQueue()
+        val interrupted = restarted.jobs.value.getValue(job.id)
+        val fresh = "https://xhslink.com/o/fresher"
+        val local = JSONObject().put("site","小红书").put("id",note.workId).put("shareLink",fresh)
+        assertEquals(fresh, interrupted.retryRequest(local).source.xhsShare)
+        assertEquals(short, interrupted.retryRequest(local.put("id","aaaaaaaaaaaaaaaaaaaaaaaa")).source.xhsShare)
+        val replacement = restarted.admit(DownloadKind.SINGLE, listOf(interrupted.retryRequest(null))).single()
+        assertEquals(note.workKey, replacement.key)
+        assertEquals(canonical, replacement.link)
+        assertEquals(short, restarted.begin(replacement.id)!!.source.xhsShare)
+        for (bad in listOf("$short?secret=1", "https://v.kuaishou.com/example", canonical)) {
+            assertThrows(IllegalArgumentException::class.java) { note.restoreXhsShare(bad) }
+        }
+    }
+
+    @Test fun xhsFallbackKeepsOnlyTheCurrentWorksAccessParametersInMemory() {
+        val page = "https://www.xiaohongshu.com/discovery/item/1234567890abcdef12345678"
+        val signed = "$page?xsec_token=private%2B123&xsec_source=app_share"
+        val source = MaterialSourceParser("$signed&other=discard")
+        assertEquals(signed, source.fallbackLink)
+        assertEquals(signed, source.browserLink)
+        assertTrue(source.sameVideoPage(signed))
+        assertFalse(source.sameVideoPage(signed.replace("1234567890", "0987654321")))
+        assertNull(MaterialSourceParser("https://xhslink.com/o/example").browserLink)
+        assertFalse(source.publicDownloadLink().contains("private"))
+    }
+
     @Test fun signedLinksAndPlayerSelectionsAreEphemeral() {
         val req = input("$first?token=secret#fragment").copy(player = "https://a.douyinvod.com/?sig=secret")
         val job = queue.admit(DownloadKind.PLAYER, listOf(req)).single()
@@ -52,6 +88,33 @@ class MaterialQueueTest {
         assertNull(restarted.begin(job.id))
         val replacement = restarted.admit(DownloadKind.SINGLE, listOf(retry(job))).single()
         assertNull(restarted.begin(replacement.id)?.player)
+    }
+
+    @Test fun historyRoundTripsResolvedAndPendingLinksWithoutCredentials() {
+        val short = "https://xhslink.com/o/test123"
+        val pending = "https://v.kuaishou.com/test123"
+        val row = JSONObject().put("site", "小红书").put("id","1234567890abcdef12345678")
+            .put("shareLink", short).put("state", "已删除").put("studyDraft", "secret")
+            .put("profile","https://www.xiaohongshu.com/user/profile/example?xsec_token=secret")
+            .put("cover","https://example.com/thumb?key=secret").put("audio","content://local/secret")
+        val direct = java.io.ByteArrayOutputStream()
+        MaterialWorkTable.writeCsv(listOf(row), direct)
+        assertFalse(direct.toString("UTF-8").contains("secret"))
+        for (zip in listOf(false, true)) {
+            val file = folder.newFile()
+            MaterialWorkTable.writeSharePackage(listOf(row, MaterialWorkTable.pendingRow(pending)), file, zip)
+            val parsed = file.inputStream().use { MaterialWorkTable.readSharePackage(it) }
+            val saved = parsed.items.getValue("XHS-1234567890abcdef12345678")
+            assertEquals("已删除", saved.getString("state"))
+            assertEquals(short, MaterialWorkTable.shareLink(saved))
+            assertFalse(saved.toString().contains("secret"))
+            assertEquals(setOf(pending), parsed.pendingLinks)
+        }
+        assertEquals(short, PersonalPackage.clean(row, MaterialSite.XHS).getString("shareLink"))
+        for (bad in listOf("$short?xsec_token=secret", pending, "https://invalid.example/o/test123")) {
+            assertFalse(MaterialWorkTable.sanitizeForShare(row.put("shareLink", bad)).has("shareLink"))
+            assertFalse(PersonalPackage.clean(row, MaterialSite.XHS).has("shareLink"))
+        }
     }
 
     @Test fun onlyRecognizedPublicShortPathsSurviveRestart() {

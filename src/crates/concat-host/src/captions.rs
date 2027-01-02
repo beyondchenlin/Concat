@@ -10,6 +10,9 @@
 //! however many there are, and one look the lane keeps, so restyling them
 //! all is one `SetCaptionLook` rather than an edit to every caption.
 
+mod prepare;
+pub use prepare::{caption_review_plan, prepare_auto_captions};
+
 use concat_doc::commands::{Command, Cue};
 use concat_doc::model::{
     CaptionLayout, CaptionLook, Color, Content, ItemId, LaneId, Model, SequenceId, TextAlign,
@@ -304,6 +307,8 @@ pub fn caption_look(look: (f64, f64), base: Option<&Title>) -> CaptionLook {
             max_width: 0.0,
             max_height: 0.0,
             caption_layout: None,
+            caption_line_chars: None,
+            caption_balanced: None,
             // Runs are some words' looks, and these are other words.
             runs: Vec::new(),
             words: Vec::new(),
@@ -328,6 +333,7 @@ pub fn caption_look(look: (f64, f64), base: Option<&Title>) -> CaptionLook {
 /// automatic-caption layout profile. Legacy and imported titles stay unchanged.
 pub fn auto_caption_look(look: (f64, f64)) -> CaptionLook {
     let mut result = caption_look(look, None);
+    result.title.caption_line_chars = Some(12);
     result.title.caption_layout = Some(if look.0 > 0.0 {
         CaptionLayout::Bottom
     } else if look.0 < 0.0 {
@@ -348,10 +354,7 @@ pub fn auto_caption_look(look: (f64, f64)) -> CaptionLook {
 /// `cues` laid on a new caption lane in `look` over `base`, as one edit.
 /// None when no cue has words.
 pub fn place_captions(cues: Vec<Cue>, look: (f64, f64), base: Option<&Title>) -> Option<Command> {
-    let cues: Vec<Cue> = cues
-        .into_iter()
-        .filter(|cue| !cue.words.trim().is_empty())
-        .collect();
+    let cues: Vec<Cue> = cues.into_iter().filter(Cue::has_caption_text).collect();
     (!cues.is_empty()).then(|| Command::PlaceCaptions {
         lane: None,
         look: caption_look(look, base),
