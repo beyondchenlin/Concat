@@ -28,6 +28,8 @@ use concat_host::playback::Playback;
 
 use crate::Stats;
 
+mod pacing;
+
 enum Msg {
     Attach {
         window: u64,
@@ -238,8 +240,7 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
     let mut duration = 0.0f64;
     let mut pending: Option<(f64, Instant)> = None;
     let mut next_frame = Instant::now();
-    let mut window_start = Instant::now();
-    let mut window_frames = 0u32;
+    let mut pace = pacing::PlaybackWindow::new(next_frame);
     let mut scrub_total = 0.0f64;
     let stat = |with: &dyn Fn(&mut Stats)| {
         with(
@@ -281,6 +282,7 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                 } => {
                     // A new window replaces the old: drop the old surface
                     // first, the device stays.
+                    pace.finish("attach");
                     if let Some(old) = target.take() {
                         old.release_surface();
                     }
@@ -290,6 +292,10 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                         .map(|made| made.describe())
                         .map_err(Clone::clone);
                     if let Ok(made) = made {
+                        log::info!(
+                            "preview: surface={width}x{height} renderer={}",
+                            made.describe()
+                        );
                         stat(&|stats| {
                             *stats = Stats {
                                 renderer: made.describe(),
@@ -305,12 +311,17 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                     let _ = reply.send(answer);
                 }
                 Msg::Detach { reply } => {
+                    pace.finish("detach");
                     if let Some(old) = target.take() {
                         old.release_surface();
                     }
                     let _ = reply.send(());
                 }
                 Msg::Seek { at, sent } => {
+                    // A jump in the requested time is not a dropped frame.
+                    if playing {
+                        pace.finish("seek");
+                    }
                     // The newest seek wins; the time it waited counts from
                     // the first one it superseded, as a finger feels it.
                     let since = pending.map_or(sent, |(_, first)| first);
@@ -321,6 +332,9 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                     frame,
                     filter_drag,
                 } => {
+                    if playing {
+                        pace.finish("edit");
+                    }
                     duration = clips
                         .iter()
                         .map(|clip| clip.start + clip.duration)
@@ -345,13 +359,16 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                     on,
                     duration: total,
                 } => {
+                    pace.finish("transport");
                     playing = on;
                     duration = total;
                     if on {
                         next_frame = Instant::now();
-                        window_start = Instant::now();
-                        window_frames = 0;
-                        stat(&|stats| stats.late_frames = 0);
+                        pace = pacing::PlaybackWindow::new(next_frame);
+                        stat(&|stats| {
+                            stats.late_frames = 0;
+                            stats.play_fps = 0.0;
+                        });
                     } else if let Some(target) = target.as_ref() {
                         target.monitor().shrink();
                     }
@@ -406,6 +423,7 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
             }
             let at = playback.position_now();
             if at >= duration {
+                pace.finish("end");
                 playback.pause();
                 playing = false;
                 pending = Some((duration, Instant::now()));
@@ -413,27 +431,16 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
             }
             let started = Instant::now();
             let drawn = drawing.draw(doc, at, true);
+            let presented = Instant::now();
             drawing.prefetch(doc, at);
             doc.note_drag_time(started.elapsed());
             let (left, right) = playback.take_levels();
             let peak = f64::from(left.max(right));
             stat(&|stats| stats.audio_peak = stats.audio_peak.max(peak));
-            window_frames += 1;
-            let mut late = 0u64;
-            next_frame += interval;
             let after = Instant::now();
-            if next_frame < after {
-                // Late: the frames missed are skipped, not queued.
-                late = ((after - next_frame).as_secs_f64() / interval.as_secs_f64()).ceil() as u64;
-                next_frame = after + interval;
-            }
-            let elapsed = window_start.elapsed();
-            let window_fps = (elapsed >= Duration::from_secs(1)).then(|| {
-                let rate = window_frames as f64 / elapsed.as_secs_f64();
-                window_start = Instant::now();
-                window_frames = 0;
-                rate
-            });
+            next_frame = pacing::next_deadline(next_frame, interval, after);
+            let late = pace.record(at, fps, &drawn, presented, after - started);
+            let window_fps = pace.report_if_due(after);
             stat(&|stats| {
                 stats.late_frames += late;
                 if let Some(rate) = window_fps {

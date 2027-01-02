@@ -298,6 +298,14 @@ impl Prefetcher {
         // between them and queued twice.
         let held: Vec<i64> = {
             let mut pinned = lock(&self.shared.pinned);
+            // A replay puts the old tail far ahead of the new cursor.
+            // Its pixels can fall out of the reader cache before we get
+            // there, so those timestamps must not suppress fresh work.
+            if before.is_some_and(|old| {
+                old.direction == cursor.direction && old.passed(cursor.time, frame_seconds)
+            }) {
+                pinned.clear();
+            }
             pinned.retain(|(time, _)| !cursor.passed(*time, frame_seconds));
             pinned.iter().map(|(time, _)| index(*time)).collect()
         };
@@ -318,18 +326,22 @@ impl Prefetcher {
                     return;
                 }
                 let slack = *lock(&shared.slack);
-                if !lock(&shared.cursor).is_some_and(|now| now.passed(moment.time, slack)) {
-                    let frames: Vec<Arc<Frame>> = moment
+                let passed = lock(&shared.cursor).is_some_and(|now| now.passed(moment.time, slack));
+                let frames = (!passed).then(|| {
+                    moment
                         .frames
                         .iter()
                         .filter_map(|request| shared.pool.frame(request).ok())
-                        .collect();
-                    if current() {
+                        .collect()
+                });
+                // Publish under the same lock as a reset. An old worker
+                // cannot re-pin a discarded time or remove a new job.
+                let mut queued = lock(&shared.queued);
+                if current() {
+                    if let Some(frames) = frames {
                         lock(&shared.pinned).push((moment.time, frames));
                     }
-                }
-                if current() {
-                    lock(&shared.queued).retain(|queued| *queued != at);
+                    queued.retain(|queued| *queued != at);
                 }
             }));
         }
@@ -603,6 +615,27 @@ mod tests {
         }
         prefetcher.drain();
         assert_eq!(most.load(Ordering::SeqCst), 1, "artwork ran one at a time");
+    }
+
+    #[test]
+    fn replay_does_not_keep_the_previous_runs_tail() {
+        let pool = Arc::new(ReaderPool::new(1024, 1));
+        let prefetcher = Prefetcher::new(pool, 1);
+        let cursor = |time| Cursor {
+            time,
+            direction: Direction::Forward,
+            rate: 1.0,
+        };
+        let moment = |time| Moment {
+            time,
+            frames: Vec::new(),
+        };
+        prefetcher.advance(cursor(7.9), 1.0 / 30.0, vec![moment(7.95)]);
+        prefetcher.drain();
+        assert_eq!(prefetcher.held_instants(), [7.95]);
+        prefetcher.advance(cursor(0.0), 1.0 / 30.0, vec![moment(0.03)]);
+        prefetcher.drain();
+        assert_eq!(prefetcher.held_instants(), [0.03]);
     }
 
     /// A cursor that turns round keeps what is now ahead of it and lets

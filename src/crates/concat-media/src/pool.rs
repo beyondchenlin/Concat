@@ -642,7 +642,11 @@ impl Readers {
                     true => 1,
                     false => 2,
                 };
-                Some((rank, cost, at))
+                // Just behind can be a prefetch race, but also a reader
+                // parked at the end of a previous play. Prefer a short
+                // forward roll: even one frame back can require decoding
+                // from the file's first keyframe again.
+                Some((rank, warm.aim > target, cost, at))
             })
             .min()
             .map(|(.., at)| at);
@@ -2293,6 +2297,31 @@ pub(crate) mod tests {
         assert_eq!(warm(&pool), 0);
         pool.frame(&at(7)).expect("decodes again");
         assert_eq!(warm(&pool), 1);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// A previous play left a reader at the end. On replay a pull for
+    /// the penultimate picture must keep rolling on the active reader.
+    #[test]
+    fn replay_rolls_forward_instead_of_seeking_back_from_the_end() {
+        let path = counting_video("replay-tail", 32, 90);
+        let pool = ReaderPool::new(0, 2);
+        let facts = pool.facts_for(&path, false).expect("probe");
+        let claim = |target| {
+            pool.reader(
+                &path, 32, 32, None, None, None, false, &facts, target, false,
+            )
+            .expect("reader")
+        };
+        let old = claim(89);
+        let playing = claim(80);
+        assert!(!Arc::ptr_eq(&old, &playing));
+        assert!(
+            Arc::ptr_eq(&playing, &claim(88)),
+            "roll eight, not back one"
+        );
+        assert!(Arc::ptr_eq(&old, &claim(89)), "already on the last frame");
+        drop((old, playing, pool));
         let _ = std::fs::remove_file(&path);
     }
 
