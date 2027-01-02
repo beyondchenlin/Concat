@@ -19,12 +19,40 @@ import androidx.core.app.ServiceCompat
 import app.concat.editor.MainActivity
 import app.concat.editor.R
 import app.concat.editor.concat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.Executors
+
+internal fun verifyVideo(file: File, info: JSONObject) {
+    val probe = MediaMetadataRetriever()
+    try {
+        probe.setDataSource(file.absolutePath)
+        fun number(key: Int) = probe.extractMetadata(key)?.toLongOrNull() ?: 0L
+        val w = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+        val h = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+        val ms = number(MediaMetadataRetriever.METADATA_KEY_DURATION)
+        if (w <= 0 || h <= 0 || ms <= 0) throw MaterialInvalidMediaException("视频信息不完整")
+        val frame = if (Build.VERSION.SDK_INT >= 27) {
+            probe.getScaledFrameAtTime(ms * 500L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 256)
+        } else probe.getFrameAtTime(ms * 500L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        if (frame == null) throw MaterialInvalidMediaException("视频画面无法解码")
+        frame.recycle()
+        info.put("width", w).put("height", h).put("duration", ms)
+        MaterialWorkTable.captureTechnical(info, probe, ms)
+        MaterialDiagnostics.event("decode.ok", "actual=${w}x$h duration_ms=$ms bytes=${file.length()}")
+    } catch (_: RuntimeException) {
+        throw MaterialInvalidMediaException("手机无法读取平台返回的视频")
+    } finally {
+        runCatching { probe.release() }
+    }
+}
 
 /**
  * Foreground dataSync service executing single-link downloads, batch profile downloads,
@@ -86,7 +114,7 @@ class MaterialTransferService : Service() {
             try {
                 val request = queue.begin(job.id) ?: continue
                 MaterialDiagnostics.event("download.start", "task=${traceId(job.trace)} attempt=${job.attempt+1} url=${job.link}")
-                val parser = request.source
+                val parser = request.source.apply { options = job.options }
                 source = parser
                 val label = if (jobs.size == 1) parser.site.labelZh else
                     "${job.kind.label} ${index + 1}/${jobs.size}"
@@ -109,7 +137,7 @@ class MaterialTransferService : Service() {
                 } else {
                     try {
                         if (request.player != null) parser.selectPlayer(request.player, store.itemByKey(parser.workKey))
-                        else parser.resolve { queue.bind(job.id, parser) }
+                        else if (!request.resolved) parser.resolve { queue.bind(job.id, parser) }
                         if (parser.isProfile) {
                             queue.complete(job.id)
                             store.setPendingProfile(parser.page.toString())
@@ -194,30 +222,6 @@ class MaterialTransferService : Service() {
         }
         store.updateTransferStatus(false, "", result = result, browserRetry = browser)
         if (failed > 0) mainToast(result)
-    }
-
-    private fun verifyVideo(file: File, info: JSONObject) {
-        val probe = MediaMetadataRetriever()
-        try {
-            probe.setDataSource(file.absolutePath)
-            fun number(key: Int) = probe.extractMetadata(key)?.toLongOrNull() ?: 0L
-            val w = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-            val h = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-            val ms = number(MediaMetadataRetriever.METADATA_KEY_DURATION)
-            if (w <= 0 || h <= 0 || ms <= 0) throw MaterialInvalidMediaException("视频信息不完整")
-            val frame = if (Build.VERSION.SDK_INT >= 27) {
-                probe.getScaledFrameAtTime(ms * 500L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 256)
-            } else probe.getFrameAtTime(ms * 500L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            if (frame == null) throw MaterialInvalidMediaException("视频画面无法解码")
-            frame.recycle()
-            info.put("width", w).put("height", h).put("duration", ms)
-            MaterialWorkTable.captureTechnical(info, probe, ms)
-            MaterialDiagnostics.event("decode.ok", "actual=${w}x$h duration_ms=$ms bytes=${file.length()}")
-        } catch (_: RuntimeException) {
-            throw MaterialInvalidMediaException("手机无法读取平台返回的视频")
-        } finally {
-            runCatching { probe.release() }
-        }
     }
 
     private fun downloadResolved(
@@ -305,7 +309,7 @@ class MaterialTransferService : Service() {
             }
 
             // Best-effort cover & creator avatar cache
-            if (parser.coverUrl.isNotEmpty()) {
+            if (parser.options.cover && parser.coverUrl.isNotEmpty()) {
                 val saved = cache("cover") { coverFile ->
                     val index = parser.slides.indexOfFirst { !it.isVideo && parser.coverUrl in it.mirrors }
                     if (index >= 0) {
@@ -353,6 +357,7 @@ class MaterialTransferService : Service() {
                 link = targetLink,
                 stageDir = files.stage,
                 targetFile = temp,
+                standard = parser.options.standard,
             ) { pct ->
                 val progress = if (pct >= 0) " · $pct%" else ""
                 report("$prefixLabel · 内置引擎$progress", pct)
@@ -408,7 +413,7 @@ class MaterialTransferService : Service() {
 
             cache("thumb") { store.writeThumbnailFromVideo(temp, it) }
             val cover = outcome.coverUrl.ifBlank { resolvedParser.coverUrl }
-            if (cover.isNotBlank()) {
+            if (parser.options.cover && cover.isNotBlank()) {
                 val saved = cache("cover") { resolvedParser.downloadSmallImage(cover, it, portrait = false) }
                 if (saved) info.put("cover", "$key.cover")
             }
@@ -476,6 +481,7 @@ class MaterialTransferService : Service() {
         private const val EXTRA_GROUP = "download_group"
         private const val EXTRA_AUDIO_KEY = "audio_key"
         private val commands = Executors.newSingleThreadExecutor()
+        private val commandDispatcher = commands.asCoroutineDispatcher()
 
         private fun describe(e: Exception) = when (e) {
             is MaterialReasonException, is MaterialInvalidMediaException -> e.message ?: "无法处理该链接"
@@ -498,9 +504,10 @@ class MaterialTransferService : Service() {
             }
         }
 
-        private fun enqueue(context: Context, store: MaterialStore, kind: DownloadKind, inputs: List<DownloadRequest>) {
+        private fun enqueue(context: Context, store: MaterialStore, kind: DownloadKind, inputs: List<DownloadRequest>,
+                            options: DownloadOptions = DownloadOptions.defaults(context)) {
             val queue = store.downloads
-            val accepted = queue.admit(kind, inputs)
+            val accepted = queue.admit(kind, inputs, options)
             if (accepted.isEmpty()) throw MaterialReasonException("没有可加入的任务，请查看下载队列")
             try {
                 context.startForegroundService(Intent(context, MaterialTransferService::class.java)
@@ -511,7 +518,32 @@ class MaterialTransferService : Service() {
             }
         }
 
-        fun submitLink(context: Context, text: String): Boolean = submit(context, text, null)
+        fun submitLink(context: Context, text: String, options: DownloadOptions = DownloadOptions.defaults(context)): Boolean =
+            submit(context, text, null, options)
+
+        internal suspend fun repair(context: Context, key: String, text: String, options: DownloadOptions): String? {
+            val app = context.applicationContext
+            return try {
+                // Network lookup must not block pause, retry or other queue controls.
+                val source = withContext(Dispatchers.IO) {
+                    MaterialSourceParser(text).also { it.resolveRepair(key) }
+                }
+                withContext(commandDispatcher) {
+                    val store = app.concat.materials
+                    val item = store.itemByKey(key)
+                    if (item == null || item.downloaded || item.personal.has("trashed"))
+                        throw MaterialReasonException("作品状态已变化，请刷新")
+                    enqueue(app, store, DownloadKind.SINGLE,
+                        listOf(DownloadRequest(source, expectedKey = key, resolved = true)), options)
+                }
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MaterialDiagnostics.failure("download.repair", e)
+                describe(e)
+            }
+        }
 
         fun submitWithYtDlp(context: Context, text: String): Boolean {
             return try {
@@ -524,11 +556,11 @@ class MaterialTransferService : Service() {
             }
         }
 
-        internal fun submit(context: Context, text: String, player: String?): Boolean {
+        internal fun submit(context: Context, text: String, player: String?, options: DownloadOptions = DownloadOptions.defaults(context)): Boolean {
             return try {
                 val request = DownloadRequest(MaterialSourceParser(text), player = player)
                 val kind = if (player == null) DownloadKind.SINGLE else DownloadKind.PLAYER
-                command(context) { enqueue(context, it, kind, listOf(request)) }
+                command(context) { enqueue(context, it, kind, listOf(request), options) }
                 true
             } catch (e: Exception) {
                 Toast.makeText(context, describe(e), Toast.LENGTH_LONG).show()
@@ -536,13 +568,13 @@ class MaterialTransferService : Service() {
             }
         }
 
-        internal fun submitCollected(context: Context, batch: Intake) = command(context) { store ->
+        internal fun submitCollected(context: Context, batch: Intake, options: DownloadOptions = DownloadOptions.defaults(context)) = command(context) { store ->
             val requests=batch.links.values.map { link -> DownloadRequest(MaterialSourceParser(link),origin=batch.origin.toString(),batch=batch.taskBatch) }
                 .filter { it.source.workKey.isBlank() || store.itemByKey(it.source.workKey)?.downloaded!=true }
-            if(requests.isNotEmpty())enqueue(context,store,DownloadKind.TABLE,requests)
+            if(requests.isNotEmpty())enqueue(context,store,DownloadKind.TABLE,requests,options)
         }
 
-        internal fun submitProfile(context: Context, cards: List<MaterialProfileScan.Card>, download:Boolean=true) = command(context) { store ->
+        internal fun submitProfile(context: Context, cards: List<MaterialProfileScan.Card>, download:Boolean=true, options: DownloadOptions = DownloadOptions.defaults(context)) = command(context) { store ->
             val parsed = MaterialWorkTable.ParsedWorkList()
             val trace = cards.firstOrNull()?.batch ?: return@command
             val batch="主页-"+System.currentTimeMillis()
@@ -553,22 +585,23 @@ class MaterialTransferService : Service() {
             }
             store.commitImport(parsed, queueMissing = false)
             store.captureEvent(TaskEvent.CAPTURE,inputs.first().source.site.code,cards.size,"主页收录",trace)
-            if(download) enqueue(context, store, DownloadKind.PROFILE, inputs.filter { store.state.value.trash.none { m -> m.key==it.expectedKey } })
+            if(download) enqueue(context, store, DownloadKind.PROFILE, inputs.filter { store.state.value.trash.none { m -> m.key==it.expectedKey } }, options)
         }
 
-        fun startBackfill(context: Context, keys: List<String>? = null) = command(context) { store ->
+        fun startBackfill(context: Context, keys: List<String>? = null, options: DownloadOptions = DownloadOptions.defaults(context)) = command(context) { store ->
             val inputs = (keys ?: store.pendingQueueKeys()).mapNotNull { key ->
                 val url = store.pendingUrlForKey(key)
                 if (url.isBlank()) return@mapNotNull null
                 DownloadRequest(MaterialSourceParser(url), expectedKey = key)
             }
-            enqueue(context, store, DownloadKind.TABLE, inputs)
+            enqueue(context, store, DownloadKind.TABLE, inputs, options)
         }
 
         internal fun retry(context: Context, selected: List<DownloadJob>) = command(context) { store ->
             val jobs = selected.filter { it.retryable }.sortedWith(compareBy({ it.batch },{ it.position }))
             if (jobs.isEmpty()) return@command
-            val inputs = jobs.map { DownloadRequest(MaterialSourceParser(it.link), it.key, previousId = it.id) }
+            val works = store.state.value.allWorks.associateBy { it.key }
+            val inputs = jobs.map { it.retryRequest(works[it.key]?.row) }
             // An expired player selection can only start a fresh, normal page lookup.
             val kind = jobs.first().kind.let { if (it == DownloadKind.PLAYER) DownloadKind.SINGLE else it }
             enqueue(context, store, kind, inputs)

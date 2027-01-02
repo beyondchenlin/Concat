@@ -53,6 +53,9 @@ import kotlinx.coroutines.launch
 import app.concat.editor.settings.MobileLocale
 import app.concat.editor.ui.settings.ModelConnectionsScreen
 import app.concat.editor.ui.theme.ConcatColors
+import app.concat.editor.ui.theme.ConcatType
+import app.concat.editor.ui.theme.Radii
+import app.concat.editor.ui.theme.Spacing
 
 /** A modal sheet in the editor Activity. The native editor stays mounted;
  * resizing and idle collapse are presentation-only. The existing native
@@ -416,7 +419,11 @@ internal fun AssistantPanel(
                     // Menus stay inside the current window, above the composer.
                     // Bound their height so approvals and the send action stay reachable.
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        val menuHeight = (maxHeight * 0.65f).coerceAtMost(220.dp)
+                        // Keep all three permission hints visible at large font scales when there
+                        // is space. The composer stays outside these bounds on short screens.
+                        val menuHeight = if (menu == AssistantMenu.Permission)
+                            (maxHeight * 0.82f).coerceAtMost(260.dp)
+                        else (maxHeight * 0.65f).coerceAtMost(220.dp)
                         Column(Modifier.fillMaxSize()) {
                             Conversation(model, locale, Modifier.weight(1f).fillMaxWidth(), scroll, statusContent,
                                 enabled = !interactionBlocked, onSaveCopy = {
@@ -692,34 +699,33 @@ private fun FullAccessConfirmation(
     val zh = locale.code == "zh-Hans" || locale.code == "zh-CN"
     Box(Modifier.fillMaxSize().imePadding().background(Color.Black.copy(alpha = .58f))
         .pointerInput(Unit) { detectTapGestures { /* Outside taps never approve. */ } }
-        .padding(20.dp), contentAlignment = Alignment.Center) {
-        val shape = RoundedCornerShape(22.dp)
-        Column(Modifier.widthIn(max = 392.dp).fillMaxWidth().clip(shape)
+        .padding(horizontal = Spacing.xl, vertical = Spacing.lg), contentAlignment = Alignment.Center) {
+        val shape = RoundedCornerShape(Radii.xl)
+        Column(Modifier.widthIn(max = 352.dp).fillMaxWidth().clip(shape)
             .background(ConcatColors.launchPanel).border(1.dp, ConcatColors.line, shape)
-            .testTag("bkcut.assistant.fullAccess").padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            .testTag("bkcut.assistant.fullAccess").padding(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(locale.text("agent.fullAccessQuestion"), fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold, color = ConcatColors.fg)
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text(locale.text("agent.fullAccessQuestion"), style = ConcatType.dialogTitle, color = ConcatColors.fg)
                 if (zh) {
                     Text("仅限本次会话和当前工程。AI 将自动执行通过校验的剪辑操作，不再逐项询问。",
-                        color = ConcatColors.fg, fontSize = 15.sp, lineHeight = 23.sp)
+                        color = ConcatColors.fg, style = ConcatType.dialogBody)
                     Text("包括移动、删除和批量修改片段", color = ConcatColors.warn,
-                        fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                        style = ConcatType.label.copy(fontSize = 13.sp, lineHeight = 19.sp))
                     Text("仍受工程和任务权限限制，不会额外获得设备文件或网络访问权限。",
-                        color = ConcatColors.fgMuted, fontSize = 13.sp, lineHeight = 20.sp)
+                        color = ConcatColors.fgMuted, style = ConcatType.body.copy(fontSize = 12.sp, lineHeight = 18.sp))
                 } else {
-                    Text(locale.text("agent.fullAccessExplanation"), color = ConcatColors.fg, fontSize = 15.sp)
+                    Text(locale.text("agent.fullAccessExplanation"), color = ConcatColors.fg, style = ConcatType.dialogBody)
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     contentPadding = PaddingValues(8.dp)) {
-                    Text(locale.text("agent.cancel"), color = ConcatColors.fg)
+                    Text(locale.text("agent.cancel"), style = ConcatType.dialogAction, color = ConcatColors.fg)
                 }
-                Button(onClick = onConfirm, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(8.dp)) { Text(locale.text("agent.confirmEnable")) }
+                Button(onClick = onConfirm, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    contentPadding = PaddingValues(8.dp)) { Text(locale.text("agent.confirmEnable"), style = ConcatType.dialogAction) }
             }
         }
     }
@@ -738,12 +744,12 @@ private fun AssistantPrompt(
     BackHandler(onBack = onDismissRequest)
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            ProvideTextStyle(MaterialTheme.typography.titleLarge, content = title)
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            ProvideTextStyle(ConcatType.dialogTitle, content = title)
             Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                 // The media picker itself contains a bounded lazy list.
                 // Do not create a new Activity/window for its choices.
-                text()
+                ProvideTextStyle(ConcatType.dialogBody, content = text)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically) {

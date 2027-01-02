@@ -27,6 +27,30 @@ fn reject_insecure_remote_and_unsafe_file_names() {
 }
 
 #[test]
+fn android_album_pages_resolve_only_supported_local_image_signatures() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("p1.img");
+    for (header, expected) in [
+        (&b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"[..], "jpg"),
+        (&b"\x89PNG\r\n\x1a\n\x00\x00\x00\r"[..], "png"),
+        (&b"RIFF\x20\x00\x00\x00WEBP"[..], "webp"),
+    ] {
+        fs::write(&path, header).unwrap();
+        assert_eq!(local_extension(&path).unwrap(), expected);
+        assert_eq!(fs::read(&path).unwrap(), header);
+    }
+    for invalid in [
+        &b"RIFF\x20\x00\x00\x00WAVE"[..],
+        &b"\xff\xd8"[..],
+        &b"not an image"[..],
+    ] {
+        fs::write(&path, invalid).unwrap();
+        assert!(local_extension(&path).is_err());
+    }
+    assert!(check_file("img", 100).is_err());
+}
+
+#[test]
 fn resume_keeps_only_complete_blocks_and_writes_at_the_correct_offset() {
     use std::io::Write;
     let tmp = tempfile::tempdir().unwrap();
@@ -149,6 +173,18 @@ server.serve_forever()
     )
     .unwrap();
     assert!(preview["confirm"].is_string());
+    assert_eq!(preview["mediaBytes"], fs::metadata(&media).unwrap().len());
+    assert!(
+        !fs::read_dir(phone.config.join("cloud-sync"))
+            .unwrap()
+            .flatten()
+            .any(|e| e.path().extension().is_some_and(|x| x == "json"))
+    );
+    let explicit = |dirs: &AppDirs, token: &str, key: &str| {
+        run(dirs, &json!({"url":url,"key":key,"token":token}), &fonts)
+    };
+    assert!(explicit(&phone, fields[1], &format!("download:{id}")).is_err());
+    assert!(explicit(&phone, fields[1], "batch:both").unwrap()["confirm"].is_null());
     assert_eq!(request(&pc, fields[2], "")["rows"], json!([]));
     edit(&root, "确认后有改动");
     let stale = run(
@@ -170,8 +206,104 @@ server.serve_forever()
     assert_eq!(payload["nativeDoc"]["media"]["m6"]["path"], "m6");
     assert!(!payload.to_string().contains(&id));
     assert!(!payload.to_string().contains(fields[1]));
-    request(&pc, fields[2], remote);
+    assert!(explicit(&pc, fields[2], &format!("upload:{remote}")).is_err());
+    let wav = phone.data.join("silence.wav");
+    let mut bytes=b"RIFF\xA4\x3E\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1F\0\0\x80\x3E\0\0\x02\0\x10\0data\x80\x3E\0\0".to_vec();
+    bytes.resize(16044, 0);
+    fs::create_dir_all(&phone.data).unwrap();
+    fs::write(&wav, &bytes).unwrap();
+    let page = phone.data.join("p2.img");
+    let image = include_bytes!("../../../assets/card-still.jpg");
+    fs::write(&page, image).unwrap();
+    let mut up = json!({"url":url,"token":fields[1],"key":"full:pcbmo:upload","inventory":{
+        "c":[{"text":"正文","group":"测试","episode":1}],
+        "b":[{"name":"静音","volume":0.25,"fade":1.5,"favorite":false,"path":wav}],
+        "m":[{"key":"LOCAL-sample","fields":{"title":"片段","token":"excluded"},"files":[media,page]}]
+    }});
+    up["confirm"] = run(&phone, &up, &fonts).unwrap()["confirm"].clone();
+    assert!(up["confirm"].is_string());
+    let mut changed = up.clone();
+    changed["inventory"]["c"][0]["text"] = json!("变化");
+    assert!(run(&phone, &changed, &fonts).unwrap()["confirm"].is_string());
+    let sent = run(&phone, &up, &fonts).unwrap();
+    assert_eq!(
+        string(&sent["message"]).unwrap().matches("已上传").count(),
+        3,
+        "{sent}"
+    );
+    let mut down = json!({"url":url,"token":fields[2],"key":"full:pcbmo:download","inventory":{"c":[],"b":[],"m":[]}});
+    let plan = run(&pc, &down, &fonts).unwrap();
+    assert!(plan["confirm"].is_string());
+    assert!(super::super::list(&pc.config).is_empty());
+    down["confirm"] = plan["confirm"].clone();
+    let result = run(&pc, &down, &fonts).unwrap();
+    let items = result["imports"].as_array().unwrap();
+    assert_eq!(items.len(), 3, "{result}");
+    assert_eq!(items[0]["data"]["text"], "正文");
+    let mut music = up.clone();
+    music["key"] = json!("library:b");
+    music["inventory"]["b"][0]["favorite"] = json!(true);
+    music["inventory"]["b"][0]["trackId"] =
+        json!(format!("cloud-{}", items[1]["id"].as_str().unwrap()));
+    let choices = run(&phone, &music, &fonts).unwrap();
+    assert_eq!(choices["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(choices["rows"][0]["canUpload"], true);
+    assert_eq!(
+        fs::read(string(&items[1]["files"][0]).unwrap()).unwrap(),
+        bytes
+    );
+    assert_eq!(items[2]["data"]["fields"], json!({"title":"片段"}));
+    let received = Path::new(string(&items[2]["files"][1]).unwrap());
+    assert!(received.extension().is_some_and(|ext| ext == "jpg"));
+    assert_eq!(fs::read(received).unwrap(), image);
+    assert_eq!(
+        fs::read(string(&items[2]["files"][0]).unwrap()).unwrap(),
+        fs::read(&media).unwrap()
+    );
+    assert!(result["message"].as_str().unwrap().contains("已处理 1 项"));
+    let mut supplement = json!({"url":url,"token":fields[2],"key":"full:mo:download",
+        "inventory":{"m":[{"key":"LOCAL-sample","fields":{"title":"片段"},"files":[]}]}});
+    supplement["confirm"] = run(&pc, &supplement, &fonts).unwrap()["confirm"].clone();
+    let extra = run(&pc, &supplement, &fonts).unwrap();
+    assert_eq!(extra["imports"][0]["supplement"], true, "{extra}");
+    assert_eq!(
+        fs::read(string(&extra["imports"][0]["files"][0]).unwrap()).unwrap(),
+        fs::read(&media).unwrap()
+    );
     let copy = PathBuf::from(&super::super::list(&pc.config)[0].path);
+    // Simulate process death after directory publication, before the binding save.
+    let binding_file = fs::read_dir(pc.config.join("cloud-sync"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|s| s == "json"))
+        .unwrap();
+    let journal = binding_file.with_extension("receiving");
+    fs::rename(&binding_file, &journal).unwrap();
+    request(&pc, fields[2], remote);
+    assert!(binding_file.is_file() && !journal.exists());
+    assert_eq!(super::super::list(&pc.config).len(), 1);
+    assert_eq!(PathBuf::from(&super::super::list(&pc.config)[0].path), copy);
+    let missing = Binding::new_download(&pc, &"e".repeat(32)).unwrap();
+    save(&journal, &Bindings::from([(missing.id.clone(), missing)])).unwrap();
+    request(&pc, fields[2], "");
+    assert!(!journal.exists());
+    assert_eq!(read(&binding_file).unwrap().len(), 1);
+    let mut blocked = supplement.clone();
+    blocked["inventory"] = json!({"m":[],"blockedMaterials":["LOCAL-sample"]});
+    blocked["confirm"] = json!("");
+    assert!(run(&pc, &blocked, &fonts).unwrap().get("confirm").is_none());
+    let mut missing_files = supplement.clone();
+    missing_files["inventory"]["m"][0]["files"] = json!([temp.path().join("lost.mp4")]);
+    missing_files["confirm"] = json!("");
+    assert!(run(&pc, &missing_files, &fonts).unwrap()["confirm"].is_string());
+    missing_files["inventory"]["m"][0]["files"] = json!([media, temp.path().join("lost.mp4")]);
+    assert!(
+        run(&pc, &missing_files, &fonts)
+            .unwrap()
+            .get("confirm")
+            .is_none()
+    );
     let doc = super::super::read_native_pair_evidence(&copy)
         .unwrap()
         .unwrap()
@@ -191,9 +323,28 @@ server.serve_forever()
     fs::write(root.join(".concat-thumb.png"), b"old").unwrap();
     fs::write(root.join(".concat-card.json"), b"old").unwrap();
     edit(&copy, "电脑编辑");
-    request(&pc, fields[2], remote);
-    request(&phone, fields[1], remote);
+    assert!(explicit(&pc, fields[2], &format!("download:{remote}")).is_err());
+    let upload = format!("upload:{remote}");
+    let planned = explicit(&pc, fields[2], &upload).unwrap();
+    assert_eq!(planned["mediaBytes"], 0);
+    assert_eq!(planned["action"], "upload");
+    request(&pc, fields[2], &upload);
+    assert!(explicit(&phone, fields[1], &upload).is_err());
+    assert_eq!(title(&root), "确认后有改动");
+    let phone_binding = phone
+        .config
+        .join("cloud-sync")
+        .join(binding_file.file_name().unwrap());
+    let before = fs::read(&phone_binding).unwrap();
+    request(&phone, fields[1], &format!("download:{remote}"));
     assert_eq!(title(&root), "电脑编辑");
+    // Both devices reached the same content, but this one's baseline is v1.
+    fs::write(&phone_binding, &before).unwrap();
+    let baseline = explicit(&phone, fields[1], "batch:both").unwrap();
+    assert!(baseline["confirm"].is_string(), "{baseline}");
+    assert_eq!(fs::read(&phone_binding).unwrap(), before);
+    request(&phone, fields[1], "batch:both");
+    assert_eq!(read(&phone_binding).unwrap()[remote].rev, 2);
     assert!(!root.join(".concat-thumb.png").exists());
     assert!(!root.join(".concat-card.json").exists());
     assert_eq!(super::super::list(&phone.config).len(), 1);
@@ -203,6 +354,9 @@ server.serve_forever()
     let other = include_bytes!("../../../../../../assets/quickcut/shot-2.mp4");
     fs::write(&edited_media, other).unwrap();
     request(&phone, fields[1], remote);
+    assert!(explicit(&pc, fields[2], &upload).is_err());
+    assert!(explicit(&pc, fields[2], "batch:both").unwrap()["confirm"].is_null());
+    assert_eq!(title(&copy), "离线编辑");
     let mut q = json!({"url":url,"token":fields[2],"key":remote});
     q["confirm"] = run(&pc, &q, &fonts).unwrap()["confirm"].clone();
     let requests = std::cell::Cell::new(0);
@@ -296,6 +450,25 @@ server.serve_forever()
     b.hash = pair::capture(&fresh, b, &fonts).unwrap().unwrap().hash;
     b.tag = "0".repeat(64);
     save(&file, &state).unwrap();
+    let download = format!("download:{remote}");
+    assert!(
+        explicit(&pc, fields[2], &download)
+            .unwrap_err()
+            .contains("历史")
+    );
+    // A later head cannot conceal a different ancestor when both sides edited.
+    state.get_mut(remote).unwrap().rev = 2;
+    save(&file, &state).unwrap();
+    edit(&fresh, "旧分支又编辑");
+    assert!(
+        explicit(&pc, fields[2], &download)
+            .unwrap_err()
+            .contains("历史")
+    );
+    assert_eq!(title(&fresh), "旧分支又编辑");
+    state.get_mut(remote).unwrap().rev = 3;
+    save(&file, &state).unwrap();
+    edit(&fresh, "旧分支的第 3 版");
     let divergent = request(&pc, fields[2], remote);
     assert!(divergent["copy"].is_string());
     assert_eq!(title(&fresh), "手机编辑");
@@ -307,8 +480,7 @@ server.serve_forever()
 
     // A byte-identical image that changed extension must round-trip with
     // the new extension. Checking a second time must not create a revision.
-    let image = include_bytes!("../../../assets/card-still.jpg");
-    for (ext, revision) in [("jpg", 4), ("jpeg", 5)] {
+    for (ext, revision) in [("img", 4), ("jpg", 4), ("jpeg", 5)] {
         let path = root.join(format!("photo.{ext}"));
         fs::write(&path, image).unwrap();
         let mut d = parse(&fs::read(root.join("project.concat")).unwrap()).unwrap();

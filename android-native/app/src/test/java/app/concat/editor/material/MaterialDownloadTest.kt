@@ -395,4 +395,88 @@ class MaterialDownloadTest {
         assertEquals(listOf("2","1"), p.slides.map { it.url.substringAfterLast('/') })
         assertTrue(p.candidates().isEmpty())
     }
+    @Test fun oldKuaishouRowsTryOneVerifiedMobileEntryAndRetainIt() {
+        val desktop = "https://www.kuaishou.com/short-video/abc123"
+        val mobile = "https://v.m.chenzhongtech.com/fw/photo/abc123"
+        responses[desktop] = Reply("<html>empty</html>")
+        responses[mobile] = Reply("""<script>{"photoId":"abc123","photoUrl":"https://a.kwaicdn.com/video"}</script>""")
+        val p = parser(desktop)
+        p.resolve()
+        assertEquals(listOf(desktop, mobile), requests.map { it.url.toString() })
+        assertEquals("KS-abc123", p.workKey)
+        assertEquals(mobile, p.publicDownloadLink())
+        assertEquals(1, p.candidates().size)
+        val row = org.json.JSONObject().put("url", "$mobile?shareToken=private")
+        assertEquals(mobile, MaterialWorkTable.cleanWorkUrl(row))
+        val legacy = org.json.JSONObject().put("url", desktop)
+        assertEquals(mobile, MaterialWorkTable.importLink(legacy, row))
+        assertEquals(mobile, MaterialWorkTable.importLink(row, legacy))
+        val csv = java.io.ByteArrayOutputStream()
+        MaterialWorkTable.writeCsv(listOf(row.put("id","abc123").put("site","快手")), csv)
+        assertEquals(mobile, MaterialWorkTable.parseCsvText(csv.toString("UTF-8")).items["KS-abc123"]?.optString("url"))
+        val zip = java.io.File.createTempFile("ks-roundtrip", ".zip")
+        try {
+            MaterialWorkTable.writeSharePackage(listOf(row), zip, asZip = true)
+            val shared = zip.inputStream().use { MaterialWorkTable.readSharePackage(it) }
+            assertEquals(mobile, shared.items["KS-abc123"]?.optString("url"))
+            assertFalse(shared.items.toString().contains("shareToken"))
+        } finally { zip.delete() }
+        responses[mobile] = Reply(status = 302, location = "https://v.m.chenzhongtech.com/fw/photo/other123")
+        assertThrows(MaterialReasonException::class.java) { parser(desktop).resolve() }
+    }
+
+    @Test fun mobileProbeIsBoundedAndStopsOnAccessFailure() {
+        val link = "https://www.kuaishou.com/short-video/abc123"
+        val mobile = "https://v.m.chenzhongtech.com/fw/photo/abc123"
+        responses[link] = Reply(status = 403)
+        assertThrows(MaterialReasonException::class.java) { parser(link).resolve() }
+        assertEquals(1, requests.size)
+        requests.clear()
+        responses[link] = Reply("empty")
+        responses[mobile] = Reply("empty")
+        assertThrows(MaterialReasonException::class.java) { parser(link).resolve() }
+        assertEquals(2, requests.size)
+    }
+
+    @Test fun bothQualitiesRankPortraitAndLandscapeAcrossPlatforms() {
+        for (site in listOf(MaterialSite.KS, MaterialSite.DY, MaterialSite.IG, MaterialSite.XHS)) {
+            val routes = MaterialVideoRoutes(site)
+            fun add(path: String, w: Int, h: Int, rate: Int = 1) =
+                routes.add(MaterialVideoRoutes.Candidate("https://a.kwaicdn.com/$path", "variant", w, h, rate, 0, ""))
+            add("low", 960, 540)
+            repeat(5) { add("mirror$it", 1080, 1920, it + 1) }
+            assertEquals(540, routes.ranked(true).first().grade)
+            add("normal", 1280, 720)
+            assertEquals(720, routes.ranked(true).first().grade)
+            assertEquals(1080, routes.ranked().first().grade)
+            assertTrue(routes.ranked().any { it.grade == 720 })
+        }
+    }
+
+    @Test fun repairRejectsWrongWorkBeforeAdmittingShortLink() {
+        val shareLink = "https://v.kuaishou.com/abc/"
+        val wrong = "https://v.m.chenzhongtech.com/fw/photo/other123"
+        assertThrows(MaterialReasonException::class.java) { parser(wrong).resolveRepair("KS-abc123") }
+        assertTrue(requests.isEmpty())
+        responses[shareLink] = Reply(status = 302, location = wrong)
+        responses[wrong] = Reply("""<script>{"photoId":"other123","photoUrl":"https://a.kwaicdn.com/wrong"}</script>""")
+        val failure = assertThrows(MaterialReasonException::class.java) { parser(shareLink).resolveRepair("KS-abc123") }
+        assertTrue(failure.message.orEmpty().contains("另一条作品"))
+    }
+
+    @Test fun laterScriptsContributeOnlyRenditionsOfTheSameWork() {
+        val link = "https://www.kuaishou.com/short-video/abc123"
+        responses[link] = Reply("""<script>{"photoId":"abc123","caption":"first","photoUrl":"https://a.kwaicdn.com/direct"}</script>
+            <script>{"photoId":"other123","photoUrl":"https://a.kwaicdn.com/wrong"}</script>
+            <script>{"photoId":"abc123","caption":"later","manifest":{"adaptationSet":[{"representation":[
+            {"url":"https://a.kwaicdn.com/high","width":1080,"height":1920},
+            {"url":"https://a.kwaicdn.com/normal","width":1280,"height":720}]}]}}</script>""")
+        val p = parser(link)
+        p.resolve()
+        assertEquals("first", p.title)
+        assertEquals(1080, p.candidates().first().grade)
+        assertFalse(p.candidates().any { it.url.endsWith("wrong") })
+        p.options = DownloadOptions(standard = true)
+        assertEquals(720, p.candidates().first().grade)
+    }
 }

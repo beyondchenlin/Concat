@@ -25,6 +25,7 @@ internal data class CopyEntry(
     val group: String = "", val episode: Int = 0,
 ) {
     val ai get() = source == "AI"
+    val automatic get() = ref.startsWith("ai:") || ref.startsWith("v:")
     val external get() = source in setOf("素材", "字幕", "文本", "文案包")
     val label get() = when (source) {
         "AI" -> "AI 生成"
@@ -74,13 +75,23 @@ internal data class CopyBook(
             replace?.group == group -> replace.episode
             else -> groups.getValue(group) + 1
         }
-        val next = entry.copy(episode = number)
+        val edited = replace != null && entry.text != replace.text
+        val next = entry.copy(episode = number, ref = if (edited && entry.automatic) "" else entry.ref)
         val removed = if (replace == null) excluded else excluded + replace.key
         return copy(
             rows = if (at < 0) listOf(next) + rows else rows.toMutableList().apply { set(at, next) },
             groups = if (number == 0) groups else groups + (group to maxOf(number, groups.getValue(group))),
             excluded = removed - next.key - next.mirrorKey,
         )
+    }
+
+    fun saveExplicitly(entry: CopyEntry): CopyBook {
+        val existing = rows.firstOrNull { it.text == entry.text }
+        if (existing != null) {
+            return if (existing.automatic) put(existing.copy(ref = ""), existing) else this
+        }
+        return if (entry.external) merge(listOf(entry.copy(source = "摘录")), false)
+        else put(entry.copy(group = "", ref = if (entry.automatic) "" else entry.ref))
     }
 
     // A native history refresh must not undo a deletion or overwrite an edited copy.
@@ -222,11 +233,7 @@ internal class ProjectCopies(path: String, private val scope: CoroutineScope) {
     fun remember(entry: CopyEntry) = submit {
         if (!entry.external) change { it.merge(listOf(entry), history = true) }
     }
-    suspend fun save(entry: CopyEntry): Boolean = change {
-        if (entry.external) it.merge(listOf(entry.copy(source = "摘录")), false)
-        else if (it.rows.any { row -> row.text == entry.text }) it
-        else it.put(entry.copy(group = ""))
-    }
+    suspend fun save(entry: CopyEntry): Boolean = change { it.saveExplicitly(entry) }
     fun merge(entries: List<CopyEntry>) = submit { change { it.merge(entries, history = true) } }
 
     suspend fun change(edit: (CopyBook) -> CopyBook): Boolean = withContext(Dispatchers.IO) {

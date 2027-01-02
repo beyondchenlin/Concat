@@ -206,4 +206,44 @@ class MaterialQueueTest {
         assertThrows(IllegalArgumentException::class.java) { files.publish(job.key, info.put("file", "../old.mp4")) }
         assertFalse(files.target.exists())
     }
+    @Test fun qualityAndCoverSurviveRestartRetryAndOldJobsDefaultToBest() {
+        val prefs = DownloadOptions(standard = true, cover = false)
+        val job = queue.admit(DownloadKind.TABLE, listOf(input(first)), prefs).single()
+        val restarted = newQueue()
+        val next = restarted.admit(DownloadKind.TABLE, listOf(retry(job))).single()
+        assertEquals(prefs, next.options)
+        val legacy = JSONObject(next.encode()).apply { remove("standard"); remove("cover") }
+        assertEquals(DownloadOptions(), DownloadJob.decode(legacy.toString()).options)
+    }
+
+    @Test fun retryUsesImportedSameWorkMobileEntryWithoutLosingPreferences() {
+        val url = "https://www.kuaishou.com/short-video/abc123"
+        val mobile = "https://v.m.chenzhongtech.com/fw/long-video/abc123"
+        val options = DownloadOptions(standard = true, cover = false)
+        val old = queue.admit(DownloadKind.TABLE, listOf(input(url)), options).single()
+        queue.failed(old.id, "empty")
+        val different = JSONObject().put("url", mobile.replace("abc123","other123"))
+        assertEquals(url, old.retryRequest(different).source.publicDownloadLink())
+        val updated = old.retryRequest(JSONObject().put("url", "$mobile?shareToken=private"))
+        val next = queue.admit(DownloadKind.TABLE, listOf(updated)).single()
+        assertEquals(old.trace, next.trace)
+        assertEquals(options, next.options)
+        assertEquals(mobile, next.link)
+        assertEquals(1, stored.size)
+    }
+
+    @Test fun restoredOriginalClearsOnlyItsOwnRetryAfterSuccessfulCommit() {
+        val jobs = submit(first, second)
+        val row = jobs.first()
+        assertThrows(IllegalStateException::class.java) { queue.restoreOriginal(row.key) { fail() } }
+        queue.failed(row.id, "empty")
+        assertThrows(IOException::class.java) { queue.restoreOriginal(row.key) { throw IOException() } }
+        assertTrue(row.id in queue.jobs.value)
+        queue.restoreOriginal(row.key) { edit ->
+            assertTrue(edit.complete)
+            assertEquals(row.key, edit.clearPending)
+            assertEquals(setOf(row.id), edit.remove)
+        }
+        assertEquals(setOf(jobs.last().id), queue.jobs.value.keys)
+    }
 }

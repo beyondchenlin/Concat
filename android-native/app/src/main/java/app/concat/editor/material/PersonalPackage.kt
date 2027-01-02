@@ -56,7 +56,11 @@ internal object PersonalPackage {
                 val files = m.assets()
                 require(files.size <= 256)
                 for ((kind, f) in files) {
-                    val ext = if (kind in listOf("media", "audio")) f.extension.lowercase() else "jpg"
+                    val ext = when {
+                        kind == "media" && f.extension.equals("img", ignoreCase = true) -> MaterialSync.imageExtension(f)
+                        kind in listOf("media", "audio") -> f.extension.lowercase()
+                        else -> "jpg"
+                    }
                     require(ext in extensions && f.length() in 1L..2147483648L) { "文件类型或大小不支持迁移" }
                     total += f.length()
                     require(total <= 8589934592L) { "所选原件超过 8 GiB，请分批迁移" }

@@ -28,6 +28,29 @@ class CatalogTest {
         assertFalse(m.copy(row=JSONObject().put("author","同名")).hasKnownCreator)
     }
 
+    @Test fun downloadedAlbumUsesRealExtensionsInPrivatePackage() {
+        val file = java.io.File.createTempFile("download-p1-", ".img")
+        try {
+            val album = m.copy(albumFiles = listOf(file), downloaded = true)
+            for ((ext, signature) in listOf(
+                "jpg" to byteArrayOf(-1, -40, -1, -32),
+                "png" to byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10),
+                "webp" to "RIFF1234WEBP".toByteArray(),
+            )) {
+                file.writeBytes(signature.copyOf(32))
+                val output = ByteArrayOutputStream()
+                PersonalPackage.write(listOf(album), output)
+                val data = java.io.DataInputStream(output.toByteArray().inputStream())
+                data.skipBytes(6)
+                val rowBytes = ByteArray(data.readInt())
+                data.readFully(rowBytes)
+                assertEquals(ext, JSONObject(String(rowBytes)).getJSONArray("parts").getJSONObject(0).getString("ext"))
+            }
+            file.writeBytes(ByteArray(32))
+            assertTrue(runCatching { PersonalPackage.write(listOf(album), ByteArrayOutputStream()) }.isFailure)
+        } finally { file.delete() }
+    }
+
     @Test fun privatePackage() {
         row.put("audioPath","private-local-path").put("cookie","sensitive")
         val stream=ByteArrayOutputStream()

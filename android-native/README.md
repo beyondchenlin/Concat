@@ -21,6 +21,15 @@ upgrade the historical app or reuse its private files. Final product
 identity and signed upgrade remain G3I/G4 work. The sync smoke script
 refuses historical and official packages before any ADB operation.
 
+Manual exports in a regular isolated build use the same Movies/BK CUT
+gallery destination as Beta. The smoke and instrumentation probe builds
+keep exported files private. Android 8 and 9 request write access only
+when publishing. A failed gallery write leaves the rendered video
+available to share or save via the system document picker.
+Use `-PbkcutRequireCloud=true` for isolated debug deliveries that include
+cloud sync. This checks the packaged engine for the JNI entry point and
+explicit transfer direction marker for each requested ABI.
+
 Build the real engine and bindings with the pinned toolchain, then run
 Gradle assembleDebug using a dedicated CARGO_TARGET_DIR outside the
 production target. Only a temporary test APK is permitted. Native agent,
@@ -158,6 +167,13 @@ additional profiles, and their matching previews. The Beta pre-build and
 the APK release check both verify the resources. Use only authorized assets.
 Production release builds and isolated builds without a bundle play previews.
 Beta and isolated debug builds with a working bundle select it by default.
+For recurring full-pack debug builds, set `bkcut.offlineSpeechDir` in
+`android-native/local.properties` to an authorized stage directory (relative to
+`android-native` or absolute). Explicit `-PneuTtsDir` and `BK_CUT_NEUTTS_DIR`
+override this path. This local setting enables the same 48-voice preflight
+as Beta and an archive check on `:app:assembleDebug`. To require these checks
+without a local setting, pass `-PbkcutRequireOfflineSpeech=true` with the stage.
+Other workspaces can still run the lightweight debug build without the pack.
 Explicit engine and voice selections take priority. Builds without the bundle
 keep their existing RAM-based recommendations and three ModelScope manifests.
 The three built-in voices (6000–6002) remain available. Optional profiles

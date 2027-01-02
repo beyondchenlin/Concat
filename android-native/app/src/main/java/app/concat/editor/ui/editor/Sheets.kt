@@ -4,6 +4,12 @@
 package app.concat.editor.ui.editor
 
 import android.Manifest
+import android.widget.Toast
+import app.concat.editor.BuildConfig
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.concat.editor.R
 import androidx.compose.ui.res.stringResource
 import android.content.pm.PackageManager
@@ -77,15 +83,24 @@ fun ExportSheet(model: EditorViewModel, onDismiss: () -> Unit) {
     val state by model.exports.state.collectAsStateWithLifecycle()
     val editor by model.ui.collectAsStateWithLifecycle()
     var choice by remember { mutableStateOf(model.exports.lastChoice) }
-    // The progress notification needs the permission from API 33; the
-    // export runs either way.
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    // A denied permission must not discard the render. On 8/9 the user can
+    // still save it through Documents or share the app-owned copy.
+    val prompts = remember(context) { context.getSharedPreferences("export-prompts", android.content.Context.MODE_PRIVATE) }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         model.export(choice)
     }
     fun start() {
-        val needs = Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (needs) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else model.export(choice)
+        val permission = when {
+            Build.VERSION.SDK_INT >= 33 && !prompts.getBoolean("askedNotifications", false) -> Manifest.permission.POST_NOTIFICATIONS
+            Build.VERSION.SDK_INT <= 28 && BuildConfig.PUBLISH_EXPORTS -> Manifest.permission.WRITE_EXTERNAL_STORAGE
+            else -> null
+        }
+        if (permission != null && ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
+            model.exports.lastChoice = choice
+            if (permission == Manifest.permission.POST_NOTIFICATIONS)
+                prompts.edit().putBoolean("askedNotifications", true).apply()
+            askPermission.launch(permission)
+        } else model.export(choice)
     }
     val close = {
         model.exports.dismiss()
@@ -124,13 +139,37 @@ fun ExportSheet(model: EditorViewModel, onDismiss: () -> Unit) {
                 is ExportState.Running -> {
                     Text(stringResource(R.string.phoneSheets_exporting, now.title), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     LinearProgressIndicator(progress = { now.fraction }, modifier = Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.phoneSheets_progress, (now.fraction * 100).toInt(), now.stage), color = Palette.muted, fontSize = 12.sp)
+                    Text(stringResource(R.string.phoneSheets_progress, (now.fraction * 100).toInt(), locale.exportStageText(now.stage)), color = Palette.muted, fontSize = 12.sp)
                     Text(stringResource(R.string.phoneSheets_carriesOn), color = Palette.muted, fontSize = 12.sp)
                     OutlinedButton(onClick = model.exports::cancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
                 }
                 is ExportState.Done -> {
                     Text(stringResource(R.string.phoneSheets_exported), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Text(now.note ?: locale.text("bkcut.mobile.savedToFolder", "Movies/BK CUT"), color = Palette.muted, fontSize = 12.sp)
+                    var savedCopy by remember(now.file) { mutableStateOf(false) }
+                    var writing by remember(now.file) { mutableStateOf(false) }
+                    val scope = rememberCoroutineScope()
+                    val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
+                        if (uri != null) scope.launch {
+                            writing = true
+                            try {
+                                withContext(Dispatchers.IO) { model.exports.writeVideo(now.file, uri) }
+                                savedCopy = true
+                            } catch (error: java.util.concurrent.CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                Toast.makeText(context, locale.text("bkcut.mobile.exportSavedInApp", error.message.orEmpty()), Toast.LENGTH_LONG).show()
+                            } finally {
+                                writing = false
+                            }
+                        }
+                    }
+                    Text(if (savedCopy) locale.text("common.saved") else now.note ?: locale.text("bkcut.mobile.savedToFolder", "Movies/BK CUT"),
+                        color = Palette.muted, fontSize = 12.sp)
+                    if (BuildConfig.PUBLISH_EXPORTS && now.published == null && !savedCopy) {
+                        OutlinedButton(onClick = { saveAs.launch(now.file.name) }, enabled = !writing, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (locale.code.startsWith("zh")) "另存为…" else "Save as…")
+                        }
+                    }
                     Button(
                         onClick = { context.startActivity(model.exports.shareIntent(now)) },
                         modifier = Modifier.fillMaxWidth(),

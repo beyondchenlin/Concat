@@ -51,8 +51,255 @@ class RelayTests(unittest.TestCase):
             return data
         return json.loads(data)
 
+    def test_material_limit_counts_works_and_rechecks_commit(self):
+        base = ROOT + "/library/materials"
+        with r.connect(self.root, True) as db:
+            for i in range(499):
+                key = f"LOCAL-{i}"
+                raw = r.encode(dict(key=key, fields={}, assets=[]))
+                db.execute("INSERT INTO revision VALUES(?,?,?,?,?,?,?)",
+                           ("material:"+key, 1, "phone", f"{i:032x}", r.sha(raw), 1, raw))
+        def request(key):
+            return dict(base=0, baseTag="", snapshot=dict(key=key, fields={}, assets=[]))
+        last, extra = request("LOCAL-last"), request("LOCAL-extra")
+        self.call(base+"/LOCAL-extra/prepare", extra)
+        tag = self.call(base+"/LOCAL-last/commit", last)["tag"]
+        for phase in ("prepare", "commit"):
+            self.call(base+"/LOCAL-extra/"+phase, extra, status=413)
+        last.update(base=1, baseTag=tag)
+        last["snapshot"]["fields"]["title"] = "更新"
+        self.assertEqual(self.call(base+"/LOCAL-last/commit", last)["revision"], 2)
+        self.assertEqual(len(self.call(base)["items"]), 500)
+
+    def test_material_commit_rejects_expired_unpublished_file(self):
+        key = "KS-expired"
+        path = "/cloud/v1/materials/" + key
+        req = dict(base=0, baseTag="", snapshot=dict(key=key, fields={}, assets=[dict(FILE, role="media")]))
+        self.call(path+"/prepare", req)
+        self.call(path+"/uploads/"+DIGEST, DATA, HTTP_CHUNK_SHA256=DIGEST, HTTP_UPLOAD_OFFSET="0")
+        with r.connect(self.root, True) as db:
+            db.execute("UPDATE asset SET updated=0")
+        self.call(path+"/commit", req, status=409)
+        self.assertEqual(self.call(path+"/head")["revision"], 0)
+
+    def test_material_partial_metadata_and_conflicts(self):
+        key = "KS-example123"
+        path = "/cloud/v1/materials/" + key
+        first = dict(key=key, fields={"title": "作品"}, label="旅行", category="记录",
+                     private={"draft":"原稿"}, assets=[])
+        v = self.call(path+"/commit", dict(base=0, baseTag="", snapshot=first))
+        second = dict(key=key, fields={"title":""}, label="", category="",
+                      private={"draft":"", "note":"我的备注"}, assets=[])
+        v = self.call(path+"/commit", dict(base=1, baseTag=v["tag"], snapshot=second))
+        second["private"]["draft"] = "不同内容"
+        for phase in ("prepare", "commit"):
+            self.call(path+"/"+phase, dict(base=2, baseTag=v["tag"], snapshot=second), status=422)
+        restored = self.call(path+"/versions/2", HTTP_IF_MATCH=v["tag"], HTTP_INCLUDE_PRIVATE="1")
+        self.assertEqual(restored["private"], {"note":"我的备注", "draft":"原稿"})
+        for field in ("fields", "label", "category"):
+            self.assertEqual(restored[field], first[field])
+
+    def test_single_material_owns_its_assets_and_preserves_omitted_parts(self):
+        key = "KS-example123"
+        path = "/cloud/v1/materials/" + key
+        head = self.call(path+"/head")
+        self.assertEqual(head["revision"], 0)
+        item = dict(key=key, fields={"title":"示例", "height":"1080"}, label="旅行",
+                    private={"draft":"记录"}, assets=[dict(FILE, role="media")])
+        req = dict(base=0, baseTag="", snapshot=item)
+        self.call(path+"/prepare", req)
+        self.call(path+"/commit", req, status=409)
+        self.call(path+"/uploads/"+DIGEST, DATA, HTTP_CHUNK_SHA256=DIGEST, HTTP_UPLOAD_OFFSET="0")
+        v = self.call(path+"/commit", req)
+        self.call(path+"/commit", req, status=409)
+        self.assertEqual(self.call()["projects"], [])
+        self.assertTrue(self.call(path+"/head")["hasMedia"])
+        req = dict(base=1, baseTag=v["tag"], snapshot=dict(key=key, fields={"height":"720", "bitrate":"1"}, label="更新", assets=[]))
+        self.call(path+"/prepare", req)
+        tag = self.call(path+"/commit", req)["tag"]
+        self.assertNotIn("private", self.call(path+"/versions/2", HTTP_IF_MATCH=tag))
+        snap = self.call(path+"/versions/2", HTTP_IF_MATCH=tag, HTTP_INCLUDE_PRIVATE="1")
+        self.assertEqual(snap["private"], item["private"])
+        self.assertEqual(snap["assets"], item["assets"])
+        self.assertEqual(snap["fields"], item["fields"])
+        self.assertEqual(self.call(path+"/versions/2/files/"+DIGEST, status=206,
+                                   HTTP_IF_MATCH=tag, HTTP_RANGE="bytes=0-5"), DATA)
+        self.assertEqual(r.verify(self.root)["files"], 1)
+        self.call(path+"/head", token="0"*64, status=401)
+        self.assertEqual(self.call(path+"/head")["mediaBytes"], len(DATA))
+        different = dict(item, assets=[dict(FILE, role="media", sha256=r.sha(b"other"))])
+        self.call(path+"/prepare", dict(base=2, baseTag=tag, snapshot=different), status=422)
+        self.call(path+"/versions/1", HTTP_IF_MATCH=v["tag"], status=409)
+        req.update(base=2, baseTag=tag)
+        self.assertTrue(self.call(path+"/prepare", req)["unchanged"])
+        self.assertEqual(self.call(path+"/commit", req)["revision"], 2)
+        self.plan()
+        self.put()
+        self.commit()
+        guest = r.issue(self.root, "guest", ID)
+        self.call(path+"/head", token=guest, status=403)
+        self.call(path+"/prepare", req, token=guest, status=403)
+        self.call(path+"/versions/2/files/"+DIGEST, token=guest, status=403,
+                  HTTP_IF_MATCH=tag, HTTP_RANGE="bytes=0-5")
+
     def plan(self, base=0, files=None, **kw):
         return self.call(BASE+"/prepare", {"base":base, "assets":files if files is not None else [FILE]}, **kw)
+
+    def test_estimate_never_releases_reservations(self):
+        self.plan()
+        self.put()
+        with r.connect(self.root) as db:
+            before = db.execute("SELECT * FROM asset").fetchall()
+        for files in ([], [FILE]):
+            out = self.call(BASE+"/estimate", {"base":0, "baseTag":"", "assets":files})
+            self.assertEqual(out, {"mediaBytes":0})
+        with r.connect(self.root) as db:
+            self.assertEqual(before, db.execute("SELECT * FROM asset").fetchall())
+        self.commit()
+        self.call(BASE+"/estimate", {"base":0, "assets":[FILE]}, status=409)
+        self.assertEqual(self.call(BASE+"/estimate", {"base":1,"assets":[FILE]})["mediaBytes"], 0)
+
+    def test_pairing_is_one_use_approved_and_project_only(self):
+        payload = r.new_pairing(self.root, "https://sync.example.org", "second")
+        candidate = "d"*64
+        obj = {"code":payload["code"], "digest":r.sha(candidate.encode())}
+        def claim(_):
+            return self.call(ROOT+"/pair", obj, token="", status=(200,410))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(claim, range(2)))
+        self.assertEqual(sum(result.get("pending", False) for result in results),1)
+        self.call(token=candidate,status=401)
+        pending = self.call()["pendingDevice"]
+        self.assertEqual(pending["check"],r.sha((obj["code"]+":"+obj["digest"]).encode())[:12])
+        decision = {"request":pending["request"], "approve":True}
+        self.call(ROOT+"/pairing", decision, token="", status=401)
+        self.publish()
+        guest = r.issue(self.root,"guest",ID)
+        self.assertNotIn("pendingDevice",self.call(token=guest))
+        self.call(ROOT+"/pairing", decision, token=guest, status=403)
+        self.call(ROOT+"/pairing", decision)
+        self.call(ROOT+"/pairing", decision,status=410)
+        self.assertTrue(self.call(token=candidate)["canCreate"])
+        self.assertEqual(self.call(token=candidate)["principal"],self.call()["principal"])
+        self.assertNotIn("pendingDevice",self.call(token=candidate))
+        self.call(ROOT+"/pairing", decision, token=candidate, status=403)
+        self.call("/cloud/v1/materials/KS-example123/head",token=candidate,status=403)
+        copies = ROOT+"/library/copies"
+        self.call(copies,token=candidate,status=403)
+        r.grant_library(self.root,"second","copies",True)
+        self.call(copies,token=candidate)
+        self.call(ROOT+"/library/bgm",token=candidate,status=403)
+        r.grant_library(self.root,"second","copies",False)
+        self.call(copies,token=candidate,status=403)
+        r.grant_library(self.root,"second","bgm",True)
+        r.revoke(self.root,"second")
+        self.call(token=candidate,status=401)
+        with r.connect(self.root) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM library_grant").fetchall())
+
+    def test_invites_are_not_restored_and_worker_rate_limit_persists(self):
+        from unittest.mock import patch
+        payload = r.new_pairing(self.root, "https://sync.example.org", "other")
+        restored = self.root / "restored"
+        r.backup(self.root, restored)
+        self.app = r.application
+        with patch.dict(r.os.environ, BKCUT_CLOUD_DIR=str(restored)):
+            obj = {"code":payload["code"], "digest":"f"*64}
+            for _ in range(10):
+                self.call(ROOT+"/pair",obj,token="",status=410)
+            self.call(ROOT+"/pair",obj,token="",status=429)
+            self.call()
+
+    def test_first_phone_is_approved_locally_by_matching_label_and_display(self):
+        r.revoke(self.root,"phone")
+        invite = r.new_pairing(self.root, "https://sync.example.org", "first")
+        candidate = "3"*64
+        digest = r.sha(candidate.encode())
+        self.call(ROOT+"/pair",dict(code=invite["code"],digest=digest),token="")
+        check = r.sha((invite["code"]+":"+digest).encode())[:12]
+        with self.assertRaises(r.Refusal):
+            r.approve_local(self.root, "another", check)
+        with self.assertRaises(r.Refusal):
+            r.approve_local(self.root, "first", "incorrect")
+        self.call(token=candidate,status=401)
+        r.approve_local(self.root, "first", check, ["copies", "bgm"])
+        self.assertNotIn("pendingDevice",self.call(token=candidate))
+        self.call(ROOT+"/library/copies",token=candidate)
+        self.call(ROOT+"/library/bgm",token=candidate)
+        self.call("/cloud/v1/materials/KS-example123/head",token=candidate,status=403)
+        with self.assertRaises(r.Refusal):
+            r.approve_local(self.root, "first", check)
+
+    def test_expiry_reissue_and_rejection(self):
+        path = ROOT+"/pair"
+        def invite():
+            payload = r.new_pairing(self.root,"https://test.example","phone2")
+            return dict(code=payload["code"],digest=r.sha(b"a"*64))
+        old = invite()
+        fresh = invite()
+        self.call(path,old,status=410)
+        self.call(path,fresh)
+        request = self.call()["pendingDevice"]["request"]
+        self.call(ROOT+"/pairing",dict(request=request,approve=False))
+        self.call(token="a"*64,status=401)
+        expired = invite()
+        with r.connect(self.root,True) as db:
+            db.execute("UPDATE pairing SET expires=0")
+        self.call(path,expired,status=410)
+        self.call(path,b"bad",token="",status=401)
+
+    def test_library_revocation_invalidates_uncommitted_audio(self):
+        invite = r.new_pairing(self.root, "https://sync.example.org", "music")
+        candidate = "9"*64
+        digest = r.sha(candidate.encode())
+        self.call(ROOT+"/pair",dict(code=invite["code"],digest=digest),token="")
+        r.approve_local(self.root, "music", self.call()["pendingDevice"]["check"], ["bgm"])
+        music = ROOT + "/library/bgm"
+        song = dict(name="demo",sha=DIGEST,size=len(DATA),ext="wav",favorite=False,volume=0.25,fade=0)
+        self.call(music+"/prepare",song,token=candidate)
+        self.call(music+"/audio/"+DIGEST,DATA,token=candidate,
+                  HTTP_UPLOAD_OFFSET="0",HTTP_CHUNK_SHA256=DIGEST)
+        r.grant_library(self.root,"music","bgm",False)
+        self.call(music+"/save",song,token=candidate,status=403)
+        self.call(token=candidate)
+        r.grant_library(self.root,"music","bgm",True)
+        self.call(music+"/save",song,token=candidate,status=409)
+        self.assertEqual(self.call(music,token=candidate)["items"],[])
+        self.assertEqual(self.call(music+"/prepare",song,token=candidate)["missing"][0]["offset"],0)
+
+    def test_private_drafts_and_audio_are_independent_immutable_copies(self):
+        text = ROOT + "/library/copies"
+        music = ROOT + "/library/bgm"
+        draft = dict(text="不改字幕",group="第一组",episode=3)
+        self.call(text+"/save",dict(draft,token="private"),status=400)
+        self.call(text+"/save",dict(draft,episode=-1),status=400)
+        key = self.call(text+"/save",draft)["id"]
+        self.assertTrue(self.call(text+"/save",draft)["existing"])
+        self.call(text+"/save",dict(draft,text="另一个稿"))
+        self.assertEqual(len(self.call(text)["items"]),2)
+        self.assertEqual(self.call(text+"/"+key),draft)
+        song = dict(name="demo",sha=DIGEST,size=len(DATA),ext="m4a",favorite=True,volume=0.25,fade=1.5)
+        self.call(music+"/save",song,status=409)
+        self.assertEqual(self.call(music+"/prepare",song)["missing"][0]["offset"],0)
+        file = music+"/audio/"+DIGEST
+        self.call(file,DATA,HTTP_UPLOAD_OFFSET="0",HTTP_CHUNK_SHA256=DIGEST)
+        self.call(file,HTTP_RANGE="bytes=0-5",status=404)
+        self.call(music+"/save",song)
+        variant = dict(song,volume=0.5)
+        self.assertEqual(self.call(music+"/prepare",variant)["missing"],[])
+        self.call(music+"/save",variant)
+        self.assertEqual(len(self.call(music)["items"]),2)
+        self.assertEqual(self.call(file,HTTP_RANGE="bytes=0-5",status=206),DATA)
+        self.assertEqual(self.call()["projects"],[])
+        self.assertEqual(r.verify(self.root)["files"],1)
+        self.publish()
+        guest = r.issue(self.root,"project-edit",ID)
+        self.call(file,token=guest,status=403)
+        self.call(text,token=guest,status=403)
+        with r.connect(self.root, True) as db:
+            db.execute("DELETE FROM dependency WHERE project=?", ("audio:"+DIGEST,))
+        with self.assertRaises(r.Refusal):
+            r.verify(self.root)
 
     def put(self, data=DATA, digest=DIGEST, offset=0, **kw):
         return self.call(BASE+"/uploads/"+digest, data, HTTP_UPLOAD_OFFSET=str(offset),

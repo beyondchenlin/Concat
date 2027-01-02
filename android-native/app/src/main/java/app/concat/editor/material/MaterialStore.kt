@@ -58,6 +58,18 @@ class MaterialStore(internal val context: Context) {
         imports.commit(editor::commit, { ImportJournal.finish(prefs, studyPrefs, favPrefs) }, ::reload)
     }
 
+    internal fun commitRestoredOriginal(key: String, writer: SharedPreferences.Editor) {
+        check(Thread.holdsLock(downloads) && Thread.holdsLock(this))
+        downloads.restoreOriginal(key) { edit ->
+            val next = ledger.value.edited(downloads.jobs.value, edit)
+            edit.remove.forEach { writer.remove(PREFIX_DOWNLOAD + it) }
+            writer.remove(PREFIX_QUEUE + key)
+            if (next !== ledger.value) writer.putString(TaskLedger.KEY, next.encode())
+            commitImported(writer)
+            ledger.value = next
+        }
+    }
+
     internal val prefs: SharedPreferences = context.concat.requireWorkbench().getValue(PREFS_INDEX)
     internal val studyPrefs: SharedPreferences = context.concat.requireWorkbench().getValue(PREFS_STUDY)
     internal val favPrefs: SharedPreferences = context.concat.requireWorkbench().getValue(PREFS_FAV)
@@ -503,6 +515,7 @@ class MaterialStore(internal val context: Context) {
             val personal = JSONObject(prefs.getString("personal:$key", "{}")!!)
             personal.remove("noMedia")
             personal.remove("offline")
+            if (data.optString("cover").isNotEmpty()) personal.remove("noCover")
             if(personal.optString("review")=="1") personal.remove("review")
             writer.putString("personal:$key", personal.toString())
             val work = JSONObject(prefs.getString(PREFIX_WORK + key, "{}") ?: "{}")
@@ -586,6 +599,8 @@ class MaterialStore(internal val context: Context) {
             editor.putString("personal:$key",personal.toString())
             val merged = JSONObject(cur?.row?.toString() ?: "{}")
             merged.put("sourceSnapshot", incoming)
+            val importUrl = MaterialWorkTable.importLink(cur?.row, incoming)
+            if (importUrl.isNotBlank()) merged.put("url", importUrl)
             val keys = incoming.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
@@ -599,8 +614,14 @@ class MaterialStore(internal val context: Context) {
             merged.put("state", if (downloaded) "已下载" else "仅清单")
             merged.put("observed", System.currentTimeMillis())
             editor.putString(PREFIX_WORK + key, merged.toString())
+            if (key.startsWith("KS-") && importUrl.startsWith("https://v.m.chenzhongtech.com/fw/")) {
+                prefs.getString(PREFIX_ITEM + key, null)?.let { raw ->
+                    editor.putString(PREFIX_ITEM + key, JSONObject(raw).put("url", importUrl).toString())
+                }
+                if (!downloaded && prefs.contains(PREFIX_QUEUE + key)) editor.putString(PREFIX_QUEUE + key, importUrl)
+            }
             if (queueMissing && !downloaded && cur?.personal?.has("noMedia") != true && cur?.personal?.has("offline") != true) {
-                val url = MaterialWorkTable.cleanWorkUrl(incoming)
+                val url = importUrl
                 if (url.isNotEmpty()) {
                     editor.putString(PREFIX_QUEUE + key, url)
                     queued.add(key)

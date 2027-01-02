@@ -4,6 +4,7 @@ package app.concat.editor.generation
 import android.media.MediaMetadataRetriever
 import android.util.AtomicFile
 import app.concat.editor.ConcatApplication
+import app.concat.editor.material.wifiNetwork
 import app.concat.editor.api.CaptionSegment
 import app.concat.editor.ui.editor.EditorViewModel
 import kotlinx.coroutines.*
@@ -122,17 +123,21 @@ internal class Generation(val app: ConcatApplication) {
     }
     private fun client(d: JSONObject): Desktop {
         check(!d.optBoolean("off")) { "电脑已停用" }
-        return Desktop(d.getString("host"),d.getString("pin"),Credentials.read(d))
+        return Desktop(d.getString("host"),d.getString("pin"),Credentials.read(d),
+            checkNotNull(app.wifiNetwork()) { "请先连接电脑所在的 Wi-Fi" })
     }
     private fun clientFor(t:JSONObject):Desktop {
         val d=device(t.str("pin"))
         if(d==null || d.str("account")!=t.str("account") || d.optBoolean("revoked"))throw LostAuthorization()
         return client(d)
     }
-    suspend fun connect(host:String, pair:Boolean):String = withContext(Dispatchers.IO) {
+    suspend fun connect(host:String, pair:Boolean, expectedPin:String?=null):String = withContext(Dispatchers.IO) {
         pairing.entries.removeIf { it.value.second<=now() }
         val address=endpoint(host)
-        val pin=Desktop(address,"").identify()
+        val network=checkNotNull(app.wifiNetwork()) { "请先连接电脑所在的 Wi-Fi" }
+        val pin=Desktop(address,"",wifi=network).identify()
+        check(expectedPin==null || expectedPin==pin) { "电脑证书与二维码不一致，已停止连接" }
+        check(network==app.wifiNetwork()) { "Wi-Fi 已变化，请重新连接" }
         val prior=device(pin)
         if(prior!=null && !prior.optBoolean("revoked")) {
             try {
@@ -143,7 +148,7 @@ internal class Generation(val app: ConcatApplication) {
             }
         }
         check(pair) { "这台电脑尚未配对，请先核对身份" }
-        val remote=Desktop(address,pin)
+        val remote=Desktop(address,pin,wifi=network)
         val info=remote.call("info")
         check(info.getInt("version")==1) { "服务版本不兼容" }
         val secret=ByteArray(32).also { SecureRandom().nextBytes(it) }.hex()

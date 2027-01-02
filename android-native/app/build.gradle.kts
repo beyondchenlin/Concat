@@ -1,6 +1,8 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.security.MessageDigest
+import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -14,6 +16,9 @@ val hasEngineBindings = fileTree("src/main/java/uniffi") { include("**/*.kt") }.
 val runtimeHostProbe = findProperty("runtimeHostProbe") == "true"
 val downloadProbe = findProperty("downloadProbe") == "true"
 val ttsProbe = findProperty("ttsProbe") == "true"
+val syncProbe = findProperty("syncProbe") == "true"
+val smoke = findProperty("smoke") == "true"
+val automatedCheck = smoke || runtimeHostProbe || downloadProbe || ttsProbe || syncProbe
 
 // Include the original runtime's license companions alongside the product and font licenses.
 val legalAssets = layout.buildDirectory.dir("generated/bkcut-legal-assets")
@@ -110,11 +115,12 @@ if (productIdentity !in setOf("isolated", "production", "android-beta")) {
 }
 val isolatedIdentity = productIdentity == "isolated"
 check(!ttsProbe || (isolatedIdentity && !runtimeHostProbe && !downloadProbe))
+check(!syncProbe || (isolatedIdentity && !runtimeHostProbe && !downloadProbe && !ttsProbe))
 check(!downloadProbe || (isolatedIdentity && !runtimeHostProbe)) {
     "The material download test requires its own isolated test application"
 }
 val betaIdentity = productIdentity == "android-beta"
-if (!isolatedIdentity && (runtimeHostProbe || findProperty("smoke") == "true")) {
+if (!isolatedIdentity && automatedCheck) {
     throw GradleException("Production identity cannot run probes or automatic smoke edits")
 }
 val productApplicationId = when {
@@ -147,6 +153,7 @@ android {
         if (runtimeHostProbe) testInstrumentationRunner = "app.concat.editor.BKRuntimeHostInstrumentation"
         if (downloadProbe) testInstrumentationRunner = "app.concat.editor.material.DownloadInstrumentation"
         if (ttsProbe) testInstrumentationRunner = "app.concat.editor.models.SpeechInstrumentation"
+        if (syncProbe) testInstrumentationRunner = "app.concat.editor.ui.projects.SyncInstrumentation"
         minSdk = 26
         targetSdk = 35
         versionCode = if (betaIdentity) (concatVersionCode - (1 shl 24)) * 1000 + betaBuild else concatVersionCode
@@ -159,7 +166,9 @@ android {
         buildConfigField("String", "PRODUCT_DATA_DIRECTORY", "\"$productDataDirectory\"")
         // CI's emulator build only (-Psmoke=true): exports a pushed clip on
         // launch, see Smoke.kt. The APK that ships never carries it.
-        buildConfigField("boolean", "SMOKE", (findProperty("smoke") == "true").toString())
+        buildConfigField("boolean", "SMOKE", smoke.toString())
+        // Package isolation is independent of the destination of a user export.
+        buildConfigField("boolean", "PUBLISH_EXPORTS", (!automatedCheck).toString())
         buildConfigField("boolean", "STARTUP_TRACE", (findProperty("startupTrace") == "true").toString())
     }
 
@@ -206,17 +215,26 @@ android {
         buildConfig = true
     }
 
-    // Beta bundles the staged offline pack. Other variants may omit it.
+    // An opted-in local debug workspace should not lose its offline model on the
+    // next build. Neither local settings nor debug flags affect release candidates.
+    val localSpeechDir = if (isolatedIdentity) {
+        providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
+            ?.let { text -> Properties().apply { text.reader().use { load(it) } }.getProperty("bkcut.offlineSpeechDir") }
+            ?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
+    } else null
     val neuTtsDir = providers.gradleProperty("neuTtsDir")
-        .orElse(providers.environmentVariable("BK_CUT_NEUTTS_DIR")).orNull?.let { file(it) }
+        .orElse(providers.environmentVariable("BK_CUT_NEUTTS_DIR")).orNull?.let { file(it) } ?: localSpeechDir
+    val fullSpeechDebug = isolatedIdentity && (localSpeechDir != null ||
+        providers.gradleProperty("bkcutRequireOfflineSpeech").orNull == "true")
     if (neuTtsDir != null) {
         check(neuTtsDir.resolve("assets/neutts/index.json").isFile)
         check(neuTtsDir.resolve("assets/neutts-licenses/LICENSE").isFile)
     }
-    if (betaIdentity) {
-        tasks.matching { it.name == "preBetaBuild" }.configureEach {
+    if (betaIdentity || fullSpeechDebug) {
+        val checkTask = if (betaIdentity) "preBetaBuild" else "preDebugBuild"
+        tasks.matching { it.name == checkTask }.configureEach {
             doFirst {
-                val dir = checkNotNull(neuTtsDir) { "Beta requires -PneuTtsDir or BK_CUT_NEUTTS_DIR (full offline pack)" }
+                val dir = checkNotNull(neuTtsDir) { "Offline speech requires -PneuTtsDir or BK_CUT_NEUTTS_DIR (full offline pack)" }
                 val assets = dir.resolve("assets")
                 val model = assets.resolve("neutts")
                 val index = JsonSlurper().parse(model.resolve("index.json")) as Map<*, *>
@@ -247,12 +265,60 @@ android {
             }
         }
     }
+    // A nonempty .so can still predate the JNI methods called by this UI.
+    if (isolatedIdentity && providers.gradleProperty("bkcutRequireCloud").orNull == "true") {
+        val output = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
+        tasks.matching { it.name == "assembleDebug" }.configureEach {
+            doLast {
+                ZipFile(output.get().asFile).use { apk ->
+                    for (abi in abis) {
+                        val engine = checkNotNull(apk.getEntry("lib/$abi/libconcat_mobile.so"))
+                        val markers = mutableSetOf("Java_app_concat_editor_ConcatNative_cloudSyncChecked", "explicitDirection")
+                        apk.getInputStream(engine).bufferedReader(Charsets.ISO_8859_1).use { input ->
+                            val buffer = CharArray(65536)
+                            var tail = ""
+                            while (markers.isNotEmpty()) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                val block = tail + String(buffer, 0, n)
+                                markers.removeAll { it in block }
+                                tail = block.takeLast(80)
+                            }
+                        }
+                        check(markers.isEmpty()) { "Cloud engine missing required capabilities for $abi: $markers" }
+                    }
+                }
+            }
+        }
+    }
+    if (fullSpeechDebug) {
+        val output = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
+        tasks.matching { it.name == "assembleDebug" }.configureEach {
+            doLast {
+                // Check the delivered archive too. Native source-set overrides and
+                // asset exclusions can drop files even with a complete stage.
+                ZipFile(output.get().asFile).use { apk ->
+                    fun requirePacked(path: String) = check((apk.getEntry(path)?.size ?: 0L) > 0L) {
+                        "Incomplete offline speech APK: missing $path"
+                    }
+                    for (abi in abis) requirePacked("lib/$abi/libbkneu.so")
+                    requirePacked("assets/neutts-licenses/LICENSE")
+                    val indexName = "assets/neutts/index.json"
+                    requirePacked(indexName)
+                    val index = apk.getInputStream(apk.getEntry(indexName)).use { JsonSlurper().parse(it) as Map<*, *> }
+                    for (entry in index.keys) requirePacked("assets/neutts/$entry")
+                    for (id in 6100..6144) requirePacked("assets/neutts-samples/voice-$id.ogg")
+                }
+            }
+        }
+    }
     sourceSets {
         if (neuTtsDir != null && (isolatedIdentity || betaIdentity)) getByName(if (betaIdentity) "beta" else "debug") {
             assets.srcDir(neuTtsDir.resolve("assets"))
             jniLibs.srcDir(neuTtsDir.resolve("jniLibs"))
         }
         if (ttsProbe) getByName("androidTest").java.srcDir("src/ttsTest/java")
+        if (syncProbe) getByName("androidTest").java.srcDir("src/syncTest/java")
         if (downloadProbe) {
             getByName("androidTest").java.srcDir("src/downloadTest/java")
         }
@@ -282,6 +348,8 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("com.google.zxing:core:3.5.3")
     // The transitive 1.3.1 installer rejects the ART version on Android 15.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.compose.ui:ui")
@@ -296,7 +364,7 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     testImplementation("junit:junit:4.13.2")
-    if (downloadProbe || ttsProbe) androidTestImplementation("androidx.collection:collection:1.4.4")
+    if (downloadProbe || ttsProbe || syncProbe) androidTestImplementation("androidx.collection:collection:1.4.4")
     testImplementation("org.json:json:20240303")
 }
 

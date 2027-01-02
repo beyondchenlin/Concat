@@ -83,6 +83,7 @@ internal fun MaterialActionSheet(
     subtitle: String? = null,
     scrollable: Boolean = true,
     footer: (@Composable () -> Unit)? = null,
+    thumbnail: androidx.compose.ui.graphics.ImageBitmap? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp.coerceAtMost(660.dp)
@@ -124,6 +125,12 @@ internal fun MaterialActionSheet(
                         .padding(start = Spacing.lg, end = Spacing.sm, top = 4.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (thumbnail != null) {
+                        androidx.compose.foundation.Image(thumbnail, contentDescription = null,
+                            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        Spacer(Modifier.width(12.dp))
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(
                             title,

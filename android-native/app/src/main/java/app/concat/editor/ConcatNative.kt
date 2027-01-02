@@ -40,7 +40,7 @@ object ConcatNative {
     /** Independent of editor dispatch. Call from an IO worker only. */
     @JvmStatic external fun cloudSyncChecked(
         request: String,
-        unmeteredOnly: android.net.ConnectivityManager?,
+        unmeteredOnly: Any?,
     ): String
 
     /** The Surface's ANativeWindow with one reference acquired; 0 for none. */

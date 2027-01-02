@@ -1,0 +1,2 @@
+# Optional. Only the administrator's terminal needs a QR renderer.
+qrcode==8.2

@@ -387,7 +387,7 @@ private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, 
  * the share sheet, for a bug report. False when there is none.
  */
 private fun shareLatestLog(context: Context): Boolean {
-    val folder = File(context.filesDir, "app.concat.editor/logs")
+    val folder = File(context.filesDir, "${app.concat.editor.BuildConfig.PRODUCT_DATA_DIRECTORY}/logs")
     val newest = folder.listFiles { file -> file.isFile && file.name.endsWith(".log") }
         ?.maxByOrNull { it.lastModified() }
         ?: return false

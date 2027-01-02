@@ -102,6 +102,9 @@ object ConcatType {
     val heading = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
     val body = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 14.sp)
     val label = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+    val dialogTitle = title.copy(fontSize = 16.sp, lineHeight = 22.sp)
+    val dialogBody = body.copy(lineHeight = 20.sp)
+    val dialogAction = label.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
     val caption = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 11.sp)
     val badge = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 10.sp)
     val timecode = TextStyle(
@@ -164,7 +167,7 @@ object Motion {
 private val typography = Typography().let { base ->
     Typography(
         displaySmall = ConcatType.display,
-        headlineSmall = ConcatType.title.copy(fontSize = 20.sp),
+        headlineSmall = ConcatType.dialogTitle,
         titleLarge = ConcatType.title,
         titleMedium = ConcatType.heading,
         titleSmall = ConcatType.label.copy(fontSize = 13.sp),

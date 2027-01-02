@@ -30,6 +30,7 @@ import kotlinx.coroutines.*
 @Composable
 internal fun CatalogScreen(initial: String, back: () -> Unit, feed: (String) -> Unit) {
     val context = LocalContext.current
+    val downloadPrompt = rememberDownloadPrompt()
     val store = context.concat.materials
     val data by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -173,7 +174,11 @@ internal fun CatalogScreen(initial: String, back: () -> Unit, feed: (String) -> 
                 ChoiceChip("回收",false,{plan("移入回收站")},enabled=!busy && chosen.isNotEmpty())
                 ChoiceChip("下载所选",false,{
                     val keys=chosen.filter { !it.downloaded && it.site!=MaterialSite.LOCAL && MaterialWorkTable.cleanWorkUrl(it.row).isNotBlank() }.map { it.key }
-                    if(keys.isNotEmpty()){store.enqueueMissingKeys(keys);MaterialTransferService.startBackfill(context,keys);notice="已提交下载"}
+                    if (keys.isNotEmpty()) downloadPrompt.request(keys.size) {
+                        store.enqueueMissingKeys(keys)
+                        MaterialTransferService.startBackfill(context, keys, it)
+                        notice="已提交下载"
+                    }
                     else notice="没有待下载的作品"
                 },enabled=!busy && chosen.isNotEmpty())
             }

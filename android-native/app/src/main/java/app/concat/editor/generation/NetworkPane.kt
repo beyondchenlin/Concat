@@ -44,7 +44,8 @@ private fun Actions(vararg choices:String,selected:String,pick:(String)->Unit) {
 
 @Composable
 internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Boolean=false,
-                         text:String="",setText:(String)->Unit={},clip:String?=null, clips:@Composable ()->Unit={}) {
+                         text:String="",setText:(String)->Unit={},clip:String?=null,
+                         scanned:LanInvite?=null, clips:@Composable ()->Unit={}) {
     val g=(LocalContext.current.applicationContext as ConcatApplication).generation
     val db by g.state.collectAsState()
     val message by g.message.collectAsState()
@@ -85,7 +86,7 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
         }
     }
     fun pair(address:String) = act {
-        code=g.connect(address,true)
+        code=g.connect(address,true,scanned?.takeIf { it.address==address }?.pin)
         if(code.isBlank())g.message.value="已连接"
     }
     LaunchedEffect(lifecycle,g) {
@@ -150,6 +151,10 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
             if(manage) {
                 Text("网络服务",style=MaterialTheme.typography.titleLarge)
                 Text("在 Windows 的设置中打开手机协同。请勿开放自动化接口。")
+                if (scanned!=null && code.isEmpty()) {
+                    Text("扫码识别 · "+scanned.address+"\n核对证书后发起手机协同配对。此授权可使用电脑生成任务，素材同步需在电脑另行开启。")
+                    Button(onClick={pair(scanned.address)}, enabled=!busy) { Text("核验证书并连接") }
+                }
                 if(code.isNotEmpty()) {
                     Text("两端核对码  ·  2 分钟有效")
                     Text(code,style=MaterialTheme.typography.titleLarge)

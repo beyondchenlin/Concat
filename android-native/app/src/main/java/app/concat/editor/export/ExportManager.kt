@@ -73,7 +73,7 @@ sealed interface ExportState {
 /**
  * The one export a process runs, as the sheet and the foreground service
  * both see it: `export.run`, then the job's events, then the file
- * published to the gallery only outside an isolated sync build. Lives in the application, so it outlives
+ * published to the gallery for interactive builds. Lives in the application, so it outlives
  * the editor screen and the activity.
  */
 class ExportManager(private val context: Context, private val api: ConcatApi, private val scope: CoroutineScope) {
@@ -141,7 +141,7 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         val (w, h) = sized(width, height, choice.shortSide)
         lastChoice = choice
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val safe = title.replace(Regex("[^A-Za-z0-9 _-]"), "_").ifBlank { "BK CUT" }
+        val safe = title.replace(Regex("""[^\p{L}\p{N} _-]"""), "_").trim().take(60).ifBlank { "BK CUT" }
         val output = File(dir, "$safe-${System.currentTimeMillis()}.mp4")
         return try {
             val job = api.exportRun(path, output.absolutePath, w, h, choice.quality.crf, choice.quality.preset, choice.fps)
@@ -179,9 +179,8 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
                 return@launch
             }
             val (uri, note) = withContext(Dispatchers.IO) {
-                if (BuildConfig.ISOLATED_SYNC_BUILD) {
-                    // G2 only: retain actual native bytes in the candidate's
-                    // private cache; never insert rows into the user's gallery.
+                if (!BuildConfig.PUBLISH_EXPORTS) {
+                    // Automated checks must leave the device's gallery untouched.
                     null to api.locale.text("bkcut.mobile.exportSavedIsolated")
                 } else {
                     try {
@@ -198,7 +197,7 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
 
     /** Copies the file into Movies/BK CUT, when public publishing is authorized. */
     private fun publish(file: File, title: String): Uri {
-        check(!BuildConfig.ISOLATED_SYNC_BUILD) { "Public gallery publishing is blocked during sync acceptance" }
+        check(BuildConfig.PUBLISH_EXPORTS) { "Gallery publishing is disabled for automated checks" }
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
@@ -223,17 +222,26 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         }
         val uri = resolver.insert(collection, values) ?: error(api.locale.text("bkcut.mobile.mediaLibraryCreateFailed"))
         try {
-            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 20) } }
-                ?: error(api.locale.text("bkcut.mobile.mediaLibraryOpenFailed"))
+            writeVideo(file, uri)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val updated = resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
                 check(updated == 1) { api.locale.text("bkcut.mobile.mediaLibraryCreateFailed") }
             }
         } catch (error: Exception) {
-            resolver.delete(uri, null, null)
+            runCatching { resolver.delete(uri, null, null) }.onFailure(error::addSuppressed)
             throw error
         }
         return uri
+    }
+
+    /** Also used for a user-selected document if automatic publication failed. */
+    internal fun writeVideo(file: File, uri: Uri) {
+        val length = file.length()
+        check(length > 0) { api.locale.text("bkcut.mobile.exportNoFile") }
+        val copied = context.contentResolver.openOutputStream(uri)?.use { out ->
+            file.inputStream().use { it.copyTo(out, 1 shl 20) }
+        }
+        check(copied == length) { api.locale.text("bkcut.mobile.mediaLibraryOpenFailed") }
     }
 
     /** The share sheet for a finished export: its gallery entry, or the app's own copy. */
@@ -243,6 +251,7 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "video/mp4"
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri(done.file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         return Intent.createChooser(send, api.locale.text("bkcut.mobile.shareVideo"))

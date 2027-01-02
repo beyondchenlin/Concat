@@ -1,0 +1,3 @@
+-r requirements-pairing.txt
+cryptography>=43
+zeroconf>=0.132,<1

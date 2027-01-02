@@ -120,6 +120,7 @@ fun MaterialCreatorScreen(
     onOpenTableSelect: (MaterialFilterState) -> Unit,
     onShareCreator: () -> Unit,
 ) {
+    val downloadPrompt = rememberDownloadPrompt()
     val context = LocalContext.current
     val store = context.concat.materials
     val ui by store.state.collectAsStateWithLifecycle()
@@ -289,7 +290,7 @@ fun MaterialCreatorScreen(
                     SheetOptionRow("联网下载原片", icon = ConcatIcons.Import, accent = true) {
                         actionItem = null
                         val url = MaterialWorkTable.cleanWorkUrl(item.row)
-                        if (url.isNotBlank()) MaterialTransferService.submitLink(context, url)
+                        if (url.isNotBlank()) downloadPrompt.request { MaterialTransferService.submitLink(context, url, it) }
                     }
                 }
                 SheetOptionRow(if (item.favorite) "取消本地收藏" else "本地收藏", icon = ConcatIcons.MaskStar) {
@@ -348,6 +349,7 @@ fun MaterialTableScreen(
     onSendToQuickCut: ((mediaPaths: List<String>, copyText: String?, bgmPath: String?) -> Unit)? = null,
     onSendToEdit: ((List<String>, String?) -> Unit)? = null,
 ) {
+    val downloadPrompt = rememberDownloadPrompt()
     val context = LocalContext.current
     val app = context.concat
     val store = app.materials
@@ -369,6 +371,7 @@ fun MaterialTableScreen(
     var labelEditItems by remember { mutableStateOf<List<MaterialItem>?>(null) }
     var cleanTarget by remember { mutableStateOf<Pair<List<MaterialItem>, Boolean>?>(null) }
     var exporting by remember { mutableStateOf(false) }
+    val withWritePermission = rememberMaterialWritePermission()
 
     var speechMatchedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var speechExcludedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -425,9 +428,11 @@ fun MaterialTableScreen(
             toast("没有可下载的作品")
             return
         }
-        store.enqueueMissingKeys(keys)
-        MaterialTransferService.startBackfill(context, keys)
-        toast("已提交 ${keys.size} 条下载任务")
+        downloadPrompt.request(keys.size, items.all { it.isAlbum }) {
+            store.enqueueMissingKeys(keys)
+            MaterialTransferService.startBackfill(context, keys, it)
+            toast("已提交 ${keys.size} 条下载任务")
+        }
     }
 
     BackHandler {
@@ -464,16 +469,18 @@ fun MaterialTableScreen(
                         toast("请先选择要导出的作品")
                         return@TextButton
                     }
-                    exporting = true
-                    scope.launch {
-                        val msg = withContext(Dispatchers.IO) {
-                            runCatching {
-                                MaterialWorkTable.exportCsvToDownloads(context.contentResolver, target.map { it.row })
-                                "已导出 ${target.size} 条至 Download/BK CUT/"
-                            }.getOrElse { "导出失败：${it.message}" }
+                    withWritePermission {
+                        exporting = true
+                        scope.launch {
+                            val msg = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    MaterialWorkTable.exportCsvToDownloads(context.contentResolver, target.map { it.row })
+                                    "已导出 ${target.size} 条至 Download/BK CUT/"
+                                }.getOrElse { "导出失败：${it.message}" }
+                            }
+                            exporting = false
+                            toast(msg)
                         }
-                        exporting = false
-                        toast(msg)
                     }
                 },
             ) {
@@ -524,9 +531,20 @@ fun MaterialTableScreen(
                         MaterialTransferService.pause(context, pendingGroups)
                     } else {
                         val targetKeys = scopedPendingKeys.ifEmpty { missingWorks.map { it.key } }
-                        if (targetKeys.isNotEmpty()) {
-                            store.enqueueMissingKeys(targetKeys)
-                            MaterialTransferService.startBackfill(context, targetKeys)
+                        val retries = targetKeys.mapNotNull { jobsByKey[it]?.takeIf { job -> job.retryable } }
+                        val fresh = targetKeys.filterNot { it in jobsByKey }
+                        fun resumeExisting() {
+                            if (retries.isNotEmpty()) MaterialTransferService.retry(context, retries)
+                        }
+                        if (fresh.isEmpty()) resumeExisting()
+                        else {
+                            val freshSet = fresh.toHashSet()
+                            val imagesOnly = missingWorks.filter { it.key in freshSet }.all { it.isAlbum }
+                            downloadPrompt.request(fresh.size, imagesOnly) {
+                                resumeExisting()
+                                store.enqueueMissingKeys(fresh)
+                                MaterialTransferService.startBackfill(context, fresh, it)
+                            }
                         }
                     }
                 },
@@ -729,6 +747,8 @@ fun MaterialTableScreen(
         }
     }
 
+    var repair by remember { mutableStateOf<MaterialItem?>(null) }
+    repair?.let { RepairShareSheet(it) { repair = null } }
     // Unified Detail ActionSheet (40 columns + personal fields + sources + download/browser/manage)
     detailItem?.let { selected ->
         val item = store.itemByKey(selected.key) ?: selected
@@ -756,11 +776,15 @@ fun MaterialTableScreen(
             if (!filter.isTrash && !item.downloaded && task?.live != true && task?.ready == null && item.site != MaterialSite.LOCAL) {
                 SheetOptionRow(if (filter.restricted) "联网下载此条" else "下载此条", icon = ConcatIcons.Import, accent = true) {
                     if (task != null && task.retryable) MaterialTransferService.retry(context, listOf(task))
-                    else MaterialTransferService.submitLink(context, MaterialWorkTable.cleanWorkUrl(item.row))
+                    else downloadPrompt.request(imagesOnly = item.isAlbum) { MaterialTransferService.submitLink(context, MaterialWorkTable.cleanWorkUrl(item.row), it) }
                     detailItem = null
                 }
             }
             if (canBrowser) {
+                if (item.site == MaterialSite.KS) SheetOptionRow("补充分享链接", ConcatIcons.Link) {
+                    detailItem = null
+                    repair = item
+                }
                 SheetOptionRow("浏览器识别", icon = ConcatIcons.Search) {
                     detailItem = null
                     onBrowser(item.site.canonicalWorkUrl(item.workId))
@@ -981,6 +1005,7 @@ fun MaterialImportListScreen(
     uri: Uri,
     onDone: (openTable: Boolean) -> Unit,
 ) {
+    val downloadPrompt = rememberDownloadPrompt()
     val context = LocalContext.current
     val store = context.concat.materials
     val locale = LocalMobileLocale.current
@@ -1068,12 +1093,12 @@ fun MaterialImportListScreen(
                         AccentButton(
                             locale.text("bkcut.material.importAndDownload", p.missingCount.toString()),
                             enabled = !committing,
-                            onClick = {
+                            onClick = { downloadPrompt.request(p.missingCount) { options ->
                                 committing = true
                                 scope.launch {
                                     try {
                                         val queued = withContext(Dispatchers.IO) { store.commitImport(p.parsed, queueMissing = true) }
-                                        if (queued.isNotEmpty()) MaterialTransferService.startBackfill(context, queued)
+                                        if (queued.isNotEmpty()) MaterialTransferService.startBackfill(context, queued, options)
                                         onDone(true)
                                     } catch (e: Exception) {
                                         Toast.makeText(context, e.message ?: "导入失败", Toast.LENGTH_LONG).show()
@@ -1081,7 +1106,7 @@ fun MaterialImportListScreen(
                                         committing = false
                                     }
                                 }
-                            },
+                            } },
                             modifier = Modifier.weight(1.3f),
                         )
                     }
@@ -1099,6 +1124,7 @@ fun MaterialProfileProbeScreen(
     onBack: () -> Unit,
     onOpenLogin: (MaterialSite) -> Unit,
 ) {
+    val downloadPrompt = rememberDownloadPrompt()
     val context = LocalContext.current
     val locale = LocalMobileLocale.current
     val parsed = remember(profileUrl) { runCatching { MaterialSourceParser(profileUrl) }.getOrNull() }
@@ -1341,8 +1367,10 @@ fun MaterialProfileProbeScreen(
                 height = 38.dp,
                 onClick = {
                     scanning = false
-                    MaterialTransferService.submitProfile(context, chosen)
-                    onBack()
+                    downloadPrompt.request(chosen.size) {
+                        MaterialTransferService.submitProfile(context, chosen, options = it)
+                        onBack()
+                    }
                 },
             )
         }

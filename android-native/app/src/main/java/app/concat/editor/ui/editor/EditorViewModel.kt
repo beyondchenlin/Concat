@@ -119,6 +119,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     val ui: StateFlow<EditorUi> = _ui
     private val copyStore = lazy { ProjectCopies(path, viewModelScope) }
     internal val copies by copyStore
+    // Both copy pickers belong to this open project. Closing one must not lose typed text.
+    internal val quickCopyDraft = androidx.compose.runtime.mutableStateOf("")
     internal var initialTitle: JSONObject? = null
         private set
     val exports get() = app.exports
@@ -1423,6 +1425,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 api.save(path)
             } catch (error: Exception) {
                 Log.w(TAG, "save before export failed", error)
+                say(error.message ?: t(R.string.phoneEditor_exportNotStarted))
+                return@launch
             }
             exports.start(path, view.name.ifBlank { "BK CUT" }, view.width, view.height, choice)
                 .onFailure { say(it.message ?: t(R.string.phoneEditor_exportNotStarted)) }

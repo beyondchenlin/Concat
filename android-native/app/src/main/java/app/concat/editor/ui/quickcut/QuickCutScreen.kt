@@ -931,6 +931,7 @@ private fun ConfigRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 internal fun BgmLibrarySheet(
     tracks: List<BgmTrack>,
     activePath: String?,
+    replacing: Boolean = false,
     onSelect: (String?) -> Unit,
     onImportAudio: () -> Unit,
     onSaveExtractedToLibrary: (path: String, title: String) -> Unit,
@@ -945,6 +946,7 @@ internal fun BgmLibrarySheet(
 ) {
     val context = LocalContext.current
     val locale = LocalMobileLocale.current
+    val zh = locale.code.startsWith("zh")
     val materialUi by context.concat.materials.state.collectAsStateWithLifecycle()
 
     var tab by remember { mutableIntStateOf(0) } // 0 = Saved BGM Library, 1 = Material Extracted Audio
@@ -966,19 +968,20 @@ internal fun BgmLibrarySheet(
         }
         stopPreview()
         runCatching {
-            val mp = MediaPlayer().apply {
+            val mp = MediaPlayer()
+            player = mp
+            playingPath = path
+            mp.apply {
                 setDataSource(path)
                 setOnPreparedListener { prepared ->
                     if (playingPath == path && player === prepared) {
                         runCatching { prepared.start() }
                     }
                 }
-                setOnCompletionListener { stopPreview() }
-                setOnErrorListener { _, _, _ -> stopPreview(); true }
+                setOnCompletionListener { if (player === it) stopPreview() }
+                setOnErrorListener { failed, _, _ -> if (player === failed) stopPreview(); true }
                 prepareAsync()
             }
-            player = mp
-            playingPath = path
         }.onFailure { stopPreview() }
     }
 
@@ -990,64 +993,39 @@ internal fun BgmLibrarySheet(
     val shownTracks = remember(tracks, onlyFavorites) {
         if (onlyFavorites) tracks.filter { it.favorite } else tracks
     }
+    var cloudOpen by remember { mutableStateOf(false) }
+    if (cloudOpen) app.concat.editor.ui.projects.LibraryTransfers(null) { cloudOpen = false }
 
-    ToolPanel(
-        title = locale.text("bkcut.quickcut.bgmLibrary"),
+    var pendingPath by remember { mutableStateOf<String?>(null) }
+    fun choose(path: String) {
+        stopPreview()
+        if (replacing) pendingPath = path else onSelect(path)
+    }
+    app.concat.editor.ui.components.PickerPanel(
+        title = if (replacing) (if (zh) "替换音频" else "Replace audio") else locale.text("bkcut.quickcut.bgmLibrary"),
         onClose = { stopPreview(); onClose() },
-        scroll = false,
         actions = {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ConcatColors.raised)
-                    .padding(2.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (tab == 0) ConcatColors.accent else Color.Transparent)
-                        .clickable { tab = 0 }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        locale.text("bkcut.quickcut.bgmLibrary"),
-                        style = ConcatType.caption,
-                        color = if (tab == 0) ConcatColors.onAccent else ConcatColors.fgMuted,
-                    )
-                }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (tab == 1) ConcatColors.accent else Color.Transparent)
-                        .clickable { tab = 1 }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        locale.text("bkcut.material.audioOnly"),
-                        style = ConcatType.caption,
-                        color = if (tab == 1) ConcatColors.onAccent else ConcatColors.fgMuted,
-                    )
-                }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { stopPreview(); onImportAudio() }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(locale.text("bkcut.quickcut.bgmImport"), style = ConcatType.caption, color = ConcatColors.accent)
-                }
-            }
+            Text(if (zh) "云同步" else "Sync", color = ConcatColors.accent, style = ConcatType.label,
+                modifier = Modifier.clickable { stopPreview(); cloudOpen = true }.padding(8.dp))
+            Text(locale.text("bkcut.quickcut.bgmImport"), color = ConcatColors.accent, style = ConcatType.label,
+                modifier = Modifier.clickable { stopPreview(); onImportAudio() }.padding(10.dp))
         },
     ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(locale.text("bkcut.quickcut.bgmLibrary"), locale.text("bkcut.material.audioOnly")).forEachIndexed { index, name ->
+                ChoiceChip(name, selected = tab == index, onClick = {
+                    if (tab != index) { stopPreview(); pendingPath = null; tab = index }
+                }, modifier = Modifier.weight(1f))
+            }
+        }
         if (tab == 0) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ChoiceChip(locale.text("bkcut.material.all"), selected = !onlyFavorites, onClick = { onlyFavorites = false })
-                ChoiceChip(locale.text("bkcut.quickcut.bgmFavorite"), selected = onlyFavorites, onClick = { onlyFavorites = true })
+                ChoiceChip(locale.text("bkcut.material.all"), selected = !onlyFavorites, onClick = { onlyFavorites = false; pendingPath = null; stopPreview() })
+                ChoiceChip(locale.text("bkcut.quickcut.bgmFavorite"), selected = onlyFavorites, onClick = { onlyFavorites = true; pendingPath = null; stopPreview() })
                 Spacer(Modifier.weight(1f))
                 if (activePath != null) {
                     Text(
@@ -1062,23 +1040,29 @@ internal fun BgmLibrarySheet(
                 }
             }
             if (shownTracks.isEmpty()) {
-                Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        locale.text("bkcut.quickcut.bgmEmpty"),
-                        style = ConcatType.caption,
-                        color = ConcatColors.fgDim,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = Spacing.lg),
-                    )
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (onlyFavorites) (if (zh) "暂无收藏的音乐" else "No favorites yet")
+                            else if (zh) "暂无常用 BGM" else locale.text("bkcut.quickcut.bgmEmpty"),
+                            style = ConcatType.body, color = ConcatColors.fgMuted)
+                        Spacer(Modifier.height(12.dp))
+                        if (onlyFavorites) AccentButton(locale.text("bkcut.material.all"), { onlyFavorites = false })
+                        else {
+                            AccentButton(locale.text("bkcut.quickcut.bgmImport"), onImportAudio)
+                            Text(locale.text("bkcut.material.audioOnly"), Modifier.clickable { tab = 1 }.padding(12.dp),
+                                color = ConcatColors.accent)
+                        }
+                    }
                 }
             } else {
                 LazyColumn(
-                    Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 300.dp),
+                    Modifier.fillMaxWidth().weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(shownTracks, key = { it.id }) { track ->
-                        val selected = track.path == activePath
+                        val selected = track.path == (if (replacing) pendingPath else activePath)
                         val playing = track.path == playingPath
+                        val available = remember(track) { File(track.path).let { it.isFile && it.length() > 0L } }
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -1089,7 +1073,7 @@ internal fun BgmLibrarySheet(
                                     color = if (selected) ConcatColors.accent else ConcatColors.line,
                                     shape = RoundedCornerShape(Radii.md),
                                 )
-                                .clickable { stopPreview(); onSelect(track.path) }
+                                .clickable(enabled = available) { choose(track.path) }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1098,7 +1082,7 @@ internal fun BgmLibrarySheet(
                                     .size(30.dp)
                                     .clip(CircleShape)
                                     .background(if (playing) ConcatColors.accent else ConcatColors.launchPanel)
-                                    .clickable { togglePreview(track.path) },
+                                    .clickable(enabled = available) { togglePreview(track.path) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 ConcatIcon(
@@ -1122,7 +1106,7 @@ internal fun BgmLibrarySheet(
                                         )
                                     }
                                     Text(
-                                        track.name,
+                                        if (available) track.name else (if (zh) "文件缺失" else "File missing") + " · " + track.name,
                                         style = ConcatType.label,
                                         color = if (selected) ConcatColors.accent else ConcatColors.fg,
                                         maxLines = 1,
@@ -1138,7 +1122,7 @@ internal fun BgmLibrarySheet(
                                         style = ConcatType.badge,
                                         color = ConcatColors.fgDim,
                                     )
-                                    Text(
+                                    if (!replacing) Text(
                                         "${locale.text("bkcut.quickcut.bgmVol")} ${track.volumePercentLabel}",
                                         style = ConcatType.badge,
                                         color = ConcatColors.fgMuted,
@@ -1148,7 +1132,7 @@ internal fun BgmLibrarySheet(
                                             .clickable { onCycleVolume(track.id) }
                                             .padding(horizontal = 5.dp, vertical = 1.dp),
                                     )
-                                    Text(
+                                    if (!replacing) Text(
                                         if (track.fadeOutSec > 0.0) "${locale.text("bkcut.quickcut.bgmFade")} ${track.fadeOutSec}s" else "无淡出",
                                         style = ConcatType.badge,
                                         color = if (track.fadeOutSec > 0.0) ConcatColors.accent else ConcatColors.fgDim,
@@ -1160,7 +1144,7 @@ internal fun BgmLibrarySheet(
                                     )
                                 }
                             }
-                            Text(
+                            if (!replacing) Text(
                                 locale.text(if (track.pinned) "bkcut.quickcut.bgmUnpin" else "bkcut.quickcut.bgmPin"),
                                 style = ConcatType.badge,
                                 color = if (track.pinned) ConcatColors.accent else ConcatColors.fgDim,
@@ -1177,7 +1161,7 @@ internal fun BgmLibrarySheet(
                                 size = 15.dp,
                                 box = 28.dp,
                             )
-                            if (!onlyFavorites) {
+                            if (!replacing && !onlyFavorites) {
                                 Text(
                                     "↑",
                                     style = ConcatType.label,
@@ -1197,7 +1181,7 @@ internal fun BgmLibrarySheet(
                                         .padding(horizontal = 5.dp, vertical = 4.dp),
                                 )
                             }
-                            IconAction(
+                            if (!replacing) IconAction(
                                 ConcatIcons.Trash,
                                 locale.text("bkcut.material.deleteItem"),
                                 onClick = { onDelete(track.id) },
@@ -1212,17 +1196,17 @@ internal fun BgmLibrarySheet(
         } else {
             val extracted = materialUi.extractedAudios
             if (extracted.isEmpty()) {
-                Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Text(locale.text("bkcut.material.empty"), style = ConcatType.caption, color = ConcatColors.fgDim)
                 }
             } else {
                 LazyColumn(
-                    Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 300.dp),
+                    Modifier.fillMaxWidth().weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(extracted, key = { it.key }) { item ->
                         val p = item.audioLocalPath
-                        val selected = p == activePath
+                        val selected = p == (if (replacing) pendingPath else activePath)
                         val playing = p == playingPath
                         Row(
                             Modifier
@@ -1234,7 +1218,7 @@ internal fun BgmLibrarySheet(
                                     color = if (selected) ConcatColors.accent else ConcatColors.line,
                                     shape = RoundedCornerShape(Radii.md),
                                 )
-                                .clickable { stopPreview(); onSelect(p) }
+                                .clickable { choose(p) }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1270,6 +1254,15 @@ internal fun BgmLibrarySheet(
                         }
                     }
                 }
+            }
+        }
+        if (replacing) {
+            val label = if (tab == 0) shownTracks.firstOrNull { it.path == pendingPath && File(it.path).length() > 0L }?.name
+                else materialUi.extractedAudios.firstOrNull { it.audioLocalPath == pendingPath && File(it.audioLocalPath).length() > 0L }?.title
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(label ?: if (zh) "请选择一条音频" else "Select audio", modifier = Modifier.weight(1f), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, color = ConcatColors.fgMuted)
+                AccentButton(if (zh) "确认替换" else "Replace", { stopPreview(); pendingPath?.let(onSelect) }, enabled = label != null)
             }
         }
     }

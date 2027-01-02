@@ -2,11 +2,15 @@
 import { Theme } from "theme/theme.slint";
 import { Modal } from "primitives/modal.slint";
 import { Glyph } from "icons.slint";
-import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
 
-export struct CloudRow { key: string, label: string }
+export struct CloudRow { key: string, label: string, can-upload: bool, can-download: bool }
 export global CloudUi {
     in-out property <bool> visible;
+    in-out property <string> local-path;
+    in-out property <string> pending-id;
+    in-out property <string> pending-hint;
+    in-out property <bool> batch;
     in-out property <bool> busy;
     in-out property <string> message;
     in-out property <string> confirmation;
@@ -15,23 +19,37 @@ export global CloudUi {
 }
 
 export component CloudDialog inherits Modal {
-    title: "云端工程";
+    title: CloudUi.local-path == "" ? "云同步" : "同步所选工程";
     note: "试用";
     glyph: Glyph.folder;
     open: CloudUi.visible;
     dismissable: !CloudUi.busy;
-    surface-width: Math.min(540px, root.width - 24px);
-    surface-height: Math.min(550px, root.height - 26px);
+    surface-width: Math.min(650px, root.width - 24px);
+    surface-height: Math.min(710px, root.height - 26px);
+    property <bool> projects: true;
+    property <bool> copies;
+    property <bool> music;
+    property <bool> materials;
+    property <bool> originals;
+    property <string> selection: (projects ? "p" : "") + (copies ? "c" : "") + (music ? "b" : "") + (materials ? "m" : "") + (materials && originals ? "o" : "");
     property <string> chosen;
     function clear-state() {
         CloudUi.confirmation = "";
+        CloudUi.pending-id = "";
+        CloudUi.batch = false;
         CloudUi.message = "";
         CloudUi.rows = [];
         root.chosen = "";
+        root.projects = true;
+        root.copies = false;
+        root.music = false;
+        root.materials = false;
+        root.originals = false;
     }
     closed => {
         if (!CloudUi.busy) {
             CloudUi.visible = false;
+            CloudUi.local-path = "";
             token.text = "";
             root.clear-state();
         }
@@ -46,7 +64,7 @@ export component CloudDialog inherits Modal {
         server := LineEdit {
             placeholder-text: "https://同步服务器域名";
             enabled: !CloudUi.busy;
-            edited(_) => { root.clear-state(); }
+            edited(_) => { token.text = ""; root.clear-state(); }
         }
         token := LineEdit {
             placeholder-text: "设备码";
@@ -54,12 +72,72 @@ export component CloudDialog inherits Modal {
             enabled: !CloudUi.busy;
             edited(_) => { root.clear-state(); }
         }
+        HorizontalLayout {
+        spacing: 6px;
+        Button {
+            text: "本机局域网中转";
+            enabled: !CloudUi.busy;
+            clicked => {
+                root.clear-state();
+                token.text = "";
+                server.text = "https://127.0.0.1:17423";
+            }
+        }
         Button {
             text: CloudUi.busy ? "正在处理，请稍候…" : "连接并刷新工程";
             enabled: !CloudUi.busy && server.text != "" && token.text != "";
             clicked => {
                 root.clear-state();
                 CloudUi.request(server.text, token.text, "", "");
+            }
+        }
+        }
+        if CloudUi.pending-id != "": VerticalLayout {
+            Text { text: CloudUi.pending-hint; color: Theme.fg; wrap: char-wrap; }
+            HorizontalLayout {
+                Button {
+                    text: "拒绝";
+                    enabled: !CloudUi.busy;
+                    clicked => { CloudUi.request(server.text, token.text, "deny:" + CloudUi.pending-id, ""); }
+                }
+                Button {
+                    text: "核对一致，批准配对";
+                    enabled: !CloudUi.busy;
+                    clicked => { CloudUi.request(server.text, token.text, "approve:" + CloudUi.pending-id, ""); }
+                }
+            }
+        }
+        if CloudUi.batch && CloudUi.confirmation == "": VerticalLayout {
+            spacing: 5px;
+            HorizontalLayout {
+                spacing: 4px;
+                for tab in [{key:"",label:"工程"}, {key:"c",label:"文案包"}, {key:"b",label:"常用 BGM"}, {key:"m",label:"素材库"}]: Button {
+                    text: tab.label;
+                    enabled: !CloudUi.busy;
+                    clicked => {
+                        root.chosen = tab.key == "" ? "" : "library:" + tab.key;
+                        CloudUi.request(server.text,token.text,root.chosen,"");
+                    }
+                }
+            }
+            Text { text: "全量同步 · 仅上传已绑定工程，私人库需单独授权，按勾选范围新增副本"; color: Theme.fg-muted; wrap: word-wrap; }
+            HorizontalLayout {
+                CheckBox { enabled: !CloudUi.busy; text: "工程"; checked <=> root.projects; }
+                CheckBox { enabled: !CloudUi.busy; text: "文案包"; checked <=> root.copies; }
+                CheckBox { enabled: !CloudUi.busy; text: "BGM"; checked <=> root.music; }
+                CheckBox { enabled: !CloudUi.busy; text: "素材"; checked <=> root.materials; toggled => { root.originals = false; } }
+                CheckBox { text: "素材原片"; checked <=> root.originals; enabled: root.materials && !CloudUi.busy; }
+            }
+            HorizontalLayout {
+            spacing: 4px;
+            for action in [{key:"upload", label:"预览上传"}, {key:"download",label:"预览下载"}, {key:"both",label:"双向补齐"}]: Button {
+                text: action.label;
+                enabled: !CloudUi.busy && root.selection != "";
+                clicked => {
+                    root.chosen = "full:" + root.selection + ":" + action.key;
+                    CloudUi.request(server.text,token.text,root.chosen,"");
+                }
+            }
             }
         }
         ScrollView {
@@ -73,12 +151,29 @@ export component CloudDialog inherits Modal {
                 }
                 if CloudUi.confirmation == "": VerticalLayout {
                     spacing: 6px;
-                    for row in CloudUi.rows: Button {
-                        text: row.label;
-                        enabled: !CloudUi.busy;
-                        clicked => {
-                            root.chosen = row.key;
-                            CloudUi.request(server.text, token.text, row.key, "");
+                    for row in CloudUi.rows: HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: row.label;
+                            color: Theme.fg;
+                            horizontal-stretch: 1;
+                            wrap: char-wrap;
+                        }
+                        if row.can-upload: Button {
+                            text: "上传";
+                            enabled: !CloudUi.busy;
+                            clicked => {
+                                root.chosen = "upload:" + row.key;
+                                CloudUi.request(server.text, token.text, root.chosen, "");
+                            }
+                        }
+                        if row.can-download: Button {
+                            text: "下载";
+                            enabled: !CloudUi.busy;
+                            clicked => {
+                                root.chosen = "download:" + row.key;
+                                CloudUi.request(server.text, token.text, root.chosen, "");
+                            }
                         }
                     }
                 }

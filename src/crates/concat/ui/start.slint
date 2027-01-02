@@ -968,6 +968,11 @@ component PosterCard inherits Pressable {
                 label: "保存为快剪";
                 clicked => { BkCutWorkbench.quick-action(root.project.path, "save"); }
             }
+            if !root.project.missing: PosterAction {
+                glyph: Glyph.export;
+                label: "云同步 · 上传或下载";
+                clicked => { CloudUi.local-path = root.project.path; CloudUi.visible = true; }
+            }
             if root.can-reveal && !root.project.missing: PosterAction {
                 glyph: Glyph.folder;
                 label: I18n.t("start.showInFolder");
@@ -1177,6 +1182,11 @@ component ProjectRow inherits Pressable {
             glyph: Glyph.slot;
             label: "保存为快剪";
             clicked => { BkCutWorkbench.quick-action(root.project.path, "save"); }
+        }
+        if !root.project.missing: PosterAction {
+            glyph: Glyph.export;
+            label: "云同步 · 上传或下载";
+            clicked => { CloudUi.local-path = root.project.path; CloudUi.visible = true; }
         }
         // A thumb's target, though the cross is small: the whole square
         // at the row's end takes the press.

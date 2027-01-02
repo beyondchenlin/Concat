@@ -472,15 +472,18 @@ internal class MaterialSync(val client:MaterialSyncClient){
         }}
     }
     companion object {
-        fun describe(f:File):JSONObject{
+        internal fun imageExtension(f:File):String{
             val header=ByteArray(16)
             f.inputStream().use{require(it.read(header)==16)}
-            val ext=when {
-                header[0]==(-1).toByte() && header[1]==(-40).toByte()->"jpg"
-                header[1]==80.toByte() && header[2]==78.toByte()->"png"
-                String(header,8,4)=="WEBP"->"webp"
+            return when {
+                header[0]==(-1).toByte() && header[1]==(-40).toByte() && header[2]==(-1).toByte()->"jpg"
+                header.copyOf(8).contentEquals(byteArrayOf(-119,80,78,71,13,10,26,10))->"png"
+                String(header,0,4)=="RIFF" && String(header,8,4)=="WEBP"->"webp"
                 else->f.extension.lowercase()
             }
+        }
+        fun describe(f:File):JSONObject{
+            val ext=imageExtension(f)
             val role=when(ext){"jpg","jpeg","png","webp"->"image";"mp4","webm"->"video";else->"audio"}
             return JSONObject().put("sha256",f.syncHash()).put("bytes",f.length()).put("role",role).put("ext",ext)
         }

@@ -134,11 +134,7 @@ pub(super) fn capture(root: &Path, b: &Binding, fonts: &Fonts) -> Result<Option<
             if !plain(&path) {
                 return Err(format!("素材缺失或路径不可用：{}", path.display()));
             }
-            let ext = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .ok_or(BAD)?
-                .to_ascii_lowercase();
+            let ext = local_extension(&path)?;
             let bytes = fs::metadata(&path).map_err(io)?.len();
             check_file(&ext, bytes)?;
             concat_media::probe(&path).map_err(|_| "工程引用了不可识别的素材")?;
@@ -252,11 +248,7 @@ pub(super) fn prepare_restore(
         let ext = string(&desc["ext"])?;
         let existing = old
             .and_then(|s| s.files.get(desc["sha256"].as_str()?))
-            .filter(|(path, _)| {
-                path.extension()
-                    .and_then(|x| x.to_str())
-                    .is_some_and(|x| x.eq_ignore_ascii_case(ext))
-            });
+            .filter(|(path, _)| local_extension(path).is_ok_and(|x| x == ext));
         let path = if let Some((path, n)) = existing {
             if desc["bytes"] != *n {
                 return Err(BAD.into());

@@ -82,9 +82,12 @@ internal fun endpoint(value: String): String {
 
 // On first contact the TLS handshake deliberately fails, revealing only the
 // certificate. No HTTP request, phone secret or content crosses that socket.
-internal class Desktop(address: String, private val pin: String, private val token: String? = null) {
+internal class Desktop(address: String, private val pin: String, private val token: String? = null,
+                       private val wifi: android.net.Network? = null) {
     private val host = endpoint(address)
     private var observed = ""
+    var certificate: ByteArray? = null
+        private set
     private val factory = SSLContext.getInstance("TLS").apply {
         init(null, arrayOf<TrustManager>(object : X509TrustManager {
             override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
@@ -92,16 +95,27 @@ internal class Desktop(address: String, private val pin: String, private val tok
             override fun checkServerTrusted(chain: Array<X509Certificate>, auth: String) {
                 val cert = chain.firstOrNull() ?: throw CertificateException()
                 cert.checkValidity()
+                certificate = cert.encoded
                 observed = cert.encoded.sha()
                 if (pin != observed) throw CertificateException("Unpaired identity")
             }
         }), null)
     }.socketFactory
 
+    fun syncConnection(url: URL): HttpsURLConnection {
+        require(pin.length == 64 && url.protocol == "https" && url.authority == host)
+        return (checkNotNull(wifi).openConnection(url, Proxy.NO_PROXY) as HttpsURLConnection).apply {
+            sslSocketFactory = factory
+            hostnameVerifier = HostnameVerifier { _, session -> session.peerCertificates.first().encoded.sha() == pin }
+            instanceFollowRedirects = false
+        }
+    }
+
     fun identify(): String {
         check(pin.isEmpty() && token == null)
         try {
             (factory.createSocket() as SSLSocket).use {
+                wifi?.bindSocket(it)
                 it.soTimeout = 3500
                 it.connect(InetSocketAddress(host.substringBefore(':'), host.substringAfter(':').toInt()), 3000)
                 it.startHandshake()
@@ -114,7 +128,8 @@ internal class Desktop(address: String, private val pin: String, private val tok
     fun call(path: String, verb: String = "GET", body: ByteArray? = null, file: File? = null,
              output: File? = null, manifest: JSONObject? = null, heartbeat: Boolean = false): JSONObject {
         check(pin.length == 64)
-        val c = URL("https://$host/v1/$path").openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+        val url = URL("https://$host/v1/$path")
+        val c = (wifi?.openConnection(url, Proxy.NO_PROXY) ?: url.openConnection(Proxy.NO_PROXY)) as HttpsURLConnection
         try {
             c.sslSocketFactory = factory
             c.hostnameVerifier = HostnameVerifier { _, session -> session.peerCertificates.first().encoded.sha() == pin }

@@ -212,15 +212,17 @@ unsafe fn string_of(env: *mut JNIEnv, string: jstring) -> Option<String> {
     // before returning.
     unsafe {
         let functions = &**env;
-        let chars = functions.GetStringUTFChars?(env, string, std::ptr::null_mut());
+        // JNI's modified UTF-8 encodes supplementary characters as two
+        // surrogate code units. Read UTF-16 directly to preserve draft text.
+        let len = functions.GetStringLength?(env, string);
+        let release = functions.ReleaseStringChars?;
+        let chars = functions.GetStringChars?(env, string, std::ptr::null_mut());
         if chars.is_null() {
             return None;
         }
-        let owned = std::ffi::CStr::from_ptr(chars)
-            .to_string_lossy()
-            .into_owned();
-        functions.ReleaseStringUTFChars?(env, string, chars);
-        Some(owned)
+        let owned = String::from_utf16(std::slice::from_raw_parts(chars, len as usize));
+        release(env, string, chars);
+        owned.ok()
     }
 }
 

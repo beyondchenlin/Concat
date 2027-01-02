@@ -906,6 +906,42 @@ class BgmLibraryStore(private val context: Context) {
         return next.firstOrNull { it.id == track.id } ?: track
     }
 
+    /** Install a verified private-library snapshot without overwriting any existing track. */
+    internal fun restoreCloudTrack(id: String, source: File, meta: JSONObject, previous: BgmTrack?): Boolean {
+        require(id.matches(Regex("[0-9a-f]{64}")))
+        val localId = "cloud-$id"
+        require(previous == null || previous.id == localId)
+        val duration = probeDuration(source)
+        require(duration > 0) { "无法读取此音频" }
+        val target = File.createTempFile("saved-", "." + source.extension, bgmDir)
+        try {
+            source.copyTo(target, overwrite = true)
+            val track = BgmTrack(
+                id = localId, name = meta.getString("name").take(240), path = target.absolutePath,
+                durationMs = duration, sourceLabel = "云同步", createdAt = System.currentTimeMillis(),
+                favorite = meta.getBoolean("favorite"), sortOrder = _tracks.value.size,
+                defaultVolume = meta.getDouble("volume").coerceIn(0.05, 1.0),
+                fadeOutSec = meta.getDouble("fade").coerceIn(0.0, 5.0),
+            )
+            val current = _tracks.value
+            check(current.firstOrNull { it.id == localId } == previous) { "本地音频已变化，请重新核对" }
+            val updated = if (previous == null) current + track else {
+                val oldFile = File(previous.path)
+                val restored = previous.copy(path = target.absolutePath, durationMs = duration)
+                val entries = current.map { if (it.id == localId) restored else it }
+                // A changed file may still be used in an existing project. Keep a local copy.
+                if (oldFile.isFile && oldFile.length() > 0) entries + previous.copy(
+                    id = UUID.randomUUID().toString(), name = previous.name + "（本地副本）", sourceLabel = "本地副本"
+                ) else entries
+            }
+            persist(BgmSortLogic.normalize(updated))
+            return true
+        } catch (e: Exception) {
+            target.delete()
+            throw e
+        }
+    }
+
     fun toggleFavorite(id: String) {
         val next = _tracks.value.map { if (it.id == id) it.copy(favorite = !it.favorite) else it }
         persist(BgmSortLogic.normalize(next))

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -82,6 +83,7 @@ import app.concat.editor.material.MaterialBubbleService
 import app.concat.editor.material.MaterialDiagnostics
 import app.concat.editor.material.MaterialFilterState
 import app.concat.editor.material.MaterialItem
+import app.concat.editor.material.hasCompleteOriginal
 import app.concat.editor.material.MaterialSite
 import app.concat.editor.material.MaterialSourceParser
 import app.concat.editor.material.MaterialTransferService
@@ -240,6 +242,7 @@ fun MaterialLibraryScreen(
     var cleanTarget by remember { mutableStateOf<Pair<List<MaterialItem>, Boolean>?>(null) }
     var album by remember { mutableStateOf<MaterialItem?>(null) }
     var audio by remember { mutableStateOf<MaterialItem?>(null) }
+    val withWritePermission = rememberMaterialWritePermission()
     var coverPreview by remember { mutableStateOf<Pair<String, File>?>(null) }
     var detailItem by remember { mutableStateOf<MaterialItem?>(null) }
     var emptyTrashConfirm by remember { mutableStateOf(false) }
@@ -350,6 +353,7 @@ fun MaterialLibraryScreen(
         trimmed.isNotEmpty() && runCatching { MaterialSourceParser(trimmed).isProfile }.getOrDefault(false)
     }
 
+    val downloadPrompt = rememberDownloadPrompt()
     fun submitLink() {
         val candidate = linkText.trim().ifEmpty { store.readClipboardText() }
         if (candidate.isBlank()) {
@@ -362,8 +366,9 @@ fun MaterialLibraryScreen(
             onOpenRoute(MaterialRoute.ProfileProbe(parsed.page.toString()))
             return
         }
-        if (MaterialTransferService.submitLink(context, candidate)) {
-            linkText = ""
+        if (parsed == null) { toast("请粘贴有效的作品链接"); return }
+        downloadPrompt.request {
+            if (MaterialTransferService.submitLink(context, candidate, it)) linkText = ""
         }
     }
 
@@ -383,28 +388,30 @@ fun MaterialLibraryScreen(
         }
     }
 
-    fun downloadItems(items: List<MaterialItem>, singleDirect: Boolean = false, silent: Boolean = false): Boolean {
+    fun downloadItems(items: List<MaterialItem>, singleDirect: Boolean = false, silent: Boolean = false,
+                      onStarted: () -> Unit = {}) {
         val downloadable = items.filter { !it.downloaded && it.site != MaterialSite.LOCAL }
         if (downloadable.isEmpty()) {
             if (!silent) toast("没有可下载的作品")
-            return false
+            return
         }
         if (singleDirect && downloadable.size == 1) {
             val item = downloadable.first()
             val existingJob = jobsByKey[item.key]
             if (existingJob?.live == true) {
-                return true
+                onStarted(); return
             }
             if (existingJob != null && existingJob.retryable) {
                 MaterialTransferService.retry(context, listOf(existingJob))
                 if (!silent) toast("已开始重试下载")
-                return true
+                onStarted(); return
             }
             val url = MaterialWorkTable.cleanWorkUrl(item.row)
             if (url.isNotBlank()) {
-                val ok = MaterialTransferService.submitLink(context, url)
-                if (ok && !silent) toast("已开始下载原片")
-                return ok
+                downloadPrompt.request(imagesOnly = item.isAlbum) {
+                    if (MaterialTransferService.submitLink(context, url, it)) onStarted()
+                }
+                return
             }
         }
         val keys = downloadable.mapNotNull { m ->
@@ -412,12 +419,13 @@ fun MaterialLibraryScreen(
         }
         if (keys.isEmpty()) {
             toast("缺少可下载链接")
-            return false
+            return
         }
-        store.enqueueMissingKeys(keys)
-        MaterialTransferService.startBackfill(context, keys)
-        if (!silent) toast("已提交 ${keys.size} 条下载任务")
-        return true
+        downloadPrompt.request(keys.size, downloadable.all { it.isAlbum }) {
+            store.enqueueMissingKeys(keys)
+            MaterialTransferService.startBackfill(context, keys, it)
+            onStarted()
+        }
     }
 
     fun sendToEditorOrDownload(item: MaterialItem, target: VideoAction, audioMode: Boolean = false) {
@@ -440,7 +448,7 @@ fun MaterialLibraryScreen(
             toast("本地原片不可用")
             return
         }
-        if (downloadItems(listOf(item), singleDirect = true, silent = true)) {
+        downloadItems(listOf(item), singleDirect = true, silent = true) {
             pendingAutoAction = item.key to target
             toast("正在下载原片，完成后自动执行「${target.title}」")
         }
@@ -473,6 +481,7 @@ fun MaterialLibraryScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                IconAction(ConcatIcons.Sliders, "下载设置", onClick = downloadPrompt::settings)
                 if (!narrowScreen) {
                     IconAction(
                         if (tilesMode) ConcatIcons.Rows else ConcatIcons.Slot,
@@ -1093,7 +1102,7 @@ fun MaterialLibraryScreen(
                 onAnalyzeSpeech = { onOpenRoute(MaterialRoute.Analysis(key = live.key, initialTab = 0)) },
                 onExtractOrOpenAudio = {
                     if (live.audioLocalPath.isNotEmpty()) audio = live
-                    else MaterialTransferService.startAudioExtract(context, live.key)
+                    else withWritePermission { MaterialTransferService.startAudioExtract(context, live.key) }
                 },
                 onOpenBrowser = { onOpenRoute(MaterialRoute.Browser(live.site.canonicalWorkUrl(live.workId))) },
                 onOpenCreator = { onOpenRoute(MaterialRoute.Creator(live.creatorKey, live.key)) },
@@ -1617,8 +1626,10 @@ fun MaterialPickerPanel(
     val store = context.concat.materials
     val ui by store.state.collectAsStateWithLifecycle()
     val locale = LocalMobileLocale.current
+    val zh = locale.code.startsWith("zh")
 
     var siteFilter by remember { mutableStateOf(if (audioOnlyDefault) "AUDIO" else "") }
+    val downloadPrompt = rememberDownloadPrompt()
     var inlineLink by remember { mutableStateOf("") }
     val selectedKeys = remember { mutableStateListOf<String>() }
     var gallery by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -1627,7 +1638,7 @@ fun MaterialPickerPanel(
     if (gallery.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { gallery = emptyList() },
-            title = { Text("选择一张素材") },
+            title = { Text(if (zh) "选择一张素材" else "Choose an item", style = ConcatType.dialogTitle) },
             text = {
                 LazyColumn {
                     items(gallery.size) { i ->
@@ -1662,46 +1673,17 @@ fun MaterialPickerPanel(
 
     BackHandler(onBack = onClose)
 
-    ToolPanel(
-        title = locale.text("bkcut.material.pickerMaterials"),
+    var collecting by remember { mutableStateOf(false) }
+    app.concat.editor.ui.components.PickerPanel(
+        title = if (replacing) (if (zh) "替换画面" else "Replace visual") else locale.text("bkcut.material.pickerMaterials"),
         onClose = onClose,
-        scroll = false,
         actions = {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ConcatColors.raised)
-                    .padding(2.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(ConcatColors.accent)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(locale.text("bkcut.material.pickerMaterials"), style = ConcatType.caption, color = ConcatColors.onAccent)
-                }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onClose(); onPickGallery() }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(locale.text("bkcut.material.pickerGallery"), style = ConcatType.caption, color = ConcatColors.fgMuted)
-                }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onClose(); onPickFiles() }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(locale.text("bkcut.material.pickerFiles"), style = ConcatType.caption, color = ConcatColors.fgMuted)
-                }
-            }
+            Text(if (collecting) (if (zh) "收起" else "Collapse") else (if (zh) "粘贴链接" else "Paste link"), style = ConcatType.label, color = ConcatColors.accent,
+                modifier = Modifier.clickable { collecting = !collecting }.padding(10.dp))
         },
-    ) {
-        Row(
+    ) { compact ->
+        // Keep the focused field outside the grid when the IME changes the panel height.
+        if (collecting) Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -1741,8 +1723,8 @@ fun MaterialPickerPanel(
                         val candidate = inlineLink.trim().ifEmpty { store.readClipboardText() }
                         if (candidate.isBlank()) {
                             Toast.makeText(context, locale.text("bkcut.material.linkHint"), Toast.LENGTH_SHORT).show()
-                        } else if (MaterialTransferService.submitLink(context, candidate)) {
-                            inlineLink = ""
+                        } else downloadPrompt.request {
+                            if (MaterialTransferService.submitLink(context, candidate, it)) inlineLink = ""
                         }
                     }
                     .padding(horizontal = 12.dp),
@@ -1752,58 +1734,83 @@ fun MaterialPickerPanel(
             }
         }
 
-        if (ui.busy) {
-            if (ui.progressPercent in 0..100) {
-                LinearProgressIndicator(
-                    progress = { ui.progressPercent / 100f },
-                    modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
-                    color = ConcatColors.accent,
-                    trackColor = ConcatColors.raised,
-                )
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
-                    color = ConcatColors.accent,
-                    trackColor = ConcatColors.raised,
-                )
+        // Short windows scroll the filters with the grid, leaving the action row reachable.
+        val filters: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChoiceChip(locale.text("bkcut.material.pickerMaterials"), true, { }, Modifier.weight(1f))
+                    if (!audioOnlyDefault) ChoiceChip(locale.text("bkcut.material.pickerGallery"), false, {
+                        if (!replacing) onClose()
+                        onPickGallery()
+                    }, Modifier.weight(1f))
+                    ChoiceChip(locale.text("bkcut.material.pickerFiles"), false, {
+                        if (!replacing) onClose()
+                        onPickFiles()
+                    }, Modifier.weight(1f))
+                }
+                if (ui.busy) {
+                    if (ui.progressPercent in 0..100) {
+                        LinearProgressIndicator(
+                            progress = { ui.progressPercent / 100f },
+                            modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
+                            color = ConcatColors.accent,
+                            trackColor = ConcatColors.raised,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
+                            color = ConcatColors.accent,
+                            trackColor = ConcatColors.raised,
+                        )
+                    }
+                }
+
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val chips = listOf(
+                        "" to locale.text("bkcut.material.all"),
+                        MaterialSite.DY.code to locale.text("bkcut.material.douyin"),
+                        MaterialSite.KS.code to locale.text("bkcut.material.kuaishou"),
+                        MaterialSite.XHS.code to locale.text("bkcut.material.xhs"),
+                        MaterialSite.IG.code to locale.text("bkcut.material.instagram"),
+                        "AUDIO" to locale.text("bkcut.material.audioOnly"),
+                    )
+                    for ((code, label) in chips) {
+                        if (replacing && code == "AUDIO") continue
+                        ChoiceChip(label, selected = siteFilter == code, onClick = {
+                            if (replacing && code.isNotEmpty()) selectedKeys.removeAll { !it.startsWith("M:$code-") }
+                            siteFilter = code
+                        })
+                    }
+                }
             }
         }
-
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            val chips = listOf(
-                "" to locale.text("bkcut.material.all"),
-                MaterialSite.DY.code to locale.text("bkcut.material.douyin"),
-                MaterialSite.KS.code to locale.text("bkcut.material.kuaishou"),
-                MaterialSite.XHS.code to locale.text("bkcut.material.xhs"),
-                MaterialSite.IG.code to locale.text("bkcut.material.instagram"),
-                "AUDIO" to locale.text("bkcut.material.audioOnly"),
-            )
-            for ((code, label) in chips) {
-                if (replacing && code == "AUDIO") continue
-                ChoiceChip(label, selected = siteFilter == code, onClick = { siteFilter = code })
-            }
-        }
-
-        if (items.isEmpty()) {
-            Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
+        if (!compact) filters()
+        if (items.isEmpty() && !compact) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(locale.text("bkcut.material.empty"), style = ConcatType.body, color = ConcatColors.fgDim)
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 260.dp),
+                columns = GridCells.Adaptive(96.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (compact) item(span = { GridItemSpan(maxLineSpan) }) { filters() }
+                if (items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        Text(locale.text("bkcut.material.empty"), style = ConcatType.body, color = ConcatColors.fgDim)
+                    }
+                }
                 items(items, key = { it.key + siteFilter }) { item ->
                     val token = "${if (siteFilter == "AUDIO") "A:" else "M:"}${item.key}"
                     val audio = siteFilter == "AUDIO"
                     val hasTarget by produceState(false, item, audio) {
                         value = withContext(Dispatchers.IO) {
-                            if (audio) item.audioLocalPath.isNotEmpty()
+                            if (audio) File(item.audioLocalPath).let { it.isFile && it.length() > 0L }
                             else item.localFile?.isFile == true || item.albumFiles.any { it.isFile }
                         }
                     }
@@ -1885,28 +1892,39 @@ fun MaterialPickerPanel(
                 modifier = Modifier.weight(1f),
             )
             AccentButton(
-                if (replacing) "确认替换" else locale.text("bkcut.material.addToTrack", selectedKeys.size.toString()),
+                if (replacing) (if (zh) "确认替换" else "Replace") else locale.text("bkcut.material.addToTrack", selectedKeys.size.toString()),
                 enabled = selectedKeys.isNotEmpty() && !resolving,
                 height = 38.dp,
                 onClick = {
                     val tokens = selectedKeys.toList()
-                    val works = ui.downloadedWorks
+                    val works = if (replacing) items else ui.downloadedWorks
                     resolving = true
                     pickerScope.launch {
                         val chosen = withContext(Dispatchers.IO) {
                             val byKey = works.associateBy { it.key }
-                            tokens.flatMap { token ->
-                                val item = byKey[token.substring(2)] ?: return@flatMap emptyList()
-                                if (token.startsWith("A:")) listOfNotNull(item.audioLocalPath.takeIf { it.isNotEmpty() })
-                                else item.editableMediaPaths
+                            val paths = mutableListOf<String>()
+                            for (token in tokens) {
+                                val item = byKey[token.substring(2)] ?: return@withContext emptyList<String>()
+                                if (token.startsWith("A:")) {
+                                    val audio = item.audioLocalPath
+                                    if (audio.isBlank() || !File(audio).isFile || File(audio).length() == 0L) return@withContext emptyList<String>()
+                                    paths.add(audio)
+                                } else {
+                                    if (!item.hasCompleteOriginal()) return@withContext emptyList<String>()
+                                    paths.addAll(item.editableMediaPaths)
+                                }
                             }
+                            paths
                         }
                         resolving = false
                         if (replacing && chosen.size > 1) gallery = chosen
                         else if (chosen.isNotEmpty()) {
                             onClose()
                             onConfirmFiles(chosen)
-                        } else Toast.makeText(context, "素材文件不可用", Toast.LENGTH_SHORT).show()
+                        } else {
+                            selectedKeys.clear()
+                            Toast.makeText(context, if (zh) "所选素材已不可用，请重新选择" else "Media unavailable. Select again.", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 },
             )

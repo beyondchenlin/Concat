@@ -188,6 +188,7 @@ fun MaterialFeedScreen(
     var detailItem by remember { mutableStateOf<MaterialItem?>(null) }
     var album by remember { mutableStateOf<MaterialItem?>(null) }
     var audio by remember { mutableStateOf<MaterialItem?>(null) }
+    val withWritePermission = rememberMaterialWritePermission()
 
     // Pending auto-continue into Editor / QuickCut after inline download finishes
     var pendingAutoTarget by remember { mutableStateOf<Pair<String, VideoAction>?>(null) }
@@ -247,26 +248,29 @@ fun MaterialFeedScreen(
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
-    fun triggerInlineDownload(item: MaterialItem, openTasksIfLive: Boolean = true): Boolean {
+    val downloadPrompt = rememberDownloadPrompt()
+    fun triggerInlineDownload(item: MaterialItem, openTasksIfLive: Boolean = true, onStarted: () -> Unit = {}) {
         val job = jobsByKey[item.key]
         if (job?.ready != null) {
             showTasksSheet = true
-            return false
+            return
         }
         if (job?.live == true) {
             if (openTasksIfLive) showTasksSheet = true
-            return true
+            onStarted(); return
         }
         if (job != null && job.retryable) {
             MaterialTransferService.retry(context, listOf(job))
-            return true
+            onStarted(); return
         }
         val url = MaterialWorkTable.cleanWorkUrl(item.row)
         if (url.isBlank()) {
             toast("缺少可下载链接")
-            return false
+            return
         }
-        return MaterialTransferService.submitLink(context, url)
+        downloadPrompt.request(imagesOnly = item.isAlbum) {
+            if (MaterialTransferService.submitLink(context, url, it)) onStarted()
+        }
     }
 
     fun triggerEditOrQuick(item: MaterialItem, action: VideoAction) {
@@ -278,7 +282,7 @@ fun MaterialFeedScreen(
             toast("本地原片不可用")
             return
         }
-        if (triggerInlineDownload(item, openTasksIfLive = false)) {
+        triggerInlineDownload(item, openTasksIfLive = false) {
             pendingAutoTarget = item.key to action
             toast("原片下载后自动执行「${action.title}」")
         }
@@ -403,7 +407,7 @@ fun MaterialFeedScreen(
                 onAnalyze = { tabKind -> studyTab = null; onAnalyze(curItem.key, tabKind) },
                 onExtractAudio = {
                     if (curItem.audioLocalPath.isNotBlank()) audio = curItem
-                    else MaterialTransferService.startAudioExtract(context, curItem.key)
+                    else withWritePermission { MaterialTransferService.startAudioExtract(context, curItem.key) }
                 },
                 onSendToSpeech = { draft ->
                     studyTab = null
@@ -451,7 +455,7 @@ fun MaterialFeedScreen(
             onAnalyzeSpeech = { onAnalyze(curItem.key, 0) },
             onExtractOrOpenAudio = {
                 if (curItem.audioLocalPath.isNotEmpty()) audio = curItem
-                else MaterialTransferService.startAudioExtract(context, curItem.key)
+                else withWritePermission { MaterialTransferService.startAudioExtract(context, curItem.key) }
             },
             onOpenBrowser = { onOpenBrowser(curItem.site.canonicalWorkUrl(curItem.workId)) },
             onOpenCreator = {

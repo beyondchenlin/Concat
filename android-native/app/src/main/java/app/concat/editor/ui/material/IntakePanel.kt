@@ -42,15 +42,19 @@ internal fun IntakePanel(store:MaterialStore,shown:List<MaterialItem>,chosen:Lis
             finally{busy=false}
         }
     }
+    val downloadPrompt = rememberDownloadPrompt()
     fun commit(download:Boolean){
         val current=pending ?: return
-        runIO {
-            val summary=withContext(Dispatchers.IO){current.commit(store)}
-            if(download) MaterialTransferService.submitCollected(context,current)
-            links=""
-            close()
-            done(summary+if(download)" · 已提交队列" else " · 未联网")
+        fun submit(options: app.concat.editor.material.DownloadOptions?) {
+            runIO {
+                val summary=withContext(Dispatchers.IO){current.commit(store)}
+                if(options != null) MaterialTransferService.submitCollected(context,current,options)
+                links=""
+                close()
+                done(summary+if(download)" · 已提交队列" else " · 未联网")
+            }
         }
+        if (download) downloadPrompt.request(current.links.size) { submit(it) } else submit(null)
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){ uris ->
         if(uris.isNotEmpty())runIO {

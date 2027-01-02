@@ -13,6 +13,51 @@ pub(super) struct Client<'a> {
 }
 
 impl<'a> Client<'a> {
+    pub fn configured(request: &Value) -> Result<Self> {
+        use base64::Engine;
+        let url = string(&request["url"])?.trim().trim_end_matches('/');
+        let mut c = Self::new(url, string(&request["token"])?)?;
+        let mut cert = request["lanCert"].as_str().unwrap_or("").to_owned();
+        #[cfg(target_os = "windows")]
+        if url == "https://127.0.0.1:17423" {
+            // The Beta launcher isolates LOCALAPPDATA. The standalone LAN
+            // panel stores its public certificate in the user's real profile.
+            let local = std::env::var_os("BK_CUT_LAN_LOCALAPPDATA")
+                .or_else(|| std::env::var_os("LOCALAPPDATA"))
+                .ok_or(BAD)?;
+            let path = PathBuf::from(local).join("BK-CUT-LAN/relay.der");
+            cert = base64::engine::general_purpose::STANDARD
+                .encode(fs::read(path).map_err(|_| "请先启动本机局域网中转")?);
+        }
+        if !cert.is_empty() {
+            let host = url
+                .strip_prefix("https://")
+                .and_then(|v| v.strip_suffix(":17423"))
+                .ok_or(BAD)?;
+            let ip = host.parse::<std::net::Ipv4Addr>().map_err(|_| BAD)?;
+            if !(ip.is_private() || ip.is_loopback()) || cert.len() > 16384 {
+                return Err(BAD.into());
+            }
+            let der = base64::engine::general_purpose::STANDARD
+                .decode(cert)
+                .map_err(|_| BAD)?;
+            let mut trust = rustls::RootCertStore::empty();
+            trust.add(der.into()).map_err(|_| BAD)?;
+            let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .map_err(|_| BAD)?
+            .with_root_certificates(trust)
+            .with_no_client_auth();
+            c.agent = ureq::AgentBuilder::new()
+                .tls_config(std::sync::Arc::new(tls))
+                .redirects(0)
+                .timeout(Duration::from_secs(90))
+                .build();
+        }
+        Ok(c)
+    }
     pub fn new(url: &str, token: &str) -> Result<Self> {
         let url = url.trim().trim_end_matches('/');
         let authority = url.strip_prefix("https://");
@@ -67,7 +112,8 @@ impl<'a> Client<'a> {
             Err(_) => return Err("连接失败，请检查网络和 HTTPS 证书，稍后重试".into()),
         };
         Err(match code {
-            401 | 403 => "设备码无效或权限已撤销",
+            401 => "设备码无效或权限已撤销",
+            403 => "未获此项权限，请在中转端单独授权或取消勾选",
             409 => "云端版本或上传进度有变化，请重新同步。本机稿已保留",
             410 | 416 => "传输已过期，请重新同步",
             413 => "工程超过服务器限制",
@@ -99,6 +145,18 @@ impl<'a> Client<'a> {
                 .set("Content-Type", "application/json")
                 .send_bytes(bytes.as_bytes()),
         )
+    }
+    pub fn put(&self, path: &str, pos: u64, bytes: &[u8]) -> Result<Value> {
+        Self::json(
+            self.request("PUT", path)?
+                .set("Upload-Offset", &pos.to_string())
+                .set("Chunk-Sha256", &digest(bytes))
+                .set("Content-Type", "application/octet-stream")
+                .send_bytes(bytes),
+        )
+    }
+    pub fn matching(&self, path: &str, tag: &str) -> Result<Value> {
+        Self::json(self.request("GET", path)?.set("If-Match", tag).call())
     }
     pub fn publish(&self, b: &Binding, s: &Snapshot, base_tag: &str) -> Result<(u64, String)> {
         let prefix = format!("/{}", b.id);
@@ -163,6 +221,15 @@ impl<'a> Client<'a> {
         ))
     }
     pub fn fetch(&self, dir: &Path, id: &str, rev: u64, row: &Value) -> Result<PathBuf> {
+        self.fetch_path(dir, &format!("/{id}/versions/{rev}/files"), None, row)
+    }
+    pub fn fetch_path(
+        &self,
+        dir: &Path,
+        prefix: &str,
+        tag: Option<&str>,
+        row: &Value,
+    ) -> Result<PathBuf> {
         let hash = string(&row["sha256"])?;
         let ext = string(&row["ext"])?;
         let size = row["bytes"].as_u64().ok_or(BAD)?;
@@ -192,9 +259,12 @@ impl<'a> Client<'a> {
         while pos < size {
             let end = (pos + CHUNK).min(size) - 1;
             let etag = format!("\"{hash}\"");
+            let mut get = self.request("GET", &format!("{prefix}/{hash}"))?;
+            if let Some(tag) = tag {
+                get = get.set("If-Match", tag);
+            }
             let r = Self::check(
-                self.request("GET", &format!("/{id}/versions/{rev}/files/{hash}"))?
-                    .set("Range", &format!("bytes={pos}-{end}"))
+                get.set("Range", &format!("bytes={pos}-{end}"))
                     .set("If-Range", &etag)
                     .call(),
                 206,

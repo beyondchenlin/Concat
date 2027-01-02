@@ -27,6 +27,9 @@ import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 import app.concat.editor.settings.openedTimeText
 import android.text.format.DateUtils
+import app.concat.editor.ui.material.MaterialActionSheet
+import app.concat.editor.ui.material.SheetOptionRow
+import app.concat.editor.ui.material.SheetDivider
 import android.text.format.Formatter
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -604,7 +607,11 @@ fun ProjectsScreen(
     var renaming by remember { mutableStateOf<ProjectInfo?>(null) }
     var deleting by remember { mutableStateOf<ProjectInfo?>(null) }
     var cloudVisible by remember { mutableStateOf(false) }
-    if (cloudVisible) CloudProjects(onChanged = model::reload, dismiss = { cloudVisible = false })
+    var cloudTarget by remember { mutableStateOf<CloudTarget?>(null) }
+    if (cloudVisible) CloudProjects(cloudTarget, onChanged = model::reload, dismiss = {
+        cloudVisible = false
+        cloudTarget = null
+    })
     LaunchedEffect(Unit) { model.reload() }
     app.concat.editor.startup.ReportHomeReady(
         ready = !ui.loading && ui.message == null && !ui.importingMedia && ui.prepared == null,
@@ -701,6 +708,10 @@ fun ProjectsScreen(
                 onOpen = { onOpen(card.info.path, null) },
                 onRename = { renaming = card.info },
                 onDuplicate = { model.duplicate(card.info) },
+                onCloud = if (ui.fake || quick?.builtIn == true) null else { upload ->
+                    cloudTarget = CloudTarget(card.info.path, card.info.name, upload)
+                    cloudVisible = true
+                },
                 onSaveQuick = {
                     if (quick != null) model.cancelQuick(card.info)
                     else {
@@ -887,7 +898,7 @@ private fun visibleCard(model: ProjectsViewModel, entry: ProjectEntry, withDetai
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ProjectTile(card: ProjectCard, quick: app.concat.editor.quickcut.QuickEntry?, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveQuick: () -> Unit, onSaveTemplate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectTile(card: ProjectCard, quick: app.concat.editor.quickcut.QuickEntry?, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onCloud: ((Boolean) -> Unit)?, onSaveQuick: () -> Unit, onSaveTemplate: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val project = card.info
@@ -934,27 +945,44 @@ private fun ProjectTile(card: ProjectCard, quick: app.concat.editor.quickcut.Qui
             )
             Box(Modifier.align(Alignment.TopEnd)) {
                 IconAction(ConcatIcons.More, app.concat.editor.settings.LocalMobileLocale.current.text("phone.more"), { menu = true }, tint = if (card.thumbnail == null) ConcatColors.fg else Color.White, size = 18.dp, box = 36.dp)
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ConcatColors.launchRaised) {
-                    if (quick?.builtIn != true) DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.rename")) }, leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 18.dp) }, onClick = {
-                        menu = false
-                        onRename()
-                    })
-                    DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("phone.duplicate")) }, leadingIcon = { ConcatIcon(ConcatIcons.Copy, size = 18.dp) }, onClick = {
-                        menu = false
-                        onDuplicate()
-                    })
-                    if (quick?.builtIn != true) DropdownMenuItem(text = { Text(if (quick == null) "保存为快剪" else "取消快剪") }, leadingIcon = { ConcatIcon(ConcatIcons.Sparkle, size = 18.dp) }, onClick = {
-                        menu = false
-                        onSaveQuick()
-                    })
-                    DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("studio.saveAsTemplate")) }, leadingIcon = { ConcatIcon(ConcatIcons.Slot, size = 18.dp) }, onClick = {
-                        menu = false
-                        onSaveTemplate()
-                    })
-                    if (quick == null) DropdownMenuItem(text = { Text(app.concat.editor.settings.LocalMobileLocale.current.text("common.delete"), color = ConcatColors.danger) }, leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) }, onClick = {
-                        menu = false
-                        onDelete()
-                    })
+                if (menu) {
+                    val locale = app.concat.editor.settings.LocalMobileLocale.current
+                    val detail = listOfNotNull(card.bytes?.let { Formatter.formatShortFileSize(LocalContext.current, it) },
+                        locale.openedTimeText(project.openedAt)).joinToString(" · ")
+                    MaterialActionSheet(title = project.name, subtitle = detail, thumbnail = card.thumbnail,
+                        onDismiss = { menu = false }) {
+                        if (onCloud != null) {
+                            SheetOptionRow("上传工程", ConcatIcons.Export, accent = true) {
+                                menu = false
+                                onCloud(true)
+                            }
+                            SheetOptionRow("下载工程", ConcatIcons.Import, accent = true) {
+                                menu = false
+                                onCloud(false)
+                            }
+                        }
+                        if (quick?.builtIn != true) SheetOptionRow(locale.text("bkcut.mobile.rename"), ConcatIcons.TextMark) {
+                            menu = false
+                            onRename()
+                        }
+                        SheetOptionRow(locale.text("phone.duplicate"), ConcatIcons.Copy) {
+                            menu = false
+                            onDuplicate()
+                        }
+                        if (quick?.builtIn != true) SheetOptionRow(if (quick == null) "保存为快剪" else "取消快剪",
+                            ConcatIcons.Sparkle) { menu = false; onSaveQuick() }
+                        SheetOptionRow(locale.text("studio.saveAsTemplate"), ConcatIcons.Slot) {
+                            menu = false
+                            onSaveTemplate()
+                        }
+                        if (quick == null) {
+                            SheetDivider()
+                            SheetOptionRow(locale.text("common.delete"), ConcatIcons.Trash, danger = true) {
+                                menu = false
+                                onDelete()
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1060,12 +1088,16 @@ fun QuickProjectsScreen(onOpen: (String) -> Unit, onCompose: () -> Unit, model: 
                         IconAction(ConcatIcons.More, "更多", { menu = true }, tint = ConcatColors.fg, size = 20.dp, box = 40.dp)
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ConcatColors.launchRaised) {
                             val i = rows.indexOf(row)
-                            DropdownMenuItem(text = { Text(if (row.pinned) "取消置顶" else "置顶") }, onClick = { menu = false; store.change(row.copy(pinned = !row.pinned)) })
+                            DropdownMenuItem(text = { Text(if (row.pinned) "取消置顶" else "置顶") },
+                                leadingIcon = { ConcatIcon(ConcatIcons.AlignTop, size = 20.dp) }, onClick = { menu = false; store.change(row.copy(pinned = !row.pinned)) })
                             for (delta in listOf(-1, 1)) DropdownMenuItem(text = { Text(if (delta < 0) "上移" else "下移") },
+                                leadingIcon = { ConcatIcon(if (delta < 0) ConcatIcons.ChevronUp else ConcatIcons.ChevronDown, size = 20.dp) },
                                 enabled = rows.getOrNull(i + delta)?.pinned == row.pinned && !favorites,
                                 onClick = { menu = false; store.move(row, delta) })
-                            if (!row.builtIn) DropdownMenuItem(text = { Text("重命名") }, enabled = present, onClick = { menu = false; rename = info })
-                            if (!row.builtIn) DropdownMenuItem(text = { Text("取消快剪") }, onClick = {
+                            if (!row.builtIn) DropdownMenuItem(text = { Text("重命名") },
+                                leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 20.dp) }, enabled = present, onClick = { menu = false; rename = info })
+                            if (!row.builtIn) DropdownMenuItem(text = { Text("取消快剪") },
+                                leadingIcon = { ConcatIcon(ConcatIcons.Close, size = 20.dp) }, onClick = {
                                 menu = false
                                 model.cancelQuick(info)
                             })

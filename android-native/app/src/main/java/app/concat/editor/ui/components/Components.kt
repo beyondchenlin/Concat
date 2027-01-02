@@ -202,6 +202,7 @@ fun ToolPanel(
     actions: @Composable () -> Unit = {},
     scroll: Boolean = true,
     padding: PaddingValues = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.xs),
+    handle: Modifier? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -212,7 +213,7 @@ fun ToolPanel(
             // Taps on the panel stay on the panel, never reaching the timeline below.
             .clickable(remember { MutableInteractionSource() }, indication = null) {},
     ) {
-        Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+        Box(handle ?: Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(ConcatColors.lineStrong))
         }
         Row(
@@ -239,13 +240,13 @@ fun ToolPanel(
         }
         // Weighted, so a body taller than the room left scrolls (or clips)
         // inside it rather than pushing the header out.
-        val body = Modifier.weight(1f, fill = false).fillMaxWidth().padding(padding)
+        val body = Modifier.weight(1f, fill = handle != null).fillMaxWidth().padding(padding)
         Column(
             if (scroll) body.verticalScroll(rememberScrollState()) else body,
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             content()
-            Spacer(Modifier.height(Spacing.sm))
+            if (handle == null) Spacer(Modifier.height(Spacing.sm))
         }
     }
 }

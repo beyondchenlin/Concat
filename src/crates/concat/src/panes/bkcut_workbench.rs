@@ -37,6 +37,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod analysis;
 mod catalog;
+pub(crate) mod cloud_library;
 mod material_tools;
 mod quick;
 mod tasks;
@@ -3362,7 +3363,9 @@ pub fn wire(
                     };
                     st.active_pack_id = Some(pack.id.clone());
                     st.copy_text = first;
-                    st.persisted.copy_packs.retain(|p| p.name != name);
+                    st.persisted
+                        .copy_packs
+                        .retain(|p| p.name != name || p.id.starts_with("cloud-copy-"));
                     st.persisted.copy_packs.insert(0, pack);
                     st.persisted.copy_packs =
                         normalize_copies(std::mem::take(&mut st.persisted.copy_packs));

@@ -38,6 +38,7 @@ sealed class Panel : Form {
     readonly Label models=new(){AutoSize=true};
     readonly Label invite=new(){AutoSize=true};
     readonly Button approve=new(){Text="核对一致，允许",AutoSize=true};
+    readonly Button qr=new(){Text="显示局域网配对二维码",AutoSize=true,Enabled=false};
     readonly Button reject=new(){Text="拒绝",AutoSize=true};
     readonly Button revoke=new(){Text="撤销所选授权",AutoSize=true};
     readonly CheckedListBox list=new(){CheckOnClick=true,Width=410,Height=90,DisplayMember="Display"};
@@ -64,11 +65,29 @@ sealed class Panel : Form {
         var column=new FlowLayoutPanel {FlowDirection=FlowDirection.TopDown,AutoSize=true,
             WrapContents=false,Padding=new Padding(18),Dock=DockStyle.Fill};
         Controls.Add(column);
-        column.Controls.AddRange([enabled,status,models,
+        column.Controls.AddRange([enabled,status,models,qr,
             new Label{Text="请在手机「网络生成」中选择本机。仅在两端核对码完全相同时允许。",AutoSize=true},
             invite,approve,reject,new Label{Text="已授权手机 · 勾选允许同步素材库",AutoSize=true},list,revoke]);
         foreach(Control c in column.Controls) c.Margin=new Padding(4,5,4,5);
         enabled.Checked=File.Exists(flag);
+        qr.Click+=(_,_)=>{
+            if(active is null || server is null)return;
+            // This is only a discovery hint. Never put an access credential
+            // into the QR, and never approve the phone on the user's behalf.
+            var payload=System.Text.Json.JsonSerializer.Serialize(new {
+                kind="bkcut-lan-pair",version=1,address=$"{active}:{Service.Port}",pin=service.Pin
+            });
+            using var generator=new QRCoder.QRCodeGenerator();
+            using var data=generator.CreateQrCode(payload,QRCoder.QRCodeGenerator.ECCLevel.M);
+            using var png=new QRCoder.PngByteQRCode(data);
+            using var stream=new MemoryStream(png.GetGraphic(6));
+            using var image=Image.FromStream(stream);
+            using var popup=new Form { Text="BK CUT · 扫码后关闭此窗口，在两端核对代码",
+                StartPosition=FormStartPosition.CenterParent,ClientSize=image.Size,
+                MaximizeBox=false,MinimizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog };
+            popup.Controls.Add(new PictureBox {Image=image,Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom});
+            popup.ShowDialog(this);
+        };
         enabled.CheckedChanged+=(_,_)=>{
             try {
                 if(enabled.Checked) Disk.Write(flag,[1]); else File.Delete(flag);
@@ -162,6 +181,7 @@ sealed class Panel : Form {
                     ad?.Dispose();
                     ad=new Discovery(target,service.Pin[..8]);
                 }
+                qr.Enabled=server!=null && active!=null;
                 status.Text=server!=null ? $"{service.Name}    {active}:{Service.Port}    {ad?.Status}" :
                     enabled.Checked ? "未找到专用网络，请检查 Windows 网络配置。" : "已关闭";
             }

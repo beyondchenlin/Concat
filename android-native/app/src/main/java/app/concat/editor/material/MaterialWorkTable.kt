@@ -18,7 +18,6 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
@@ -156,6 +155,15 @@ object MaterialWorkTable {
         }
         val isAlbum = row.optString("mediaType") in setOf("单图", "图集") || row.optInt("pageCount", 0) > 0
         return site.canonicalWorkUrl(id, album = isAlbum)
+    }
+
+    /** Legacy imports must not replace a verified mobile entry with the generic desktop URL. */
+    internal fun importLink(local: JSONObject?, incoming: JSONObject): String {
+        val link = cleanWorkUrl(incoming)
+        val key = workKey(incoming)
+        if (local == null || !key.startsWith("KS-") || key != workKey(local)) return link
+        val previous = cleanWorkUrl(local)
+        return if (previous.startsWith("https://v.m.chenzhongtech.com/fw/")) previous else link
     }
 
     fun workKey(row: JSONObject): String {
@@ -448,35 +456,59 @@ object MaterialWorkTable {
     fun exportCsvToDownloads(resolver: ContentResolver, rows: List<JSONObject>): Uri {
         val stamp = formatDate(System.currentTimeMillis()).replace(":", "").replace(" ", "-")
         val filename = "BK-CUT-作品表-$stamp.csv"
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-            put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
-            if (Build.VERSION.SDK_INT >= 29) {
-                put(MediaStore.MediaColumns.RELATIVE_PATH, EXPORT_DOWNLOAD_DIR)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-        }
         val collection = if (Build.VERSION.SDK_INT >= 29) {
             MediaStore.Downloads.EXTERNAL_CONTENT_URI
         } else {
             MediaStore.Files.getContentUri("external")
         }
-        val uri = resolver.insert(collection, values) ?: throw IOException("无法在下载目录创建 CSV 文件")
-        var ok = false
+        return resolver.publishMaterial(collection, EXPORT_DOWNLOAD_DIR, filename, "text/csv") { writeCsv(rows, it) }
+    }
+}
+
+/** Before scoped storage, MediaStore needs an actual file path. Reserve a new file
+ * so repeated exports never overwrite a previous public copy, even within one second. */
+@Suppress("DEPRECATION")
+private fun ContentResolver.publishMaterial(
+    collection: Uri, directory: String, filename: String, mime: String, write: (OutputStream) -> Unit,
+): Uri {
+    val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+        put(MediaStore.MediaColumns.MIME_TYPE, mime)
+    }
+    if (Build.VERSION.SDK_INT < 29) {
+        val root = Environment.getExternalStoragePublicDirectory(directory.substringBefore('/'))
+        val folder = File(root, directory.substringAfter('/'))
+        if (!folder.mkdirs() && !folder.isDirectory) throw MaterialReasonException("无法创建目录 $directory")
+        require(File(filename).name == filename)
+        val preferred = File(folder, filename)
+        val file = if (preferred.createNewFile()) preferred else
+            File.createTempFile("${preferred.nameWithoutExtension}-", ".${preferred.extension}", folder)
+        var published = false
         try {
-            resolver.openOutputStream(uri)?.use { writeCsv(rows, it) } ?: throw IOException("无法写入 CSV")
-            if (Build.VERSION.SDK_INT >= 29) {
-                values.clear()
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                ok = resolver.update(uri, values, null, null) == 1
-            } else {
-                ok = true
-            }
-            if (!ok) throw IOException("无法提交 CSV 文件")
+            file.outputStream().use(write)
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            values.put(MediaStore.MediaColumns.DATA, file.absolutePath)
+            values.put(MediaStore.MediaColumns.SIZE, file.length())
+            val uri = insert(collection, values) ?: throw MaterialReasonException("无法登记文件到 $directory")
+            published = true
             return uri
         } finally {
-            if (!ok) runCatching { resolver.delete(uri, null, null) }
+            if (!published) file.delete()
         }
+    }
+    values.put(MediaStore.MediaColumns.RELATIVE_PATH, directory)
+    values.put(MediaStore.MediaColumns.IS_PENDING, 1)
+    val uri = insert(collection, values) ?: throw MaterialReasonException("无法在 $directory 创建文件")
+    var published = false
+    try {
+        openOutputStream(uri)?.use(write) ?: throw MaterialReasonException("无法写入 $directory")
+        values.clear()
+        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+        if (update(uri, values, null, null) != 1) throw MaterialReasonException("无法保存文件至 $directory")
+        published = true
+        return uri
+    } finally {
+        if (!published) runCatching { delete(uri, null, null) }
     }
 }
 
@@ -486,8 +518,6 @@ object MaterialAudioExport {
 
     fun extract(resolver: ContentResolver, input: File, baseName: String, localDir: File): ExportedAudio {
         val source = MediaExtractor()
-        var outputUri: Uri? = null
-        var published = false
         val localMirror = File(localDir, "$baseName.m4a")
         try {
             source.setDataSource(input.absolutePath)
@@ -556,32 +586,16 @@ object MaterialAudioExport {
                 throw e
             }
 
-            // Publish to public Music/BK CUT/
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "$baseName.m4a")
-                put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4")
-                if (Build.VERSION.SDK_INT >= 29) {
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, MaterialWorkTable.EXPORT_MUSIC_DIR)
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
+            val outputUri = resolver.publishMaterial(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, MaterialWorkTable.EXPORT_MUSIC_DIR,
+                localMirror.name, "audio/mp4",
+            ) { out ->
+                val copied = localMirror.inputStream().use { it.copyTo(out) }
+                if (copied == 0L || copied != localMirror.length()) throw MaterialReasonException("音频写入不完整")
             }
-            outputUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw MaterialReasonException("音乐目录不可用")
-            resolver.openOutputStream(outputUri)?.use { out ->
-                localMirror.inputStream().use { it.copyTo(out) }
-            } ?: throw MaterialReasonException("无法写入公共音频目录")
-            if (Build.VERSION.SDK_INT >= 29) {
-                values.clear()
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                if (resolver.update(outputUri, values, null, null) != 1) {
-                    throw MaterialReasonException("无法保存音频")
-                }
-            }
-            published = true
             return ExportedAudio(outputUri, localMirror)
         } finally {
             runCatching { source.release() }
-            if (outputUri != null && !published) runCatching { resolver.delete(outputUri, null, null) }
         }
     }
 }

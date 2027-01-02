@@ -122,6 +122,7 @@ object YtDlpFallbackEngine {
         link: String,
         stageDir: File,
         targetFile: File,
+        standard: Boolean = false,
         onProgress: (Int) -> Unit,
     ): DownloadOutcome {
         if (!site.supportsYtDlp) {
@@ -149,7 +150,9 @@ object YtDlpFallbackEngine {
                     addOption("--playlist-items", "1")
                     addOption("--no-warnings")
                     addOption("--max-filesize", "512M")
-                    addOption("--format", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best")
+                    addOption("--format", if (standard)
+                        "bestvideo[height<=720]+bestaudio/bestvideo[width<=720]+bestaudio/best[height<=720]/best[width<=720]/worstvideo+bestaudio/worst"
+                    else "bestvideo+bestaudio/best")
                     addOption("--merge-output-format", "mp4")
                     addOption("--remux-video", "mp4")
                     addOption("--write-info-json")

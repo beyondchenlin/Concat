@@ -1,5 +1,20 @@
 # Third-party notices
 
+## Cloud pairing
+
+Android scans pairing codes using [ZXing Android Embedded 4.3.0](https://github.com/journeyapps/zxing-android-embedded)
+and [ZXing Core 3.5.3](https://github.com/zxing/zxing), both under Apache-2.0.
+The Windows companion generates them with [QRCoder 1.6.0](https://github.com/codebude/QRCoder)
+(MIT). The optional relay terminal renderer is [python-qrcode 8.2](https://github.com/lincolnloop/python-qrcode)
+(BSD).
+
+The optional BK CUT LAN panel also uses python-qrcode. Its Windows test
+bundle includes CPython and Tcl/Tk, [cryptography](https://github.com/pyca/cryptography)
+(Apache-2.0 OR BSD-3-Clause), [python-zeroconf](https://github.com/python-zeroconf/python-zeroconf)
+(LGPL-2.1-or-later) and [ifaddr](https://github.com/pydron/ifaddr) (MIT).
+It is packaged using [PyInstaller](https://pyinstaller.org/) under the GPL
+with its bootloader exception.
+
 ## FFmpeg
 
 Concat links FFmpeg's libraries - libavformat, libavcodec, libavfilter,

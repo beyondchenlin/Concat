@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>BK CUT · 云同步交互提案</title>
+<style>
+*{box-sizing:border-box}
+:root{--accent:#c1ff00;--dim:#acacb6;--panel:#23232a;--line:#34343e;--base:#0e0e10}
+body{margin:0;background:#17171b;color:#f6f6fa;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{display:flex;min-height:100svh;justify-content:center;align-items:center;gap:clamp(32px,7vw,110px);padding:28px}
+aside{width:min(365px,39vw)}
+small,p,.note{color:var(--dim);font-size:13px}
+small{display:block;margin-top:3px}
+h1,h2,h3,p{margin:0}
+h1{font-size:36px;line-height:1.24;letter-spacing:-1px;margin:17px 0}
+h2{font-size:21px;line-height:1.4}
+h3{font-size:16px}
+strong,.green,.active{color:var(--accent)}
+.tag{font-weight:700;font-size:12px;letter-spacing:2px;color:var(--accent)}
+button,input{font:inherit;color:inherit}
+button{border:0;cursor:pointer;background:none;padding:9px 11px;min-height:42px;border-radius:13px}
+button:hover{background-color:#ffffff0d}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button:disabled{cursor:default;opacity:.5}
+#paths{margin:25px 0 14px}
+#paths button{width:100%;display:flex;align-items:center;gap:16px;padding:15px 12px;text-align:left;border-bottom:1px solid var(--line);border-radius:0}
+#paths .active{background:#24252a;border-radius:14px;border-color:transparent}
+#paths span{font-variant-numeric:tabular-nums;color:var(--dim);font-size:12px}
+#paths i{margin-left:auto;font-style:normal}
+#phone{width:390px;max-width:100%;height:clamp(650px,88svh,790px);position:relative;background:var(--base);border:6px solid #36363d;border-radius:38px;overflow:hidden;box-shadow:0 27px 66px #0006}
+#screen{height:100%;display:flex;flex-direction:column}
+header,nav,.row,.between,.actions{display:flex;align-items:center;gap:9px}
+header,.between,nav{justify-content:space-between}
+header{padding:19px 18px 10px}
+header b{font-size:26px;letter-spacing:-1px}
+header button{font-weight:700}
+nav{padding:9px 13px 13px;border-top:1px solid var(--line);background:#19191d}
+nav button{flex:1;font-size:13px;color:var(--dim);padding:4px}
+nav svg{display:block;margin:0 auto 3px}
+svg{width:21px;height:21px;vertical-align:middle;flex:none}
+.content{padding:9px 17px 24px;overflow:auto;flex:1}
+.stack,.sheet{display:flex;flex-direction:column;gap:14px}
+.new,.box,.tile,.sheet,.menu{background:var(--panel);border-radius:18px}
+.new{display:flex;align-items:center;gap:19px;padding:21px;font-size:20px;font-weight:bold;border:1px solid var(--line)}
+.plus{background:var(--accent);color:#111;border-radius:50%;width:54px;text-align:center;font:40px/54px system-ui}
+.chip{border:1px solid var(--line);border-radius:999px;background:#1b1b20;padding:6px 13px;font-size:13px;min-height:35px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:17px 12px;min-width:0}
+.cover{position:relative;border-radius:16px;overflow:hidden;aspect-ratio:.97;background:radial-gradient(circle at 72% 32%,#fff2be 0 9%,transparent 9.5%),linear-gradient(172deg,#888ba7,#ffccbb 58%,#b27c84 60%,#553153)}
+.cover.blue{background:radial-gradient(circle at 33% 42%,#fff5ba 0 13%,transparent 13.6%),linear-gradient(#6d9ea9,#ffdfbb 58%,#9e7772 60%,#493b56)}
+.cover:before,.cover:after{content:"";position:absolute;inset:0;background:#8d587b;clip-path:polygon(0 44%,22% 53%,38% 48%,58% 60%,89% 47%,100% 49%,100% 68%,0 68%)}
+.cover:after{background:linear-gradient(140deg,#292742,#533651);clip-path:polygon(0 51%,22% 64%,42% 56%,70% 78%,100% 67%,100% 100%,0 100%)}
+.cover b{position:absolute;bottom:17%;left:12%;z-index:1;font-size:20px;color:#ffecba;text-shadow:0 2px 6px #19151a}
+.cover button,.size{position:absolute;top:7px;background:#16141b85;z-index:2}
+.cover button{right:7px;font-weight:700;border-radius:50%;min-width:42px}
+.size{left:9px;top:12px;border-radius:6px;font-size:11px;padding:3px 6px}
+.title{margin-top:7px;font-size:14px}
+.tile{flex:1;background:#19191d;text-align:left;font-size:14px;padding:15px 10px}
+.tile svg{display:block;margin:0 0 10px;color:var(--accent)}
+.overlay{position:absolute;inset:0;background:#0009;display:flex;align-items:flex-end;z-index:3}
+.menu{position:absolute;top:29%;left:21%;min-width:57%;padding:7px;background:#28282f;box-shadow:0 10px 40px #0009}
+.menu>:not(hr){width:100%;display:flex;align-items:center;gap:15px;text-align:left;padding:11px 16px}
+.menu hr{margin:3px 8px}
+.overlay:has(.menu){background:#0005}
+.menu div{color:#c4c4ce;font-size:14px}
+.sheet{max-height:96%;width:100%;padding:18px 20px 23px;overflow:auto;border-radius:25px 25px 0 0;background:#202026;box-shadow:0 -15px 45px #0004}
+.sheet>*{flex-shrink:0}
+.box{background:#303038;padding:14px;border-radius:14px;overflow-wrap:anywhere}
+.box p{margin-top:5px}
+.action{background:var(--accent);color:#112000;font-weight:700;border-radius:999px;min-height:46px}
+.action:hover{background:#d4ff51}
+.outline{border:1px solid #494953;border-radius:999px}
+.actions>*{flex:1}
+.item{display:flex;align-items:center;gap:12px;text-align:left;width:100%}
+.item>span{flex:1}
+.item>svg:first-child{color:var(--accent)}
+.close{font-size:22px;padding:0;min-width:40px;color:var(--dim)}
+.warn{color:#ffca82}
+label{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:14px}
+input[type=checkbox]{accent-color:var(--accent);height:18px;width:18px;margin:0;flex:none}
+input:not([type=checkbox]),select{background:#15151a;border:1px solid #454550;border-radius:12px;padding:12px;width:100%;font:inherit}
+hr{border:0;border-top:1px solid #42424a;margin:3px 0}
+.qr{width:176px;height:176px;align-self:center;border-radius:12px}
+@media(max-width:760px){
+ main{flex-direction:column;padding:12px 6px;gap:16px;justify-content:flex-start}
+ aside{width:min(390px,100%);padding:0 6px}
+ h1,aside>p,#paths span,#paths i{display:none}
+ #paths{display:flex;margin:9px 0 0;overflow:auto}
+ #paths button{padding:8px 10px;white-space:nowrap;font-size:13px;justify-content:center;min-height:37px}
+ .tag{font-size:11px}
+ #phone{height:calc(100svh - 115px);min-height:510px;border-width:2px;border-radius:26px}
+}
+</style>
+<main>
+<aside>
+<div class="tag">BK CUT　/　云同步　·　离线演示</div>
+<h1>换台设备，<br>接着剪。</h1>
+<p>试试从工程右上角的「⋯」上传或下载。切换场景会重置示例。试试首次连接、两端改稿和新机恢复。</p>
+<div id="paths"></div>
+<p>仅演示同步流程。所有数据均为示例，不调用相机、不连接网络、不改动真实文件。</p>
+</aside>
+<section id="phone" aria-label="BK CUT 手机预览"><div id="screen"></div></section>
+</main>
+<script>
+const screenEl = document.getElementById('screen');
+const icons = {
+  up:'M12 17V3m-6 6 6-6 6 6M4 16v5h16v-5',
+  down:'M12 3v14m-6-6 6 6 6-6M4 16v5h16v-5',
+  book:'M5 3h14v18H5zM8 8h8M8 12h8M8 16h4',
+  music:'M9 17V5l11-2v12M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0M20 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  folder:'M3 6V4h7l3 3h8v13H3zM3 7h10',
+  more:'M9 6l6 6-6 6',
+  sync:'M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5',
+  pc:'M2 4h20v13H2zM12 17v4m-5 0h10',
+  scan:'M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M2 12h20M8 7v1m5 0h3M8 16h4m4 0h1',
+  grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  check:'M4 13l5 5L20 6'
+};
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>';
+const button=(id,label,css='')=>'<button type="button" class="'+css+'" data-go="'+id+'">'+label+'</button>';
+const row=(id,k,label,detail='')=>button(id,icon(k)+'<span>'+label+(detail?'<small>'+detail+'</small>':'')+'</span>'+icon('more'),'item box');
+const box=(title,sub)=>'<div class="box">'+title+'<p>'+sub+'</p></div>';
+const check=(id,label,on=false)=>'<label><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'>'+label+'</label>';
+let names, byTarget, connected, localOnly, hasRemote, plans, incoming, grants, log, selectedRows;
+const tabs=['单工程','首次连接','两端改稿','分库传输','全量同步'];
+const libs=['文案库','素材库','常用 BGM'];
+const libIcons=['book','folder','music'];
+let target, project, direction, states, library, picked, pending, mode;
+const targets=['我的服务器','家中电脑'];
+const place=()=>targets[target] || '尚未连接';
+const route=()=>['公网 · HTTPS','局域网 · Wi-Fi'][target] || '添加设备';
+const status=()=>['仅本机','本机已改 · v3','远端更新 · v4','两端都改过','已同步 · v4','已同步 · v1'];
+function start(n){
+  target=n===1?-1:0; project=0; library=0; pending='hub';
+  names=['快剪二 · 项目 1','晴日漫游'];
+  byTarget=[n===1?[0,0]:[n===2?3:1,2],[0,0]];
+  localOnly=[0,0];
+  states=byTarget[target] || localOnly;
+  connected=[target===0,false];
+  hasRemote=[true,true];
+  grants=['本人已选工程、文案、素材和 BGM · 读写','已选工程 · 收发与创建'];
+  log=[[],[]];
+  plans=new Set(); incoming=['海边日记','电脑剪辑稿']; selectedRows=[];
+  document.getElementById('paths').innerHTML=tabs.map((t,i)=>button('scene'+i,'<span>0'+(i+1)+'</span>'+t+'<i>↗</i>',i===n?'active':'')).join('');
+  home(); go(['menu0','pair','menu0','libs','bulk'][n]);
+}
+function home(){
+  screenEl.innerHTML='<header><b>BK CUT</b>'+button('hub','云同步 '+icon('sync'),'green')+'</header>'+
+    '<div class="content stack"><div class="new"><span class="plus">+</span>新建项目</div>'+
+    '<div class="row">'+libs.map((l,i)=>button('lib'+i,icon(libIcons[i])+l,'tile')).join('')+'</div>'+
+    '<div class="between"><h3>项目　'+states.length+'</h3>'+button('hub',place(),'chip')+'</div>'+
+    '<div class="grid">'+states.map((s,i)=>'<div><div class="cover '+(i?'blue':'')+'"><span class="size">'+(i===0?'14 MB':i===1?'42 kB':'副本 / 下载')+'</span>'+
+    button('menu'+i,'•••')+'<b>'+(['暮色来信','晴日漫游'][i]||'剪辑稿')+'</b></div><div class="title">'+names[i]+'</div><small class="'+(s===3?'warn':'')+'">'+(target<0?'未连接':s?place()+' · '+status()[s]:byTarget[1-target][i]?targets[1-target]+' · 已绑定':'仅本机')+'</small></div>').join('')+
+    '</div></div><nav>'+['工程','文案','素材库','BGM'].map((v,i)=>button(i?'lib'+(i-1):'home',icon(['grid',...libIcons][i])+v,i?'':'active')).join('')+'</nav>';
+}
+function show(title,html,back='home'){
+  home();
+  screenEl.insertAdjacentHTML('beforeend','<div class="overlay" data-go="'+back+'"><section class="sheet" role="dialog" aria-label="'+title+'"><div class="between"><h2>'+title+'</h2>'+button(back,'×','close')+'</div>'+html+'</section></div>');
+}
+function menu(i){
+  project=i;
+  const elsewhere=target>=0&&!states[i]&&connected[1-target]&&byTarget[1-target][i];
+  home();
+  screenEl.insertAdjacentHTML('beforeend','<div class="overlay" data-go="home"><div class="menu"><div>重命名</div><div>复制</div><hr>'+
+    (elsewhere?button('bound','使用'+targets[1-target]+'的绑定','green')+button('up','另发至'+place(),'green'):
+    button('up',icon('up')+'上传','green')+button('down',icon('down')+'下载','green'))+
+    '<hr><div>保存为快剪</div><div>保存为模板…</div><div style="color:#fc7979">删除</div></div></div>');
+}
+function switchTarget(t){
+  target=t;
+  states=byTarget[t];
+}
+function appendProject(name,state){
+  names.push(name); states.push(state); byTarget[1-target].push(0);
+}
+function savedVersion(i){
+  const other=byTarget[1-target];
+  if(other[i]===2)other[i]=3;
+  else if(other[i]===4||other[i]===5)other[i]=1;
+  states[i]=states[i]?4:5;
+}
+function hub(){
+  if(target<0){pending='hub';return go('pair')}
+  show('云同步','<div class="between"><span>'+place()+'<small>'+route()+' · 已连接</small></span>'+button('add','添加连接','chip')+'</div>'+
+    '<p>'+grants[target]+'</p>'+
+    (connected[1-target]?button('switch','切换至'+targets[1-target],'outline'):'')+
+    row('remote','down','远端工程','下载本机还没有的工程')+
+    (target===0?row('libs','grid','文案、素材与 BGM','按条目上传或下载'):'<p>这台电脑仅授权工程，未授权私人库。</p>')+
+    row('tasks','check','本次演示的任务记录',log[target].length+' 条')+
+    row('bulk','sync','全量同步','选择方向和范围，先检查差异')+
+    '<p>单个工程可直接点卡片上的「⋯」。</p>');
+}
+function pair(refreshed=false){
+  show('添加同步连接','<p>在电脑「手机协同」或服务器管理页生成配对码。配对后只刷新目录。</p>'+
+    button('scan',icon('scan')+'　扫码配对','action')+
+    '<div class="between"><h3>同一 Wi-Fi 下的电脑</h3>'+button('discover','重新查找','green')+'</div>'+
+    row('verify1','pc','家中电脑','192.168.1.12 · '+(refreshed?'刚刚发现':'等待配对'))+
+    button('manual','手动填写地址和配对码','outline')+
+    '<p>演示使用虚拟设备，请勿输入真实凭据。</p>');
+}
+// QR symbols encode only the static strings "BK CUT DEMO / SERVER" and "BK CUT DEMO / LAN".
+function scan(lan){
+  const matrix=demoSymbols[lan?1:0];
+  const side=matrix.length+8;
+  let path='';
+  matrix.forEach((line,y)=>[...line].forEach((bit,x)=>{
+    if(bit==='1')path+='M'+(x+4)+' '+(y+4)+'h1v1h-1z';
+  }));
+  show(lan?'电脑端 · 手机协同':'服务器端 · 添加设备',
+    '<div class="actions">'+button('scan','公网服务器',lan?'outline':'green outline')+button('lan','局域网电脑',lan?'green outline':'outline')+'</div>'+
+    '<svg class="qr" role="img" aria-label="无登录能力的示例码" viewBox="0 0 '+side+' '+side+'" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="white"/><path fill="black" d="'+path+'"/></svg>'+
+    box(lan?'家中电脑 · 192.168.1.12':'sync.example.com',lan?'同一 Wi-Fi 下扫码，随后核对两端代码。':'一次性配对码 · 5 分钟有效，可手动填写。')+
+    '<p>此处预览出码界面，示例码不含登录信息。点下方按钮模拟手机扫码。</p>'+
+    button(lan?'verify1':'verify0',lan?'模拟扫电脑码':'模拟扫服务器码','action')+
+    (lan?'':button('expired','模拟过期码')),'pair');
+}
+function verify(t){
+  mode=t;
+  show('确认配对',box(targets[t],t?'局域网 · 192.168.1.12:17421':'公网 · https://sync.example.com')+
+    (t?'<p>请核对电脑和手机上的代码是否一致，并在电脑上允许连接。</p>'+box('<strong>2F8B　6D34　3AC9　E127</strong>','核对码 2 分钟内有效'):
+    '<p>本次模拟本人新增手机，申请后须由已有设备批准。批准前不能访问目录。</p>')+
+    '<p>本次申请 · '+grants[t]+'。不启用生成任务、自动上传或清理。</p>'+
+    (target>=0&&target!==t?'<p class="warn">切换后演示独立目录，原目标的版本保持不变。</p>':'')+
+    button(t?'paired':'request',t?'核对一致，电脑已允许':'确认申请','action'),'pair');
+}
+function requireConnection(next){
+  if(target>=0)return false;
+  pending=next; pair(); return true;
+}
+function preview(up){
+  if(requireConnection(up?'up':'down'))return;
+  direction=up?'上传':'下载';
+  const s=states[project], name=names[project], back='menu'+project;
+  const h=box(name,(up?'本机 → '+place():place()+' → 本机')+' · '+route());
+  if(!s&&up&&byTarget[1-target][project]){
+    return show('另发到此目标',h+'<p>此工程已绑定'+targets[1-target]+'。将保留原绑定并创建独立副本。</p>'+button('fork','确认另发副本','action'),back);
+  }
+  if(s===3){
+    show('两端都改过',h+box('共同版本 v3','本机 · 07:10　修改了字幕<br>远端 · 07:12　电脑调整了剪辑，已发布 v4')+
+      '<p class="warn">'+(up?'无法直接覆盖 v4。可另发新工程，原版本和本机稿保留。':'先保留本机冲突副本，再将原工程更新为 v4。副本创建失败会停止下载。')+'</p>'+
+      button(up?'fork':'protect',up?'作为新工程上传':'保留本机副本并下载','action')+button(back,'暂不处理'),back);return;
+  }
+  if(s>=4)return show('已同步',h+'<p>内容相同，无需传输。</p>'+button('home','完成','action'));
+  if(!s&&!up)return show('此工程尚未上传',h+button('remote','浏览远端工程','outline'),back);
+  if(s===2&&up)return show('远端已有新版',h+'<p>本机 v3，远端 v4。未上传任何内容。</p>'+button('down','查看下载详情','outline'),back);
+  if(s===1&&!up)return show('本机有未上传的修改',h+'<p>远端仍是 v3。你可以单独查看旧版，不覆盖本机稿。</p>'+button('copy','另存远端 v3 为副本','outline')+button(back,'取消','action'),back);
+  show('确认'+direction,h+box(!s?'首次上传 · v1':'v3 → v4',!s?'3 个引用文件 · 14 MB':up?'3 个原片可复用 · 仅上传 38 kB 工程数据':'来自电脑 · 更新原卡片 · 预计下载 42 kB')+
+    (up?(target===0?check('copybook','附带文案（6 条，12 kB，仅本人可读）'):'')+'<p>包括已导入但未上时间线的素材。其他工程和私人库不会上传。</p>':'<p>仅更新这一个工程，保留其他本机项目。</p>')+
+    button('transfer','确认'+direction,'action'),back);
+}
+function done(title,detail){
+  log[target].unshift(box(title,detail));
+  show(title,box(icon('check')+'　'+place(),detail)+button('home','返回工程','action')+button('hub','查看云同步'));
+}
+const samples=[
+  ['晴日漫游 · 开场白','第一集 · 结尾旁白','旅行笔记 · 第三稿'],
+  ['海边日落 · 14 MB','窗边光影 · 8 MB','晨雾 · 6 MB'],
+  ['海风 · 02:16','片头节奏 · 00:18','树影 · 01:04']
+];
+function libraryPage(i){
+  library=i;
+  if(target===1)return show('未授权此库','<p>这台电脑仅授权工程。请在连接管理中选择已授权的服务。</p>'+button('hub','查看连接','action'));
+  show(libs[i],'<p>'+['选择要上传的本工程文案，或从远端取稿。','选择资料和封面，原片可另选。','音频、收藏、默认音量及淡出设置。'][i]+'</p>'+
+    '<div class="box">'+samples[i].map((v,j)=>check('item'+j,v,!j)).join('')+'</div>'+
+    '<div class="actions">'+button('libUp','上传所选','action')+button('libDown','远端下载','outline')+'</div>'+
+    (i===1?button('exports','导出原件 / 个人包 / 公开清单'):'')+
+    '<p class="warn" id="error"></p>'+button('libs','切换内容类型','green'));
+}
+function libPreview(up,resume=false){
+  direction=up?'上传':'下载';
+  if(up){
+    if(!resume)selectedRows=samples[library].filter((_,i)=>document.getElementById('item'+i).checked);
+    picked=selectedRows;
+    if(!picked.length){document.getElementById('error').textContent='请先选择要上传的条目';return}
+  }else picked=[['海边日记 · 开场白','云端选稿 · 第二集'],['夜航 · 15 MB','灯塔 · 6 MB'],['微光 · 02:03','茶歇 · 01:23']][library];
+  if(requireConnection(up?'resumeUp':'resumeDown'))return;
+  if(target===1)return show('此设备未授权该库','<p>没有传输任何内容。可改选已授权的服务器。</p>'+button('pair','重新选择','outline'));
+  show(libs[library]+' · '+direction,box(place(),up?picked.join('<br>'):'选择要取回的内容')+
+    (up?'':picked.map((x,i)=>check('get'+i,x,!i)).join(''))+
+    [(!up?'<select aria-label="导入工程" id="dest"><option>待导入</option>'+names.slice(0,states.length).map(v=>'<option>'+v+'</option>').join('')+'</select>':'')+'<p>只传文案，重复正文跳过，不更改时间线。</p>',
+    check('original','含原片')+check('private','含私人学习稿与备注'),
+    '<p>相同音频复用，同名不同音频保留两份。</p>'][library]+
+    '<p id="error" class="warn"></p>'+button(up?'libSend':'libGet','确认'+direction,'action'),'lib'+library);
+}
+function acceptRemote(){
+  if(!hasRemote[target])return;
+  appendProject(incoming[target],5); hasRemote[target]=false;
+}
+function bulk(){
+  if(requireConnection('bulk'))return;
+  show('全量同步',box(place(),route()+' · 仅处理本人勾选的范围')+
+    '<select id="way" aria-label="同步方向"><option>双向补齐</option><option>上传本机全部</option><option>下载远端全部</option></select>'+
+    '<div class="between"><b>同步范围</b>'+(target===0?button('all','全选四类','green'):'仅授权工程')+'</div>'+
+    '<div class="box">'+check('bulk0','已绑定工程',true)+
+    (hasRemote[target]?check('firstDownload','首次下载 · '+incoming[target]):'')+
+    (target===0?['文案','素材资料与封面','常用 BGM'].map((v,i)=>check('bulk'+(i+1),'已绑定'+v)).join('')+
+    '<div id="extras" hidden><hr>'+check('original','含素材库原片')+check('private','含私人学习稿与备注')+'</div>':'')+'</div>'+
+    '<p>未绑定工程和另存副本请在卡片上单独上传。跳过冲突，不同步删除。</p><p class="warn" id="error"></p>'+button('estimate','预览差异','action'),'hub');
+}
+const checked=id=>document.getElementById(id)?.checked;
+const extras=()=>[checked('original')?'原片':'',checked('private')?'私人学习稿与备注':''].filter(Boolean);
+let summary, applyPlan;
+function estimate(){
+  const way=document.getElementById('way').selectedIndex;
+  const categories=['工程','文案','素材资料','BGM'].filter((_,i)=>checked('bulk'+i));
+  if(!categories.length){document.getElementById('error').textContent='请至少选择一类';return}
+  let up=0,down=0,upMB=0,downMB=0,conflicts=0;
+  const steps=[],details=[];
+  function add(a,b,size){
+    if(way!==2){up+=a;upMB+=a*size}
+    if(way!==1){down+=b;downMB+=b*size}
+  }
+  if(checked('bulk0')){
+    states.forEach((s,i)=>{
+      let reason;
+      if(s===3){conflicts++;reason='冲突待处理'}
+      else if(!s)reason=byTarget[1-target][i]?'绑定其他目标，跳过':'未绑定，跳过';
+      else if(s>=4)reason='相同，跳过';
+      else if(s===1&&way!==2){add(1,0,0.038);reason='上传至 v4，复用 3 个原片'}
+      else if(s===2&&way!==1){add(0,1,0.042);reason='下载 v4，复用已有素材'}
+      else reason='仅反向有变化，跳过';
+      if((s===1&&way!==2)||(s===2&&way!==1))steps.push(()=>savedVersion(i));
+      details.push(names[i]+' · '+reason);
+    });
+    if(hasRemote[target]){
+      const first=checked('firstDownload')&&way!==1;
+      details.push(incoming[target]+(first?' · 首次下载，含引用原片 6 MB':' · 未选择，跳过'));
+      if(first){add(0,1,6);steps.push(acceptRemote)}
+    }
+  }
+  function group(key,label,a,b,size){
+    const send=way!==2&&!plans.has(key+'up')?a:0;
+    const get=way!==1&&!plans.has(key+'down')?b:0;
+    add(send,get,size);
+    details.push(label+' · 上传 '+send+'，下载 '+get);
+    if(send)steps.push(()=>plans.add(key+'up'));
+    if(get)steps.push(()=>plans.add(key+'down'));
+  }
+  if(checked('bulk1'))group('text','文案',3,2,0.002);
+  if(checked('bulk2')){
+    categories.push(...extras());
+    group('info','资料与封面',1,2,0.1);
+    if(checked('original'))group('source','原片',1,2,12);
+    if(checked('private'))group('notes','私人稿与备注',1,2,0.005);
+  }
+  if(checked('bulk3'))group('audio','BGM',2,1,3);
+  const format=mb=>mb<1?Math.round(mb*1000)+' kB':mb.toFixed(2)+' MB';
+  summary='上传 '+up+' 项 · 下载 '+down+' 项 · 跳过冲突 '+conflicts+' 项';
+  applyPlan=()=>steps.forEach(step=>step());
+  show('确认同步范围',box(place()+' · '+document.getElementById('way').value,categories.join('、'))+
+    box('预计上传 '+format(upMB)+'，下载 '+format(downMB),summary)+
+    box('计划明细',details.join('<br>'))+
+    '<p>示例空间充足。每项开始前重新核对版本。不会删除本机或远端内容。</p>'+
+    (up+down?button('run','确认开始','action'):'<p>没有可传的变更。</p>')+button('bulk','重选范围'),'bulk');
+}
+function go(id){
+  const match=/^(scene|menu|lib|verify|pull)(\d+)$/.exec(id);
+  if(match)return ({scene:start,menu,lib:libraryPage,verify,pull:i=>{project=i;return preview(false)}})[match[1]](+match[2]);
+  switch(id){
+    case 'home':return home();
+    case 'hub':return hub();
+    case 'pair':return pair();
+    case 'discover':return pair(true);
+    case 'add':pending='hub';return pair();
+    case 'scan':case 'lan':return scan(id==='lan');
+    case 'expired':return show('配对码已过期','<p>请在服务端重新生成一次性码。未添加设备。</p>'+button('scan','重新扫码','action'),'pair');
+    case 'manual':return show('手动填写','<p>仅供演示，使用下方示例即可。</p><input aria-label="地址" value="https://sync.example.com" readonly><input aria-label="一次性配对码" readonly value="DEMO-PAIR-CODE"><p>一次性码 5 分钟内有效。</p>'+
+      button('verify0','使用示例地址与配对码','action')+button('verify1','使用局域网地址 192.168.1.12:17421','outline'),'pair');
+    case 'request':return show('等待已有设备批准',box('新手机 · 4827',grants[mode])+'<p>请在已授权设备上核对申请和代码。批准前不读取目录。此处模拟对端操作。</p>'+button('paired','模拟已有设备批准','action')+button('denied','模拟拒绝','outline'),'pair');
+    case 'denied':return show('申请未通过','<p>没有新增连接或传输内容。</p>'+button('pair','返回连接','outline'));
+    case 'paired':
+      connected[mode]=true;
+      switchTarget(mode);
+      return go(pending);
+    case 'bound':switchTarget(1-target);return menu(project);
+    case 'switch':switchTarget(1-target);return hub();
+    case 'tasks':return show('任务记录',log[target].join('')||'<p>该连接暂无任务</p>','hub');
+    case 'resumeUp':case 'resumeDown':return libPreview(id==='resumeUp',true);
+    case 'up':case 'down':return preview(id==='up');
+    case 'transfer':{
+      const extra=checked('copybook');
+      savedVersion(project);
+      return done(direction+'完成',names[project]+' · '+status()[states[project]]+(extra?' · 已附带 6 条文案':''));
+    }
+    case 'fork':{
+      const name=names[project]+' · 另发稿 '+(names.length+1);
+      appendProject(name,5);
+      return done('已另发为新工程',name+' · v1。原工程和绑定未改变。');
+    }
+    case 'protect':
+      appendProject('本机冲突副本 '+(names.length+1),0);
+      savedVersion(project);
+      return done('已更新至 v4','本机冲突副本已加入列表，可能与原稿共用素材。');
+    case 'copy':appendProject(names[project]+' · v3 副本',0);return done('已另存副本','已另存远端 v3，本机修改保留。');
+    case 'remote':return show('远端工程',box(place(),'选择工程查看详情')+states.map((s,i)=>s?row('pull'+i,'down',names[i],status()[s]):'').join('')+
+      (hasRemote[target]?row('new','down',incoming[target],'仅远端 · v1 · 6 MB'):''),'hub');
+    case 'new':return show('下载工程',box(incoming[target],place()+' → 本机 · v1 · 6 MB')+button('install','下载到本机','action'),'remote');
+    case 'install':acceptRemote();return done('下载完成',incoming[target]+' · 已添加到工程列表');
+    case 'libs':return show('分库传输',libs.map((v,i)=>row('lib'+i,libIcons[i],v,['单条或整组，不传视频','资料、封面，原片可选','音频与常用设置'][i])).join(''),'hub');
+    case 'libUp':case 'libDown':return libPreview(id==='libUp');
+    case 'libSend':case 'libGet':{
+      const items=id==='libGet'?picked.filter((_,i)=>checked('get'+i)):picked;
+      if(!items.length){document.getElementById('error').textContent='请选择要下载的条目';return}
+      return done(direction+'完成',[libs[library]+' · '+items.length+' 条',...extras(),document.getElementById('dest')?.value].filter(Boolean).join(' · '));
+    }
+    case 'exports':return show('本地导出','<p>原有导出原件、个人包和公开清单入口保留。此操作无需连接服务器。演示不会写入文件。</p>'+button('lib1','返回素材库','action'),'lib1');
+    case 'bulk':return bulk();
+    case 'all':
+      for(let i=0;i<4;i++)document.getElementById('bulk'+i).checked=true;
+      document.getElementById('extras').hidden=false;
+      return;
+    case 'estimate':return estimate();
+    case 'run':applyPlan();return done('模拟任务结果',summary);
+  }
+}
+screenEl.addEventListener('click',event=>{
+  const el=event.target.closest('[data-go]');
+  if(el&&(!el.classList.contains('overlay')||el===event.target))go(el.dataset.go);
+});
+document.getElementById('paths').addEventListener('click',e=>{
+  const btn=e.target.closest('button');
+  if(btn)go(btn.dataset.go);
+});
+screenEl.addEventListener('change',e=>{
+  const first=document.getElementById('firstDownload');
+  if(first&&(e.target.id==='way'||e.target.id==='bulk0')){
+    const way=document.getElementById('way').selectedIndex;
+    first.disabled=!checked('bulk0')||way===1;
+    first.checked=!first.disabled&&way===2;
+  }
+  if(e.target.id==='bulk2'){
+    document.getElementById('extras').hidden=!e.target.checked;
+    if(!e.target.checked)for(const key of ['original','private'])document.getElementById(key).checked=false;
+  }
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape')document.querySelector('.overlay')?.click();
+});
+const demoSymbols=[
+  [
+    "1111111011110101001111111",
+    "1000001010010110001000001",
+    "1011101001000110101011101",
+    "1011101000011010101011101",
+    "1011101010011111001011101",
+    "1000001011101010101000001",
+    "1111111010101010101111111",
+    "0000000011000010100000000",
+    "1110011011011101111110011",
+    "1101000010001010100100001",
+    "0110001101101011000011111",
+    "1011000110111001010101011",
+    "1011001001100111001111110",
+    "0100100111100100100100000",
+    "1100111011010001100110001",
+    "0000000001000100011101001",
+    "1101011101111101111110111",
+    "0000000011101000100011000",
+    "1111111000001110101010101",
+    "1000001010111010100011000",
+    "1011101001100111111110101",
+    "1011101000000111100001010",
+    "1011101011010000010011111",
+    "1000001010000100100000000",
+    "1111111011111101111111001"
+  ],
+  [
+    "111111101000101111111",
+    "100000101101101000001",
+    "101110101011001011101",
+    "101110101110101011101",
+    "101110100110101011101",
+    "100000101011101000001",
+    "111111101010101111111",
+    "000000000111000000000",
+    "110011100000100101111",
+    "011011000000001000011",
+    "101101101111000010110",
+    "010101000100110111001",
+    "100100101101011000011",
+    "000000001100001010111",
+    "111111100011010111010",
+    "100000101111010110010",
+    "101110101110111100111",
+    "101110100100000100101",
+    "101110100111010010100",
+    "100000101100110010000",
+    "111111101001011101101"
+  ]
+];
+start(0);
+</script>
+</html>

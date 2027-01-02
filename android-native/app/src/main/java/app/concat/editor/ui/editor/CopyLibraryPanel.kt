@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -77,7 +79,7 @@ internal class CopyPickerState {
     }
 }
 
-private enum class Sheet { New, Manage, Delete, Edit, Group, Move, Create, Source }
+private enum class Sheet { New, Manage, Delete, Edit, Group, Move, Create }
 
 @Composable
 private fun externalCopies(editor: EditorViewModel): List<CopyEntry>? {
@@ -118,11 +120,28 @@ private fun CopyOption(icon: ImageVector, label: String, hint: String = "", dang
 }
 
 @Composable
-private fun RowScope.FilterButton(title: String, onClick: () -> Unit) {
-    Row(Modifier.weight(1f).height(44.dp).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f, fill = false), fontSize = 14.sp, color = ConcatColors.fg, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        ConcatIcon(ConcatIcons.ChevronDown, tint = ConcatColors.fgMuted, size = 16.dp)
+private fun CopyFilters(
+    options: List<String>, selected: String, groups: Boolean, modifier: Modifier, pick: (String) -> Unit,
+) {
+    val list = rememberLazyListState()
+    LaunchedEffect(selected, options) {
+        val index = options.indexOf(selected)
+        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none {
+            it.index == index && it.offset >= 0 && it.offset + it.size <= list.layoutInfo.viewportEndOffset
+        }) list.scrollToItem(index)
+    }
+    LazyRow(modifier.height(42.dp), state = list, verticalAlignment = Alignment.CenterVertically) {
+        itemsIndexed(options, key = { _, item -> item }) { _, item ->
+            val active = selected == item
+            Box(Modifier.clip(RoundedCornerShape(10.dp))
+                .background(if (groups && active) ConcatColors.accentSoft else Color.Transparent)
+                .clickable { pick(item) }.padding(horizontal = 11.dp, vertical = 8.dp)) {
+                Text(item.ifBlank { if (groups) "全部分组" else "全部" },
+                    color = if (active) ConcatColors.accent else ConcatColors.fgMuted,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    fontSize = if (groups) 13.sp else 14.sp, maxLines = 1)
+            }
+        }
     }
 }
 
@@ -170,7 +189,10 @@ internal fun CopyPicker(
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val store = editor.copies
+    var capture by editor.quickCopyDraft
     val book by store.book.collectAsStateWithLifecycle()
+    var cloudOpen by remember { mutableStateOf(false) }
+    if (cloudOpen) app.concat.editor.ui.projects.LibraryTransfers(store) { cloudOpen = false }
     val problem by store.problem.collectAsStateWithLifecycle()
     val sourcesReady = externalCopies(editor)
     val external = sourcesReady.orEmpty()
@@ -210,12 +232,6 @@ internal fun CopyPicker(
             state.reveal = state.selectionId
         }
     }
-    LaunchedEffect(result, state.reveal) {
-        if (result != null && state.reveal.isNotEmpty()) {
-            val index = rows.indexOfFirst { it.rowId == state.reveal }
-            if (index >= 0) { state.list.scrollToItem(index); state.reveal = "" }
-        }
-    }
     fun resetScroll() {
         state.reveal = ""
         scope.launch { state.list.scrollToItem(0) }
@@ -241,6 +257,32 @@ internal fun CopyPicker(
             } finally { saving = false }
         }
     }
+    fun captureCopy() {
+        val text = capture.ifEmpty { runCatching { context.concat.materials.readClipboardText() }.getOrDefault("") }.trim()
+        if (text.isEmpty()) {
+            Toast.makeText(context, "请先复制文案或在输入框中粘贴", Toast.LENGTH_SHORT).show()
+            return
+        }
+        capture = text
+        if (text.length > COPY_LIMIT) {
+            Toast.makeText(context, "文案过长，请精简至 $COPY_LIMIT 字以内", Toast.LENGTH_LONG).show()
+            return
+        }
+        val duplicate = book.rows.firstOrNull { it.text == text }
+        if (duplicate != null) {
+            focus.clearFocus()
+            state.group = duplicate.group
+            state.select(text)
+            capture = ""
+            Toast.makeText(context, "已有相同文案，已选中", Toast.LENGTH_SHORT).show()
+        } else {
+            val entry = CopyEntry("手写", text, group = state.group.takeUnless { it == "未分组" }.orEmpty())
+            change({ it.put(entry) }) {
+                state.select(text)
+                capture = ""
+            }
+        }
+    }
     fun dismiss() {
         if (saving) return
         if (sheet == Sheet.Edit && draft != original) confirm = true else sheet = null
@@ -254,96 +296,147 @@ internal fun CopyPicker(
     fun goBack() { if (state.searching) endSearch() else if (enabled && !saving) onBack?.invoke() }
     BackHandler(enabled = onBack != null || state.searching) { goBack() }
 
-    Column(Modifier.fillMaxSize().background(ConcatColors.panel).imePadding()) {
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 6.dp, end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) IconAction(ConcatIcons.ChevronLeft, "返回", ::goBack)
-            else Spacer(Modifier.width(9.dp))
-            Text("文案库", color = ConcatColors.fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("  ${rows.size} 条", Modifier.weight(1f), color = ConcatColors.fgMuted, fontSize = 12.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (versions != null) TextButton(onClick = versions, enabled = active) { Text("版本") }
-            IconAction(ConcatIcons.Search, "搜索文案", {
-                if (state.searching) endSearch() else { focusSearch = true; state.searching = true }
-            }, enabled = !reading && enabled, size = 20.dp, box = 44.dp)
-            Row(Modifier.clip(CircleShape).background(ConcatColors.accent)
-                .clickable(enabled = active) { focus.clearFocus(); sheet = Sheet.New }
-                .padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ConcatIcon(ConcatIcons.Plus, tint = ConcatColors.onAccent, size = 17.dp)
-                Text(" 新建", color = ConcatColors.onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 17.dp).height(46.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (reading) {
-                Text("正在读取 TXT…", color = ConcatColors.fgMuted)
-            } else if (state.searching) {
-                val requester = remember { FocusRequester() }
-                LaunchedEffect(focusSearch) { if (focusSearch) { requester.requestFocus(); focusSearch = false } }
-                BasicTextField(state.query, { state.query = it; resetScroll() },
-                    Modifier.weight(1f).focusRequester(requester).background(ConcatColors.launchRaised, RoundedCornerShape(12.dp))
-                        .padding(10.dp), singleLine = true, cursorBrush = SolidColor(ConcatColors.accent),
-                    textStyle = TextStyle(color = ConcatColors.fg, fontSize = 14.sp),
-                    decorationBox = { field ->
-                        Box { if (state.query.isEmpty()) Text("搜索文案正文", color = ConcatColors.fgMuted, fontSize = 14.sp); field() }
-                    })
-                TextButton(onClick = ::endSearch) { Text("取消") }
-            } else {
-                FilterButton(state.group.ifBlank { "全部分组" }) { moving = false; sheet = Sheet.Group }
-                FilterButton(state.source.ifBlank { "全部来源" }) { sheet = Sheet.Source }
-                Spacer(Modifier.weight(.5f))
-            }
-        }
-        if (problem.isNotBlank()) Text(problem, color = ConcatColors.warn, modifier = Modifier.padding(horizontal = 16.dp))
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (result != null) LazyColumn(Modifier.fillMaxSize().padding(horizontal = 10.dp), state = state.list,
-                contentPadding = PaddingValues(bottom = if (undo != null) 64.dp else 8.dp)) {
-                itemsIndexed(rows, key = { _, e -> e.rowId }) { index, entry ->
-                    CopyRow(index, entry, !hidden && entry == selected, active, hidden, select = {
-                        focus.clearFocus()
-                        if (!hidden) state.choose(entry)
-                        else { target = entry; sheet = Sheet.Manage }
-                    }, manage = {
-                        focus.clearFocus()
-                        if (hidden) change({ it.restore(entry, 0, external) }) { store.offerUndo(null) }
-                        else { target = entry; sheet = Sheet.Manage }
-                    })
+    BoxWithConstraints(Modifier.fillMaxSize().background(ConcatColors.panel).imePadding()) {
+        val compact = maxHeight < 400.dp
+        val typing = maxHeight < 220.dp && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        LaunchedEffect(result, state.reveal, compact, typing) {
+            if (result != null && state.reveal.isNotEmpty()) {
+                val index = rows.indexOfFirst { it.rowId == state.reveal }
+                if (index >= 0) {
+                    state.list.scrollToItem(index + if (compact && !typing) 1 else 0)
+                    state.reveal = ""
                 }
             }
-            if (result != null && rows.isEmpty()) Text(when {
-                hidden -> "没有隐藏的文案"
-                state.query.isNotBlank() || state.source.isNotEmpty() -> "没有匹配的文案"
-                state.group.isNotEmpty() -> "这个分组还没有文案"
-                else -> "点右上角「新建」，输入、粘贴或导入文案"
-            }, Modifier.align(Alignment.Center).padding(16.dp), color = ConcatColors.fgMuted)
-            undo?.let { action ->
-                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp)
-                    .background(ConcatColors.launchRaised, RoundedCornerShape(12.dp)).padding(start = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (action.row.external) "已隐藏文案" else "已删除文案", Modifier.weight(1f), color = ConcatColors.fg)
-                    TextButton(enabled = active, onClick = {
-                        change({ it.restore(action.row, action.index, external) }) {
-                            if (action.chosen && state.selection.isBlank()) state.choose(action.row)
-                            store.offerUndo(null)
+        }
+        Column(Modifier.fillMaxSize()) {
+            if (!typing) Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 6.dp, end = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) IconAction(ConcatIcons.ChevronLeft, "返回", ::goBack)
+                else Spacer(Modifier.width(9.dp))
+                Text("文案库", color = ConcatColors.fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("  ${rows.size} 条", Modifier.weight(1f), color = ConcatColors.fgMuted, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = { cloudOpen = true }, enabled = active) { Text("云同步") }
+                if (versions != null) TextButton(onClick = versions, enabled = active) { Text("版本") }
+                IconAction(ConcatIcons.Search, "搜索文案", {
+                    if (state.searching) endSearch() else { focusSearch = true; state.searching = true }
+                }, enabled = !reading && enabled, size = 20.dp, box = 44.dp)
+                IconAction(ConcatIcons.Plus, "新建文案", { focus.clearFocus(); sheet = Sheet.New },
+                    enabled = active, size = 22.dp, box = 44.dp)
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp).heightIn(min = 44.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (reading) {
+                    Text("正在读取 TXT…", color = ConcatColors.fgMuted)
+                } else if (state.searching) {
+                    val requester = remember { FocusRequester() }
+                    LaunchedEffect(focusSearch) { if (focusSearch) { requester.requestFocus(); focusSearch = false } }
+                    BasicTextField(state.query, { state.query = it; resetScroll() },
+                        Modifier.weight(1f).focusRequester(requester).background(ConcatColors.launchRaised, RoundedCornerShape(12.dp))
+                            .padding(10.dp), singleLine = true, cursorBrush = SolidColor(ConcatColors.accent),
+                        textStyle = TextStyle(color = ConcatColors.fg, fontSize = 14.sp),
+                        decorationBox = { field ->
+                            Box { if (state.query.isEmpty()) Text("搜索文案正文", color = ConcatColors.fgMuted, fontSize = 14.sp); field() }
+                        })
+                    TextButton(onClick = ::endSearch) { Text("取消") }
+                } else {
+                    BasicTextField(capture, { capture = it },
+                        Modifier.weight(1f).background(ConcatColors.launchRaised, RoundedCornerShape(12.dp))
+                            .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                        enabled = enabled && !saving, maxLines = if (compact) 1 else 3,
+                        cursorBrush = SolidColor(ConcatColors.accent),
+                        textStyle = TextStyle(color = ConcatColors.fg, fontSize = 14.sp),
+                        decorationBox = { field ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (capture.isEmpty()) Text("输入或粘贴文案", color = ConcatColors.fgMuted,
+                                    fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                field()
+                            }
+                        })
+                    AccentButton(if (capture.isEmpty()) "粘贴保存" else "保存文案",
+                        ::captureCopy, enabled = active, height = 44.dp)
+                }
+            }
+            val sources = remember(book.rows) {
+                (listOf("", "手写", "AI 生成", "TXT 导入", "素材", "工程字幕", "工程文本", "工程版本") +
+                    book.rows.map { it.label } + "已隐藏").distinct()
+            }
+            val filters: @Composable () -> Unit = {
+                CopyFilters(sources, source, false, Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    state.source = it
+                    if (it == "已隐藏") state.group = ""
+                    resetScroll()
+                }
+                if (!hidden) Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CopyFilters((listOf("", "未分组") + book.groups.keys).distinct(), group, true, Modifier.weight(1f)) {
+                        state.group = it
+                        resetScroll()
+                    }
+                    TextButton(onClick = { moving = false; sheet = Sheet.Group }, enabled = active) { Text("管理") }
+                }
+                if (problem.isNotBlank()) Text(problem, color = ConcatColors.warn, modifier = Modifier.padding(horizontal = 16.dp))
+            }
+            if (!compact) filters()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val empty: @Composable () -> Unit = {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(when {
+                            hidden -> "没有隐藏的文案"
+                            state.query.isNotBlank() || state.source.isNotEmpty() -> "没有匹配的文案"
+                            state.group.isNotEmpty() -> "这个分组还没有文案"
+                            else -> "在上方粘贴文案，或点 ＋ 导入"
+                        }, Modifier.padding(12.dp), color = ConcatColors.fgMuted)
+                        if (group.isNotBlank() || source.isNotBlank() || query.isNotBlank()) {
+                            TextButton(onClick = { state.source = ""; state.group = ""; endSearch() }) { Text("清除筛选") }
                         }
-                    }) { Text("撤销", color = ConcatColors.accent) }
+                    }
+                }
+                if (result != null) LazyColumn(Modifier.fillMaxSize().padding(horizontal = 10.dp), state = state.list,
+                    contentPadding = PaddingValues(bottom = if (undo != null) 64.dp else 8.dp)) {
+                    if (compact && !typing) item(key = "copy-filters") { Column { filters() } }
+                    if (rows.isEmpty() && compact) item { empty() }
+                    itemsIndexed(rows, key = { _, e -> e.rowId }) { index, entry ->
+                        CopyRow(index, entry, !hidden && entry == selected, active, hidden, select = {
+                            focus.clearFocus()
+                            if (!hidden) state.choose(entry)
+                            else { target = entry; sheet = Sheet.Manage }
+                        }, manage = {
+                            focus.clearFocus()
+                            if (hidden) change({ it.restore(entry, 0, external) }) { store.offerUndo(null) }
+                            else { target = entry; sheet = Sheet.Manage }
+                        })
+                    }
+                }
+                if (!compact && result != null && rows.isEmpty()) Box(Modifier.align(Alignment.Center)) { empty() }
+                undo?.let { action ->
+                    Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp)
+                        .background(ConcatColors.launchRaised, RoundedCornerShape(12.dp)).padding(start = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (action.row.external) "已隐藏文案" else "已删除文案", Modifier.weight(1f), color = ConcatColors.fg)
+                        TextButton(enabled = active, onClick = {
+                            change({ it.restore(action.row, action.index, external) }) {
+                                if (action.chosen && state.selection.isBlank()) state.choose(action.row)
+                                store.offerUndo(null)
+                            }
+                        }) { Text("撤销", color = ConcatColors.accent) }
+                    }
                 }
             }
-        }
-        HorizontalDivider(color = ConcatColors.line)
-        Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (hidden) AccentButton("返回全部文案", { state.source = ""; resetScroll() }, Modifier.weight(1f))
-            else {
-                val usable = active && selected != null
-                TextButton(onClick = { edit(selected) }, enabled = usable, modifier = Modifier.weight(.72f)
-                    .height(46.dp).background(ConcatColors.launchRaised, CircleShape)) {
-                    Text(if (selected?.external == true) "复制后编辑" else "编辑文案",
-                        color = if (usable) ConcatColors.fg else ConcatColors.fgMuted)
+            if (!typing) HorizontalDivider(color = ConcatColors.line)
+            if (!typing) Row(Modifier.fillMaxWidth().padding(16.dp, if (compact) 4.dp else 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (hidden) AccentButton("返回全部文案", { state.source = ""; resetScroll() }, Modifier.weight(1f))
+                else {
+                    val usable = active && selected != null
+                    TextButton(onClick = { edit(selected) }, enabled = usable, modifier = Modifier.weight(.72f)
+                        .height(46.dp).background(ConcatColors.launchRaised, CircleShape)) {
+                        Text(if (selected?.external == true) "复制后编辑" else "编辑文案",
+                            color = if (usable) ConcatColors.fg else ConcatColors.fgMuted)
+                    }
+                    AccentButton(if (versions == null) "选样式  ›" else "做大字报  ›", {
+                        focus.clearFocus()
+                        selected?.let(onUse)
+                    }, Modifier.weight(1f), enabled = usable, height = 46.dp)
                 }
-                AccentButton(if (versions == null) "选样式  ›" else "做大字报  ›", {
-                    focus.clearFocus()
-                    selected?.let(onUse)
-                }, Modifier.weight(1f), enabled = usable, height = 46.dp)
             }
         }
     }
@@ -355,7 +448,6 @@ internal fun CopyPicker(
         Sheet.Group -> "选择分组"
         Sheet.Move -> "移入分组"
         Sheet.Create -> "新建分组"
-        Sheet.Source -> "文案来源"
         Sheet.Manage -> "文案管理"
         Sheet.Delete -> if (entry?.external == true) "隐藏这条文案？" else "删除这条文案？"
         Sheet.Edit -> if (replace == null) "新建文案" else "编辑文案"
@@ -402,7 +494,7 @@ internal fun CopyPicker(
                     }
                 }
                 Sheet.Delete -> if (entry != null) {
-                    Text(if (entry.external) "仅从文案列表隐藏，可在「全部来源 → 已隐藏」恢复。"
+                    Text(if (entry.external) "仅从文案列表隐藏，可在来源栏的「已隐藏」恢复。"
                         else "仅从文案库移除，已添加到时间线的文字不受影响。", color = ConcatColors.fgMuted, fontSize = 13.sp)
                     Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TextButton(onClick = ::dismiss, enabled = active, modifier = Modifier.weight(1f)) { Text("取消") }
@@ -433,7 +525,12 @@ internal fun CopyPicker(
                         val old = replace
                         val next = old?.copy(text = value) ?: CopyEntry(origin, value, group = state.group.takeUnless { it == "未分组" }.orEmpty())
                         val duplicate = book.rows.firstOrNull { it.text == value }
-                        if (old == null && duplicate != null) {
+                        if (old == null && duplicate?.automatic == true) {
+                            change({ it.saveExplicitly(duplicate) }) {
+                                state.group = duplicate.group
+                                state.select(value)
+                            }
+                        } else if (old == null && duplicate != null) {
                             state.group = duplicate.group
                             state.select(value)
                             sheet = null
@@ -443,19 +540,6 @@ internal fun CopyPicker(
                             state.select(value)
                         }
                     }, Modifier.fillMaxWidth(), enabled = active && draft.isNotBlank() && draft.length <= COPY_LIMIT)
-                }
-                Sheet.Source -> {
-                    val sources = listOf("", "手写", "AI 生成", "TXT 导入", "素材", "工程字幕", "工程文本", "工程版本") +
-                        book.rows.map { it.label }.distinct() + "已隐藏"
-                    sources.distinct().forEach { source ->
-                        CopyOption(if (source == state.source) ConcatIcons.Check else ConcatIcons.TextMark,
-                            source.ifBlank { "全部来源" }) {
-                            state.source = source
-                            if (source == "已隐藏") state.group = ""
-                            resetScroll()
-                            sheet = null
-                        }
-                    }
                 }
                 Sheet.Group, Sheet.Move -> {
                     val counts = remember(book.rows) { book.rows.groupingBy { it.group }.eachCount() }

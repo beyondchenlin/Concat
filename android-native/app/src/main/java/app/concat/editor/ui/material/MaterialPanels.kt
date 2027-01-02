@@ -122,43 +122,30 @@ internal fun MaterialWorkToolsSheet(
     }
     var more by remember(item.key) { mutableStateOf(false) }
     var choosingSplit by remember(item.key, audioMode, item.isAlbum) { mutableStateOf(false) }
-    fun edit(action: VideoAction, icon: androidx.compose.ui.graphics.vector.ImageVector,
-             primary: Boolean = false, label: String = action.title) =
-        SheetShortcut(icon, label, active = action.quick && !primary, accentBg = primary) {
-            onDismiss()
-            onEdit(action)
-        }
-    MaterialActionSheet(title = if (item.downloaded) "作品工具  ·  已下载" else "作品工具", subtitle = item.title, onDismiss = onDismiss) {
-        // 1:1 original top 4 shortcuts
-        SheetShortcutRow(
-            listOf(
-                SheetShortcut(
-                    ConcatIcons.MaskStar,
-                    locale.text(if (item.favorite) "bkcut.material.unfavorite" else "bkcut.material.favorite"),
-                    active = item.favorite,
-                ) {
-                    onDismiss(); onToggleFavorite()
-                },
-                SheetShortcut(ConcatIcons.Tag, "标签分类") {
-                    onDismiss(); onOpenLabels()
-                },
-                SheetShortcut(ConcatIcons.Export, "分享清单") {
-                    onDismiss(); onShareItem()
-                },
-                SheetShortcut(ConcatIcons.ArrowUpRight, "打开来源") {
-                    onDismiss(); onOpenSource()
-                },
-            ),
-        )
+    var cloud by remember(item.key) { mutableStateOf(false) }
+    var repair by remember(item.key) { mutableStateOf(false) }
+    if (cloud) {
+        SingleMaterialSheet(item, onDismiss)
+        return
+    }
+    if (repair) {
+        RepairShareSheet(item, onDismiss)
+        return
+    }
+    val cover = rememberBoundedImageBitmap((item.thumbFile ?: item.coverFile)?.absolutePath, 160)
+    MaterialActionSheet(title = item.title, thumbnail = cover,
+        subtitle = listOf(item.site.labelZh, item.durationBadge, if (item.downloaded) "已下载" else "未下载")
+            .filter { it.isNotBlank() }.joinToString(" · "), onDismiss = onDismiss) {
+        SheetOptionRow("云同步", ConcatIcons.CloudSync, enabled = !isLiveTask, accent = true) { cloud = true }
+        SheetOptionRow(locale.text(if (item.favorite) "bkcut.material.unfavorite" else "bkcut.material.favorite"),
+            ConcatIcons.MaskStar, accent = item.favorite) { onDismiss(); onToggleFavorite() }
+        SheetOptionRow("标签分类", ConcatIcons.Tag) { onDismiss(); onOpenLabels() }
+        SheetOptionRow(VideoAction.EDIT.title, ConcatIcons.Razor) { onDismiss(); onEdit(VideoAction.EDIT) }
         if (item.isAlbum || audioMode) {
-            SheetShortcutRow(listOf(edit(VideoAction.EDIT, ConcatIcons.Razor, true),
-                edit(VideoAction.QUICK, ConcatIcons.Sparkle, label = "送快剪")))
-        } else {
-            SheetShortcutRow(listOf(
-                edit(VideoAction.EDIT, ConcatIcons.Film, primary = true),
-                SheetShortcut(ConcatIcons.Split, "分割", active = true) { choosingSplit = true },
-            ))
-        }
+            SheetOptionRow("送快剪", ConcatIcons.Sparkle) { onDismiss(); onEdit(VideoAction.QUICK) }
+        } else SheetOptionRow("分割", ConcatIcons.Split) { choosingSplit = true }
+        if (canBrowser && item.site == MaterialSite.KS && !isLiveTask)
+            SheetOptionRow("补充分享链接", ConcatIcons.Link) { repair = true }
         if (!item.downloaded) SheetOptionRow(downloadLabel, icon = ConcatIcons.Import, accent = true) {
             onDismiss(); onDownloadOrTask()
         }
@@ -182,11 +169,12 @@ internal fun MaterialWorkToolsSheet(
             }
             if (canBrowser) add(SheetShortcut(ConcatIcons.Search, "浏览器识别") { onDismiss(); onOpenBrowser() })
         }
-        for (row in actions.chunked(if (actions.size == 4) 2 else 3)) SheetShortcutRow(row)
+        actions.forEach { action -> SheetOptionRow(action.label, action.icon, onClick = action.onClick) }
+        SheetOptionRow("分享清单", ConcatIcons.Export) { onDismiss(); onShareItem() }
+        if (item.site != MaterialSite.LOCAL)
+            SheetOptionRow("打开来源", ConcatIcons.ArrowUpRight) { onDismiss(); onOpenSource() }
         SheetDivider()
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { more = !more }) { Text(if (more) "收起管理" else "更多管理", color = ConcatColors.fg) }
-        }
+        SheetOptionRow(if (more) "收起管理" else "更多管理", ConcatIcons.More) { more = !more }
         if (more) {
             if (item.site != MaterialSite.LOCAL && !item.isClearedCover)
                 SheetOptionRow("刷新资料", icon = ConcatIcons.Reset) { onDismiss(); onCompleteMetadata(true, false) }
@@ -885,6 +873,7 @@ internal fun MaterialBatchIntakeSheet(
     onDismiss: () -> Unit,
     onDone: (String) -> Unit,
 ) {
+    val downloadPrompt = rememberDownloadPrompt()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var links by remember { mutableStateOf("") }
@@ -938,12 +927,14 @@ internal fun MaterialBatchIntakeSheet(
                         }
                     },
                     onConfirm = {
-                        runIO {
-                            val summary = withContext(Dispatchers.IO) { activePending.commit(store) }
-                            MaterialTransferService.submitCollected(context, activePending)
-                            pending = null
-                            onDone("$summary · 已提交下载队列")
-                            onDismiss()
+                        downloadPrompt.request(activePending.links.size) { options ->
+                            runIO {
+                                val summary = withContext(Dispatchers.IO) { activePending.commit(store) }
+                                MaterialTransferService.submitCollected(context, activePending, options)
+                                pending = null
+                                onDone("$summary · 已提交下载队列")
+                                onDismiss()
+                            }
                         }
                     },
                 )

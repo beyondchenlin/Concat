@@ -185,6 +185,7 @@ internal fun MaterialBrowserScreen(link: String, onBack: () -> Unit, onLogin: (M
     val capturedUrls = remember(link) { CopyOnWriteArrayList<String>() }
     val readPlayerScript = remember(parser.workId) { buildReadPlayerScript(parser.workId) }
 
+    val downloadPrompt = rememberDownloadPrompt()
     fun inspect(expected: BrowserMediaSniffer.SniffedVideo? = null) {
         val view = browser ?: return
         if (!parser.sameVideoPage(view.url)) {
@@ -205,7 +206,11 @@ internal fun MaterialBrowserScreen(link: String, onBack: () -> Unit, onLogin: (M
                     notice = "视频已变化，请重新识别"
                     return@evaluateJavascript
                 }
-                if (MaterialTransferService.submit(context, link, expected.source)) onBack()
+                downloadPrompt.request { options ->
+                    if (browser !== view || revision.get() != token || original != store.itemByKey(parser.workKey)?.row?.toString())
+                        notice = "作品已变化，请重新识别"
+                    else if (MaterialTransferService.submit(context, link, expected.source, options)) onBack()
+                }
                 return@evaluateJavascript
             }
             val resolved = BrowserMediaSniffer.resolve(parser, view.url, data, snapshotCaptured)

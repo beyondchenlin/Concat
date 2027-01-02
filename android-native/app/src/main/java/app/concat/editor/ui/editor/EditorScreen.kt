@@ -203,7 +203,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 model.cancelVideoSplit(task)
             }
         }
-        AlertDialog(onDismissRequest = ::cancelSplit, title = { Text("视频分割") },
+        AlertDialog(onDismissRequest = ::cancelSplit, title = { Text("视频分割", style = ConcatType.dialogTitle) },
             text = { Column {
                 Text(failure ?: if (committing) "正在保存镜头…" else "原片已导入，正在识别镜头…")
                 if (failure == null) androidx.compose.material3.LinearProgressIndicator()
@@ -236,7 +236,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }
     var replaceTarget by rememberSaveable(path, session) { mutableStateOf<String?>(null) }
-    var materialPickerMode by remember { mutableStateOf<String?>(null) } // "media", "overlay", "audio"
+    var materialPickerMode by rememberSaveable(path, session) { mutableStateOf<String?>(null) } // "media", "overlay", "audio"
     var assistantOpen by rememberSaveable(path, session) { mutableStateOf(openAssistantOnStart) }
     var assistantExitBlocked by remember(path, session) { mutableStateOf(false) }
     var confirmSpeechExit by remember(path, session) { mutableStateOf(false) }
@@ -257,7 +257,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         val zh = app.concat.editor.settings.LocalMobileLocale.current.code.startsWith("zh")
         AlertDialog(
             onDismissRequest = { confirmSpeechExit = false },
-            title = { Text(if (zh) "配音还在生成" else "Voiceover in progress") },
+            title = { Text(if (zh) "配音还在生成" else "Voiceover in progress", style = ConcatType.dialogTitle) },
             text = { Text(if (zh) "现在退出会取消未完成的配音。" else "Leaving now cancels the unfinished voiceover.") },
             confirmButton = { TextButton(onClick = {
                 confirmSpeechExit = false
@@ -350,17 +350,29 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         model.import(uris, audio = true)
     }
+    var pendingReplacement by rememberSaveable(path, session) { mutableStateOf<android.net.Uri?>(null) }
+    pendingReplacement?.let { uri ->
+        AlertDialog(onDismissRequest = { pendingReplacement = null },
+            title = { Text(if (materialPickerMode == "replaceAudio") "替换音频" else "替换画面", style = ConcatType.dialogTitle) },
+            text = { Text("使用选中的文件替换当前片段？") },
+            confirmButton = { TextButton(onClick = {
+                pendingReplacement = null
+                materialPickerMode = null
+                model.replace(replaceTarget, uri)
+            }) { Text("确认替换") } },
+            dismissButton = { TextButton(onClick = { pendingReplacement = null }) { Text("重新选择") } })
+    }
     val pickReplacement = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        model.replace(replaceTarget, uri)
+        pendingReplacement = uri
     }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         model.setCoverPicture(uri)
     }
     val pickReplacementSound = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        model.replace(replaceTarget, uri)
+        pendingReplacement = uri
     }
     val replacementFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        model.replace(replaceTarget, uri)
+        pendingReplacement = uri
     }
     fun addMedia() { materialPickerMode = "media" }
 
@@ -777,12 +789,12 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     val library = application.concat.bgmLibrary
                     val tracks by library.tracks.collectAsStateWithLifecycle()
                     app.concat.editor.ui.quickcut.BgmLibrarySheet(
-                        tracks = tracks, activePath = null,
+                        tracks = tracks, activePath = null, replacing = true,
                         onSelect = { chosen ->
                             materialPickerMode = null
                             if (chosen != null) model.replace(replaceTarget, local = chosen)
                         },
-                        onImportAudio = { materialPickerMode = null; pickReplacementSound.launch(arrayOf("audio/*")) },
+                        onImportAudio = { pickReplacementSound.launch(arrayOf("audio/*")) },
                         onSaveExtractedToLibrary = { file, title ->
                             application.concat.scope.launch { library.importFile(java.io.File(file), title, "素材库音频") }
                         },

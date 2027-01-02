@@ -10,6 +10,7 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.6.0" />
     <Content Include="../../android-native/app/src/main/assets/tts-models.json" Link="tts-models.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

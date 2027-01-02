@@ -58,14 +58,30 @@ internal class MaterialVideoRoutes(private val site: MaterialSite) {
 
     fun merge(other: MaterialVideoRoutes) = other.entries.values.forEach(::add)
 
-    fun ranked(): List<Candidate> {
-        val sorted = entries.values.sortedWith(priority)
+    fun ranked(standard: Boolean = false): List<Candidate> {
+        // For portrait videos the short edge is the p grade. Keep unknown renditions as fallbacks.
+        val order = if (!standard) priority else compareBy<Candidate> {
+            when (it.grade) {
+                0 -> Int.MAX_VALUE
+                in 1..720 -> 720 - it.grade
+                else -> it.grade
+            }
+        }.then(priority)
+        val sorted = entries.values.sortedWith(order)
         if (site == MaterialSite.KS) {
             val selected = sorted.take(4).toMutableList()
+            // Multiple CDN mirrors of one grade must not displace every lower grade.
+            val grades = sorted.filter { it.grade > 0 }.distinctBy { it.grade }.take(4)
+            for (candidate in grades) {
+                if (selected.any { it.grade == candidate.grade }) continue
+                val replace = selected.indexOfLast { item -> selected.count { it.grade == item.grade } > 1 }
+                if (replace >= 0) selected[replace] = candidate
+            }
+            selected.sortWith(order)
             sorted.firstOrNull { it.kind == "direct" && it !in selected }?.let(selected::add)
             return selected
         }
-        if (site != MaterialSite.DY || sorted.firstOrNull()?.kind == "player") return sorted
+        if (standard || site != MaterialSite.DY || sorted.firstOrNull()?.kind == "player") return sorted
         // Only use a playback identifier supplied by a verified work, never its public work ID.
         val playback = sorted.mapNotNull { candidate ->
             val url = URL(candidate.url)

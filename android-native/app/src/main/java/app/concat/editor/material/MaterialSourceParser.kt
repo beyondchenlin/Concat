@@ -33,6 +33,7 @@ class MaterialSourceParser internal constructor(
 ) {
     constructor(rawText: String) : this(rawText, { it.openConnection() as HttpURLConnection }, PlatformSession::hasSession)
 
+    internal var options = DownloadOptions()
     val site: MaterialSite
     var page: URL
         private set
@@ -144,6 +145,17 @@ class MaterialSourceParser internal constructor(
             throw MaterialReasonException("跳转后作品不一致，已停止")
     }
 
+    internal fun resolveRepair(expected: String) {
+        if (!expected.startsWith("KS-") || site != MaterialSite.KS || isProfile)
+            throw MaterialReasonException("请使用同一条快手作品的分享链接")
+        fun checkWork() {
+            if (workKey != expected) throw MaterialReasonException("链接指向另一条作品，已保留原任务")
+        }
+        if (workKey.isNotEmpty()) checkWork()
+        resolve(::checkWork)
+        checkWork()
+    }
+
     fun resolve(onIdentified: () -> Unit = {}) {
         if (isProfile) return
         if (site == MaterialSite.DY && workId.isNotEmpty()) {
@@ -154,6 +166,17 @@ class MaterialSourceParser internal constructor(
         if (isProfile || slides.isNotEmpty()) return
         if (!routes.hasVideo && rejectedMarked) throw MaterialReasonException("平台只返回带水印版本，未保存")
         if (!routes.hasVideo || site == MaterialSite.DY) tryDetail(optional = routes.hasVideo)
+        // Old exports kept only the desktop URL. Probe one public mobile entry after a
+        // valid but empty desktop document. readPage enforces the original work ID.
+        if (site == MaterialSite.KS && !routes.hasVideo && slides.isEmpty() &&
+            page.path.startsWith("/short-video/") && workId.isNotEmpty()) {
+            MaterialDiagnostics.event("ks.retry", "work=$workKey desktop_empty=true entry=fw/photo")
+            page = URL("https://v.m.chenzhongtech.com/fw/photo/$workId")
+            visitedNodes = 0
+            readPage()
+            if (!routes.hasVideo && slides.isEmpty() && rejectedMarked)
+                throw MaterialReasonException("平台只返回带水印版本，未保存")
+        }
         if (site == MaterialSite.IG && !routes.hasVideo && slides.isEmpty()) {
             if (rejectedMarked) throw MaterialReasonException("平台只返回带水印版本，未保存")
             instagramLookup()
@@ -357,7 +380,7 @@ class MaterialSourceParser internal constructor(
         if (author.isEmpty()) author = "未识别博主"
     }
 
-    internal fun candidates() = routes.ranked()
+    internal fun candidates() = routes.ranked(options.standard)
 
     /** Only rendition failures permit another attempt. Storage errors and access refusals propagate. */
     internal fun downloadVerified(
@@ -398,7 +421,7 @@ class MaterialSourceParser internal constructor(
     }
 
     private fun sizeLimit(): Nothing {
-        if (site == MaterialSite.DY) throw MaterialInvalidMediaException("当前视频版本超过 512 MiB")
+        if (site == MaterialSite.DY || candidates().size > 1) throw MaterialInvalidMediaException("当前视频版本超过 512 MiB")
         throw MaterialReasonException("原片超过 512 MiB")
     }
 
@@ -674,10 +697,11 @@ class MaterialSourceParser internal constructor(
     private fun extractInstagramPolarisScripts(scripts: List<HtmlSnippet.ScriptBlock>) {
         fun acceptItem(item: JSONObject?, parent: JSONObject?, tag: String): Boolean {
             if (item == null || !matchesWork(item) || isExcluded(item)) return false
-            extractWorkObject(item, parent)
+            if (routes.hasVideo && !album.incomplete) collectRenditions(item)
+            else extractWorkObject(item, parent)
             if (routes.hasVideo || slides.isNotEmpty()) {
                 MaterialDiagnostics.event(tag, "work=$workKey videos=${candidates().size} slides=${slides.size}")
-                return true
+                return slides.isNotEmpty()
             }
             return false
         }
@@ -736,8 +760,8 @@ class MaterialSourceParser internal constructor(
         return false
     }
 
-    private fun ready() = visitedNodes >= 40_000 || slides.isNotEmpty() ||
-        (routes.hasVideo && !album.incomplete && site != MaterialSite.DY)
+    // Later scripts for the same work may contain the actual rendition ladder.
+    private fun ready() = visitedNodes >= 40_000 || slides.isNotEmpty()
 
     private fun matchesWork(obj: JSONObject): Boolean {
         val key = when (site) {
@@ -770,10 +794,9 @@ class MaterialSourceParser internal constructor(
                 }
             }
             is JSONObject -> {
-                if (matchesWork(node)) {
-                    if (site == MaterialSite.DY && routes.hasVideo && !album.incomplete) {
-                        node.optJSONObject("video")?.let(::douyinVideo)
-                    } else extractWorkObject(node, parent)
+                if (matchesWork(node) && !isExcluded(node)) {
+                    if (routes.hasVideo && !album.incomplete) collectRenditions(node)
+                    else extractWorkObject(node, parent)
                 }
                 val keys = node.keys()
                 while (keys.hasNext() && !ready()) {
@@ -813,7 +836,10 @@ class MaterialSourceParser internal constructor(
         }
 
         album.inspect(o, parent)
+        collectRenditions(o)
+    }
 
+    private fun collectRenditions(o: JSONObject) {
         when (site) {
             MaterialSite.LOCAL -> return
             MaterialSite.DY -> o.optJSONObject("video")?.let(::douyinVideo)

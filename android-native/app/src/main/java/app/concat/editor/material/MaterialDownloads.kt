@@ -15,6 +15,15 @@ internal enum class DownloadPhase {
     QUEUED, RUNNING, PAUSED, INTERRUPTED, FAILED, PUBLISHING
 }
 
+data class DownloadOptions(val standard: Boolean = false, val cover: Boolean = true) {
+    companion object {
+        fun defaults(context: android.content.Context): DownloadOptions {
+            val prefs = context.getSharedPreferences("material-download", 0)
+            return DownloadOptions(prefs.getBoolean("standard", false), prefs.getBoolean("cover", true))
+        }
+    }
+}
+
 internal data class DownloadJob(
     val id: String,
     val group: String,
@@ -31,6 +40,7 @@ internal data class DownloadJob(
     val trace: String = id,
     val position: Int = 1,
     val attempt: Int = 0,
+    val options: DownloadOptions = DownloadOptions(),
 ) {
     val platform get() = key.substringBefore('-').takeIf { s -> MaterialSite.entries.any { it.code == s } }
         ?: runCatching { MaterialSourceParser(link).site.code }.getOrDefault("ALL")
@@ -49,6 +59,7 @@ internal data class DownloadJob(
     fun encode() = JSONObject().put("id", id).put("group", group).put("kind", kind.name)
         .put("key", key).put("link", link).put("phase", phase.name).put("percent", percent)
         .put("message", message).put("ready", ready).put("origin",origin)
+        .put("standard", options.standard).put("cover", options.cover)
         .put("batch",batch).put("trace",trace).put("position",position).put("attempt",attempt).toString()
 
     companion object {
@@ -68,7 +79,8 @@ internal data class DownloadJob(
             return DownloadJob(id, o.getString("group"), DownloadKind.valueOf(o.getString("kind")),
                 key, link, phase, o.optInt("percent", -1), o.optString("message"), ready,o.optString("origin"),
                 o.optString("batch",o.getString("group")),o.optString("trace",id),
-                o.optInt("position",1),o.optInt("attempt",if (phase == DownloadPhase.QUEUED) 0 else 1))
+                o.optInt("position",1),o.optInt("attempt",if (phase == DownloadPhase.QUEUED) 0 else 1),
+                DownloadOptions(o.optBoolean("standard"), o.optBoolean("cover", true)))
         }
     }
 }
@@ -77,6 +89,9 @@ internal data class DownloadJob(
 internal fun MaterialSourceParser.publicDownloadLink(): String {
     val path = page.path
     if (workKey.isNotBlank()) {
+        if (site == MaterialSite.KS && path.startsWith("/fw/photo/")) {
+            return "https://v.m.chenzhongtech.com/fw/photo/$workId"
+        }
         if (site == MaterialSite.KS && path.startsWith("/fw/long-video/")) {
             return "https://v.m.chenzhongtech.com/fw/long-video/$workId"
         }
@@ -96,6 +111,13 @@ internal fun MaterialSourceParser.publicDownloadLink(): String {
     return if (path.matches(Regex(safe))) "https://$host$path" else ""
 }
 
+internal fun DownloadJob.retryRequest(local: JSONObject?): DownloadRequest {
+    val updated = if (key.startsWith("KS-") && local != null && MaterialWorkTable.workKey(local) == key)
+        MaterialWorkTable.cleanWorkUrl(local).takeIf { it.startsWith("https://v.m.chenzhongtech.com/fw/") }
+    else null
+    return DownloadRequest(MaterialSourceParser(updated ?: link), key, previousId = id)
+}
+
 internal data class DownloadRequest(
     val source: MaterialSourceParser,
     val expectedKey: String = "",
@@ -105,6 +127,7 @@ internal data class DownloadRequest(
     val batch: String? = null,
     val origin: String = "",
     val forceYtDlp: Boolean = false,
+    val resolved: Boolean = false,
 )
 
 internal data class DownloadEdit(
@@ -125,8 +148,8 @@ internal class MaterialDownloads(
     private val requests = mutableMapOf<String, DownloadRequest>()
     private val rows get() = state.value
 
-    private fun change(edit: DownloadEdit) {
-        persist(edit)
+    private fun change(edit: DownloadEdit, commit: (DownloadEdit) -> Unit = persist) {
+        commit(edit)
         val updated = rows.toMutableMap()
         for (id in edit.remove) {
             updated.remove(id)
@@ -156,7 +179,7 @@ internal class MaterialDownloads(
     }
 
     @Synchronized
-    fun admit(kind: DownloadKind, inputs: List<DownloadRequest>): List<DownloadJob> {
+    fun admit(kind: DownloadKind, inputs: List<DownloadRequest>, options: DownloadOptions = DownloadOptions()): List<DownloadJob> {
         val group = UUID.randomUUID().toString()
         val occupied = rows.values.associateBy { it.slot }
         val selected = hashSetOf<String>()
@@ -168,11 +191,16 @@ internal class MaterialDownloads(
                 throw MaterialReasonException("补下载作品编号不一致")
             val job = DownloadJob(UUID.randomUUID().toString(), group, kind, p.workKey, p.publicDownloadLink(),origin=input.origin.ifEmpty { input.previousId?.let { rows[it]?.origin }.orEmpty() })
             val old = occupied[job.slot]
-            if (input.previousId != null && (old?.id != input.previousId || old.link != job.link)) continue
+            if (input.previousId != null) {
+                if (old?.id != input.previousId) continue
+                // A clean re-import may upgrade an old desktop URL for the exact same KS work.
+                if (old.link != job.link && !(old.key == job.key && job.key.startsWith("KS-") &&
+                    job.link.startsWith("https://v.m.chenzhongtech.com/fw/"))) continue
+            }
             if (old != null && !old.retryable || !selected.add(job.slot)) continue
             if (old != null) replaced.add(old.id)
             val prior = old?.takeIf { input.previousId != null }
-            accepted[job.copy(batch = prior?.batch ?: input.batch ?: group, trace = prior?.trace ?: job.id,
+            accepted[job.copy(options = prior?.options ?: options, batch = prior?.batch ?: input.batch ?: group, trace = prior?.trace ?: job.id,
                 position = prior?.position ?: input.position ?: (index+1), attempt = prior?.attempt ?: 0,
                 kind = prior?.kind?.takeUnless { it == DownloadKind.PLAYER } ?: kind)] = input
         }
@@ -237,6 +265,15 @@ internal class MaterialDownloads(
         DownloadFiles(root(), id).discardStage()
         change(DownloadEdit(put = listOf(job.copy(phase = DownloadPhase.FAILED, message = reason))))
         requests.remove(id)
+    }
+
+    /** Publish a restored original and retire its old retry receipt in the same index write. */
+    @Synchronized
+    fun restoreOriginal(key: String, commit: (DownloadEdit) -> Unit) {
+        require(key.isNotBlank())
+        val matched = rows.values.filter { it.key == key }
+        check(matched.none { it.live || it.ready != null }) { "此素材正在下载，请稍后再试" }
+        change(DownloadEdit(remove = matched.mapTo(mutableSetOf()) { it.id }, clearPending = key, complete = true), commit)
     }
 
     @Synchronized

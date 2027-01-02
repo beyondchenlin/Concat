@@ -1,7 +1,9 @@
 # BK CUT（智能剪辑软件）需求文档索引
 
-## 自建服务器与跨网络工程同步（2027年1月1日，规划中）
+## 自建服务器与跨网络工程同步（2027年1月2日，个人试点）
 
+- [扫码配对、按工程和分库同步 v1.1 评审修订稿](bk-cut-cloud-sync-20270101/PAIRING-AND-SCOPE.md) · [离线交互原型](bk-cut-cloud-sync-20270101/sync-preview.html)
+- [两次独立评审与修订记录](bk-cut-cloud-sync-20270101/PAIRING-REVIEW.md) · [实施约束与验收用例](bk-cut-cloud-sync-20270101/SYNC-CONTRACT.md)
 - [跨网络工程同步 PRD v1.0](bk-cut-cloud-sync-20270101/PRD.md)
 - [云同步方案对比、服务代码与双端试跑](../../src/cloud/README.md)
 - [香港实例评估、14 项验收与迁往中国内地的步骤](bk-cut-cloud-sync-20270101/PILOT.md)
