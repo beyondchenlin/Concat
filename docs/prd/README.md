@@ -1,5 +1,12 @@
 # BK CUT（智能剪辑软件）需求文档索引
 
+> [同步与模型中心独立配置约定](bk-cut-localai-sync-20270102/SERVICES.md) · 两端分开配对、分开授权，后续中转按服务独立配置。原合并向导设计作废。
+
+## LocalAI 语音、异地连接与单项同步（2027年1月2日，局域网联调）
+
+- **实施与验证**　[手机与电脑传什么、返回什么](bk-cut-localai-sync-20270102/DELIVERY.md) · [语音模型选型和验证状态](bk-cut-localai-sync-20270102/SERVICES.md#语音模型选型) · [一期局域网 PRD 与页面说明](bk-cut-localai-sync-20270102/LAN-PRD.md) · [手机和 Windows 可点击 Demo](bk-cut-localai-sync-20270102/lan-demo.html)
+- [整体方案与后续异地访问](bk-cut-localai-sync-20270102/PRD.md) · [切网概念原型](bk-cut-localai-sync-20270102/preview.html)
+
 ## 自建服务器与跨网络工程同步（2027年1月2日，个人试点）
 
 - [扫码配对、按工程和分库同步 v1.1 评审修订稿](bk-cut-cloud-sync-20270101/PAIRING-AND-SCOPE.md) · [离线交互原型](bk-cut-cloud-sync-20270101/sync-preview.html)

@@ -136,16 +136,24 @@ internal fun MaterialWorkToolsSheet(
     MaterialActionSheet(title = item.title, thumbnail = cover,
         subtitle = listOf(item.site.labelZh, item.durationBadge, if (item.downloaded) "已下载" else "未下载")
             .filter { it.isNotBlank() }.joinToString(" · "), onDismiss = onDismiss) {
-        SheetOptionRow("云同步", ConcatIcons.CloudSync, enabled = !isLiveTask, accent = true) { cloud = true }
-        SheetOptionRow(locale.text(if (item.favorite) "bkcut.material.unfavorite" else "bkcut.material.favorite"),
-            ConcatIcons.MaskStar, accent = item.favorite) { onDismiss(); onToggleFavorite() }
-        SheetOptionRow("标签分类", ConcatIcons.Tag) { onDismiss(); onOpenLabels() }
-        SheetOptionRow(VideoAction.EDIT.title, ConcatIcons.Razor) { onDismiss(); onEdit(VideoAction.EDIT) }
-        if (item.isAlbum || audioMode) {
-            SheetOptionRow("送快剪", ConcatIcons.Sparkle) { onDismiss(); onEdit(VideoAction.QUICK) }
-        } else SheetOptionRow("分割", ConcatIcons.Split) { choosingSplit = true }
-        if (canBrowser && item.site == MaterialSite.KS && !isLiveTask)
-            SheetOptionRow("补充分享链接", ConcatIcons.Link) { repair = true }
+        SheetShortcutRow(buildList {
+            add(SheetShortcut(ConcatIcons.MaskStar,
+                locale.text(if (item.favorite) "bkcut.material.unfavorite" else "bkcut.material.favorite"),
+                active = item.favorite) { onDismiss(); onToggleFavorite() })
+            add(SheetShortcut(ConcatIcons.Tag, "标签分类") { onDismiss(); onOpenLabels() })
+            add(SheetShortcut(ConcatIcons.Export, "分享清单") { onDismiss(); onShareItem() })
+            if (item.site != MaterialSite.LOCAL)
+                add(SheetShortcut(ConcatIcons.ArrowUpRight, "打开来源") { onDismiss(); onOpenSource() })
+        })
+        val quick = item.isAlbum || audioMode
+        SheetShortcutRow(listOf(
+            SheetShortcut(if (quick) ConcatIcons.Razor else ConcatIcons.Film, VideoAction.EDIT.title, accentBg = true) {
+                onDismiss(); onEdit(VideoAction.EDIT)
+            },
+            if (quick) SheetShortcut(ConcatIcons.Sparkle, "送快剪", active = true) {
+                onDismiss(); onEdit(VideoAction.QUICK)
+            } else SheetShortcut(ConcatIcons.Split, "分割", active = true) { choosingSplit = true },
+        ))
         if (!item.downloaded) SheetOptionRow(downloadLabel, icon = ConcatIcons.Import, accent = true) {
             onDismiss(); onDownloadOrTask()
         }
@@ -168,13 +176,15 @@ internal fun MaterialWorkToolsSheet(
                 })
             }
             if (canBrowser) add(SheetShortcut(ConcatIcons.Search, "浏览器识别") { onDismiss(); onOpenBrowser() })
+            if (canBrowser && item.site == MaterialSite.KS && !isLiveTask)
+                add(SheetShortcut(ConcatIcons.Link, "补充分享链接") { repair = true })
         }
-        actions.forEach { action -> SheetOptionRow(action.label, action.icon, onClick = action.onClick) }
-        SheetOptionRow("分享清单", ConcatIcons.Export) { onDismiss(); onShareItem() }
-        if (item.site != MaterialSite.LOCAL)
-            SheetOptionRow("打开来源", ConcatIcons.ArrowUpRight) { onDismiss(); onOpenSource() }
+        for (row in actions.chunked(if (actions.size == 4) 2 else 3)) SheetShortcutRow(row)
         SheetDivider()
-        SheetOptionRow(if (more) "收起管理" else "更多管理", ConcatIcons.More) { more = !more }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(enabled = !isLiveTask, onClick = { cloud = true }) { Text("云同步") }
+            TextButton(onClick = { more = !more }) { Text(if (more) "收起管理" else "更多管理", color = ConcatColors.fg) }
+        }
         if (more) {
             if (item.site != MaterialSite.LOCAL && !item.isClearedCover)
                 SheetOptionRow("刷新资料", icon = ConcatIcons.Reset) { onDismiss(); onCompleteMetadata(true, false) }

@@ -92,6 +92,7 @@ import app.concat.editor.ui.material.MaterialTableScreen
 import app.concat.editor.ui.me.MeHubScreen
 import app.concat.editor.ui.projects.ProjectsScreen
 import app.concat.editor.ui.quickcut.QuickCutScreen
+import app.concat.editor.ui.quickcut.QuickCutDraft
 import app.concat.editor.ui.projects.QuickProjectsScreen
 import app.concat.editor.ui.settings.AppLanguage
 import app.concat.editor.ui.settings.SettingsScreen
@@ -313,6 +314,13 @@ private fun WorkbenchShell(
 
     val materialBackStack = remember { mutableStateListOf<MaterialRoute>() }
     var composingQuick by remember { mutableStateOf(false) }
+    val quickState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var quickDraft by remember { mutableStateOf(QuickCutDraft()) }
+    fun finishQuick() {
+        composingQuick = false
+        quickState.removeState("compose")
+        quickDraft = QuickCutDraft()
+    }
     var quickCutSeedMedia by remember { mutableStateOf<List<String>>(emptyList()) }
     var quickCutSeedCopy by remember { mutableStateOf<String?>(null) }
     var quickCutSeedPreset by remember { mutableStateOf<String?>(null) }
@@ -353,7 +361,6 @@ private fun WorkbenchShell(
     }
 
     fun openEditor(projectPath: String, startTool: String? = null, launchAssistant: Boolean = false) {
-        composingQuick = false
         session += 1
         tool = startTool
         openAssistant = launchAssistant
@@ -565,7 +572,7 @@ private fun WorkbenchShell(
         activeTab = WorkbenchTab.Edit
     }
 
-    BackHandler(enabled = activeTab == WorkbenchTab.QuickCut && composingQuick) { composingQuick = false }
+    BackHandler(enabled = activeTab == WorkbenchTab.QuickCut && composingQuick) { finishQuick() }
     val tabContent: @Composable (Modifier) -> Unit = { contentModifier ->
         Box(contentModifier) {
             when (activeTab) {
@@ -578,22 +585,25 @@ private fun WorkbenchShell(
                 )
                 WorkbenchTab.QuickCut -> if (!composingQuick) {
                     QuickProjectsScreen(onOpen = { openEditor(it) }, onCompose = { composingQuick = true })
-                } else QuickCutScreen(
-                    seedMediaPaths = quickCutSeedMedia,
-                    seedCopyText = quickCutSeedCopy,
-                    seedPresetId = quickCutSeedPreset,
-                    seedBgmPath = quickCutSeedBgm,
-                    seedOpenBgmSheet = quickCutOpenBgmSheet,
-                    onSeedConsumed = {
-                        quickCutSeedMedia = emptyList()
-                        quickCutSeedCopy = null
-                        quickCutSeedPreset = null
-                        quickCutSeedBgm = null
-                        quickCutOpenBgmSheet = false
-                    },
-                    onOpenProject = { p, launchAssistant -> openEditor(p, launchAssistant = launchAssistant) },
-                    onBatchCreated = { activeTab = WorkbenchTab.Edit },
-                )
+                } else quickState.SaveableStateProvider("compose") {
+                    QuickCutScreen(
+                        draft = quickDraft,
+                        seedMediaPaths = quickCutSeedMedia,
+                        seedCopyText = quickCutSeedCopy,
+                        seedPresetId = quickCutSeedPreset,
+                        seedBgmPath = quickCutSeedBgm,
+                        seedOpenBgmSheet = quickCutOpenBgmSheet,
+                        onSeedConsumed = {
+                            quickCutSeedMedia = emptyList()
+                            quickCutSeedCopy = null
+                            quickCutSeedPreset = null
+                            quickCutSeedBgm = null
+                            quickCutOpenBgmSheet = false
+                        },
+                        onOpenProject = { p, launchAssistant -> finishQuick(); openEditor(p, launchAssistant = launchAssistant) },
+                        onBatchCreated = { finishQuick(); activeTab = WorkbenchTab.Edit },
+                    )
+                }
                 WorkbenchTab.Material -> MaterialLibraryScreen(
                     onVideo = ::startVideo,
                     incomingLink = prefillMaterialLink,
@@ -644,7 +654,7 @@ private fun WorkbenchShell(
     if (wideLayout) {
         Row(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
             if (showPrimaryNav) {
-                WorkbenchRail(activeTab, materialBadge) { composingQuick = false; activeTab = it }
+                WorkbenchRail(activeTab, materialBadge) { activeTab = it }
             }
             tabContent(Modifier.weight(1f).fillMaxHeight())
         }
@@ -652,7 +662,7 @@ private fun WorkbenchShell(
         Column(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
             tabContent(Modifier.weight(1f).fillMaxWidth())
             if (showPrimaryNav) {
-                WorkbenchBottomBar(activeTab, materialBadge) { composingQuick = false; activeTab = it }
+                WorkbenchBottomBar(activeTab, materialBadge) { activeTab = it }
             }
         }
     }

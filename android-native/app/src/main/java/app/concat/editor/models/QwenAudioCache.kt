@@ -25,9 +25,24 @@ internal fun speechPreviewText(model: SpeechModel, text: String): String {
  * and deletion. Never write user text or cached previews to persistent storage.
  */
 internal class QwenAudioCache(private val limitBytes: Int = 8 * 1024 * 1024) {
+    private var usesGpu = false
+    private var sampling = QwenSampling.DEFAULT
+    private var tuning = SpeechTuning()
+
+    fun configure(gpu: Boolean, mode: QwenSampling, settings: SpeechTuning) {
+        // Preview transport and batching do not change offline synthesis.
+        val offline = settings.copy(fastPreview = false, streamPreview = false, batch = 4)
+        if (usesGpu == gpu && sampling == mode && tuning == offline) return
+        clear()
+        usesGpu = gpu
+        sampling = mode
+        tuning = offline
+    }
+
     private data class Key(val model: SpeechModel, val speaker: String, val text: String, val seed: Int)
     private fun key(model: SpeechModel, voice: Int, text: String) =
-        Key(model, QwenRoles.speaker(voice), text, qwenSeed(model, voice, text))
+        Key(model, if (model.isClone) "base-$voice" else QwenRoles.speaker(voice), text,
+            qwenSeed(model, voice, text, sampling, tuning))
     private val entries = LinkedHashMap<Key, ByteArray>(32, 0.75f, true)
     private var bytes = 0
 

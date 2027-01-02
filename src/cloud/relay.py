@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS server(id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS pairing(
  slot INTEGER PRIMARY KEY CHECK(slot=1), code TEXT UNIQUE NOT NULL,
  expires INTEGER NOT NULL, label TEXT UNIQUE NOT NULL, candidate TEXT,
- check_code TEXT, request TEXT);
+ check_code TEXT, request TEXT, preauthorized TEXT);
 CREATE TABLE IF NOT EXISTS device(
  token TEXT PRIMARY KEY, label TEXT UNIQUE NOT NULL, scope TEXT, principal TEXT NOT NULL,
  first_rev INTEGER NOT NULL);
@@ -157,6 +157,10 @@ def initialize(root):
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA)
         with db:
+            db.execute("BEGIN IMMEDIATE")
+            if "preauthorized" not in {row[1] for row in db.execute("PRAGMA table_info(pairing)")}:
+                # Existing invitations still need an owner's separate decision.
+                db.execute("ALTER TABLE pairing ADD COLUMN preauthorized TEXT")
             db.execute("INSERT INTO server SELECT ? WHERE NOT EXISTS (SELECT 1 FROM server)",
                        (secrets.token_hex(16),))
 
@@ -180,30 +184,38 @@ def issue(root, label, scope=None):
 
 def revoke(root, label):
     with connect(root, True) as db:
+        # A preapproved code is already a grant. Serialize with claim_pairing
+        # so either the unused code or the just-created device is revoked.
+        cancelled = 0
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pairing'").fetchone():
+            cancelled = db.execute("DELETE FROM pairing WHERE label=?", (label,)).rowcount
         db.execute("DELETE FROM asset WHERE published=0 AND owner IN "
                    "(SELECT token FROM device WHERE label=?)", (label,))
-        return db.execute("DELETE FROM device WHERE label=?", (label,)).rowcount
+        return db.execute("DELETE FROM device WHERE label=?", (label,)).rowcount or cancelled
 
 
-def new_pairing(root, origin, label):
+def new_pairing(root, origin, label, *, preauthorized=None):
     """Local administrator action. Issuing another invitation invalidates the old one."""
     from urllib.parse import urlsplit
     require(re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?", origin))
     parsed = urlsplit(origin)
     require(parsed.hostname and parsed.port != 0)
     require(re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", label))
+    # NULL means manual review. An empty list authorizes projects only.
+    if preauthorized is not None:
+        require(set(preauthorized) <= {"copies", "bgm", "materials"})
+        preauthorized = json.dumps(sorted(set(preauthorized)))
     code = secrets.token_urlsafe(16)
     with connect(root, True) as db:
         require(not db.execute("SELECT 1 FROM device WHERE label=?", (label,)).fetchone(), 409, "label")
         db.execute("DELETE FROM pairing")
-        db.execute("INSERT INTO pairing(slot,code,expires,label) VALUES(1,?,?,?)",
-                   (sha(code.encode()), int(time.time())+300, label))
+        db.execute("INSERT INTO pairing(slot,code,expires,label,preauthorized) VALUES(1,?,?,?,?)",
+                   (sha(code.encode()), int(time.time())+300, label, preauthorized))
     return dict(kind="bkcut-project-pair", version=1, gateway=origin, code=code)
 
 
 def claim_pairing(db, body):
-    # No credentials are issued over this unauthenticated route. Only a
-    # previously authorized owner can turn a pending digest into a device.
+    # Only the issuer chooses permissions. The phone supplies its own key digest.
     obj = json.loads(body)
     require(set(obj) == {"code", "digest"})
     require(re.fullmatch("[A-Za-z0-9_-]{22}", obj["code"]) and re.fullmatch(SHA, obj["digest"]))
@@ -213,7 +225,11 @@ def claim_pairing(db, body):
         WHERE code=? AND expires>? AND candidate IS NULL""",
         (candidate, check, secrets.token_hex(16), sha(obj["code"].encode()), int(time.time())))
     require(result.rowcount == 1, 410, "expired")
-    return {"pending": True}
+    request, grants = db.execute("SELECT request,preauthorized FROM pairing WHERE slot=1").fetchone()
+    if grants is None:
+        return {"pending": True}
+    decide_pairing(db, {"request": request, "approve": True}, json.loads(grants))
+    return {"pending": False}
 
 
 def pending_device(db):
@@ -222,7 +238,7 @@ def pending_device(db):
     return dict(request=row[0], label=row[1], check=row[2]) if row else None
 
 
-def decide_pairing(db, obj):
+def decide_pairing(db, obj, libraries=()):
     require(set(obj) == {"request", "approve"} and type(obj["approve"]) is bool)
     require(re.fullmatch(ID, obj["request"]))
     row = db.execute("SELECT candidate,label FROM pairing WHERE request=? AND expires>?",
@@ -232,6 +248,9 @@ def decide_pairing(db, obj):
         require(not db.execute("SELECT 1 FROM device WHERE label=? OR token=?", (row[1],row[0])).fetchone(),
                 409, "device")
         db.execute("INSERT INTO device VALUES(?,?,NULL,'paired-projects',0)", row)
+        for kind in set(libraries):
+            require(kind in ("copies", "bgm", "materials"))
+            db.execute("INSERT INTO library_grant VALUES(?,?)", (row[0], kind))
     db.execute("DELETE FROM pairing")
     return {"approved": obj["approve"]}
 
@@ -242,11 +261,7 @@ def approve_local(root, label, check, libraries=()):
         pending = pending_device(db)
         require(pending and pending["label"] == label and pending["check"] == check,
                 410, "no_matching_device")
-        decide_pairing(db, {"request": pending["request"], "approve": True})
-        for kind in set(libraries):
-            require(kind in ("copies", "bgm", "materials"))
-            db.execute("INSERT INTO library_grant SELECT token, ? FROM device WHERE label=?",
-                       (kind, label))
+        decide_pairing(db, {"request": pending["request"], "approve": True}, libraries)
 
 
 def verify(root):
@@ -858,9 +873,11 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("init")
-    pair = sub.add_parser("pair", help="invite an all-projects device for local or owner approval")
+    pair = sub.add_parser("pair", help="authorize one device for all projects by one-time code")
     pair.add_argument("label")
     pair.add_argument("origin", help="public HTTPS origin without a path")
+    pair.add_argument("--review", action="store_true", help="require separate approval after scanning")
+    pair.add_argument("--library", choices=["copies", "bgm", "materials"], action="append", default=[])
     sub.add_parser("cancel-pair")
     confirm = sub.add_parser("approve", help="local administrator: verify the phone's check code")
     confirm.add_argument("label")
@@ -896,10 +913,15 @@ if __name__ == "__main__":
     elif args.action == "pair":
         try:
             initialize(args.directory)
-            payload = new_pairing(args.directory, args.origin, args.label)
+            if args.review and args.library:
+                parser.error("with --review, select libraries when approving")
+            payload = new_pairing(args.directory, args.origin, args.label,
+                                  preauthorized=None if args.review else args.library)
         except (ValueError, Refusal, sqlite3.Error):
             parser.error("check HTTPS origin and unique device label")
-        print("All projects, expires in 5 minutes. Compare codes on the approving device.")
+        print("Private one-time code, expires in 5 minutes. Do not share.")
+        if not args.review:
+            print("First device to redeem gets all projects and these libraries:", args.library)
         try:
             import qrcode
             qr = qrcode.QRCode(border=4)
@@ -917,7 +939,10 @@ if __name__ == "__main__":
         except UnicodeEncodeError:
             print("Use a UTF-8 terminal for the QR or enter the following address and code.")
         print(payload["gateway"], payload["code"])
-        print("Once scanned, use the local approve command or refresh an existing owner device.")
+        if args.review:
+            print("Once scanned, use the local approve command or refresh an existing owner device.")
+        else:
+            print("Scan and confirm on the phone. No further approval needed.")
     elif args.action == "approve":
         print("Approve read/write to ALL projects for", args.label, "and libraries:", args.library)
         try:

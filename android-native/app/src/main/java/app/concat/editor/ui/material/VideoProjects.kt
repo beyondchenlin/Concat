@@ -32,11 +32,16 @@ enum class VideoAction(val title: String, val quick: Boolean = false) {
 data class VideoRequest(val paths: List<String>, val action: VideoAction, val work: String = "")
 internal data class Shot(val start: Long, val end: Long)
 
-internal fun JSONObject.selectedShots(indices: List<Int>? = null): List<Shot> {
+internal fun JSONObject.selectedShots(indices: List<Int>? = null): List<Shot> =
+    readShots(indices, limit = 1023)
+
+internal fun JSONObject.sourceShots(): List<Shot> = readShots(null, limit = Int.MAX_VALUE)
+
+private fun JSONObject.readShots(indices: List<Int>?, limit: Int): List<Shot> {
     val rows = getJSONArray("shots")
     val order = indices ?: (0 until rows.length()).toList()
     require(order.isNotEmpty()) { "没有可用镜头，请重新识别" }
-    require(order.size <= 1023) { "超过 1023 段，请在高级选镜中分批创建" }
+    require(order.size <= limit) { "超过 1023 段，请在高级选镜中分批创建" }
     val cuts = order.map {
         val row = rows.getJSONObject(it)
         Shot(row.getLong("start"), row.getLong("end"))

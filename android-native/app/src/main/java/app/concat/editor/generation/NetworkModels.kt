@@ -10,6 +10,11 @@ internal fun modelName(id:String) = when(id) {
     "small" -> "Whisper Small"
     "base" -> "Whisper Base"
     "tiny" -> "Whisper Tiny"
+    "omnivoice" -> "OmniVoice"
+    "qwen3-asr" -> "Qwen3-ASR"
+    "fun-asr-nano-2512" -> "Fun-ASR Nano 2512"
+    "seaco-paraformer" -> "SeACo 中文分段"
+    "whisper-large-v3" -> "Whisper Large v3"
     else -> "未识别的模型"
 }
 
@@ -26,10 +31,23 @@ internal fun JSONObject.preparationHint():String {
     return "电脑模型预热中 · $detail\n首次启动可能较慢，完成后会自动刷新。"
 }
 
-internal fun JSONObject.installed(speech:Boolean):List<String> {
+internal fun JSONObject.localAi() = str("execution")=="localai"
+internal fun JSONObject.speechService() =
+    optInt("version")==1 && (localAi() || str("execution")=="desktop-local")
+
+internal fun JSONObject.installed(speech:Boolean,kind:String=if(speech)"tts" else "text"):List<String> {
     if(preparing())return emptyList()
     val key=if(speech)"tts" else "asr"
     if(!optBoolean(key))return emptyList()
+    if(localAi()) {
+        val supported=when(kind) {
+            "tts" -> listOf("omnivoice")
+            "captions", "text" -> listOf("qwen3-asr","fun-asr-nano-2512","seaco-paraformer","whisper-large-v3")
+            else -> return emptyList()
+        }
+        val ids=optJSONArray(key+"Models") ?: return emptyList()
+        return supported.filter { id -> (0 until ids.length()).any { ids.optString(it)==id } }
+    }
     val supported=if(speech)listOf("qwen-17","qwen-06") else listOf("small","base","tiny")
     // Early v1 services only supplied booleans and a single, fixed route.
     if(!has(key+"Models"))return listOf(supported.last())

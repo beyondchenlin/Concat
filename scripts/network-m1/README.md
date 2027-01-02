@@ -2,6 +2,18 @@
 
 在仓库根目录使用 PowerShell。仅用专门的隔离数据目录、隔离签名和测试模拟器。服务源文件位于 `src/phone`，不依赖 M0 的 Python 服务。Windows 只从可执行文件旁的 `phone` 目录启动协同组件。
 
+## LocalAI 独立入口
+
+模型电脑可单独运行 BKCut.Phone.exe --localai，配置和授权在 %LOCALAPPDATA%/BK-CUT-LocalAI，监听专用网络 17425，与下文 17421 内置计算和 17423 文件同步分别授权。详见[语音交付标准](../../docs/prd/bk-cut-localai-sync-20270102/DELIVERY.md)。
+
+独立模拟器测试使用带 syncProbe 的主包及其 AndroidTest 包。以本节专用的空白测试根目录启动 Loopback.exe <测试根目录> 18082 localai，向它的标准输入传入模型中心密钥一行，不能放在命令行参数、脚本文件或日志里。用已完成同步配对的专用模拟器执行如下命令。首次使用时仅在模拟器报告 compare 码与测试目录 pending 文件一致后，将相同码写入 action 允许该设备。结束后写入 stop。
+
+~~~powershell
+adb -s $serial shell am instrument -w -r -e localai all com.beyondchenlin.bkcut.synctest.test/app.concat.editor.ui.projects.SyncInstrumentation
+~~~
+
+all 模式用 OmniVoice 配音、SeACo 转文字及生成字幕。qwen 模式测试 Qwen 字词响应，tts 模式只测配音。真实模型与测试响应须分别记录。用 action 批准只存在于隔离测试宿主。不得将含设备授权、密钥或配对文件的测试根目录放进发给用户的包。
+
 ## Windows
 
 1. 按项目原流程构建同一工作树的 Windows GUI，准备包含 `concat.exe` 及全部运行库的目录。必须包含支持 `original_segments` 的新版语音工作进程。

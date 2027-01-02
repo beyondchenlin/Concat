@@ -59,7 +59,7 @@ def fixture(path):
     return app,update
 
 
-def run(adb,path,lost_reply=False):
+def run(adb,path,lost_reply=False,review=False):
     app,update=fixture(path)
     tls,pin=lan.identity(path,"10.0.2.2")
     replaced = []
@@ -74,7 +74,9 @@ def run(adb,path,lost_reply=False):
         return app(env, respond)
     server=lan.serve("127.0.0.1",tls,gateway)
     try:
-        invite=relay.new_pairing(path,"https://10.0.2.2:17423","emulator")
+        libraries = ["bgm", "copies", "materials"]
+        invite=relay.new_pairing(path,"https://10.0.2.2:17423","emulator",
+                                 preauthorized=None if review else libraries)
         invite.update(kind="bkcut-lan-sync",pin=pin)
         subprocess.run(adb+["shell","run-as",PACKAGE,"sh","-c","'mkdir -p files && cat > files/sync-fixture.json'"],
                        input=relay.encode(invite),check=True)
@@ -84,8 +86,14 @@ def run(adb,path,lost_reply=False):
             for line in proc.stdout:
                 match=re.search("matchCode=([0-9a-f]{12})",line)
                 if match:
-                    relay.approve_local(path,"emulator",match[1],["bgm","copies","materials"])
-                    print("PASS pinned enrollment and local approval")
+                    if review:
+                        relay.approve_local(path, "emulator", match[1], libraries)
+                        print("PASS pinned enrollment and local approval")
+                    else:
+                        with relay.connect(path) as db:
+                            assert relay.pending_device(db) is None
+                            assert db.execute("SELECT 1 FROM device WHERE label='emulator'").fetchone()
+                        print("PASS pinned enrollment without further approval")
                 elif "receivedV1=yes" in line:
                     update()
                     print("PASS server published v2")
@@ -114,8 +122,9 @@ if __name__=="__main__":
     parser.add_argument("serial")
     parser.add_argument("--adb",default="adb")
     parser.add_argument("--lost-reply",action="store_true")
+    parser.add_argument("--review",action="store_true")
     args=parser.parse_args()
     if not re.fullmatch("emulator-[0-9]+",args.serial):
         parser.error("requires a disposable Android emulator")
     with tempfile.TemporaryDirectory() as root:
-        run([args.adb,"-s",args.serial],Path(root),args.lost_reply)
+        run([args.adb,"-s",args.serial],Path(root),args.lost_reply,args.review)

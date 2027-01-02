@@ -27,6 +27,24 @@ fn reject_insecure_remote_and_unsafe_file_names() {
 }
 
 #[test]
+fn cloud_upload_requires_a_regular_file_without_parent_traversal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let media = tmp.path().join("media");
+    fs::create_dir(&media).unwrap();
+    fs::write(media.join("clip.mp4"), b"fixture").unwrap();
+    assert!(plain(&media.join("clip.mp4")));
+    assert!(!plain(&media));
+    assert!(!plain(&media.join("../media/clip.mp4")));
+    assert!(!plain(&media.join("missing.mp4")));
+    #[cfg(unix)]
+    {
+        let alias = tmp.path().join("alias");
+        std::os::unix::fs::symlink(&media, &alias).unwrap();
+        assert!(!plain(&alias.join("clip.mp4")));
+    }
+}
+
+#[test]
 fn android_album_pages_resolve_only_supported_local_image_signatures() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("p1.img");

@@ -92,7 +92,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 }
 
-private enum class Page { Home, Appearance, Providers, Network, Captions, Speech, Downloads, About }
+private enum class Page { Home, Appearance, Providers, Sync, Network, Captions, Speech, Downloads, About }
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
@@ -101,6 +101,10 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     var captionChoice by remember { mutableStateOf(context.captionModelChoice) }
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     val back: () -> Unit = { if (page == Page.Home) onBack() else page = Page.Home }
+    if (page == Page.Sync) {
+        app.concat.editor.ui.projects.CloudProjects(null, onChanged = {}, dismiss = back)
+        return
+    }
     if (page == Page.Network) {
         Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
             app.concat.editor.generation.NetworkPane(onBack = back)
@@ -173,7 +177,9 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                         Group {
                             Setting(ConcatIcons.Sparkle, locale.text("modelSettings.title")) { page = Page.Providers }
                             Rule()
-                            Setting(ConcatIcons.Link, "网络服务", "局域网电脑与任务记录") { page = Page.Network }
+                            Setting(ConcatIcons.CloudSync, "同步连接", "局域网电脑或云端 · 工程和素材") { page = Page.Sync }
+                            Rule()
+                            Setting(ConcatIcons.Link, "模型中心与网络服务", "LocalAI、桌面语音与任务记录") { page = Page.Network }
                             Rule()
                             AssistantPreloadRow()
                             Rule()
@@ -214,7 +220,7 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                     val list = if (page == Page.Captions) models.info.transcribers else models.info.speech
                     if (!models.loaded) item { Text(locale.text("mobile.loading"), color = Palette.muted) }
                     items(list, key = { it.id }) { info ->
-                        ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) },
+                        ModelRow(info, models.downloads[info.id], onDownload = { model.models.download(info) },
                             onDelete = { deleting = info }, onPause = { model.models.pause(info.id) },
                             selected = captionChoice == info.id,
                             select = if (page == Page.Captions && info.downloaded) ({
@@ -223,7 +229,7 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                             }) else null)
                     }
                 }
-                Page.Providers, Page.Network -> Unit
+                Page.Providers, Page.Network, Page.Sync -> Unit
                 Page.About -> {
                     item {
                         Column(
@@ -345,8 +351,9 @@ private fun About(label: String, value: String) {
 }
 
 @Composable
-private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, onDelete: () -> Unit, onPause: () -> Unit,
+private fun ModelRow(info: ModelInfo, download: app.concat.editor.models.ModelDownload?, onDownload: () -> Unit, onDelete: () -> Unit, onPause: () -> Unit,
                      selected: Boolean, select: (() -> Unit)?) {
+    val progress = download?.fraction
     val locale = LocalMobileLocale.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -355,9 +362,9 @@ private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, 
                 ModelFacts(info)
             }
             when {
-                progress != null && app.concat.editor.models.SpeechModel.find(info.id) != null ->
+                download != null && app.concat.editor.models.SpeechModel.find(info.id) != null ->
                     TextButton(onClick = onPause) {
-                        Text((if (locale.code.startsWith("zh")) "暂停 " else "Pause ") + (progress * 100).toInt() + "%")
+                        Text(download.pauseLabel(locale.code.startsWith("zh")))
                     }
                 progress != null -> Text("${(progress * 100).toInt()}%", color = Palette.accent, fontSize = 12.sp)
                 info.downloaded && info.sizeBytes > 0 -> TextButton(onClick = onDelete) { Text(locale.text("common.delete")) }

@@ -89,19 +89,54 @@ class TextDraftTest {
     }
 
     @Test fun captionPreviewEditsOnlyOneCueAndConfirmationLinksTheLaneOnce() {
-        val look = JSONObject().put("style", JSONObject().put("align", "right"))
+        val look = JSONObject().put("style", JSONObject().put("content", "").put("align", "right"))
         val captions = view.copy(clips = listOf(clip.copy(caption = true)), tracks = listOf(Track("lane", true, false, look)))
         val preview = draft.command(captions, { null }, preview = true)
         val saved = draft.command(captions, { null }).getJSONArray("commands")
-        assertTrue(preview.similar(saved.getJSONObject(0)))
+        assertTrue(preview.similar(saved.getJSONObject(1)))
+        assertTrue(preview.similar(draft.command(captions, { null }, linkCaptions = false)))
         assertEquals(2, saved.length())
-        val lane = saved.getJSONObject(1)
+        val lane = saved.getJSONObject(0)
         assertEquals("setCaptionLook", lane.getString("op"))
         assertTrue(lane.getBoolean("preservePositions"))
         val style = lane.getJSONObject("look").getJSONObject("style")
         assertEquals("", style.getString("content"))
         assertEquals("right", style.getString("align"))
         assertFalse(look.getJSONObject("style").has("strokeWidth"))
+    }
+
+    @Test fun linkedSizeKeepsLocalColoursAndCorrectingWordsDoesNotRestyleTheLane() {
+        val base = JSONObject("""{"content":"","fontSize":0.06,"color":"#ffffff"}""")
+        val look = JSONObject().put("style", base).put("offsetY", 0.28)
+        fun cue(id: String, colour: String) = clip.copy(id = id, caption = true,
+            text = JSONObject(base.toString()).put("content", id).put("color", colour))
+        val other = cue("other", "#0000ff")
+        other.text!!.put("words", JSONArray("""[{"from":0,"to":5,"start":0.1,"end":0.3}]"""))
+        val captions = view.copy(
+            clips = listOf(cue("title", "#ff0000"), other, cue("plain", "#ffffff"),
+                cue("different", "#ffff00").copy(trackId = "second"), clip.copy(id = "ordinary")),
+            tracks = listOf(Track("lane", true, false, look), Track("second", true, false, look)),
+        )
+        val correction = TextDraft("title", 1.0, "改字", 0.06, "#ff0000")
+        val edit = correction.command(captions, { null })
+        assertEquals("updateClip", edit.getString("op"))
+        assertEquals("title", edit.getString("clipId"))
+        val commands = correction.copy(size = 0.09).command(captions, { null }).getJSONArray("commands")
+        assertEquals(3, commands.length())
+        val lane = commands.getJSONObject(0).getJSONObject("look")
+        assertEquals(0.28, lane.getDouble("offsetY"), 0.0)
+        assertEquals(0.09, lane.getJSONObject("style").getDouble("fontSize"), 0.0)
+        assertEquals("#ffffff", lane.getJSONObject("style").getString("color"))
+        fun text(i: Int) = commands.getJSONObject(i).getJSONObject("patch").getJSONObject("text")
+        assertEquals("other", commands.getJSONObject(1).getString("clipId"))
+        assertEquals("#0000ff", text(1).getString("color"))
+        assertEquals(0.09, text(1).getDouble("fontSize"), 0.0)
+        assertEquals("other", text(1).getString("content"))
+        assertTrue(text(1).getJSONArray("words").similar(other.text.getJSONArray("words")))
+        assertEquals("#ff0000", text(2).getString("color"))
+        assertEquals("改字", text(2).getString("content"))
+        assertEquals(0.06, other.text.getDouble("fontSize"), 0.0)
+        assertEquals(0.06, base.getDouble("fontSize"), 0.0)
     }
 
     @Test fun editsRealignTimedWordsAndStyledRangesInUnicodeScalars() {

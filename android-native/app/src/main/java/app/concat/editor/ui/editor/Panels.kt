@@ -183,6 +183,7 @@ internal fun TextPanel(
     editor: EditorViewModel,
     onClose: () -> Unit,
     poster: PosterSession? = null,
+    captionsLinked: Boolean = false,
 ) {
     val caption = existing?.caption == true
     val style = existing?.text ?: editor.initialTitle.takeIf { existing == null && poster == null }
@@ -219,6 +220,7 @@ internal fun TextPanel(
         })
     }
     var smartWrap by remember(existing?.id) { mutableStateOf(fresh) }
+    var paintEdits by remember(existing?.id) { mutableStateOf(emptySet<PaintEdit>()) }
     fun set(key: String, value: Any) {
         if (extras.opt(key) == value) return
         poster?.look = null
@@ -343,7 +345,8 @@ internal fun TextPanel(
             val overflow = poster != null && (tooLong || height() > .90)
             val draft = TextDraft(existing?.id, start, if (overflow) "" else value, at, colour, weight, extras,
                 resizeFrom, draggingStyle, duration.takeIf { fresh },
-                poster?.offset?.takeIf { fresh && !overflow }?.coerceIn(-.45 + height()/2, .45 - height()/2))
+                poster?.offset?.takeIf { fresh && !overflow }?.coerceIn(-.45 + height()/2, .45 - height()/2),
+                original = existing?.text, paintEdits = paintEdits)
             draft
         }
     }
@@ -385,7 +388,10 @@ internal fun TextPanel(
     }
 
     val controls: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-        if (caption) PanelLabel(stringResource(R.string.phonePanels_captionNote))
+        if (caption) PanelLabel(
+            if (captionsLinked) stringResource(R.string.phonePanels_captionNote)
+            else app.concat.editor.settings.LocalMobileLocale.current.text("bkcut.mobile.captionPositionSingle")
+        )
         BasicTextField(
             value = content,
             onValueChange = { content = it },
@@ -468,16 +474,9 @@ internal fun TextPanel(
             val shadowLayer = finish?.optJSONArray("shadows")?.optJSONObject(0)
             val shade = shadowLayer?.optString("color")
                 ?: if (extras.optBoolean("shadow", style?.optBoolean("shadow", true) ?: true)) "#00000099" else "#00000000"
-            fun shadow(hex: String, strength: Float, reset: Boolean = false) {
-                // Finish shadows use em units. Match the painter's plain shadow.
-                val layer = if (!reset && shadowLayer != null) JSONObject(shadowLayer.toString())
-                    else JSONObject().put("angle", 54).put("distance", 0.086).put("blur", 0.08)
-                layer.put("color", withAlpha(hex, strength))
-                val updated = JSONObject(finish?.toString() ?: "{}")
-                val layers = if (reset) null else updated.optJSONArray("shadows")
-                val shadows = layers ?: org.json.JSONArray()
-                if (strength > 0 || shadows.length() > 1) shadows.put(0, layer) else shadows.remove(0)
-                set("finish", updated.put("shadows", shadows))
+            fun shadow(hex: String, strength: Float, edit: PaintEdit) {
+                paintEdits = paintEdits + edit
+                set("finish", shadowFinish(finish, withAlpha(hex, strength), edit == PaintEdit.Preset))
                 set("shadow", false)
             }
             LazyRow(
@@ -488,16 +487,23 @@ internal fun TextPanel(
                     ChoiceChip(item.title, selected = preset == item, onClick = {
                         preset = item
                         colour = item.colour
+                        // An explicit preset includes its fill even when this
+                        // cue already has it and its neighbours do not.
+                        set("color", colour)
                         set("strokeWidth", if (item.stroke != null) 0.005 else 0.0)
                         set("strokeColor", item.stroke ?: "#000000")
-                        shadow("#000000", if (item.shadow) 0.65f else 0f, reset = true)
+                        shadow("#000000", if (item.shadow) 0.65f else 0f, PaintEdit.Preset)
                         set("background", item.background)
                         set("backgroundPaddingX", 0.022); set("backgroundPaddingY", 0.012)
                         set("backgroundRadius", 0.009); set("opacity", 1.0)
                     })
                 }
             }
-            ColourRow("文字", colour) { poster?.look = null; colour = replaceRgb(colour, it) }
+            ColourRow("文字", colour) {
+                poster?.look = null
+                colour = replaceRgb(colour, it)
+                set("color", colour)
+            }
             // Opacity already reuses the full-resolution bitmap in the compositor.
             ValueSlider("透明度", number("opacity", 1.0), 0f..1f, { "%.3f".format(it) },
                 onChange = { set("opacity", it.toDouble()) })
@@ -506,12 +512,22 @@ internal fun TextPanel(
                 if (number("strokeWidth") == 0f) set("strokeWidth", 0.004)
             }
             slider("描边粗细", "strokeWidth", 0f..0.025f)
-            ColourRow("阴影", shade.takeIf { colourAlpha(it) > 0f }.orEmpty()) { shadow(it, colourAlpha(shade).takeIf { a -> a > 0f } ?: 0.6f) }
-            paintSlider("阴影强度", colourAlpha(shade), 0f..1f, { "${(it*100).toInt()}%" }) { shadow(shade, it) }
-            ColourRow("底色", bg) { set("background", replaceRgb(bg, it)) }
+            ColourRow("阴影", shade.takeIf { colourAlpha(it) > 0f }.orEmpty()) {
+                shadow(it, colourAlpha(shade).takeIf { a -> a > 0f } ?: 0.6f, PaintEdit.ShadowRgb)
+            }
+            paintSlider("阴影强度", colourAlpha(shade), 0f..1f, { "${(it*100).toInt()}%" }) {
+                shadow(shade, it, PaintEdit.ShadowAlpha)
+            }
+            ColourRow("底色", bg) {
+                paintEdits = paintEdits + PaintEdit.BackgroundRgb
+                set("background", replaceRgb(bg, it))
+            }
             if (bg.startsWith("#")) {
                 ChoiceChip("移除底色", false, onClick = { set("background", "") })
-                paintSlider("背景透明度", colourAlpha(bg), 0f..1f, { "${(it*100).toInt()}%" }) { set("background", withAlpha(bg, it)) }
+                paintSlider("背景透明度", colourAlpha(bg), 0f..1f, { "${(it*100).toInt()}%" }) {
+                    paintEdits = paintEdits + PaintEdit.BackgroundAlpha
+                    set("background", withAlpha(bg, it))
+                }
                 slider("圆角", "backgroundRadius", 0f..0.06f, 0.0135)
                 slider("横向边距", "backgroundPaddingX", 0f..0.08f, 0.0315)
                 slider("纵向边距", "backgroundPaddingY", 0f..0.08f, 0.018)

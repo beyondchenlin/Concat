@@ -463,7 +463,8 @@ pub(super) fn run(
             };
             let side = if send { "上传" } else { "下载" };
             if mode == "list" {
-                choices.push(json!({"key":format!("lib:{kind}:{id}"),"label":format!("{label} · {name}"),"canUpload":send,"canDownload":!send}));
+                let scope = if kind == "m" && originals { "mo" } else { kind };
+                choices.push(json!({"key":format!("lib:{scope}:{id}"),"label":format!("{label} · {name}"),"canUpload":send,"canDownload":!send}));
             } else {
                 if send {
                     up = up.saturating_add(size);
@@ -481,8 +482,13 @@ pub(super) fn run(
         }
     }
     if mode == "list" {
+        let hint = match flags {
+            "mo" => "视频含可用原片，确认前请核对大小。",
+            "m" => "视频仅传资料。需要原片时请切换到「含原片」。",
+            _ => "",
+        };
         return Ok(
-            json!({"rows":choices,"canCreate":true,"message":format!("只列单边条目，双方已有 {same} 项。素材只传资料，原片请在全量同步中勾选。")}),
+            json!({"rows":choices,"canCreate":true,"message":format!("只列待补齐的条目，双方已有 {same} 项。{hint}")}),
         );
     }
     let mut project = q.clone();

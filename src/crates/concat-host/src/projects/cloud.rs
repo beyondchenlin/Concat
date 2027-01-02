@@ -42,9 +42,33 @@ fn io(_: std::io::Error) -> String {
     "读写中断，请检查空间、文件权限和网络后重试".into()
 }
 fn plain(p: &Path) -> bool {
-    p.is_file()
-        && p.ancestors()
-            .all(|p| fs::symlink_metadata(p).is_ok_and(|m| !project_identity::redirected(&m)))
+    if !p.is_file()
+        || p.components()
+            .any(|part| part == std::path::Component::ParentDir)
+    {
+        return false;
+    }
+    // Android owns the aliases above Context.filesDir. Only trust the exact
+    // private directory supplied by the application after verifying its identity.
+    // Check every component from the file through that directory, inclusive.
+    #[cfg(target_os = "android")]
+    let private = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|root| p.starts_with(root))
+        .filter(|root| {
+            matches!((AppDirs::android_base(), fs::canonicalize(root)),
+                (Ok(base), Ok(real)) if base.data.parent() == Some(real.as_path()))
+        });
+    for path in p.ancestors() {
+        if !fs::symlink_metadata(path).is_ok_and(|m| !project_identity::redirected(&m)) {
+            return false;
+        }
+        #[cfg(target_os = "android")]
+        if private.as_deref() == Some(path) {
+            break;
+        }
+    }
+    true
 }
 
 /// Android stores downloaded album pages as pN.img. Resolve that local alias

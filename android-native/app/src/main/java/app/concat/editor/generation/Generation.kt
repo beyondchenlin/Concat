@@ -31,6 +31,29 @@ internal fun JSONObject.unfinished() = str("state") in listOf("准备", "提交�
 internal fun JSONObject.sameSource(other: JSONObject) = str("project")==other.str("project") &&
     str("timeline")==other.str("timeline") && str("source")==other.str("source")
 
+// History retains the original payload for proofreading, even when a provider
+// returned malformed word metadata. Display only the timings we can also import.
+internal fun JSONObject.validatedWords(): org.json.JSONArray? {
+    val words = optJSONArray("words") ?: return null
+    val text = opt("text") as? String ?: return null
+    var cursor = optDouble("start")
+    val end = optDouble("end")
+    if (words.length() !in 1..1024 || text != optString("originalText", text) ||
+        !cursor.isFinite() || !end.isFinite()) return null
+    val joined = StringBuilder()
+    for (i in 0 until words.length()) {
+        val word = words.optJSONObject(i) ?: return null
+        val start = word.optDouble("start")
+        val stop = word.optDouble("end")
+        val token = word.opt("text") as? String ?: return null
+        if (!start.isFinite() || !stop.isFinite() || start < cursor || stop <= start || stop > end ||
+            token.isBlank() || token.length > 4096 || word.optBoolean("estimated")) return null
+        cursor = stop
+        joined.append(token)
+    }
+    return words.takeIf { joined.toString().trim() == text }
+}
+
 internal fun validatedSegments(payload: JSONObject, duration: Double): List<CaptionSegment> {
     val raw = payload.getJSONArray("segments")
     require(raw.length() in 1..5000) { "未识别到带有效时间的语音，可尝试转文字" }
@@ -43,7 +66,8 @@ internal fun validatedSegments(payload: JSONObject, duration: Double): List<Capt
         require(item.str("timing")=="original" && item.opt("text") is String && a.isFinite() && b.isFinite() &&
             a>=end && b>a && b<=duration && text.length<=4096) { "分段时间缺失、重叠或超出片段，请改用转文字" }
         end=b
-        CaptionSegment(a,b,text,originalText=item.optString("originalText",text))
+        val original = item.optString("originalText", text)
+        CaptionSegment(a, b, text, words = item.validatedWords(), originalText = original)
     }
 }
 
@@ -134,6 +158,7 @@ internal class Generation(val app: ConcatApplication) {
     suspend fun connect(host:String, pair:Boolean, expectedPin:String?=null):String = withContext(Dispatchers.IO) {
         pairing.entries.removeIf { it.value.second<=now() }
         val address=endpoint(host)
+        require(!address.endsWith(":17423")) { "这是同步库地址，请在「同步连接」配对" }
         val network=checkNotNull(app.wifiNetwork()) { "请先连接电脑所在的 Wi-Fi" }
         val pin=Desktop(address,"",wifi=network).identify()
         check(expectedPin==null || expectedPin==pin) { "电脑证书与二维码不一致，已停止连接" }
@@ -174,7 +199,7 @@ internal class Generation(val app: ConcatApplication) {
             if(!fresh && authorizationFailure(e))revoked(d.str("pin"),d.str("account"))
             throw e
         }
-        check(caps.getInt("version")==1 && caps.str("execution")=="desktop-local") { "服务类型或版本不匹配" }
+        check(caps.speechService()) { "服务类型或版本不匹配" }
         ensureActive()
         val material=caps.optJSONObject("materialSync")
         val pin=d.str("pin")
@@ -221,10 +246,10 @@ internal class Generation(val app: ConcatApplication) {
                 val remote=clientFor(row)
                 val caps=remote.call("capabilities")
                 val tts=kind=="tts"
-                check(caps.str("execution")=="desktop-local" && caps.optInt("version")==1) { "服务类型或版本不匹配" }
+                check(caps.speechService() && caps.str("execution")==d.getJSONObject("caps").str("execution")) { "服务类型或版本不匹配" }
                 check(!caps.preparing()) { caps.preparationHint() }
-                val resolved=caps.installed(tts).resolveModel(model) ?: error("电脑缺少所选模型，请重新选择")
-                if(d.getJSONObject("caps").installed(tts).resolveModel(model)!=resolved)
+                val resolved=caps.installed(tts,kind).resolveModel(model) ?: error("电脑缺少所选模型，请重新选择")
+                if(d.getJSONObject("caps").installed(tts,kind).resolveModel(model)!=resolved)
                     error("电脑模型已变化，请刷新后重新确认")
                 if(tts) {
                     val voices=caps.getJSONArray("voices")
@@ -235,6 +260,7 @@ internal class Generation(val app: ConcatApplication) {
                     val media=snapshot(path,clip,id)
                     input=File(media.getString("wave"))
                     frozen.checkApproved(media)
+                    check(input.length()<=caps.optLong("maxInput",32000044L)) { "所选音频超过服务上限，请缩短片段后重试" }
                 }
                 frozen.checkApproved(snapshot(path,clip))
                 val body=if(tts)text.trim().replace(Regex("\\s+")," ").toByteArray() else null
@@ -391,7 +417,20 @@ internal class Generation(val app: ConcatApplication) {
         clientFor(t).call("jobs/"+t.str("job")+"/results/1/ack","POST")
         update(id) { it.remove("ack") }
     }
-    fun place(editor:EditorViewModel,id:String) = launch(id) { placeNow(editor,id,false) }
+    private val pendingPlacement = ConcurrentHashMap.newKeySet<String>()
+    fun place(editor:EditorViewModel,id:String) {
+        // The result can already be visible while its receipt is still being
+        // acknowledged. Keep the first tap, coalesce subsequent taps.
+        if (!pendingPlacement.add(id)) return
+        app.scope.launch(Dispatchers.IO) {
+            try {
+                while (id in running) delay(50)
+                val t = record(id) ?: return@launch
+                if (t.str("state") in listOf("待校对","已接收","已入库","待核对","待保存"))
+                    launch(id) { placeNow(editor,id,false) }
+            } finally { pendingPlacement.remove(id) }
+        }
+    }
     private suspend fun placeNow(editor:EditorViewModel,id:String,auto:Boolean) {
         val t=record(id)?:return
         if(t.optBoolean("cancel") || t.optBoolean("preview") || t.str("state")=="已保存")return

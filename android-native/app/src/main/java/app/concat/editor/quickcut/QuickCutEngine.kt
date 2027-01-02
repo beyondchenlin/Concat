@@ -692,6 +692,10 @@ class CopyLibraryStore(context: Context) {
         bgmPath = prefs.getString("last_bgm_path", null)?.takeIf { it.isNotBlank() },
     )
 
+    internal fun forgetLastBgm(path: String) {
+        if (prefs.getString("last_bgm_path", null) == path) prefs.edit().remove("last_bgm_path").apply()
+    }
+
     fun saveLastSession(session: QuickCutSessionPrefs) {
         prefs.edit()
             .putString("last_preset", session.presetId)
@@ -868,6 +872,8 @@ class BgmLibraryStore(private val context: Context) {
         // Deduplicate by exact path
         _tracks.value.firstOrNull { it.path == source.absolutePath }?.let { return it }
 
+        val durationMs = probeDuration(source)
+        if (durationMs <= 0) return null
         val target = if (source.absolutePath.startsWith(bgmDir.absolutePath) ||
             source.absolutePath.startsWith(context.getExternalFilesDir(null)?.absolutePath ?: "\u0000")
         ) {
@@ -888,7 +894,6 @@ class BgmLibraryStore(private val context: Context) {
             }
             dest
         }
-        val durationMs = probeDuration(target)
         val cleanName = displayName.substringBeforeLast('.').ifBlank { target.nameWithoutExtension }
         val track = BgmTrack(
             id = UUID.randomUUID().toString().take(8),
@@ -980,17 +985,17 @@ class BgmLibraryStore(private val context: Context) {
     }
 
     fun deleteTrack(id: String) {
-        val target = _tracks.value.firstOrNull { it.id == id }
-        if (target != null && target.path.startsWith(bgmDir.absolutePath)) {
-            runCatching { File(target.path).delete() }
-        }
+        val target = _tracks.value.firstOrNull { it.id == id } ?: return
+        // Projects reference the file directly. Removing a library entry must not unlink it.
         persist(BgmSortLogic.normalize(_tracks.value.filterNot { it.id == id }))
+        context.concat.copyLibrary.forgetLastBgm(target.path)
     }
 
     private fun probeDuration(file: File): Long {
         val mmr = MediaMetadataRetriever()
         return try {
             mmr.setDataSource(file.absolutePath)
+            if (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) != "yes") return 0L
             mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
         } catch (_: Exception) {
             0L

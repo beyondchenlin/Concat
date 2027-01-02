@@ -38,6 +38,21 @@ class SpeechInstrumentation : Instrumentation() {
         try {
             check(targetContext.packageName == "com.beyondchenlin.bkcut.synctest")
             val local = targetContext.concat.localSpeech
+            if (args.getString("model") == "adaptive") {
+                runBlocking { withTimeout(480_000) { adaptiveCheck(result) } }
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            if (args.getString("model") == "session") {
+                runBlocking { withTimeout(1_800_000) { sessionCheck(result) } }
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            if (args.getString("model") == "tuning") {
+                runBlocking { withTimeout(300000) { checkTuning(result) } }
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (args.getString("model") == "sense") {
                 runBlocking { withTimeout(120000) {
                     val app = targetContext.concat
@@ -85,10 +100,15 @@ class SpeechInstrumentation : Instrumentation() {
                 val catalog = local.append(ModelsInfo.EMPTY, true)
                 check(catalog.speech.single { it.id == model.id }.downloaded)
                 val id = args.getString("speaker")?.toInt()
-                val voices = VoiceCatalog.forFamily(catalog.voices, model.family).filter { id == null || it.id == id }
+                val choices = VoiceCatalog.forFamily(catalog.voices, model.family)
+                val voices = if (id == null) choices else {
+                    val resolved = if (model.family == "qwen") VoiceCatalog.equivalentVoice(choices, id) else id
+                    listOf(choices.single { it.id == resolved })
+                }
+                if (model.isQwen) result.putString("sampling", QwenSampling.recommended(model).name)
                 check(voices.isNotEmpty())
                 for (voice in voices.take(args.getString("voices")?.toInt() ?: 1)) {
-                    val output = File(targetContext.filesDir, model.id + "-" + voice.id + ".wav")
+                    val output = File(targetContext.filesDir, model.id + "-" + (id ?: voice.id) + ".wav")
                     val probeText = args.getString("text") ?: if (args.getString("batch") == "true")
                         "你好。" + " ".repeat(90) + "春天来了！" else "清晨六点，第一班列车穿过山谷。你听，春天来了！"
                     val speed = args.getString("speed")?.toFloat() ?: 1f
@@ -120,7 +140,17 @@ class SpeechInstrumentation : Instrumentation() {
                     result.putLong("totalMs", SystemClock.elapsedRealtime() - selected)
                     result.putBoolean("cpuFallback", fallback)
                     result.putLong("firstMs", SystemClock.elapsedRealtime() - start)
-                    check(output.length() > 48000)
+                    // A short user prompt (or a higher playback rate) can last less than one second.
+                    // Retain the longer smoke-test threshold only for the standard script.
+                    val minFrames = if (args.getString("text") == null && speed == 1f) 24000 else 2400
+                    java.io.RandomAccessFile(output, "r").use { wav ->
+                        check(wav.readInt() == 0x52494646)
+                        wav.seek(40)
+                        val pcmBytes = Integer.reverseBytes(wav.readInt())
+                        check(pcmBytes.toLong() == wav.length() - 44L && pcmBytes >= minFrames * 2) {
+                            "Invalid WAV or too short for probe: $pcmBytes PCM bytes"
+                        }
+                    }
                     result.putLong(output.name, output.length())
                     if (args.getString("speedProbe") == "true") {
                         require(model.isQwen && speed == 1f && pitch == 0f)
@@ -314,7 +344,324 @@ class SpeechInstrumentation : Instrumentation() {
         }
     }
 
+    private suspend fun adaptiveCheck(result: Bundle) = coroutineScope {
+        val app = targetContext.concat
+        ConcatNative.init(app, app.filesDir.absolutePath)
+        app.prepareProfileStartup()
+        val local = app.localSpeech
+        val model = SpeechModel.BASE06
+        val info = local.append(ModelsInfo.EMPTY, true)
+        check(info.speech.single { it.id == model.id }.downloaded && local.gpuAvailable())
+        val prefs = targetContext.getSharedPreferences("speech", 0)
+        val saved = prefs.getString("model", null)
+        val view = withContext(Dispatchers.Main) {
+            SpeechViewModel(app, "").also { it.chooseModel(model.id, info) }
+        }
+        val race = args.getString("race") == "true"
+        val start = SystemClock.elapsedRealtime()
+        val lease = launch(Dispatchers.Main) { view.prepareQwen(model, true, true) }
+        try {
+            val line = "夜深了，早点休息，明天见。"
+            withContext(Dispatchers.Main) {
+                for (n in 1..line.length) {
+                    view.setText(line.take(n))
+                    kotlinx.coroutines.delay(40)
+                }
+            }
+            var id: String? = null
+            if (race) {
+                check(local.readingWeights())
+                result.putBoolean("renderDuringRead", true)
+            } else {
+                view.ui.first { it.preloaded }
+                val readyAt = SystemClock.elapsedRealtime()
+                result.putLong("typedReadyMs", readyAt - start)
+                id = checkNotNull(local.activeWorker())
+                if (args.getString("idle") == "true") {
+                    view.ui.first { !it.preloaded }
+                    result.putLong("idleMs", SystemClock.elapsedRealtime() - readyAt)
+                    check(local.activeWorker() == null)
+                    kotlinx.coroutines.delay(1500)
+                    check(local.activeWorker() == null)
+                    val edit = SystemClock.elapsedRealtime()
+                    withContext(Dispatchers.Main) { view.setText(line + " "); view.setText(line) }
+                    view.ui.first { it.preloaded }
+                    result.putLong("editReloadMs", SystemClock.elapsedRealtime() - edit)
+                    val next = checkNotNull(local.activeWorker())
+                    check(id != next)
+                    id = next
+                }
+            }
+            val render = SystemClock.elapsedRealtime()
+            val file = File(app.filesDir, "adaptive.wav")
+            local.render(model, 6100, view.ui.value.text, 1f, 0f, file, true, true,
+                onExecution = {
+                    result.putLong("dispatchMs", SystemClock.elapsedRealtime() - render)
+                    result.putBoolean("fromPreload", it.fromPreload)
+                    check(it.device == SpeechDevice.GPU && it.fromPreload != race)
+                }) {}
+            result.putLong("renderMs", SystemClock.elapsedRealtime() - render)
+            result.putLong("wavBytes", file.length())
+            check(file.length() > 48000)
+            val retained = checkNotNull(local.activeWorker())
+            check(id == null || id == retained)
+            view.ui.first { it.preloaded }
+            check(local.activeWorker() == retained && !local.readingWeights())
+            result.putBoolean("retained", true)
+        } finally {
+            lease.cancelAndJoin()
+            prefs.edit().putString("model", saved).apply()
+        }
+        check(local.activeWorker() == null && !local.readingWeights() && !view.ui.value.preloaded)
+        result.putBoolean("panelReleased", true)
+    }
+
     // Opt-in validation of the private 45-voice pack, without downloading any model.
+    private suspend fun sessionCheck(result: Bundle) = coroutineScope {
+        val local = targetContext.concat.localSpeech
+        val model = args.getString("engine")?.let { requireNotNull(SpeechModel.find(it)) } ?: SpeechModel.BASE06
+        require(model.isClone)
+        result.putString("engine", model.id)
+        val gpu = args.getString("gpu") != "false"
+        val started = SystemClock.elapsedRealtime()
+        fun elapsed() = SystemClock.elapsedRealtime() - started
+        if (args.getString("cancelInstall") == "true") {
+            require(model == SpeechModel.BASE06)
+            val dir = File(targetContext.noBackupFilesDir, "speech/${model.id}")
+            val initialSize = File(dir, "base.gguf").length()
+            check(initialSize > CompactBase.SIZE)
+            val cancelled = launch {
+                local.download(model, true) { update ->
+                    if (update.compacting && update.fraction > .1f) coroutineContext[kotlinx.coroutines.Job]!!.cancel()
+                }
+            }
+            cancelled.join()
+            check(cancelled.isCancelled && !File(dir, "base.fp16.tmp").exists())
+            check(local.append(ModelsInfo.EMPTY, true).speech.single { it.id == model.id }.let {
+                it.downloaded && it.sizeBytes == initialSize
+            })
+            result.putBoolean("originalPreserved", true)
+        }
+        if (args.getString("install") == "true") {
+            var progress = 0f
+            local.download(model, true) { update ->
+                if (update.compacting) {
+                    check(update.fraction >= progress)
+                    progress = update.fraction
+                }
+            }
+            if (model == SpeechModel.BASE06) {
+                check(progress == 1f)
+                check(local.append(ModelsInfo.EMPTY, true).speech.single { it.id == model.id }.sizeBytes == CompactBase.SIZE)
+                result.putFloat("compactProgress", progress)
+            }
+            result.putLong("installMs", elapsed())
+        }
+        check(local.append(ModelsInfo.EMPTY, true).speech.any { it.id == model.id && it.downloaded })
+        if (args.getString("compact") == "true") {
+            check(model == SpeechModel.BASE06)
+            var completed = 0f
+            check(local.compactBase { fraction ->
+                check(fraction >= completed)
+                completed = fraction
+            })
+            check(completed == 1f || args.getString("cancelInstall") != "true")
+            result.putFloat("compactProgress", completed)
+            check(local.append(ModelsInfo.EMPTY, true).speech.single { it.id == model.id }.sizeBytes == CompactBase.SIZE)
+            result.putLong("compactMs", elapsed())
+        }
+        check(!gpu || local.gpuAvailable())
+        val ready = CompletableDeferred<Unit>()
+        val before = elapsed()
+        val lease = launch { local.preload(model, gpu) { ready.complete(Unit) } }
+        try {
+            withTimeout(150000) { ready.await() }
+            result.putLong("loadMs", elapsed() - before)
+            val id = checkNotNull(local.activeWorker())
+            val workerDir = File(targetContext.noBackupFilesDir, "speech/${model.id}/$id")
+            check(workerDir.isDirectory)
+            val voice = 6100
+            val line = "夜深了，早点休息，明天见。"
+            val quick = SpeechTuning(fastPreview = true, streamPreview = true)
+            suspend fun generate(name: String, text: String, preview: Boolean, stream: Boolean, role: Int = voice) {
+                val file = File(targetContext.filesDir, "session-$name.wav")
+                var execution: SpeechExecution? = null
+                var first = -1L
+                var chunks = 0
+                val start = elapsed()
+                val player = SpeechPreviewPlayer(model, role, 1f, 0f) { first = elapsed() - start }
+                try {
+                    val sink: (suspend (ByteArray) -> Unit)? = if (!stream) null else { data ->
+                        chunks++
+                        player.feed(data)
+                    }
+                    local.render(model, role, text, 1f, 0f, file, true, useGpu = gpu,
+                        tuning = if (name == "cached") SpeechTuning() else quick,
+                        preview = preview, onPcm = sink, onExecution = { execution = it }) {}
+                    val took = elapsed() - start
+                    result.putLong(name + "Ms", took)
+                    check(file.length() > 10000)
+                    if (name == "cached") check(execution?.device == SpeechDevice.CACHE) else {
+                        check(execution?.device == if (gpu) SpeechDevice.GPU else SpeechDevice.CPU)
+                        check(execution?.fromPreload == true && local.activeWorker() == id)
+                    }
+                    if (stream) {
+                        result.putString("actualDevice", execution?.device?.name)
+                        val early = local.streamedBeforeCompletion()
+                        result.putBoolean("pcmBeforeCompletion", early)
+                        check(early)
+                        result.putInt("streamReads", chunks)
+                        result.putLong("firstPcmMs", first)
+                        check(first in 0 until took && chunks >= 2 && player.finish())
+                    }
+                } finally { player.close() }
+            }
+            generate("quick", line, true, true)
+            generate("export", line, false, false)
+            generate("cached", line, false, false)
+            check(File(targetContext.filesDir, "session-export.wav").readBytes().contentEquals(
+                File(targetContext.filesDir, "session-cached.wav").readBytes()))
+            generate("next", "雨停了，我们一起去河边走走吧。", false, false)
+            generate("other", "门开了，可走廊里一个人也没有。", false, false, 6101)
+            result.putBoolean("oneSession", true)
+            check(local.activeWorker() == id)
+            lease.cancelAndJoin()
+            check(local.activeWorker() == null && !workerDir.exists())
+            result.putBoolean("panelReleased", true)
+        } finally {
+            lease.cancelAndJoin()
+        }
+        val again = CompletableDeferred<Unit>()
+        val second = launch { local.preload(model, gpu) { again.complete(Unit) } }
+        try {
+            withTimeout(150000) { again.await() }
+            val active = checkNotNull(local.activeWorker())
+            val inFlight = CompletableDeferred<Unit>()
+            val cancel = launch {
+                local.render(model, 6100, "这次生成要取消。", 1f, 0f,
+                    File(targetContext.cacheDir, "cancel-session.wav"), true, useGpu = gpu,
+                    onExecution = { inFlight.complete(Unit) }) {}
+            }
+            withTimeout(10000) { inFlight.await() }
+            kotlinx.coroutines.delay(120)
+            check(cancel.isActive)
+            cancel.cancelAndJoin()
+            check(local.activeWorker() == null)
+            check(!File(targetContext.noBackupFilesDir, "speech/${model.id}/$active").exists())
+            result.putBoolean("cancelReleased", true)
+        } finally {
+            second.cancelAndJoin()
+        }
+    }
+
+    private suspend fun checkTuning(result: Bundle) {
+        val app = targetContext.concat
+        ConcatNative.init(app, app.filesDir.absolutePath)
+        app.prepareProfileStartup()
+        val catalog = app.localSpeech.append(ModelsInfo.EMPTY, true)
+        val prefs = targetContext.getSharedPreferences("speech", 0)
+        val saved = prefs.all.filterKeys { it == "favorites" || it == "sharedFavoritesMigrated" ||
+            it == "model" || it.startsWith("voice.") ||
+            it.startsWith("sampling.") || it.startsWith("tuning.") }
+        val view = withContext(Dispatchers.Main) { SpeechViewModel(app, "") }
+        try {
+            withContext(Dispatchers.Main) {
+                view.chooseModel(SpeechModel.KOKORO.id, catalog)
+                for ((preset, alias) in listOf(1003 to 6120, 1011 to 6104, 50 to 50)) {
+                    view.chooseVoice(preset)
+                    for (model in listOf(SpeechModel.Q06, SpeechModel.Q17)) {
+                        view.chooseModel(model.id, catalog)
+                        check(view.ui.value.voice == alias)
+                    }
+                    view.chooseModel(SpeechModel.KOKORO.id, catalog)
+                    check(view.ui.value.voice == preset)
+                }
+                result.putBoolean("presetRoundTrip", true)
+                view.chooseModel(SpeechModel.BASE17.id, catalog)
+                view.chooseVoice(6101)
+                view.chooseModel(SpeechModel.KOKORO.id, catalog)
+                check(view.ui.value.voice == 1027)
+                val kokoro = VoiceCatalog.forFamily(catalog.voices, SpeechModel.KOKORO.family)
+                val mapped = kokoro.single { it.id == 1027 }
+                check(VoiceCatalog.displayProfile(mapped).id == 6101)
+                check(VoiceCatalog.matches(mapped, VoiceCategory.EXPLAIN, emptySet(), "kokoro"))
+                check(!VoiceCatalog.matches(mapped, VoiceCategory.REPLICA, emptySet(), "kokoro"))
+                result.putInt("sharedKokoroCards", kokoro.count { it.sharedRoleId != null })
+                view.audition(1027)
+                check(view.ui.value.samplePlaying)
+                view.setText("新的文案。")
+                check(!view.ui.value.previewing && !view.ui.value.samplePlaying)
+                result.putBoolean("editStopsSample", true)
+                view.chooseModel(SpeechModel.NEU.id, catalog)
+                check(view.ui.value.voice == 6101)
+                view.chooseVoice(6100)
+                view.chooseModel(SpeechModel.KOKORO.id, catalog)
+                val reopened = SpeechViewModel(app, "")
+                reopened.restore(catalog)
+                reopened.chooseModel(SpeechModel.Q06.id, catalog)
+                check(reopened.ui.value.voice == 6100)
+                result.putBoolean("fallbackRoundTrip", true)
+                if (1003 in view.ui.value.saved) view.toggleSaved(1003)
+                view.toggleSaved(1003)
+                view.chooseModel(SpeechModel.Q06.id, catalog)
+                check(6120 in view.ui.value.saved)
+                view.toggleSaved(6120)
+                check(1003 !in SpeechViewModel(app, "").ui.value.saved)
+                result.putBoolean("favoriteRoundTrip", true)
+                view.chooseModel(SpeechModel.NEU.id, catalog)
+                view.chooseVoice(6100)
+                view.tune(SpeechTuning(steps = 8, voice = 45))
+                for (model in listOf(SpeechModel.BASE06, SpeechModel.BASE17, SpeechModel.Q06, SpeechModel.Q17)) {
+                    check(catalog.speech.any { it.id == model.id })
+                    view.chooseModel(model.id, catalog)
+                    check(view.ui.value.voice == 6100)
+                    view.tune(SpeechTuning(seed = 37, temperature = 65), custom = true)
+                    check(view.ui.value.sampling == QwenSampling.CUSTOM)
+                }
+                view.chooseModel(SpeechModel.NEU.id, catalog)
+                check(view.ui.value.voice == 6100 && view.ui.value.tuning.steps == 8)
+                val restored = SpeechViewModel(app, "")
+                restored.restore(catalog)
+                check(restored.ui.value.tuning.voice == 45 && restored.ui.value.voice == 6100)
+                restored.chooseModel(SpeechModel.Q06.id, catalog)
+                check(restored.ui.value.tuning.seed == 37 && restored.ui.value.sampling == QwenSampling.CUSTOM)
+                result.putBoolean("roleAndSettings", true)
+                view.preview()
+                check(view.ui.value.previewing && view.ui.value.running)
+                view.setText("另一句文案。")
+                check(!view.ui.value.previewing)
+            }
+            withTimeout(10000) {
+                while (view.ui.value.running) kotlinx.coroutines.delay(30)
+            }
+            check(view.ui.value.text == "另一句文案。" && view.ui.value.error == null && !view.ui.value.previewing)
+            result.putBoolean("editCancelsPreview", true)
+            val hashes = mutableSetOf<List<Byte>>()
+            for (config in listOf(SpeechTuning.originalNeu, SpeechTuning(), SpeechTuning(steps = 8))) {
+                val output = File(app.filesDir, "steps-${config.steps}.wav")
+                app.localSpeech.render(SpeechModel.NEU, 6100, "夜深了，早点休息，明天见。", 1f, 0f,
+                    output, true, tuning = config) {}
+                check(output.length() > 20000)
+                hashes += java.security.MessageDigest.getInstance("SHA-256").digest(output.readBytes()).toList()
+            }
+            check(hashes.size == 3)
+            result.putInt("distinctStepRenders", hashes.size)
+        } finally {
+            val editor = prefs.edit().remove("model").remove("favorites").remove("sharedFavoritesMigrated")
+                .remove("voice.preferred")
+            for (model in SpeechModel.entries) {
+                editor.remove("voice." + model.family).remove("sampling." + model.id).remove("tuning." + model.id)
+            }
+            for ((k, v) in saved) when (v) {
+                is Int -> editor.putInt(k, v)
+                is String -> editor.putString(k, v)
+                is Boolean -> editor.putBoolean(k, v)
+                is Set<*> -> editor.putStringSet(k, v.filterIsInstance<String>().toSet())
+            }
+            editor.commit()
+        }
+    }
+
     private suspend fun reviewPack(result: Bundle) {
         val local = targetContext.concat.localSpeech
         val catalog = local.append(ModelsInfo.EMPTY, true)
@@ -444,7 +791,8 @@ class SpeechInstrumentation : Instrumentation() {
             speech.chooseVoice(1003)
             for (model in listOf("qwen-06", "qwen-17", "kokoro-zh", "qwen-06")) {
                 speech.chooseModel(model, catalog)
-                check(speech.ui.value.model == model && speech.ui.value.voice == 1003)
+                val renamed = model != "kokoro-zh" && catalog.voices.any { it.id == 6120 && it.family == "neutts" }
+                check(speech.ui.value.model == model && speech.ui.value.voice == (if (renamed) 6120 else 1003))
             }
             result.putBoolean("sharedRole", true)
         }

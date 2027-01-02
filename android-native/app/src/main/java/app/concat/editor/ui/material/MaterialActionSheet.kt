@@ -84,6 +84,7 @@ internal fun MaterialActionSheet(
     scrollable: Boolean = true,
     footer: (@Composable () -> Unit)? = null,
     thumbnail: androidx.compose.ui.graphics.ImageBitmap? = null,
+    headerAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp.coerceAtMost(660.dp)
@@ -149,6 +150,7 @@ internal fun MaterialActionSheet(
                             )
                         }
                     }
+                    headerAction?.invoke()
                     IconAction(ConcatIcons.Close, "关闭", onClick = onDismiss, size = 20.dp, box = 40.dp)
                 }
 

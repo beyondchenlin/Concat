@@ -181,8 +181,7 @@ fun MaterialLibraryScreen(
     val jobs by store.downloads.jobs.collectAsStateWithLifecycle()
     val locale = LocalMobileLocale.current
     val scope = rememberCoroutineScope()
-    val config = LocalConfiguration.current
-    val narrowScreen = config.screenWidthDp < 330
+    var section by rememberSaveable { mutableStateOf(MaterialSection.Video) }
 
     val prefs = remember { context.getSharedPreferences("bkcut-material-ui", Context.MODE_PRIVATE) }
     var tilesMode by rememberSaveable { mutableStateOf(prefs.getBoolean("tiles", false)) }
@@ -273,6 +272,7 @@ fun MaterialLibraryScreen(
 
     LaunchedEffect(incomingLink) {
         if (!incomingLink.isNullOrBlank()) {
+            section = MaterialSection.Video
             linkText = incomingLink
             onIncomingLinkConsumed()
         }
@@ -343,7 +343,8 @@ fun MaterialLibraryScreen(
         }
     }
 
-    BackHandler(enabled = selecting) {
+    BackHandler(enabled = section != MaterialSection.Video) { section = MaterialSection.Video }
+    BackHandler(enabled = selecting && section == MaterialSection.Video) {
         selecting = false
         selectedKeys = emptySet()
     }
@@ -467,44 +468,19 @@ fun MaterialLibraryScreen(
             .fillMaxSize()
             .background(ConcatColors.page),
     ) {
-        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.lg)) {
-            // 1. Top Header Bar (1:1 0.9.26: Title + Dual/Single Toggle + WorkTable + Overlay + More)
-            Row(
-                Modifier.fillMaxWidth().padding(top = Spacing.md, bottom = Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    locale.text("bkcut.material.title"),
-                    style = ConcatType.display,
-                    color = ConcatColors.fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                IconAction(ConcatIcons.Sliders, "下载设置", onClick = downloadPrompt::settings)
-                if (!narrowScreen) {
-                    IconAction(
-                        if (tilesMode) ConcatIcons.Rows else ConcatIcons.Slot,
-                        if (tilesMode) "切换单列" else "切换双列",
-                        onClick = ::toggleTiles,
-                    )
+        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.lg)) library@{
+            MaterialHeader(section, onSection = { section = it },
+                overlay = ui.overlayActive, toggleOverlay = ::toggleOverlay, more = { showLibraryTools = true })
+            when (section) {
+                MaterialSection.Bgm -> {
+                    MaterialMusic(onBack = { section = MaterialSection.Video }) { onSendToQuickCut(emptyList(), null, it) }
+                    return@library
                 }
-                IconAction(
-                    ConcatIcons.Dopesheet,
-                    locale.text("bkcut.material.table"),
-                    onClick = { onOpenRoute(MaterialRoute.WorkTable(initialFilter = filter)) },
-                )
-                IconAction(
-                    ConcatIcons.Frame,
-                    locale.text(if (ui.overlayActive) "bkcut.material.overlayOn" else "bkcut.material.overlayOff"),
-                    onClick = ::toggleOverlay,
-                    tint = if (ui.overlayActive) ConcatColors.accent else ConcatColors.fg,
-                )
-                IconAction(
-                    ConcatIcons.More,
-                    "素材工具",
-                    onClick = { showLibraryTools = true },
-                )
+                MaterialSection.Copy -> {
+                    MaterialWriting(ui.allWorks) { onSendToQuickCut(emptyList(), it, null) }
+                    return@library
+                }
+                MaterialSection.Video -> Unit
             }
 
             // 2. Link Capture Row
@@ -805,7 +781,7 @@ fun MaterialLibraryScreen(
         }
 
         // 8. Bottom Multi-Selection Bar (outside padding for edge-to-edge bar like 0.9.26)
-        if (selecting) {
+        if (selecting && section == MaterialSection.Video) {
             val chosenItems = remember(filtered, selectedKeys) { selectedKeys.mapNotNull(filtered.associateBy { it.key }::get) }
             MaterialSelectionBar(
                 totalCount = filtered.size,
@@ -840,6 +816,23 @@ fun MaterialLibraryScreen(
     // Home "素材工具" Sheet (0.9.26 parity + Decision 7A merged batch intake & .bkmat backup)
     if (showLibraryTools) {
         MaterialActionSheet(title = "素材工具", onDismiss = { showLibraryTools = false }) {
+            SheetShortcutRow(listOf(
+                SheetShortcut(ConcatIcons.Sliders, "下载设置") {
+                    showLibraryTools = false
+                    downloadPrompt.settings()
+                },
+                SheetShortcut(if (tilesMode) ConcatIcons.Rows else ConcatIcons.Slot,
+                    if (tilesMode) "切换单列" else "切换双列") {
+                    showLibraryTools = false
+                    section = MaterialSection.Video
+                    toggleTiles()
+                },
+                SheetShortcut(ConcatIcons.Dopesheet, locale.text("bkcut.material.table")) {
+                    showLibraryTools = false
+                    onOpenRoute(MaterialRoute.WorkTable(initialFilter = filter))
+                },
+            ))
+            SheetDivider()
             SheetShortcutRow(
                 listOf(
                     SheetShortcut(ConcatIcons.Import, "导入清单") {
@@ -871,12 +864,6 @@ fun MaterialLibraryScreen(
                 ),
             )
             SheetDivider()
-            if (narrowScreen) {
-                SheetOptionRow(if (tilesMode) "切换单列" else "切换双列", icon = if (tilesMode) ConcatIcons.Rows else ConcatIcons.Slot) {
-                    showLibraryTools = false
-                    toggleTiles()
-                }
-            }
             if (!filter.isTrash) {
                 SheetOptionRow("任务详情", icon = ConcatIcons.Rows, detail = if (jobs.isNotEmpty()) "当前 ${jobs.size} 条任务" else null) {
                     showLibraryTools = false

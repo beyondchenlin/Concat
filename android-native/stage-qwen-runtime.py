@@ -28,7 +28,9 @@ def main():
     # Apply the app's speaker mix to a private build copy, never the user's checkout.
     patch = ROOT / "qwen-custom-voice.patch"
     vk_patch = ROOT / "qwen-vulkan.patch"
-    key = hashlib.sha256(b"\0".join((REV.encode(), patch.read_bytes(), vk_patch.read_bytes()))).hexdigest()[:12]
+    mobile_patch = ROOT / "qwen-mobile.patch"
+    key = hashlib.sha256(b"\0".join((REV.encode(), patch.read_bytes(), vk_patch.read_bytes(),
+                                      mobile_patch.read_bytes()))).hexdigest()[:12]
     staging = ROOT / "build" / ("qwen-src-" + key)
     if not staging.exists():
         staging.parent.mkdir(parents=True, exist_ok=True)
@@ -38,14 +40,17 @@ def main():
             subprocess.run(["git", "-C", checkout, "checkout", "--quiet", "--detach", REV], check=True)
             subprocess.run(["git", "-C", checkout, "apply", "--index", patch], check=True)
             subprocess.run(["git", "-C", checkout, "apply", "--ignore-space-change", "--index", vk_patch], check=True)
+            subprocess.run(["git", "-C", checkout, "apply", "--ignore-space-change", "--index", mobile_patch], check=True)
             checkout.rename(staging)
     source = staging
     vk_source = "external/ggml/src/ggml-vulkan/ggml-vulkan.cpp"
     if git("rev-parse", "HEAD") != REV or git("diff", "--name-only") or \
-            git("diff", "--cached", "--name-only").splitlines() != [vk_source, "src/models/qwen3_tts/talker.cpp"]:
+            git("diff", "--cached", "--name-only").splitlines() != [
+                "app/cli/main.cpp", vk_source, "src/models/qwen3_tts/session.cpp", "src/models/qwen3_tts/talker.cpp"]:
         raise SystemExit("Unexpected Qwen build tree: " + str(staging))
     subprocess.run(["git", "-C", staging, "apply", "--reverse", "--check", patch], check=True)
     subprocess.run(["git", "-C", staging, "apply", "--ignore-space-change", "--reverse", "--check", vk_patch], check=True)
+    subprocess.run(["git", "-C", staging, "apply", "--ignore-space-change", "--reverse", "--check", mobile_patch], check=True)
     ndk = Path(os.environ["ANDROID_HOME"]) / "ndk/28.2.13676358"
     strip = next((ndk / "toolchains/llvm/prebuilt").glob("*/bin/llvm-strip" + (".exe" if os.name == "nt" else "")))
     for abi in args.abi or ABIS:
@@ -78,7 +83,7 @@ def main():
             candidate = Path(tmp) / "worker"
             subprocess.run([strip, "-o", candidate, build / "bin/audiocpp_cli"], check=True)
             binary = candidate.read_bytes()
-            if b"Invalid Qwen speaker mix ratio" not in binary:
+            if b"Invalid Qwen speaker mix ratio" not in binary or b"BKCUT_SESSION_V1" not in binary:
                 raise SystemExit(f"Missing CustomVoice mix support for {abi}")
             if gpu and b"ggml_vulkan" not in binary:
                 raise SystemExit(f"Missing Vulkan backend for {abi}")

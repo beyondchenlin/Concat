@@ -22,6 +22,234 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpeechModelsTest {
+    @Test fun qwenIdleBudgetRespondsToCurrentHeadroom() {
+        val mib = 1L shl 20
+        fun limit(spare: Int, low: Boolean = false) =
+            qwenIdleMs(8192 * mib, (spare + 500) * mib, 500 * mib, low)
+        assertEquals(0L, limit(255))
+        assertEquals(15_000L, limit(256))
+        assertEquals(15_000L, limit(1023))
+        assertEquals(60_000L, limit(1024))
+        assertEquals(60_000L, limit(3071))
+        assertEquals(120_000L, limit(3072))
+        assertEquals(0L, limit(4096, true))
+    }
+
+    @Test fun readAheadSkipsResidentWindowsAndStopsOnPressure() = runBlocking {
+        val file = File.createTempFile("qwen", ".weights")
+        try {
+            val window = 16L shl 20
+            RandomAccessFile(file, "rw").use { it.setLength(4 * window + 37) }
+            val offsets = mutableListOf<Long>()
+            val bytes = readQwenWeights(listOf(file), { true }) { _, offset, _ ->
+                offsets.add(offset)
+                offset != window && offset != 4 * window
+            }
+            assertEquals((0L..4L).map { it * window }, offsets)
+            assertEquals(window + 37, bytes)
+            // A tiny unused tail must not trigger I/O on a warm model.
+            assertEquals(0L, readQwenWeights(listOf(file), { true }) { _, _, length -> length > 37 })
+            var checks = 0
+            assertEquals(0L, readQwenWeights(listOf(file), { ++checks == 1 }) { _, offset, _ ->
+                check(offset < 4 * window)
+                true
+            })
+            assertEquals(2, checks)
+        } finally { file.delete() }
+    }
+
+    @Test fun coldRenderCannotBypassLowMemorySessionLimits() {
+        val minimum = 6L shl 30
+        val threshold = 300L shl 20
+        val available = threshold + (256L shl 20)
+        assertTrue(canKeepQwenSession(minimum, available, threshold, false))
+        assertFalse(canKeepQwenSession(minimum - 1, available, threshold, false))
+        assertFalse(canKeepQwenSession(minimum, available - 1, threshold, false))
+        assertFalse(canKeepQwenSession(minimum, available, threshold, true))
+    }
+    @Test fun brokenOrSilentWaveRetriesOnCpuBeforeCaching() = runBlocking {
+        val wave = ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".toByteArray()).putInt(40).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(24000).putInt(48000).putShort(2).putShort(16)
+            .put("data".toByteArray()).putInt(4).putInt(42).array()
+        val f = File.createTempFile("speech-check", ".wav")
+        try {
+            for (bad in listOf(wave.copyOf(45), wave.copyOf().apply { fill(0, 44) }) +
+                listOf(0, 4, 8, 12, 16, 20, 24, 28, 32, 34, 36, 40).map { i ->
+                    wave.copyOf().apply { this[i] = -1 }
+                }) {
+                f.writeBytes(bad)
+                assertThrows(IllegalStateException::class.java) { readWorkerWave(f, false) }
+                var fallback = 0
+                val audio = renderWithFallback(true, { fallback++ }) { gpu ->
+                    if (!gpu) f.writeBytes(wave)
+                    readWorkerWave(f, gpu)
+                }
+                assertArrayEquals(wave, audio)
+                assertEquals(1, fallback)
+                assertFalse(f.exists())
+            }
+        } finally { f.delete() }
+    }
+    @Test fun kokoroUsesSharedCardAndActualPresetAudioInBothLanguages() {
+        for (zh in listOf(true, false)) {
+            val all = VoiceCatalog.items(zh, VoiceCatalog.replicas)
+            val items = VoiceCatalog.forFamily(all, "kokoro")
+            assertEquals(36, items.count { it.sharedRoleId != null })
+            val item = items.single { it.id == 1027 }
+            assertEquals(6101, VoiceCatalog.displayProfile(item).id)
+            fun find(category: VoiceCategory, keyword: String = "") =
+                VoiceCatalog.browse(items, category, emptySet(), "kokoro", keyword).contains(item)
+            assertTrue(find(VoiceCategory.EXPLAIN, "悬疑解说"))
+            assertTrue(find(VoiceCategory.BLEND, "悬疑旁白"))
+            assertTrue(find(VoiceCategory.ALL, "凌晨两点"))
+            assertFalse(find(VoiceCategory.REPLICA))
+            assertFalse(find(VoiceCategory.ALL, "门开了"))
+            assertEquals("speech-samples/kokoro-zh-1027.ogg",
+                VoiceCatalog.byId.getValue(item.id).sampleAsset(SpeechModel.KOKORO))
+            val lite = VoiceCatalog.forFamily(VoiceCatalog.items(zh), "kokoro").single { it.id == 1027 }
+            assertEquals(1027, VoiceCatalog.displayProfile(lite).id)
+        }
+    }
+    @Test fun sharedNamesAliasesAndFavoritePairs() {
+        val all = VoiceCatalog.items(true, VoiceCatalog.replicas)
+        val kokoro = VoiceCatalog.forFamily(all, "kokoro")
+        assertEquals("悬疑解说", kokoro.single { it.id == 1027 }.name)
+        for ((role, id) in QwenRoles.shared) {
+            assertEquals(setOf(role, id), VoiceCatalog.roleIds(id))
+            assertEquals(VoiceCatalog.roleIds(id), VoiceCatalog.roleIds(role))
+        }
+        assertEquals(setOf(50), VoiceCatalog.roleIds(50))
+        for (family in listOf("neutts", "qwen", "qwen-clone", "kokoro")) {
+            val items = VoiceCatalog.forFamily(all, family)
+            val found = VoiceCatalog.browse(items, VoiceCategory.ALL, emptySet(), family, "Brayan")
+            assertEquals(if (family == "kokoro") 1025 else 6139, found.single().id)
+            assertTrue(VoiceCatalog.browse(items, VoiceCategory.ALL, emptySet(), family,
+                "甜心小美（多情感）").isNotEmpty())
+        }
+    }
+
+    @Test fun onlyGpuProcessStartRetriesOnCpu() = runBlocking {
+        var fallbacks = 0
+        val cpu = renderWithFallback(true, { fallbacks++ }) { gpu ->
+            launchQwenBackend(gpu) {
+                if (gpu) throw java.io.IOException("Vulkan launch")
+                "cpu"
+            }
+        }
+        assertEquals("cpu", cpu)
+        assertEquals(1, fallbacks)
+        assertThrows(java.io.IOException::class.java) {
+            launchQwenBackend(false) { throw java.io.IOException("CPU launch") }
+        }
+        Unit
+    }
+
+    @Test fun previewAndBatchOptionsKeepFullExportCache() = runBlocking {
+        val cache = QwenAudioCache()
+        var generated = 0
+        suspend fun render(tuning: SpeechTuning) {
+            cache.configure(true, QwenSampling.B, tuning)
+            cache.resolve(SpeechModel.BASE06, 6100, listOf("明天见。")) {
+                generated++
+                listOf(byteArrayOf(1))
+            }
+        }
+        render(SpeechTuning())
+        render(SpeechTuning(fastPreview = true, streamPreview = true, batch = 1))
+        assertEquals(1, generated)
+        render(SpeechTuning(seed = 37))
+        assertEquals(2, generated)
+    }
+
+    @Test fun conversionHasOwnProgressAndCancelLabel() {
+        assertEquals("取消精简 32%", ModelDownload(320, 1000, false, true).pauseLabel(true))
+        assertEquals("暂停下载 99%", ModelDownload(99, 100, false).pauseLabel(true))
+    }
+    @Test fun halfPrecisionRoundToNearestEven() {
+        for ((value, bits) in listOf(0f to 0, -0f to 0x8000, 1f to 0x3c00, -2f to 0xc000,
+            65504f to 0x7bff, 1.00048828125f to 0x3c00, 1.00146484375f to 0x3c02,
+            Math.scalb(1f, -24) to 1, Math.scalb(1f, -25) to 0, Math.scalb(1f, -14) to 1024)) {
+            assertEquals(bits, CompactBase.half(value.toRawBits()).toInt() and 65535)
+        }
+    }
+
+    @Test fun previewOptionsPersistAndOldPreferencesKeepFullReference() {
+        val quick = SpeechTuning(fastPreview = true, streamPreview = true, seed = 31)
+        assertEquals(quick, SpeechTuning.decode(quick.encode()))
+        val legacy = SpeechTuning.decode(quick.encode().split(',').take(12).joinToString(","))
+        assertEquals(SpeechTuning(seed = 31), legacy)
+    }
+
+    @Test fun unsupportedCompactInputIsPreserved() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("compact").toFile()
+        try {
+            val file = File(root, "base.gguf").apply { writeText("not a complete model") }
+            assertFalse(CompactBase.convert(root, CompactBase.SOURCE))
+            assertEquals("not a complete model", file.readText())
+            assertFalse(CompactBase.installed(root))
+        } finally { root.deleteRecursively() }
+    }
+    @Test fun customVoiceSearchAndCategoryUseTheAudiblePreset() {
+        val all = VoiceCatalog.items(true, VoiceCatalog.replicas)
+        for (model in listOf(SpeechModel.Q06, SpeechModel.Q17)) {
+            val choices = VoiceCatalog.forFamily(all, model.family)
+            fun find(query: String) = VoiceCatalog.browse(choices, VoiceCategory.ALL, emptySet(), model.family, query).map { it.id }
+            for (query in listOf("温柔淑女", "外婆家的小院", "赛琳娜", "Serena")) assertTrue(6100 in find(query))
+            assertFalse(6100 in find("夜深了"))
+            assertEquals(setOf(6132, 6107, 6122, 6129), VoiceCatalog.browse(choices,
+                VoiceCategory.INTERNATIONAL, emptySet(), model.family).map { it.id }.toSet())
+            for ((alias, preset) in QwenRoles.shared) {
+                val role = VoiceCatalog.byId.getValue(alias)
+                assertEquals(preset, role.demoFor(model.family).id)
+                assertEquals(role.sampleAsset(model), role.demoFor(model.family).sampleAsset(model))
+                assertEquals(alias, role.demoFor(SpeechModel.BASE06.family).id)
+            }
+        }
+    }
+
+    @Test fun roleAliasesRoundTripWithoutFallingBackForUnknownIds() {
+        val all = VoiceCatalog.items(true, VoiceCatalog.replicas)
+        val qwen = VoiceCatalog.forFamily(all, "qwen")
+        val kokoro = VoiceCatalog.forFamily(all, "kokoro")
+        for ((preset, alias) in listOf(1003 to 6120, 1011 to 6104, 50 to 50)) {
+            assertEquals(alias, VoiceCatalog.equivalentVoice(qwen, preset))
+            assertEquals(preset, VoiceCatalog.equivalentVoice(kokoro, alias))
+        }
+        assertNull(VoiceCatalog.equivalentVoice(qwen, -1))
+        assertNull(VoiceCatalog.equivalentVoice(kokoro, 6100))
+    }
+
+    @Test fun seedOverridesAndPresetAliasesStayInSyncWithCache() = runBlocking {
+        val model = SpeechModel.Q17
+        val cache = QwenAudioCache()
+        var calls = 0
+        suspend fun render(voice: Int, mode: QwenSampling = QwenSampling.DEFAULT, settings: SpeechTuning = SpeechTuning()): Int {
+            val line = VoiceCatalog.byId.getValue(voice).demoFor(model.family).sample
+            cache.configure(false, mode, settings)
+            return cache.resolve(model, voice, listOf(line)) { chunks ->
+                calls++
+                val seed = qwenRequests(model, chunks, voice, mode, settings).getJSONObject(0).getInt("seed")
+                listOf(byteArrayOf(seed.toByte()))
+            }.single().single().toInt()
+        }
+        assertEquals(73, render(6100))
+        assertEquals(73, render(5001))
+        assertEquals(1, calls)
+        assertEquals(42, render(6100, QwenSampling.CUSTOM))
+        assertEquals(42, render(50, QwenSampling.CUSTOM))
+        assertEquals(73, render(50))
+        val manual = SpeechTuning(useDemoSeed = false)
+        assertEquals(42, render(50, settings = SpeechTuning.decode(manual.encode())))
+        assertEquals(37, render(50, settings = SpeechTuning(seed = 37)))
+        assertEquals(42, render(6111))
+        assertEquals(42, render(6126))
+        assertEquals(SpeechTuning(), SpeechTuning.decode("6,30,40,100,95,42,80,92,80,50,4"))
+        assertEquals(QwenSampling.DEFAULT, QwenSampling.recommended(model))
+        for (m in listOf(SpeechModel.Q06, SpeechModel.BASE06, SpeechModel.BASE17))
+            assertEquals(QwenSampling.B, QwenSampling.recommended(m))
+    }
+
     @Test fun neuIndexRejectsBrokenOrIncompletePackages() {
         val required = listOf("neutts-backbone-q8_0.gguf", "neutts-decoder-q8_0.gguf", "data/zh_g2p.bin",
             "data/base/acronyms.txt", "jun.mtv", "jun.txt", "lin.mtv", "lin.txt", "wei.mtv", "wei.txt")
@@ -418,11 +646,11 @@ class SpeechModelsTest {
         assertEquals("neutts-samples/voice-6100.ogg", extra.single().sampleAsset(SpeechModel.NEU))
         assertTrue(extra.single().matches(VoiceCategory.REPLICA, emptySet()))
         assertFalse(extra.single().matches(VoiceCategory.ORIGINAL, emptySet()))
-        assertFalse(VoiceCatalog.supports(6100, "qwen"))
+        assertTrue(VoiceCatalog.supports(6100, "qwen"))
         assertEquals(45, VoiceCatalog.replicas.distinctBy { it.sample }.size)
     }
 
-    @Test fun completeNeuPackHasUniquePreviewsAndKeepsOtherCatalogsIsolated() {
+    @Test fun completePackSharesNamesFavoritesAndIdsAcrossSpeechModels() {
         val files = (6100..6144).flatMap { listOf("voice-$it.mtv", "voice-$it.txt") }.toSet()
         val samples = (6100..6144).map { "voice-$it.ogg" }.toSet()
         val extra = VoiceCatalog.availableReplicas(files, samples)
@@ -435,6 +663,25 @@ class SpeechModelsTest {
         assertEquals(samples, extra.map { it.sampleAsset(SpeechModel.NEU).substringAfterLast('/') }.toSet())
         assertEquals(45, VoiceCatalog.browse(neu, VoiceCategory.REPLICA, emptySet()).size)
         assertEquals(53, VoiceCatalog.forFamily(all, "qwen").size)
+        assertEquals(45, QwenRoles.shared.values.toSet().size)
+        val renamed = VoiceCatalog.forFamily(all, "qwen")
+        QwenRoles.shared.forEach { (id, preset) ->
+            assertEquals(id, VoiceCatalog.resolveVoice(renamed, preset))
+        }
+        assertEquals(45, VoiceCatalog.forFamily(all, "qwen-clone").size)
+        assertEquals(extra.map { it.id }.toSet(), QwenRoles.shared.keys)
+        for (model in SpeechModel.entries.filter { it.isQwen }) {
+            val choices = VoiceCatalog.forFamily(all, model.family)
+            assertEquals(6100, VoiceCatalog.resolveVoice(choices, -1))
+            assertEquals(extra.map { it.zh }, choices.take(45).map { it.name })
+            for (voice in extra) {
+                assertEquals(voice.id, VoiceCatalog.resolveVoice(choices, voice.id))
+                assertTrue(VoiceCatalog.supports(voice.id, model.family))
+                assertTrue(QwenRoles.speaker(voice.id).isNotBlank())
+                assertEquals(voice.id, VoiceCatalog.browse(choices, VoiceCategory.SAVED,
+                    setOf(voice.id), model.family).single().id)
+            }
+        }
         assertEquals(44, VoiceCatalog.forFamily(all, "kokoro").size)
         assertEquals(3, VoiceCatalog.forFamily(VoiceCatalog.items(true), "neutts").size)
     }
@@ -442,6 +689,10 @@ class SpeechModelsTest {
     @Test fun initialVoiceMatchesFirstPreviewAndRespectsSavedChoices() {
         for (model in SpeechModel.entries) {
             val items = VoiceCatalog.forFamily(VoiceCatalog.items(true), model.family)
+            if (model.isClone) {
+                assertTrue(items.isEmpty())
+                continue
+            }
             val first = VoiceCatalog.browse(items, VoiceCategory.ALL, emptySet(), model.family).first()
             if (model == SpeechModel.NEU) {
                 assertEquals(6000, first.id)
@@ -496,6 +747,15 @@ class SpeechModelsTest {
         assertTrue(chunks[1].endsWith("！"))
     }
 
+    @Test(timeout = 2000L) fun longPunctuationAfterAnInitialSurrogateAlwaysAdvances() {
+        val spoken = "🌷" + "汉".repeat(11)
+        for (limit in listOf(54, 90)) {
+            val chunks = speechChunks(spoken + "。".repeat(120) + "末尾", limit)
+            assertEquals(spoken + "末尾", chunks.joinToString("").replace("。", ""))
+            assertTrue(chunks.none { it.first().isLowSurrogate() || it.last().isHighSurrogate() })
+        }
+    }
+
     @Test fun punctuationNeverBecomesItsOwnSynthesisRequest() {
         for (length in listOf(89, 90, 91, 179, 180, 181, 18000)) {
             for (suffix in listOf("。", "？！", "…！", "🌷。")) {
@@ -546,6 +806,44 @@ class SpeechModelsTest {
         withTimeout(3000) { job.cancelAndJoin() }
         assertTrue(job.isCancelled)
         assertEquals(0L, disconnected.count)
+    }
+
+    @Test fun customSettingsRoundTripAndNeverConfuseReferenceTextWithSpeech() {
+        val value = SpeechTuning(steps = 8, temperature = 65, seed = 17, topK = 40)
+        assertEquals(value, SpeechTuning.decode(value.encode()))
+        assertEquals(SpeechTuning(), SpeechTuning.decode(value.encode().replaceFirst("8,", "9,")))
+        val root = java.nio.file.Files.createTempDirectory("voice-pair").toFile()
+        try {
+            File(root, "voice-6100.txt").writeText("参考原文。")
+            val ref = File(root, "references/voice-6100.wav")
+            ref.parentFile!!.mkdirs()
+            ref.writeBytes(byteArrayOf(1))
+            for (model in listOf(SpeechModel.BASE06, SpeechModel.BASE17)) {
+                val quick = qwenRequests(model, listOf("用户文案。"), 6100, referenceDir = root,
+                    fastPreview = true).getJSONObject(0)
+                assertTrue(quick.getJSONObject("options").getBoolean("x_vector_only_mode"))
+                assertFalse(quick.has("reference_text"))
+                val full = qwenRequests(model, listOf("用户文案。"), 6100,
+                    tuning = SpeechTuning(fastPreview = true), referenceDir = root).getJSONObject(0)
+                assertFalse(full.getJSONObject("options").has("x_vector_only_mode"))
+                assertEquals("参考原文。", full.getString("reference_text"))
+                val item = qwenRequests(model, listOf("用户文案。"), 6100, QwenSampling.CUSTOM,
+                    value, root).getJSONObject(0)
+                assertEquals("参考原文。", item.getString("reference_text"))
+                assertEquals("用户文案。", item.getString("text"))
+                assertEquals(ref.absolutePath, item.getString("voice_ref"))
+                assertEquals(17, item.getInt("seed"))
+                val options = item.getJSONObject("options")
+                assertFalse(options.has("speaker"))
+                assertEquals("0.65", options.getString("temperature"))
+                assertEquals("40", options.getString("top_k"))
+            }
+            val custom = qwenRequests(SpeechModel.Q17, listOf("用户文案。"), 6100).getJSONObject(0)
+            assertFalse(custom.has("voice_ref"))
+            assertEquals(QwenRoles.speaker(6100), custom.getJSONObject("options").getString("speaker"))
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test fun allDownloadsUsePinnedModelScopeFiles() {

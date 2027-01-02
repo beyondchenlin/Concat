@@ -8,14 +8,15 @@ using System.Runtime.InteropServices;
 
 namespace BKCut.Phone;
 
-sealed class Engines(string exe, string config, string data) {
+sealed class Engines(string exe, string config, string data, LocalAi? center=null) {
+    internal LocalAi? Center {get;}=center;
     readonly string cli = Path.Combine(AppContext.BaseDirectory, "audiocpp_cli.exe");
     string VoiceModel(string id) {
         var folder=Path.Combine(data,"tts-models",id);
         return id=="qwen-17" ? Path.Combine(folder,"q17.gguf") : folder;
     }
     readonly Dictionary<string,(long Stamp,string Hash)> known = new();
-    readonly JsonElement files = JsonSerializer.Deserialize<JsonElement>(
+    readonly JsonElement files = center!=null ? default : JsonSerializer.Deserialize<JsonElement>(
         File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "tts-models.json")));
     public static readonly string[] Voices = ["Serena", "Dylan", "Eric"];
     // Ordered by preference. Whisper hashes match concat-speech's multilingual catalog.
@@ -33,6 +34,7 @@ sealed class Engines(string exe, string config, string data) {
     static readonly string[] CheckOrder = [..RecognitionIds, ..SpeechIds];
     int checkedCount;
     public Task Warmup() {
+        if(Center!=null)return Task.CompletedTask;
         lock(catalogLock) {
             return initialCheck ??= Task.Run(()=> {
                 foreach(var id in CheckOrder) {
@@ -71,6 +73,7 @@ sealed class Engines(string exe, string config, string data) {
         };
     }
     public string? Resolve(Input input,bool quality) {
+        if(Center!=null)return Valid(input)?input.Model:null;
         var ids=input.Kind=="tts"?SpeechIds:RecognitionIds;
         // Older APKs verify a fixed model ID for auto. Only opt-in clients accept a different one.
         var id=input.Model=="auto" ? (quality ? ids.FirstOrDefault(Ready) : ids[^1]) : input.Model;
@@ -96,18 +99,19 @@ sealed class Engines(string exe, string config, string data) {
     bool Valid(Input input) {
         var b = input.Body;
         if(input.Kind=="tts") {
-            if(!SpeechIds.Contains(input.Model) || !Voices.Contains(input.Voice) || b.Length>1600 || !Ready(input.Model))
+            if(b.Length>1600 || (Center!=null ? !Center.Accepts(input) :
+                !SpeechIds.Contains(input.Model) || !Voices.Contains(input.Voice) || !Ready(input.Model)))
                 return false;
             try {
                 string text = Utf.GetString(b);
                 return text.Trim().Length>0 && text.Length<=200 && !text.Any(char.IsControl);
             } catch(DecoderFallbackException) { return false; }
         }
-        return input.Kind is "text" or "captions" && RecognitionIds.Contains(input.Model)
+        return input.Kind is "text" or "captions" && (Center!=null ? Center.Accepts(input) : RecognitionIds.Contains(input.Model))
             && b.Length>44 && b.Length<=32000044 && b.Length%2==0
             && b.AsSpan(0,4).SequenceEqual("RIFF"u8) && BitConverter.ToInt32(b,4)==b.Length-8
             && b.AsSpan(8,32).SequenceEqual(Convert.FromHexString("57415645666D74201000000001000100803E0000007D00000200100064617461"))
-            && BitConverter.ToInt32(b,40)==b.Length-44 && Ready(input.Model);
+            && BitConverter.ToInt32(b,40)==b.Length-44 && (Center!=null || Ready(input.Model));
     }
 
     // Match the APK's Chinese display script without editing terminology or cue times.
@@ -128,6 +132,7 @@ sealed class Engines(string exe, string config, string data) {
 
     public async Task<byte[]> Execute(Input input,string dir,CancellationToken ct) {
         if(!Valid(input)) throw new InvalidDataException();
+        if(Center!=null)return await Center.Execute(input,ct);
         var speak = input.Kind=="tts";
         string wave = Path.Combine(dir,"audio.wav");
         var start = new ProcessStartInfo(speak ? cli : exe) {

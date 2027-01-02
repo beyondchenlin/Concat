@@ -141,7 +141,7 @@ enum class Aspect(val label: String, val width: Int, val height: Int) {
     Square("1:1", 1080, 1080),
 }
 
-private const val THUMBNAIL = ".concat-thumb.png"
+internal const val THUMBNAIL = ".concat-thumb.png"
 private const val CARD = ".concat-card.json"
 
 class ProjectsViewModel(application: Application) : AndroidViewModel(application) {
@@ -952,22 +952,22 @@ private fun ProjectTile(card: ProjectCard, quick: app.concat.editor.quickcut.Qui
                     MaterialActionSheet(title = project.name, subtitle = detail, thumbnail = card.thumbnail,
                         onDismiss = { menu = false }) {
                         if (onCloud != null) {
-                            SheetOptionRow("上传工程", ConcatIcons.Export, accent = true) {
+                            SheetOptionRow("上传", ConcatIcons.Export, accent = true) {
                                 menu = false
                                 onCloud(true)
                             }
-                            SheetOptionRow("下载工程", ConcatIcons.Import, accent = true) {
+                            SheetOptionRow("下载", ConcatIcons.Import, accent = true) {
                                 menu = false
                                 onCloud(false)
                             }
                         }
-                        if (quick?.builtIn != true) SheetOptionRow(locale.text("bkcut.mobile.rename"), ConcatIcons.TextMark) {
-                            menu = false
-                            onRename()
-                        }
                         SheetOptionRow(locale.text("phone.duplicate"), ConcatIcons.Copy) {
                             menu = false
                             onDuplicate()
+                        }
+                        if (quick?.builtIn != true) SheetOptionRow(locale.text("bkcut.mobile.rename"), ConcatIcons.TextMark) {
+                            menu = false
+                            onRename()
                         }
                         if (quick?.builtIn != true) SheetOptionRow(if (quick == null) "保存为快剪" else "取消快剪",
                             ConcatIcons.Sparkle) { menu = false; onSaveQuick() }

@@ -111,7 +111,7 @@ export component CloudDialog inherits Modal {
             spacing: 5px;
             HorizontalLayout {
                 spacing: 4px;
-                for tab in [{key:"",label:"工程"}, {key:"c",label:"文案包"}, {key:"b",label:"常用 BGM"}, {key:"m",label:"素材库"}]: Button {
+                for tab in [{key:"",label:"工程"}, {key:"c",label:"文案包"}, {key:"b",label:"常用 BGM"}, {key:"m",label:"视频资料"}, {key:"mo",label:"含原片"}]: Button {
                     text: tab.label;
                     enabled: !CloudUi.busy;
                     clicked => {
@@ -120,7 +120,7 @@ export component CloudDialog inherits Modal {
                     }
                 }
             }
-            Text { text: "全量同步 · 仅上传已绑定工程，私人库需单独授权，按勾选范围新增副本"; color: Theme.fg-muted; wrap: word-wrap; }
+            Text { text: "批量同步 · 仅上传已绑定工程，私人库需单独授权，按勾选范围新增副本"; color: Theme.fg-muted; wrap: word-wrap; }
             HorizontalLayout {
                 CheckBox { enabled: !CloudUi.busy; text: "工程"; checked <=> root.projects; }
                 CheckBox { enabled: !CloudUi.busy; text: "文案包"; checked <=> root.copies; }

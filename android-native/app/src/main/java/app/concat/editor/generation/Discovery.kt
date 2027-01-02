@@ -23,7 +23,7 @@ internal class LanInvite(val address: String, val pin: String) {
             require(obj.length() == 4 && obj.get("version") == 1 && obj.get("kind") == "bkcut-lan-pair")
             val address = obj.get("address") as String
             val pin = obj.get("pin") as String
-            require(endpoint(address) == address && Regex("[0-9A-F]{64}").matches(pin))
+            require(!address.endsWith(":17423") && endpoint(address) == address && Regex("[0-9A-F]{64}").matches(pin))
             return LanInvite(address, pin)
         }
     }

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BK CUT · 手机与 Windows 联动演示</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--key:#c1ff00;--gray:#a6a8b1;--line:#35363d;--panel:#23242a;--muted:#17181d}
+body{margin:0;background:#101114;color:#f5f5f7;font:14px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif}main{max-width:1270px;margin:auto;padding:30px 32px 42px}
+header,.bar,.row,.spread,nav,.tabs{display:flex;align-items:center;gap:10px}.spread,header{justify-content:space-between}header{margin-bottom:22px;flex-wrap:wrap}
+.logo{font:1000 22px/1.3 Arial;letter-spacing:-1px;color:var(--key)}.logo i{display:inline-block;width:8px;height:16px;background:var(--key);transform:skew(-22deg);margin-right:7px;box-shadow:4px 0 #101114,8px 0 var(--key);margin-left:3px}.logo span{margin-left:9px}
+h1,h2,h3,p{margin:0}h1{font-size:19px}h2{font-size:18px}h3{font-size:14px}small,.hint,p,footer{font-size:12px;color:var(--gray)}p{margin:6px 0}small{display:block}b,strong{font-weight:600}.ok{color:var(--key)}.warn{color:#ffbe73}
+button,select,textarea,input{font:inherit;accent-color:var(--key)}button,select,textarea{color:inherit;background:#2d2e35;border:1px solid transparent;border-radius:8px;padding:8px 13px}button,select,label{cursor:pointer}button:hover:not(:disabled),select:hover{border-color:#80818a}button:disabled{opacity:.45;cursor:default}button.primary,.active{background:var(--key);color:#121416;font-weight:650}.text{background:transparent;color:var(--gray);padding:6px}.wide,textarea{width:100%}textarea{resize:vertical;padding:12px;min-height:88px}
+.bar{padding:12px 15px;background:#1c1d22;border:1px solid var(--line);border-radius:12px;flex-wrap:wrap;margin-bottom:25px}.bar small{margin-left:auto}
+.layout{display:grid;grid-template-columns:370px minmax(0,1fr);gap:36px;align-items:start}.caption{color:var(--gray);font:600 12px/1.4 "Segoe UI",sans-serif;letter-spacing:2px;margin:0 0 10px 3px}
+.phone,.desk{background:#191a1f;border:1px solid #42434c;overflow:hidden;box-shadow:0 12px 28px #08090b66}.phone{border-radius:30px;min-height:572px;border:5px solid #303138}.desk{border-radius:12px;min-height:480px}.screen{padding:15px 17px 20px}.status{display:flex;justify-content:space-between;color:#ced0d6;padding:10px 20px 0;font-size:12px}.tabs{gap:0;padding:4px;border-radius:10px;background:#101115;margin:15px 0}.tabs button{flex:1;padding:7px 3px;font-size:13px;background:transparent;color:var(--gray)}.tabs button.active{background:#32343b;color:var(--key)}
+.block{padding:13px;background:var(--panel);border-radius:12px;margin:10px 0}.row{padding:12px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.row .grow{flex:1;min-width:0;overflow-wrap:anywhere}.row button{flex-shrink:0;font-size:13px;padding:6px 11px}.art{width:38px;height:40px;border-radius:8px;display:grid;place-items:center;font:700 14px/1 Arial;flex-shrink:0;background:#343740;color:#c9d3ff}.a1{background:#233f40;color:#8af1ca}.a2{background:#43354e;color:#e0bafa}.a3{background:#4b3e2a;color:#ffd493}
+.titlebar{display:flex;justify-content:space-between;padding:10px 18px;background:#24252b;color:#bec0c8;font-size:12px}.desk .screen{padding:20px 24px}.desk .tabs{max-width:430px}.desk .row{padding:15px 0}.desk .row .meta{min-width:110px;font-size:12px;color:#b6bbc5}.tip{padding:13px 0;color:#bec0c8;font-size:13px}.tip strong{color:#eee}
+#feedback{border-left:3px solid var(--key);padding:2px 12px;margin-top:20px;min-height:50px}footer{margin-top:20px;line-height:1.8}
+dialog{padding:22px;border-radius:18px;color:inherit;border:1px solid #4a4c55;background:#1c1d22;width:min(410px,94vw)}dialog::backdrop{background:#06070bc4}dialog label,.block label{display:block;margin:9px 0}dialog .spread{margin-top:13px}dialog p{font-size:13px;margin:9px 0}.form{margin-top:14px}.form select{width:100%;margin:5px 0 10px}
+@media(max-width:990px){.layout{grid-template-columns:342px minmax(0,1fr);gap:18px}main{padding:18px}.desk .row .meta{display:none}.desk .screen{padding:16px}.desk .spread{flex-wrap:wrap}}
+@media(max-width:790px){.layout{grid-template-columns:1fr;gap:25px}.phone{max-width:410px;margin:auto}.caption{text-align:center}.bar small{width:100%}.desk .row{flex-wrap:wrap}.desk .row .grow{min-width:110px}.bar{gap:6px}.bar button{padding:7px 9px;font-size:13px}.desk .screen{padding:12px}main{padding:14px 10px}.phone{min-height:0}}
+</style>
+<main>
+<header><div class="row" style="border:none;padding:0"><div class="logo"><i></i><span>BK CUT</span></div><h1>设备与同步</h1></div><div class="spread"><small>交互提案　/　模拟数据</small><button onclick="location.reload()">重置演示</button></div></header>
+<div class="bar" id="network"></div>
+<div class="layout">
+<section><div class="caption">01　ANDROID</div><div class="phone"><div id="status" class="status"></div><div id="phone" class="screen"></div></div></section>
+<section><div class="caption">02　WINDOWS</div><div class="desk"><div class="titlebar">BK CUT　 /　 同步中心 <span>—　　 □　　 ×</span></div><div id="desktop" class="screen"></div></div>
+<div id="feedback" role="status" aria-live="polite"></div>
+<footer>试一试　手机点「江边空镜」旁的 ⋯，选择上传并勾选视频原片，再到 Windows 接收。切到「手机流量」测试异地授权，或在「语音」里模拟生成字幕。<br>演示不连接真实服务，不会生成声音、上传文件或保存设置。电脑关机时，右侧窗口仅用于说明。</footer></section>
+</div></main>
+<dialog id="sheet"></dialog>
+<script>
+const $=id=>document.getElementById(id), sheet=$('sheet')
+const names=['工程','视频素材','BGM','文案'],icons=['▤','▶','♫','文'],dest=['书房电脑','云端版本库']
+const data=[
+ [0,'沿江漫步 · 第 3 版','工程与引用媒体','86 MB',1,0],
+ [1,'江边空镜','00:23 · 竖屏视频','42 MB',1,0],
+ [2,'午后轻拍','02:17 · 收藏','4.8 MB',1,0],
+ [3,'春游开场白','春游 · 第 1 集','512 B',1,0],
+ [0,'夜市探店','工程与引用媒体','60 MB',0,1],
+ [1,'街角延时','00:12 · 横屏视频','18 MB',0,1],
+ [2,'雨声','01:06 · 默认音量 35%','2.2 MB',0,1],
+ [3,'夜市收尾','夜市 · 第 2 集','350 B',0,1]]
+// 0 缺失，1 仅资料，2 完整
+let local=data.map(r=>[r[4]*2,r[5]*2]),libraries=[data.map(()=>0),data.map((r,i)=>i===7?2:0)]
+let net=0,page=0,where=0,tab=0,auto=true,original=false,task=0,draft='清晨，江面上升起了一层薄雾。',result='',notice='从手机或 Windows 任选一条内容，发送后另一端会显示「待接收」。'
+let defaults=['OmniVoice','Qwen3-ASR','SeACo-Paraformer'],models=defaults.slice()
+const routes=()=>net===3?'电脑离线':net===0?'局域网直连':!relay?'电脑未开启异地连接':auto?'异地中转':'仅局域网 · 已暂停'
+const offline=()=>net===3||(net!==0&&(!auto||!relay))
+const state=v=>v===2?'完整':v===1?'仅资料':'尚无'
+const btn=(s,fn,cls='',disabled=false)=>'<button class="'+cls+'" onclick="'+fn+'" '+(disabled?'disabled':'')+'>'+s+'</button>'
+const tabs=(arr,val,fn)=>'<div class="tabs">'+arr.map((s,i)=>btn(s,fn+'('+i+')',val===i?'active':'')).join('')+'</div>'
+const badge=i=>'<span class="art a'+data[i][0]+'">'+icons[data[i][0]]+'</span>'
+const pick=(v,labels,fn)=>'<select aria-label="选择目标或模型" onchange="'+fn+'(this.selectedIndex)">'+labels.map((s,i)=>'<option '+(v===i?'selected':'')+'>'+s+'</option>').join('')+'</select>'
+function modal(title,body){sheet.innerHTML='<div class="spread" style="margin:0"><h2>'+title+'</h2>'+btn('关闭','sheet.close()','text')+'</div>'+body;if(!sheet.open)sheet.showModal()}
+function show(s){sheet.close();notice=s;render()}
+function setNet(i){net=i;show('书房电脑 · '+routes()+'。'+(offline()?'不会改投云端。':'本次只变更连接路径，文件位置不变。'))}
+function setWhere(i){where=i;tab=0;show('正在对照「'+dest[i]+'」的目录。切换目标不会转移其他库中的文件。')}
+function setPage(i){if(i===1&&page!==1){models=defaults.slice();result=''}page=i;render()}
+function setTab(i){tab=i;render()}
+function setTask(i){task=i;result='';render()}
+function setModel(i){models[task]=choices()[i];result='';render()}
+function choices(){return [['OmniVoice'],['Qwen3-ASR','Whisper Large v3'],['SeACo-Paraformer','Whisper Large v3']][task]}
+function check(flag,label,fn){return '<label><input type="checkbox" '+(flag?'checked':'')+' onchange="'+fn+'"> '+label+'</label>'}
+function row(i,side){
+ let r=data[i],own=local[i][side],remote=libraries[where][i]
+ let desc=!side&&!where&&offline()?'离线 · 缓存状态':own===remote?'已同步':own>remote?(remote?'可补传原片':'仅本机'):(own?'可下载原片':'待接收')
+ let op=own>remote?'上传':side?'接收到本机':'下载'
+ return '<div class="row">'+badge(i)+'<div class="grow"><b>'+r[1]+'</b><small>'+r[2]+' · '+(side?r[3]:desc)+'</small></div>'+(side?'<div class="meta">'+desc+'<small>'+dest[where]+' · '+state(remote)+'</small></div>':'')+(side?btn(own===remote?'已同步':op,'transfer('+i+',1,'+(own>remote)+')',own<remote?'primary':'',own===remote):btn('⋯','menu('+i+')'))+'</div>'
+}
+function target(){return '<div class="spread"><strong>同步到</strong>'+pick(where,dest,'setWhere')+'</div><p>'+(where?'服务器留存版本 · 电脑关机后仍可取回':routes()+' · 保存在电脑同步库')+'</p>'}
+function mobile(){
+ if(page===2)return '<div class="block"><div class="spread"><b>书房电脑</b><small class="'+(offline()?'warn':'ok')+'">'+routes()+'</small></div><p>已配对 · 语音及四库已授权</p>'+check(auto,'局域网优先，连不上允许异地中转','auto=this.checked;render()')+check(original,'允许异地传视频原片及含原片的工程','original=this.checked;render()')+'<p>手机流量下每次发送前确认。中转地址由电脑配置。</p>'+btn('连接诊断','diagnose()','wide')+'</div><div class="block"><b>语音服务 · LocalAI</b>'+defaults.map((s,i)=>'<div class="spread"><small>'+['配音','转文字','生成字幕'][i]+'</small>'+btn(s+'  ›','setPage(1);setTask('+i+')','text')+'</div>').join('')+'</div><p>我 → 设置 → 设备与服务。模型密钥仅由电脑保管。</p>'
+ if(page===1)return voice()
+ let rows=data.map((r,i)=>local[i][0]||libraries[where][i]?row(i,0):'').join('')
+ return target()+'<div class="block"><div class="spread"><h3>我的内容与待接收</h3><small>单项收发</small></div>'+rows+'</div><p>这里集中演示四类条目，实际入口也在各自的 ⋯ 或属性中。</p>'
+}
+function diagnose(){modal('连接诊断','<div class="block">书房电脑 · '+routes()+'<p>'+(offline()?'请开启协同服务或检查网络与异地授权。':'设备身份已核对 · 模型中心可连接 · 同步库可访问')+'</p></div><p>模拟中转地址　192.0.2.8:8443</p><p>配对设备可以使用模型，不能查看密钥或打开管理页。</p>')}
+let relay=true
+function winSetup(){
+ modal('设备设置 · 书房电脑',
+ '<div class="block"><div class="spread"><b>LocalAI 模型中心</b><small class="ok">本机</small></div><p>http://127.0.0.1:18082</p><p>访问密钥　••••••••　由 Windows 保存</p>'+btn('模拟测试连接','testHub()','wide')+'<p id="hubFeedback"></p></div>'+
+ '<div class="block"><b>异地连接</b>'+check(relay,'允许已配对手机从外网连接','relay=this.checked;render()')+'<small>中转 IP 与端口　192.0.2.8:8443（示例）</small></div>'+
+ '<div class="block"><b>已配对 · 我的手机</b><p>已授权语音、工程、视频素材、BGM、文案。原片还需在手机单独确认。</p></div>'+btn('完成','sheet.close()','wide primary'))
+}
+function testHub(){$('hubFeedback').innerText='模拟通过 · 目录中有 5 个语音相关模型。尚未验证推理。'}
+function render(){
+ $('network').innerHTML='<b>模拟网络</b>'+['同一局域网','异地 Wi-Fi','手机流量','电脑关机'].map((s,i)=>btn(s,'setNet('+i+')',net===i?'active':'')).join('')+'<small class="'+(offline()?'warn':'ok')+'">书房电脑　● '+routes()+'</small>'
+ $('status').innerHTML='<b>09:41</b><span>'+(net===2?'5G':'Wi-Fi')+'　▰</span>'
+ $('phone').innerHTML='<div class="spread"><h2>'+['同步中心','网络生成','设备与服务'][page]+'</h2><small>已配对 1 台</small></div>'+tabs(['同步','语音','设备'],page,'setPage')+mobile()
+ if($('draft'))$('draft').value=draft
+ let pending=data.filter((r,i)=>libraries[where][i]>local[i][1]).length
+ let list=data.map((r,i)=>((tab===0?libraries[where][i]>local[i][1]:r[0]===tab-1&&(local[i][1]||libraries[where][i]))?row(i,1):'')).join('')
+ $('desktop').innerHTML=net===3?'<div class="screen"><h2>书房电脑已关机</h2><p>手机仍可查看和下载已存入云端版本库的内容。</p></div>':'<div class="screen"><div class="spread"><h2>同步中心</h2>'+pick(where,['本机同步库','云端版本库'],'setWhere')+btn('设备设置','winSetup()')+'</div>'+tabs(['待接收 '+pending,...names],tab,'setTab')+'<div class="spread"><b>'+(tab?names[tab-1]:'来自其他设备')+'</b><small>Windows 工作区　⇄　'+(where?'云端版本库':'本机同步库')+'</small></div>'+(list||'<div class="block"><h3>暂无'+(tab?'条目':'待接收内容')+'</h3><p>从手机上传，或切换到各库查看电脑上的项目。</p></div>')+'<div class="tip"><strong>保存位置</strong>　'+(where?'服务器保存发布版本，下载后才会写入工作区。':'手机上传到电脑同步库，接收后再写入 Windows 工作区。')+'</div></div>'
+ $('feedback').innerHTML='<small>最近一次操作</small><strong>'+notice+'</strong>'
+}
+
+function menu(i){
+ let a=local[i][0],b=libraries[where][i]
+ modal(data[i][1],'<div class="block">手机 · '+state(a)+'<br>'+dest[where]+' · '+state(b)+'</div>'+
+ btn('上传到'+dest[where],'transfer('+i+',0,true)','wide',a<=b)+'<p></p>'+btn('从'+dest[where]+'下载','transfer('+i+',0,false)','wide',b<=a)+
+ '<p>'+(a===b?'内容相同，无需传输。':b===0?'目标还没有这一条。':'只会传输所选内容。')+'</p>')
+}
+function transfer(i,side,up){
+ if(!where&&!side&&offline())return modal('连接暂停','<p>'+routes()+'。内容保留在原位置，不会自动改存云端。</p>'+btn('查看设备','sheet.close();setPage(2)','wide'))
+ let r=data[i],own=local[i][side],remote=libraries[where][i],to=up?remote:own,from=up?own:remote
+ if(to>=from)return
+ let device=side?'Windows 工作区':'手机',lib=where?'云端版本库':'电脑同步库'
+ let opt=r[0]===1&&!to&&from===2,flow=up?device+' → '+lib:lib+' → '+device
+ modal(up?'确认上传':'确认下载','<p>'+flow+' · '+(where?'公网':side?'本机':routes())+'</p><div class="block"><b>'+r[1]+'</b><p>'+['一份工程及其引用的原片和音乐','仅限此条素材，私人备注不发送','一首音频、名称、收藏、默认音量和淡出','仅此条正文、分组及集数'][r[0]]+'</p>'+(opt?check(false,'包含视频原片 · '+r[3],'previewTransfer()'):r[0]===1&&to?'<b>仅补齐缺少的原片</b>':'')+'</div><div id="estimate"></div><div id="consent"></div><button id="submit" class="primary wide">确认</button>')
+ let originalBox=sheet.querySelector('.block input')
+ window.previewTransfer=()=>{
+  let value=opt&&!originalBox.checked?1:from
+  let blocked=!side&&!where&&net!==0&&!original&&(r[0]===0||r[0]===1&&value===2)
+  $('estimate').innerHTML='<p>预计传输 '+(value===1?'86 KB':r[3])+' · 仅 1 项</p>'
+  $('consent').innerHTML=blocked?'<p class="warn">异地原片传输已关闭。可取消勾选原片或在「设备」中授权。</p>':net===2&&!side?check(false,'本次允许使用手机流量','document.getElementById(\'submit\').disabled=!this.checked'):''
+  let submit=$('submit')
+  submit.disabled=blocked||net===2&&!side
+  submit.textContent=blocked?'暂不可传输':up?'确认上传':'确认下载'
+  submit.onclick=()=>{
+   if(up)libraries[where][i]=value
+   else local[i][side]=value
+   if(!side&&up)tab=0
+   let msg=flow+' · '+r[1]+' · '+(value===1?'资料已到，未传原片':up?'上传成功':'接收成功')
+   show(msg)
+   if(!up)modal('已接收','<p>'+msg+'</p><div class="block">'+['最近工程','素材库','常用 BGM',side?'工作台文案包':'文案待导入'][r[0]]+' · '+r[1]+'</div>'+btn('完成','sheet.close()','primary wide'))
+  }
+ }
+ previewTransfer()
+}
+function voice(){
+ return '<div class="spread"><strong>书房电脑 · LocalAI</strong>'+btn('设备 ›','setPage(2)','text')+'</div><p class="'+(offline()?'warn':'ok')+'">'+routes()+'</p>'+tabs(['配音','转文字','生成字幕'],task,'setTask')+
+ (task===0?'<textarea id="draft" aria-label="配音文本" maxlength="200" oninput="draft=this.value;result=\'\';document.getElementById(\'res\').innerHTML=\'\'"></textarea>':'<div class="block"><b>江边空镜 · 选段 00:04 – 00:10</b><p>只发送 6 秒音频，约 192 KB，不传视频。</p></div>')+
+ '<div class="form"><div class="spread"><small>本次模型</small>'+btn(defaults[task]===models[task]?'已设为默认':'设为默认','defaults[task]=models[task];render()','text',defaults[task]===models[task])+'</div>'+pick(choices().indexOf(models[task]),choices(),'setModel')+'</div>'+
+ '<p>'+(offline()?'当前无法连接，保留草稿。':task===0?'仅发送文案，试听不会修改工程。':task===1?'返回全文，可复制或保存到文案库。':'使用原始分段时间，确认后再添加到时间线。')+'</p>'+
+ btn(['模拟生成配音','模拟转文字','模拟生成字幕'][task],'generate()','primary wide',offline())+'<div id="res">'+result+'</div>'
+}
+function generate(){
+ if(!task&&!draft.trim())return modal('缺少文案','<p>请先填写要配音的文字。</p>')
+ modal('发送到书房电脑','<p>LocalAI · '+models[task]+' · '+routes()+'</p><p>'+(task?'所选音频约 192 KB':'发送 '+draft.length+' 字文案')+'。只执行语音任务，不同步工程。模型中心可能保留执行记录。</p>'+btn(net===2?'允许本次使用手机流量并生成':'确认模拟生成','finishVoice()','primary wide'))
+}
+function finishVoice(){
+ result='<div class="block"><h3>模拟结果 · '+models[task]+'</h3>'+['<p>配音.wav　·　仅演示操作，无音频</p>','<p>清晨，江面上升起了一层薄雾。</p>','<p>00:00 – 00:02　清晨，</p><p>00:02 – 00:06　江面上升起了一层薄雾。</p>'][task]+btn(['添加到时间线','保存到文案库','确认添加字幕'][task],'applyVoice()','wide')+'</div>'
+ show('模拟生成完成 · 仅返回手机，工程和其他素材未上传。')
+}
+function applyVoice(){result='<div class="block ok">'+['配音已添加','文案已保存','字幕已添加'][task]+' · 模拟完成</div>';show('已在手机处理结果，未同步到其他设备。')}
+render()
+</script></html>

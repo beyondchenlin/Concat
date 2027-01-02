@@ -149,7 +149,7 @@ sealed class Jobs {
         } catch (Exception ex) {
             lock(gate) {
                 if (!cancel.IsCancellationRequested)
-                    End(t with { State="failed", Updated=Now, Error=ex is OperationCanceledException ?
+                    End(t with { State="failed", Updated=Now, Error=ex is ModelError ? ex.Message : ex is OperationCanceledException ?
                         "计算超时" : "电脑计算失败，请检查模型、运行库和磁盘空间" });
             }
         } finally {

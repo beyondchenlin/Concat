@@ -102,7 +102,7 @@ fun ModelPicker(
                         downloading != null && onPause != null && app.concat.editor.models.SpeechModel.find(model.id) != null ->
                             OutlinedButton(onClick = { onPause(model.id) }) {
                                 val zh = app.concat.editor.settings.LocalMobileLocale.current.code.startsWith("zh")
-                                Text((if (zh) "暂停 " else "Pause ") + (downloading.fraction * 100).toInt() + "%")
+                                Text(downloading.pauseLabel(zh))
                             }
                         downloading != null -> Text(
                             if (downloading.unpacking) stringResource(R.string.phoneSheetParts_unpacking) else "${(downloading.fraction * 100).toInt()}%",

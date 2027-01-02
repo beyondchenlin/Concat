@@ -58,6 +58,7 @@ import org.json.JSONObject
 import app.concat.editor.ui.material.videoStudy
 import app.concat.editor.ui.material.cancelStudy
 import app.concat.editor.ui.material.selectedShots
+import app.concat.editor.ui.material.sourceShots
 import app.concat.editor.ui.material.splitBatch
 import app.concat.editor.ui.material.verifyVideo
 import kotlinx.coroutines.currentCoroutineContext
@@ -84,9 +85,8 @@ data class EditorUi(
     val view: ProjectView? = null,
     val selected: String? = null,
     val controlsRevision: Long = 0,
-    /** Per open project, all caption lanes default to linked position edits.
-     * Turning linkage off changes only the scope of the NEXT position edit. */
-    val singleCaptionPosition: Set<Pair<String, String>> = emptySet(),
+    /** Caption edits are linked by default for each timeline and lane in this session. */
+    val singleCaptionEdits: Set<Pair<String, String>> = emptySet(),
     val position: Double = 0.0,
     val playing: Boolean = false,
     val playPending: Boolean = false,
@@ -104,7 +104,17 @@ data class EditorUi(
     val stickers: List<ShapeCard> = emptyList(),
     /** The cover the project names, painted; none while it names none (the timeline shows its first frame). */
     val cover: Bitmap? = null,
-)
+) {
+    fun captionsLinked(trackId: String): Boolean =
+        view != null && (view.timelineId to trackId) !in singleCaptionEdits
+
+    fun withCaptionsLinked(trackId: String, linked: Boolean): EditorUi {
+        val project = view ?: return this
+        if (project.tracks.none { it.id == trackId && it.captions != null }) return this
+        val key = project.timelineId to trackId
+        return copy(singleCaptionEdits = if (linked) singleCaptionEdits - key else singleCaptionEdits + key)
+    }
+}
 
 /**
  * One open project: its state as the API last replied, the playhead, the
@@ -782,6 +792,61 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         app.scope.launch { api.cancelStudy(task) }
     }
 
+    internal suspend fun splitSelectedShots(clip: Clip, task: String, committing: () -> Unit) {
+        val before = api.get(path)
+        val media = checkNotNull(before.mediaOf(clip)) { "请先重新关联视频文件" }
+        val file = File(media.path)
+        check(!media.placeholder && file.isFile && file.length() > 0) { "请先替换占位素材或重新关联视频文件" }
+        val modified = file.lastModified()
+        val length = file.length()
+        suspend fun checkTarget(view: ProjectView): Boolean {
+            check(!closed && !closing && _ui.value.selected == clip.id && view.timelineId == before.timelineId &&
+                view.clip(clip.id)?.sameShotSource(clip) == true && view.mediaOf(clip) == media &&
+                file.lastModified() == modified && file.length() == length) { "视频已变化，请重新选择" }
+            val document = api.request(JSONObject().put("method", "project.document").put("path", path)) as JSONObject
+            val source = document.getJSONObject("items").getJSONObject(clip.id)
+                .getJSONObject("content").getJSONObject("media")
+            check(!source.has("time") || source.optJSONObject("time")?.has("linear") == true) {
+                "曲线变速片段暂不支持按镜头分割，请先恢复匀速"
+            }
+            return (source.optJSONObject("time")?.optJSONObject("linear")?.optJSONObject("speed")?.optInt("num") ?: 1) < 0
+        }
+        val reverse = checkTarget(before)
+        val result = api.videoStudy(media.path, "shots", task, advanced = true)
+        currentCoroutineContext().ensureActive()
+        val points = clip.shotTimes(result.sourceShots(), reverse)
+        require(points.size <= 1023) { "所选片段镜头过多，请先分段再识别" }
+        if (points.isEmpty()) {
+            say("所选片段内没有检测到镜头切换")
+            return
+        }
+        val batch = Commands.batch(points.asReversed().map { Commands.splitClips(listOf(clip.id), it) })
+        edits.withLock {
+            val live = api.get(path)
+            check(checkTarget(live) == reverse) { "视频方向已变化，请重新选择" }
+            currentCoroutineContext().ensureActive()
+            committing()
+            withContext(NonCancellable) {
+                val view = apply(batch)
+                val added = view.clips.size - live.clips.size
+                try {
+                    check(added == points.size && view.matchesShots(clip, points)) { "分割结果与镜头不一致，请检查视频或轨道" }
+                    api.save(path)
+                } catch (failure: Exception) {
+                    if (added > 0) {
+                        val restored = api.undo(path)
+                        _ui.update { it.copy(view = restored) }
+                    }
+                    throw failure
+                }
+                _ui.update { it.copy(view = view, selected = null) }
+                runCatching { withContext(Dispatchers.IO) { preview?.refresh() }; scrubTo(_ui.value.position) }
+                    .onFailure { Log.w(TAG, "Refresh after shot detection", it) }
+                say("已分割为 ${added + 1} 个镜头，可一次撤销")
+            }
+        }
+    }
+
     internal suspend fun splitOriginal(task: String, committing: () -> Unit) {
         pause()
         val before = api.get(path)
@@ -1022,9 +1087,13 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     fun setOpacity(opacity: Double, commit: Boolean) {
-        val id = _ui.value.selected ?: return
-        slider(id, api.locale.text("common.opacity"), commit) {
-            Commands.updateClip(id, JSONObject().put("opacity", opacity.coerceIn(0.0, 1.0)))
+        val state = _ui.value
+        val target = state.view?.clip(state.selected) ?: return
+        val linked = commit && target.caption && state.captionsLinked(target.trackId)
+        slider(target.id, api.locale.text("common.opacity"), commit) { clip ->
+            val view = _ui.value.view ?: return@slider null
+            if (view.timelineId != state.view.timelineId || clip.trackId != target.trackId) return@slider null
+            view.opacityEdit(clip, opacity, linked)
         }
     }
 
@@ -1066,32 +1135,19 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(api.locale.text("clipInspector.flipHorizontal")) { apply(Commands.updateClip(clip.id, JSONObject().put("flipH", !clip.flipH))) }
     }
 
-    /**
-     * A picture placed on the preview: `setClipTransform`, one undo step
-     * at the end of the gesture. Scale over the fitted size, offsets as
-     * fractions of the frame, clockwise degrees.
-     */
-    fun setCaptionPositionLinked(trackId: String, linked: Boolean) {
-        _ui.update { state ->
-            val view = state.view ?: return@update state
-            if (view.tracks.none { it.id == trackId && it.captions != null }) return@update state
-            val key = view.timelineId to trackId
-            state.copy(singleCaptionPosition = if (linked) state.singleCaptionPosition - key else state.singleCaptionPosition + key)
-        }
+    fun setCaptionsLinked(trackId: String, linked: Boolean) {
+        _ui.update { it.withCaptionsLinked(trackId, linked) }
     }
 
     fun setTransform(clipId: String, scale: Double, offsetX: Double, offsetY: Double, rotation: Double) {
         val snapshot = _ui.value
         val view = snapshot.view ?: return
         val clip = view.clip(clipId) ?: return
-        val caption = clip.caption && view.tracks.any { it.id == clip.trackId && it.captions != null }
-        if (!caption) {
+        if (view.captionLane(clip) == null) {
             change(api.locale.text("clipInspector.transform")) { apply(Commands.setClipTransform(clipId, scale, offsetX, offsetY, rotation)) }
             return
         }
-        // Capture the chosen scope with the gesture. Do not synchronize scale,
-        // rotation, text or timing, even when the user pinches and drags.
-        val linked = (view.timelineId to clip.trackId) !in snapshot.singleCaptionPosition
+        val linked = snapshot.captionsLinked(clip.trackId)
         val moved = kotlin.math.abs(offsetX - clip.offsetX) > 1e-6 || kotlin.math.abs(offsetY - clip.offsetY) > 1e-6
         val newScale = scale.takeIf { kotlin.math.abs(it - clip.scale) > 1e-6 }
         val newRotation = rotation.takeIf { kotlin.math.abs(it - clip.rotation) > 1e-6 }
@@ -1104,11 +1160,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 current.tracks.any { it.id == clip.trackId && it.captions != null }) {
                 api.locale.text("bkcut.mobile.operationFailed")
             }
-            val edits = buildList {
-                if (moved) add(Commands.setCaptionPosition(view.timelineId, clip.trackId, clipId, linked, offsetX, offsetY))
-                if (newScale != null || newRotation != null) add(Commands.setCaptionSizeRotation(clipId, newScale, newRotation))
-            }
-            apply(if (edits.size == 1) edits.single() else Commands.batch(edits))
+            apply(current.captionTransform(clip, linked, moved, offsetX, offsetY, newScale, newRotation))
         }
     }
 
@@ -1213,10 +1265,17 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     internal fun saveText(draft: TextDraft) {
         if (draft.content.isBlank()) return
+        val state = _ui.value
+        val target = state.view?.clip(draft.clipId)
+        val linked = target?.caption == true && state.captionsLinked(target.trackId)
         pendingText = null
         change(api.locale.text("common.text")) {
             val current = _ui.value.view ?: return@change null
-            val command = withContext(Dispatchers.IO) { draft.command(current, app.quickProjects::fontCommand) }
+            if (draft.clipId != null && (current.timelineId != state.view?.timelineId || target == null ||
+                    current.clip(draft.clipId)?.trackId != target.trackId)) return@change null
+            val command = withContext(Dispatchers.IO) {
+                draft.command(current, app.quickProjects::fontCommand, linkCaptions = linked)
+            }
             val view = apply(command)
             if (draft.clipId == null) view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
             draftBounds.value = null

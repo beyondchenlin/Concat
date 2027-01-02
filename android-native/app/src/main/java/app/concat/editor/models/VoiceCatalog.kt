@@ -28,12 +28,20 @@ data class VoiceProfile(
     }
     fun sampleAsset(model: SpeechModel): String {
         require(VoiceCatalog.supports(id, model.family))
+        if (model.isClone) return "neutts-samples/voice-$id.ogg"
+        if (model.isQwen && isReplica) return "speech-samples/${model.id}-${QwenRoles.shared.getValue(id)}.ogg"
         if (model != SpeechModel.NEU) return "speech-samples/${model.id}-$id.ogg"
         if (isReplica) return "neutts-samples/voice-$id.ogg"
         val speaker = NeuPreview.Speaker.forVoice(id)
         return NeuPreview(speaker, speaker.demo).asset
     }
-    fun sourceFor(engineFamily: String?) = when {
+    /** The role keeps its name, but a CustomVoice portrait plays the underlying preset. */
+    fun demoFor(engineFamily: String?): VoiceProfile =
+        if (isReplica && engineFamily == SpeechModel.Q06.family)
+            VoiceCatalog.byId.getValue(QwenRoles.shared.getValue(id)) else this
+
+    fun sourceFor(engineFamily: String?): VoiceCategory = when {
+        isReplica && engineFamily == SpeechModel.Q06.family -> demoFor(engineFamily).sourceFor(engineFamily)
         isReplica -> REPLICA
         isBlend || (engineFamily == SpeechModel.Q06.family && family == SpeechModel.KOKORO.family) -> BLEND
         id in 5005..5008 -> INTERNATIONAL
@@ -43,7 +51,7 @@ data class VoiceProfile(
         ALL -> true
         SAVED -> id in saved
         RECOMMENDED -> id in VoiceCatalog.featured || id in VoiceCatalog.neuPicks
-        QWEN -> family == SpeechModel.Q06.family
+        QWEN -> family == SpeechModel.Q06.family || (engineFamily == "qwen" && isReplica && QwenRoles.mix(id) == null)
         WOMEN -> female
         MEN -> !female
         else -> tab == scene || tab == category || tab == secondary || tab == sourceFor(engineFamily)
@@ -177,10 +185,45 @@ object VoiceCatalog {
     internal val neuPicks = setOf(6000, 6100, 6101, 6102, 6106, 6110, 6112, 6118, 6130, 6138)
     internal val featured = listOf(47, 1011, 1003, 49, 45, 50, 1016, 1002)
 
-    fun resolveVoice(items: List<VoiceItem>, preferred: Int): Int? =
+    private val roleByPreset = QwenRoles.shared.entries.associate { (role, preset) -> preset to role }
+    private val directoryAliases = (6131..6137).associateWith { byId.getValue(it).zh + "（多情感）" } +
+        (6139 to "少年梓辛/Brayan")
+
+    fun roleIds(id: Int): Set<Int> {
+        val role = roleByPreset[id] ?: id
+        return setOfNotNull(role, QwenRoles.shared[role])
+    }
+
+    // Keep the original Kokoro synthesis id and sample. Only show a shared
+    // name if the matching profile is present in this installation.
+    fun sharedName(items: List<VoiceItem>, preset: Int): VoiceItem? =
+        roleByPreset[preset]?.let { role -> items.firstOrNull { it.id == role && it.family == "neutts" } }
+
+    // Resolve an exact selection or its preset alias without silently choosing a different role.
+    fun equivalentVoice(items: List<VoiceItem>, preferred: Int): Int? =
         items.firstOrNull { it.id == preferred }?.id
+            ?: items.firstOrNull { QwenRoles.shared[it.id] == preferred }?.id
+            ?: items.firstOrNull { it.id == QwenRoles.shared[preferred] }?.id
+
+    fun resolveVoice(items: List<VoiceItem>, preferred: Int): Int? =
+        equivalentVoice(items, preferred)
+            ?: items.firstOrNull { it.id in QwenRoles.shared }?.id
             ?: featured.firstOrNull { id -> items.any { it.id == id } }
             ?: items.firstOrNull()?.id
+
+    // The card describes the shared role, but audio, sample text and source
+    // filters belong to the preset that will actually be played.
+    fun displayProfile(item: VoiceItem) = byId.getValue(item.sharedRoleId ?: item.id)
+
+    fun matches(item: VoiceItem, tab: VoiceCategory, saved: Set<Int>, engine: String?): Boolean {
+        val preset = byId[item.id] ?: return false
+        val role = displayProfile(item)
+        return when (tab) {
+            SAVED -> item.id in saved || role.id in saved
+            ORIGINAL, BLEND, INTERNATIONAL, REPLICA, QWEN -> preset.matches(tab, saved, engine)
+            else -> role.matches(tab, saved, engine)
+        }
+    }
 
     private val spaces = Regex("""\s+""")
     fun browse(items: List<VoiceItem>, tab: VoiceCategory, saved: Set<Int>, family: String? = null,
@@ -189,23 +232,40 @@ object VoiceCatalog {
         val matches = items.filter { item ->
             val voice = byId[item.id] ?: return@filter false
             val engine = family ?: item.family
-            voice.matches(tab, saved, engine) && terms.all { term ->
-                voice.zh.contains(term, true) || voice.en.contains(term, true) ||
-                    voice.sample.contains(term, true) || VoiceCategory.entries.any {
-                        voice.matches(it, saved, engine) && (it.zh.contains(term) || it.en.contains(term, true))
+            val demo = voice.demoFor(engine)
+            val shared = displayProfile(item)
+            matches(item, tab, saved, engine) && terms.all { term ->
+                shared.zh.contains(term, true) || shared.en.contains(term, true) ||
+                    directoryAliases[shared.id]?.contains(term, true) == true ||
+                    demo.zh.contains(term, true) || demo.en.contains(term, true) ||
+                    demo.sample.contains(term, true) || VoiceCategory.entries.any {
+                        matches(item, it, saved, engine) && (it.zh.contains(term) || it.en.contains(term, true))
                     }
             }
         }
-        return matches.sortedBy { featured.indexOf(it.id).takeIf { rank -> rank >= 0 } ?: featured.size }
+        return matches.sortedBy {
+            if (it.id in QwenRoles.shared) -1 else featured.indexOf(it.id).takeIf { rank -> rank >= 0 } ?: featured.size
+        }
     }
 
     fun supports(id: Int, family: String?) = byId[id]?.let {
-        it.family == family || (family == SpeechModel.Q06.family && id in QwenRoles.mixes)
+        it.family == family || (family == SpeechModel.BASE06.family && it.isReplica) ||
+            (family == SpeechModel.Q06.family && (id in QwenRoles.mixes || id in QwenRoles.shared))
     } == true
 
-    fun forFamily(items: List<VoiceItem>, family: String?) = items.filter {
-        it.family == family || (family == SpeechModel.Q06.family &&
-            it.family == SpeechModel.KOKORO.family && it.id in QwenRoles.mixes)
+    fun forFamily(items: List<VoiceItem>, family: String?): List<VoiceItem> {
+        if (family == SpeechModel.KOKORO.family) return items.filter { it.family == family }.map { preset ->
+            sharedName(items, preset.id)?.let { preset.copy(name = it.name, sharedRoleId = it.id) } ?: preset
+        }
+        if (family != "qwen" && family != "qwen-clone") return items.filter { it.family == family }
+        val roles = items.filter { it.family == "neutts" && it.id in QwenRoles.shared }
+        if (family == "qwen-clone") return roles
+        // Each matched preset is displayed once, under its shared role name.
+        val renamed = roles.map { QwenRoles.shared.getValue(it.id) }.toSet()
+        return roles + items.filter {
+            it.id !in renamed && (it.family == "qwen" ||
+                (it.family == "kokoro" && it.id in QwenRoles.mixes))
+        }
     }
 
     fun items(zh: Boolean, extra: List<VoiceProfile> = emptyList()) =

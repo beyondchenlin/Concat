@@ -8,9 +8,12 @@ import android.media.MediaPlayer
 import android.os.SystemClock
 import app.concat.editor.models.SpeechDevice
 import app.concat.editor.models.SpeechExecution
+import app.concat.editor.models.SpeechPreviewPlayer
 import java.io.File
 import app.concat.editor.models.SpeechModel
 import app.concat.editor.models.QwenSampling
+import app.concat.editor.models.QwenRoles
+import app.concat.editor.models.SpeechTuning as VoiceTuning
 import app.concat.editor.models.NeuPreview
 import app.concat.editor.models.speechPreviewText
 import app.concat.editor.models.hasSpeechContent
@@ -99,8 +102,10 @@ data class SpeechUi(
     val gpuAvailable: Boolean? = null,
     val gpuEnabled: Boolean = false,
     val sampling: QwenSampling = QwenSampling.DEFAULT,
+    val tuning: VoiceTuning = VoiceTuning(),
     val gpuFallback: Boolean = false,
     val preloaded: Boolean = false,
+    val canCompact: Boolean = false,
     val pitch: Float = 0f,
     val previewing: Boolean = false,
     val samplePlaying: Boolean = false,
@@ -125,7 +130,10 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
     private val local = application.concat.localSpeech
     private val prefs = application.getSharedPreferences("speech", 0)
     private val _ui = MutableStateFlow(SpeechUi(model = prefs.getString("model", null), automatic = !prefs.contains("model"),
-        saved = prefs.getStringSet("favorites", null).orEmpty().mapNotNull { it.toIntOrNull() }.toSet()))
+        saved = prefs.getStringSet("favorites", null).orEmpty().mapNotNull { it.toIntOrNull() }
+            .flatMapTo(mutableSetOf(), VoiceCatalog::roleIds)))
+    // A temporary fallback on an engine without this role must not become a user choice.
+    private var preferredVoice = prefs.getInt("voice.preferred", -1).takeIf { it >= 0 }
     private var synthesis: Job? = null
     private var player: MediaPlayer? = null
     private var previewFile: File? = null
@@ -155,7 +163,37 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         }
     }
 
-    fun setText(text: String) = _ui.update { it.copy(text = text, error = null) }
+    private var freeDraft: String? = null
+    private var textClipId: String? = null
+    private var textTimeline: String? = null
+
+    internal fun prepareText(clip: app.concat.editor.api.Clip?, timeline: String?) {
+        textTimeline = timeline
+        textClipId = clip?.id
+        if (clip == null) {
+            freeDraft?.let(::setText)
+            freeDraft = null
+        } else {
+            if (freeDraft == null) freeDraft = ui.value.text
+            setText(clip.text?.optString("content", clip.name) ?: clip.name)
+        }
+    }
+
+    internal fun speechPosition(state: EditorUi): Double? {
+        val id = textClipId ?: return state.position
+        if (state.view?.timelineId != textTimeline) return null
+        return state.view?.clip(id)?.takeIf { it.kind == app.concat.editor.api.ClipKind.Text }?.start
+    }
+
+    @Volatile private var lastSpeechEdit = 0L
+
+    fun setText(text: String) {
+        if (text != ui.value.text) {
+            stopAudition()
+            if (text.isNotBlank()) lastSpeechEdit = SystemClock.elapsedRealtime()
+        }
+        _ui.update { it.copy(text = text, error = null) }
+    }
 
     private fun readable(text: String): Boolean {
         if (hasSpeechContent(text)) return true
@@ -164,19 +202,52 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         return false
     }
 
+    @Volatile private var preparation: Any? = null
+
     suspend fun prepareQwen(model: SpeechModel, downloaded: Boolean, preferGpu: Boolean) {
-        val available = local.gpuAvailable()
-        _ui.update { it.copy(gpuAvailable = available) }
-        if (!downloaded || ui.value.running) return
-        // Skip transient choices while the user scrolls through the model list.
-        kotlinx.coroutines.delay(350)
-        if (ui.value.running || ui.value.model != model.id) return
+        val owner = Any()
+        preparation = owner
+        _ui.update { it.copy(preloaded = false) }
         try {
-            local.preload(model, preferGpu && available) {
-                _ui.update { it.copy(preloaded = !it.running && it.model == model.id) }
+            val available = local.gpuAvailable()
+            if (preparation !== owner || ui.value.model != model.id) return
+            _ui.update { it.copy(gpuAvailable = available) }
+            if (!downloaded) return
+            // Start immediately for an existing script. Keep this job across edits
+            // so typing never restarts file reads or a running native session.
+            local.preload(model, preferGpu && available, debounceMs = if (ui.value.text.isBlank()) 150 else 0,
+                lastEdit = { lastSpeechEdit },
+                onIdle = { if (preparation === owner) _ui.update { it.copy(preloaded = false) } }) {
+                if (preparation === owner) _ui.update { it.copy(preloaded = it.model == model.id) }
             }
         } finally {
-            _ui.update { it.copy(preloaded = false) }
+            if (preparation === owner) {
+                preparation = null
+                _ui.update { it.copy(preloaded = false) }
+            }
+        }
+    }
+
+    fun compactBase() {
+        if (ui.value.running || !ui.value.canCompact) return
+        stopPreview()
+        _ui.update { it.copy(running = true, stage = "compact", fraction = 0f, error = null, timing = null) }
+        synthesis = viewModelScope.launch {
+            try {
+                val ok = local.compactBase { fraction -> _ui.update { it.copy(fraction = fraction) } }
+                check(ok) {
+                    if (api.locale.code.startsWith("zh")) "精简需要约 1.8 GB 临时空间，原模型仍可用"
+                    else "Compaction needs 1.8 GB of free space. Original model retained."
+                }
+                getApplication<Application>().concat.models.refresh()
+                _ui.update { it.copy(canCompact = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(error = e.message) }
+            } finally {
+                _ui.update { it.copy(running = false, stage = "", fraction = 0f) }
+            }
         }
     }
 
@@ -184,7 +255,7 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         val state = ui.value
         if (state.running || state.gpuAvailable != true) return
         val model = SpeechModel.find(state.model) ?: return
-        if (model.family != "qwen") return
+        if (!model.isQwen) return
         stopPreview()
         prefs.edit().putBoolean("gpu." + model.id, !state.gpuEnabled).apply()
         _ui.update { it.copy(gpuEnabled = !state.gpuEnabled, gpuFallback = false) }
@@ -198,9 +269,21 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         _ui.update { it.copy(sampling = sampling) }
     }
 
+    fun tune(value: VoiceTuning, custom: Boolean = false) {
+        val state = ui.value
+        if (state.running) return
+        val model = SpeechModel.find(state.model) ?: return
+        stopPreview()
+        val mode = if (custom && model.isQwen) QwenSampling.CUSTOM else state.sampling
+        prefs.edit().putString("tuning." + model.id, value.encode())
+            .putString("sampling." + model.id, mode.name).apply()
+        _ui.update { it.copy(tuning = value, sampling = mode) }
+    }
+
     fun toggleSaved(id: Int) {
         val current = ui.value.saved
-        val saved = if (id in current) current - id else current + id
+        val ids = VoiceCatalog.roleIds(id)
+        val saved = if (id in current) current - ids else current + ids
         _ui.update { it.copy(saved = saved) }
         prefs.edit().putStringSet("favorites", saved.map { it.toString() }.toSet()).apply()
     }
@@ -214,19 +297,21 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         val current = info.speech.firstOrNull { !recompute && previous.automatic && it.id == previous.model }
         val selected = stored ?: current ?: info.speech.firstOrNull { it.recommended } ?: info.speech.first()
         val voices = VoiceCatalog.forFamily(info.voices, selected.family)
-        val role = previous.voice?.takeIf {
-            previous.model != selected.id && SpeechModel.find(previous.model) != null &&
-                VoiceCatalog.supports(it, selected.family)
-        }
+        val localModel = SpeechModel.find(selected.id) != null
+        val role = if (localModel) preferredVoice?.let { VoiceCatalog.equivalentVoice(voices, it) } else null
         val key = "voice." + selected.family
-        if (role != null) prefs.edit().putInt(key, role).apply()
         val voice = role ?: previous.voice?.takeIf { previous.model == selected.id } ?: prefs.getInt(key, -1)
         val resolved = VoiceCatalog.resolveVoice(voices, voice)
+        if (localModel && preferredVoice == null) preferredVoice = resolved
         if (previous.previewing && (previous.model != selected.id || previous.voice != resolved)) stopPreview()
         val fallback = previous.gpuFallback && selected.id == previous.model
-        val gpu = selected.family == "qwen" && !fallback && prefs.getBoolean("gpu." + selected.id, true)
+        val gpu = SpeechModel.find(selected.id)?.isQwen == true && !fallback && prefs.getBoolean("gpu." + selected.id, true)
         _ui.update { it.copy(model = selected.id, automatic = stored == null, voice = resolved,
-            sampling = QwenSampling.from(prefs.getString("sampling." + selected.id, null)),
+            canCompact = selected.id == SpeechModel.BASE06.id && selected.downloaded &&
+                selected.sizeBytes > app.concat.editor.models.CompactBase.SIZE,
+            tuning = VoiceTuning.decode(prefs.getString("tuning." + selected.id, null)),
+            sampling = QwenSampling.from(prefs.getString("sampling." + selected.id,
+                QwenSampling.recommended(SpeechModel.find(selected.id)).name)),
             gpuEnabled = gpu, gpuFallback = fallback) }
     }
 
@@ -241,7 +326,10 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
     fun chooseVoice(id: Int) {
         if (ui.value.running) return
         stopPreview()
-        SpeechModel.find(ui.value.model)?.let { prefs.edit().putInt("voice." + it.family, id).apply() }
+        SpeechModel.find(ui.value.model)?.let {
+            preferredVoice = id
+            prefs.edit().putInt("voice." + it.family, id).putInt("voice.preferred", id).apply()
+        }
         _ui.update { it.copy(voice = id) }
     }
 
@@ -379,16 +467,27 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         val text = if (preview) speechPreviewText(model, now.text.trim()) else now.text.trim()
         if (preview && !readable(text)) return
         val timing = SpeechTiming(SystemClock.elapsedRealtime())
-        _ui.update { it.copy(running = true, preloaded = false, previewing = preview, stage = "starting",
+        _ui.update { it.copy(running = true, previewing = preview, stage = "starting",
             timing = timing, fraction = 0f, error = null) }
         synthesis = viewModelScope.launch {
             var output: File? = null
+            var live: SpeechPreviewPlayer? = null
             try {
                 val file = local.newTake()
                 output = file
+                val chunks: (suspend (ByteArray) -> Unit)? =
+                    if (!preview || !model.isQwen || !now.tuning.streamPreview) null else { bytes ->
+                        val audio = live ?: SpeechPreviewPlayer(model, voice, now.speed, now.pitch) {
+                            _ui.update { it.copy(stage = "stream") }
+                        }.also { live = it }
+                        audio.feed(bytes)
+                    }
                 local.render(model, voice, text, now.speed, now.pitch, file, zh,
-                    sampling = now.sampling,
+                    sampling = now.sampling, tuning = now.tuning,
+                    preview = preview, onPcm = chunks,
                     useGpu = if (now.gpuEnabled) null else false, onFallback = {
+                        live?.close()
+                        live = null
                         _ui.update { it.copy(gpuEnabled = false, gpuFallback = true, fraction = 0f,
                             stage = "starting", timing = it.timing?.copy(execution = null, fallback = true)) }
                     }, onExecution = { actual ->
@@ -402,8 +501,10 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
                     _ui.update { it.copy(timing = it.timing?.copy(ended = readyAt)) }
                     renderedSpeed = now.speed
                     renderedPitch = now.pitch
-                    play(file)
-                    output = null
+                    if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { live?.finish() } != true) {
+                        play(file)
+                        output = null
+                    }
                 } else if (place(File(app.mediaDir, file.name).absolutePath, file)) {
                     // The queued edit promotes the completed take just before import.
                     output = null
@@ -414,6 +515,7 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
                 stopPreview()
                 _ui.update { it.copy(timing = null, error = e.message ?: app.getString(R.string.phoneSpeech_didNotStart)) }
             } finally {
+                live?.close()
                 output?.delete()
                 if (!ui.value.placing) {
                     finished = null
@@ -431,7 +533,10 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         if (now.running || !readable(now.text)) return
         stopPreview()
         this.editor = editor
-        at = editor.ui.value.position
+        at = speechPosition(editor.ui.value) ?: run {
+            _ui.update { it.copy(error = "原文字片段已删除，请重新选择") }
+            return
+        }
         finished = done
         SpeechModel.find(model)?.let { generate(it, false); return }
         val timing = SpeechTiming(SystemClock.elapsedRealtime(), SpeechExecution(SpeechDevice.SYSTEM))
@@ -502,7 +607,8 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
     var network by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (network) {
         ToolPanel("网络生成 · 配音", onClose = onDismiss, scroll = false) {
-            app.concat.editor.generation.NetworkPane({ network=false }, editor, true, ui.text, speech::setText)
+            app.concat.editor.generation.NetworkPane({ network=false }, editor, true, ui.text, speech::setText,
+                speechPosition = { speech.speechPosition(editor.ui.value) })
         }
         return
     }
@@ -526,7 +632,7 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
     var search by remember(ui.model) { mutableStateOf("") }
     var lastTab by remember(ui.model) { mutableStateOf(VoiceCategory.ALL) }
     fun visible(tab: VoiceCategory) = tab == VoiceCategory.SAVED || voices.any {
-        VoiceCatalog.byId[it.id]?.matches(tab, ui.saved, model?.family) == true
+        VoiceCatalog.matches(it, tab, ui.saved, model?.family)
     }
     val category = lastTab.takeIf { visible(it) } ?: VoiceCategory.ALL
     val editing = WindowInsets.isImeVisible
@@ -547,12 +653,14 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
         SpeechModel.KOKORO -> "Kokoro v1.0"
         SpeechModel.Q06 -> "Qwen 0.6B"
         SpeechModel.Q17 -> "Qwen 1.7B"
+        SpeechModel.BASE06 -> if (zh) "千问 0.6B 复刻" else "Qwen 0.6B Base"
+        SpeechModel.BASE17 -> if (zh) "千问 1.7B 复刻" else "Qwen 1.7B Base"
         SpeechModel.NEU -> engine.label
         null -> if (zh) "切换模型" else "Model"
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(lifecycle, speech, engine, ready, ui.gpuEnabled) {
-        if (engine != null && engine.family == "qwen") {
+        if (engine != null && engine.isQwen) {
             lifecycle.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 speech.prepareQwen(engine, ready, ui.gpuEnabled)
             }
@@ -607,8 +715,14 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                         editor.pause()
                         speech.auditionNeu(sample)
                     }
-                    Text(if (zh) "同一角色在不同模型下声音会有差异。可先试听，标有下载的模型需下载后才能离线生成。" else
-                        "Shared roles sound different across models. Preview first. Download optional models for offline use.",
+                    val hasBase = models.info.speech.any { SpeechModel.find(it.id)?.isClone == true }
+                    val shared = models.info.speech.any { it.family == "qwen" } &&
+                        models.info.voices.any { it.family == "neutts" && it.id in QwenRoles.shared }
+                    Text(buildString {
+                        if (hasBase) append(if (zh) "想保留同一参考音色，请选千问 Base。" else "Base uses the original reference. ")
+                        if (shared) append(if (zh) "CustomVoice 是同名近似预设。" else "CustomVoice approximates shared roles. ")
+                        append(if (zh) "点头像播放预录样音，输入文字试听当前模型。" else "Tap a portrait for a demo. Type text to test the selected model.")
+                    },
                         color = Palette.muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
                     models.error?.let { Text(it, color = ConcatColors.warn, fontSize = 12.sp) }
                 }
@@ -721,11 +835,22 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                     if (offline && !editing && !ui.running) {
                         VoiceCatalog.byId[ui.voice]?.let { voice ->
                             val source = voice.sourceFor(model?.family)
-                            val label = if (zh) voice.zh else voice.en
-                            val sourceLabel = when (voice.id) {
-                                in 6100..6109 -> if (zh) "火山示例复刻" else "Volc demo clone"
-                                in 6110..6130 -> if (zh) "按 ID 匹配复刻" else "ID-matched clone"
-                                in 6131..6144 -> if (zh) "仅同名参考" else "Name match only"
+                            val shared = if (engine == SpeechModel.KOKORO)
+                                VoiceCatalog.sharedName(models.info.voices, voice.id) else null
+                            val label = shared?.name ?: if (zh) voice.zh else voice.en
+                            val sourceLabel = when {
+                                shared != null -> if (zh) "近似预设 · ${voice.zh}" else "Preset · ${voice.en}"
+                                voice.isReplica && engine?.isClone == true ->
+                                    when (voice.id) {
+                                        in 6100..6109 -> if (zh) "火山示例 · NeuTTS 样音" else "Volc · NeuTTS demo"
+                                        in 6110..6130 -> if (zh) "按 ID 匹配 · NeuTTS 样音" else "ID match · NeuTTS demo"
+                                        else -> if (zh) "仅同名参考 · NeuTTS 样音" else "Name only · NeuTTS demo"
+                                    }
+                                voice.isReplica && engine?.isQwen == true ->
+                                    if (zh) "同名近似 · 非复刻" else "Preset approximation"
+                                voice.id in 6100..6109 -> if (zh) "火山示例复刻" else "Volc demo clone"
+                                voice.id in 6110..6130 -> if (zh) "按 ID 匹配复刻" else "ID-matched clone"
+                                voice.id in 6131..6144 -> if (zh) "仅同名参考" else "Name match only"
                                 else -> if (zh) source.zh else source.en
                             }
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Palette.raised)
@@ -740,13 +865,14 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                                     Text(label, color = Palette.accent, fontSize = 12.sp, lineHeight = 15.sp)
                                     Text(sourceLabel, color = Palette.muted, fontSize = 10.sp, lineHeight = 13.sp)
                                 }
-                                Text(voice.sample, color = Palette.text, fontSize = 12.sp, lineHeight = 16.sp,
+                                val example = voice.demoFor(model?.family).sample
+                                Text(example, color = Palette.text, fontSize = 12.sp, lineHeight = 16.sp,
                                     modifier = Modifier.weight(1f))
                                 if (ui.text.isBlank() && !searching) {
                                     Text(if (zh) "用这句" else "Use", color = Palette.accent, fontSize = 12.sp,
                                         modifier = Modifier.clickable {
                                             speech.stopAudition()
-                                            speech.setText(voice.sample)
+                                            speech.setText(example)
                                         }.padding(vertical = 6.dp, horizontal = 4.dp))
                                 }
                             }
@@ -764,6 +890,8 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
             }
             if (ui.running) {
                 val stage = when {
+                    ui.stage == "compact" -> if (zh) "正在精简并校验模型" else "Optimizing and verifying model"
+                    ui.stage == "stream" -> if (zh) "正在边生成边试听" else "Streaming preview"
                     ui.placing -> if (zh) "正在添加到时间线" else "Adding to timeline"
                     ui.timing?.execution?.device == SpeechDevice.CACHE -> if (zh) "正在处理音频" else "Processing audio"
                     else -> locale.speechStageText(ui.stage)
@@ -781,7 +909,7 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                 }) {
                     Text(if (download == null) (if (zh) "下载模型后生成配音" else "Download for synthesis") +
                         " · " + app.concat.editor.models.sizeLabel(model.sizeBytes, locale)
-                        else (if (zh) "暂停下载 " else "Pause ") + (download.fraction * 100).toInt() + "%")
+                        else download.pauseLabel(zh))
                 }
             } else {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -841,7 +969,27 @@ private enum class VoicePage { Voices, Models, Tune }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SpeechTuning(offline: Boolean, zh: Boolean, ui: SpeechUi, speech: SpeechViewModel) {
-    if (SpeechModel.find(ui.model)?.family == "qwen") {
+    if (SpeechModel.find(ui.model)?.isQwen == true) {
+        if (ui.canCompact) {
+            TextButton(enabled = !ui.running, onClick = speech::compactBase) {
+                Text(if (zh) "精简已下载的模型 · 节省约 341 MB" else "Compact downloaded model · save 341 MB")
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (SpeechModel.find(ui.model)?.isClone == true) {
+                FilterChip(selected = ui.tuning.fastPreview, enabled = !ui.running,
+                    onClick = { speech.tune(ui.tuning.copy(fastPreview = !ui.tuning.fastPreview)) },
+                    label = { Text(if (zh) "快速试听" else "Quick preview") })
+            }
+            FilterChip(selected = ui.tuning.streamPreview, enabled = !ui.running,
+                onClick = { speech.tune(ui.tuning.copy(streamPreview = !ui.tuning.streamPreview)) },
+                label = { Text(if (zh) "流式试听 · 试验" else "Stream preview · Beta") })
+        }
+        if (ui.tuning.fastPreview || ui.tuning.streamPreview) {
+            Text(if (zh) "仅用于文字试听。快速模式只提取音色，流式播放可能停顿。加入时间线使用完整生成。"
+                else "Typed previews only. Quick mode uses speaker features. Streaming may pause. Timeline uses full synthesis.",
+                color = Palette.muted, fontSize = 12.sp)
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QwenSampling.entries.forEach { mode ->
                 FilterChip(enabled = !ui.running, selected = ui.sampling == mode,
@@ -850,14 +998,15 @@ private fun SpeechTuning(offline: Boolean, zh: Boolean, ui: SpeechUi, speech: Sp
                         QwenSampling.DEFAULT -> if (zh) "原参数" else "Default"
                         QwenSampling.A -> if (zh) "方案 A · 0.70" else "A · 0.70"
                         QwenSampling.B -> if (zh) "方案 B · 0.80" else "B · 0.80"
+                        QwenSampling.CUSTOM -> if (zh) "自定义" else "Custom"
                     }) })
             }
         }
         Text(if (zh) "采样参数仅影响输入文字后的试听和生成" else "Sampling applies to typed previews and generation.",
             color = Palette.muted, fontSize = 12.sp)
         if (ui.model == SpeechModel.Q06.id) {
-            Text(if (zh) "每段最多 3 个字（含字母和数字，不计标点）时，A、B 温度均为 0.50。"
-                else "For segments with up to 3 letters or digits, A and B both use 0.50.",
+            Text(if (zh) "每段最多 3 个字（含字母和数字，不计标点）时，原参数、A、B 温度均为 0.50。"
+                else "For up to 3 letters or digits, Default, A and B use 0.50.",
                 color = Palette.muted, fontSize = 12.sp)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -898,6 +1047,10 @@ private fun SpeechTuning(offline: Boolean, zh: Boolean, ui: SpeechUi, speech: Sp
             Text("%+.0f".format(ui.pitch) + (if (zh) " 半音" else " st"), color = Palette.accent, fontSize = 13.sp)
         }
         Slider(value = ui.pitch, onValueChange = speech::setPitch, valueRange = -6f..6f, steps = 11, enabled = !ui.running)
+        val engine = SpeechModel.find(ui.model)
+        if (engine != null && (engine == SpeechModel.NEU || engine.isQwen)) {
+            AdvancedSpeech(engine, ui, zh, speech)
+        }
     }
 }
 
@@ -912,3 +1065,99 @@ internal fun voiceName(name: String): String = when (name) {
     else -> name.substringAfter('_').replaceFirstChar { it.uppercase() }
 }
 
+
+@Composable
+private fun AdvancedSpeech(model: SpeechModel, ui: SpeechUi, zh: Boolean, speech: SpeechViewModel) {
+    var expanded by remember(model) { mutableStateOf(false) }
+    val tuning = ui.tuning
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { expanded = !expanded }) {
+            Text((if (zh) "高级设置" else "Advanced") + if (expanded) "  ▴" else "  ▾")
+        }
+        Spacer(Modifier.weight(1f))
+        if (expanded) TextButton(enabled = !ui.running, onClick = {
+            speech.tune(VoiceTuning())
+            if (model.isQwen) speech.selectSampling(QwenSampling.recommended(model))
+        }) { Text(if (zh) "恢复推荐值" else "Reset") }
+    }
+    if (!expanded) return
+    Text(if (zh) "按模型自动保存。输入文字试听可听到改动，预录样音保持不变。"
+        else "Saved for this model. Type text to hear changes. Recorded demos stay unchanged.",
+        color = Palette.muted, fontSize = 12.sp)
+    if (model == SpeechModel.NEU) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel(if (zh) "生成步数" else "Steps")
+            Spacer(Modifier.weight(1f))
+            for (steps in listOf(4, 6, 8)) {
+                FilterChip(selected = tuning.steps == steps, enabled = !ui.running,
+                    onClick = { speech.tune(tuning.copy(steps = steps)) },
+                    label = { Text(steps.toString()) }, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
+        Text(if (zh) "步数越多，生成越慢。建议先试 6 步。" else "More steps take longer. Start at 6.",
+            color = Palette.muted, fontSize = 12.sp)
+        TuneSlider(if (zh) "生成温度" else "Temperature", tuning.noise, 20..40, 5, ui) {
+            speech.tune(tuning.copy(noise = it))
+        }
+        TuneSlider(if (zh) "音色引导" else "Voice guidance", tuning.voice, 20..60, 5, ui) {
+            speech.tune(tuning.copy(voice = it))
+        }
+        TuneSlider(if (zh) "文本引导" else "Text guidance", tuning.text, 90..115, 5, ui) {
+            speech.tune(tuning.copy(text = it))
+        }
+        TuneSlider(if (zh) "节奏温度" else "Rhythm temperature", tuning.rhythm, 80..110, 5, ui) {
+            speech.tune(tuning.copy(rhythm = it))
+        }
+        TextButton(enabled = !ui.running, onClick = { speech.tune(VoiceTuning.originalNeu) }) {
+            Text(if (zh) "使用原版 4 步参数" else "Use original 4-step settings")
+        }
+    } else {
+        Text(if (zh) "千问按语音序列生成。调节采样滑块会切换为自定义模式。"
+            else "Changing a sampling slider selects Custom mode.", fontSize = 12.sp, color = Palette.muted)
+        val current = when (ui.sampling) {
+            QwenSampling.DEFAULT -> tuning.copy(temperature = 90, subTemperature = 90, topP = 100, topK = 50)
+            QwenSampling.A -> tuning.copy(temperature = 70, subTemperature = 80, topP = 92, topK = 50)
+            QwenSampling.B -> tuning.copy(temperature = 80, subTemperature = 80, topP = 92, topK = 50)
+            QwenSampling.CUSTOM -> tuning
+        }
+        TuneSlider(if (zh) "生成温度" else "Temperature", current.temperature, 50..110, 5, ui) {
+            speech.tune(current.copy(temperature = it), true)
+        }
+        TuneSlider("Top P", current.topP, 80..100, 1, ui) {
+            speech.tune(current.copy(topP = it), true)
+        }
+        TuneSlider("Top K", current.topK, 10..100, 5, ui, true) {
+            speech.tune(current.copy(topK = it), true)
+        }
+        TuneSlider(if (zh) "子模型温度" else "Subtalker temperature", current.subTemperature, 50..110, 5, ui) {
+            speech.tune(current.copy(subTemperature = it), true)
+        }
+        TuneSlider(if (zh) "每批段数" else "Segments per batch", tuning.batch, 1..12, 1, ui, true) {
+            speech.tune(tuning.copy(batch = it))
+        }
+    }
+    if (model == SpeechModel.Q17 && ui.sampling == QwenSampling.DEFAULT) {
+        FilterChip(selected = tuning.useDemoSeed && tuning.seed == 42, enabled = !ui.running,
+            onClick = { speech.tune(tuning.copy(seed = 42, useDemoSeed = !tuning.useDemoSeed || tuning.seed != 42)) },
+            label = { Text(if (zh) "示例台词沿用预录种子（42 或 73）" else "Use demo seeds for sample lines (42 or 73)") })
+    }
+    TuneSlider(if (zh) "随机种子" else "Seed", tuning.seed, 0..100, 1, ui, true) {
+        speech.tune(tuning.copy(seed = it, useDemoSeed = false))
+    }
+}
+
+@Composable
+private fun TuneSlider(label: String, value: Int, range: IntRange, step: Int, ui: SpeechUi,
+                       integer: Boolean = false, change: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionLabel(label)
+        Spacer(Modifier.weight(1f))
+        Text(if (integer) value.toString() else "%.2f".format(value / 100.0),
+            color = Palette.accent, fontSize = 13.sp)
+    }
+    Slider(value = value.toFloat(), onValueChange = {
+        val next = (kotlin.math.round(it / step).toInt() * step).coerceIn(range)
+        if (next != value) change(next)
+    }, valueRange = range.first.toFloat()..range.last.toFloat(),
+        steps = (range.last - range.first) / step - 1, enabled = !ui.running)
+}

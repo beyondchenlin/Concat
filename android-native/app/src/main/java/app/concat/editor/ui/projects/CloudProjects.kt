@@ -2,8 +2,11 @@
 package app.concat.editor.ui.projects
 
 import app.concat.editor.ui.theme.ConcatType
+import app.concat.editor.ui.theme.ConcatColors
+import app.concat.editor.ui.material.MaterialActionSheet
+import app.concat.editor.ui.components.IconAction
+import app.concat.editor.ui.icons.ConcatIcons
 import android.net.ConnectivityManager
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -34,8 +37,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.concat.editor.quickcut.TextFace
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,8 +51,8 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
     var address by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(true) }
-    var metered by remember { mutableStateOf(false) }
     var rememberLogin by remember { mutableStateOf(false) }
+    var temporary by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var checkCode by remember { mutableStateOf("") }
     var pairing by remember { mutableStateOf(true) }
@@ -66,22 +67,31 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
     var unreadable by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current
     var scanned by remember { mutableStateOf<LanInvite?>(null) }
-    var legacyWarning by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
+    var showBatch by remember { mutableStateOf(false) }
+    val dataPrompt = rememberDataPrompt()
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
     var message by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<JSONObject?>(null) }
     var applicant by remember { mutableStateOf<JSONObject?>(null) }
+    var connected by remember { mutableStateOf(false) }
+    var library by remember { mutableStateOf("") }
     var batch by remember { mutableStateOf(false) }
     var previewSelected by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
     fun reset() {
+        library = ""
         rows = emptyList()
+        connected = false
         message = ""
         pending = null
         selected = ""
         applicant = null
         batch = false
+        showBatch = false
         previewSelected = false
         flags = setOf('p')
     }
@@ -89,7 +99,8 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
         busy = true
         reset()
         address=""; secret=""; fingerprint=""; certificate=""; checkCode=""
-        saved=false; unreadable=false; pairing=true; rememberLogin=false; metered=false
+        temporary=false; saved=false; unreadable=false; pairing=true; rememberLogin=false
+        settings = false
         incoming = invite
         CloudLogin.switch(app,!local)
         local=!local
@@ -100,7 +111,8 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
         address = invite.origin
         secret = invite.code
         pairing = true
-        message = if (local) "请核对电脑地址，提交后在电脑端批准。" else "请核对域名，提交后在服务器或所有者设备上批准。"
+        manual = false
+        settings = false
     }
     fun useLogin(login: CloudLogin) {
         address = login.origin
@@ -111,32 +123,30 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
         saved = true
         rememberLogin = true
     }
-    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val contents = result.contents
-        if (contents == null) {
-            message = "未扫码，可手动填写地址与配对码。"
-        } else {
-            val invite = runCatching { CloudInvite.parse(contents) }.getOrNull()
-            val computer = runCatching { LanInvite.parse(contents) }.getOrNull()
-            if (computer != null) {
-                scanned = computer
-                lan = true
-            } else if (invite == null) message = "无法识别此码，请扫描 BK CUT 服务器或电脑生成的配对码。"
-            else if (invite.pin.isNotEmpty() != local) switchInvite = invite
-            else if (saved || unreadable) message = "已保留原连接，更换地址前请先忘记本机连接。"
-            else fill(invite)
+    fun readCode(contents: String) {
+        scanning = false
+        val invite = runCatching { CloudInvite.parse(contents) }.getOrNull()
+        val computer = runCatching { LanInvite.parse(contents) }.getOrNull()
+        when {
+            computer != null -> scanned = computer
+            invite == null -> message = "请扫描 BK CUT 生成的同步二维码。"
+            (invite.pin.isNotEmpty() == local) && (saved || unreadable) ->
+                message = "已保留当前连接。更换前请在连接管理中移除此连接。"
+            else -> switchInvite = invite
         }
     }
-    fun submit(key: String = "", confirmation: JSONObject? = null) {
+    fun directoryKey() = if (library.isEmpty()) "" else "library:$library"
+    fun submit(key: String = "", confirmation: JSONObject? = null, metered: Boolean = false, receipt: String = "") {
         if (busy) return
         // A failed confirmation must never leave a clickable proof behind
         // while replacing the plan with an error message.
         if (confirmation != null) pending = null
         val origin = runCatching { cloudOrigin(address) }.getOrNull()
         if (origin == null) { message = "请输入 HTTPS 主机地址，不含路径"; return }
-        val token = secret.trim()
+        var token = secret.trim()
         if (local && (app.wifiNetwork()==null || !origin.endsWith(":17423") ||
                 runCatching { endpoint(origin.removePrefix("https://")) }.isFailure)) {
+            connected = false
             message = "请连接 Wi-Fi 并选择局域网电脑，端口为 17423"
             return
         }
@@ -145,19 +155,31 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
             return
         }
         val network = app.getSystemService(ConnectivityManager::class.java)
-        val guard = if (metered) null else network
-        if (!metered && (network == null || network.isActiveNetworkMetered)) {
-            message = "请连接 Wi-Fi 或允许本次使用计费网络。"
+        // Pairing and directory checks never transfer project files. Ask about
+        // data usage only when an actual sync action may use a metered network.
+        val metadataOnly = confirmation == null
+        val guard = if (metered || metadataOnly) null else network
+        if (network?.activeNetwork == null) {
+            connected = false
+            message = "未连接网络，请检查网络后重试。"
+            return
+        }
+        if (!metadataOnly && !metered && network.isActiveNetworkMetered) {
+            pending = confirmation
+            dataPrompt { submit(key, confirmation, metered = true) }
             return
         }
         if (pairing && !Regex("[A-Za-z0-9_-]{22}").matches(token)) {
-            message = "请输入 22 位一次性配对码，旧设备码请切换入口。"
+            message = "请输入完整的 22 位配对码。"
             return
         }
         busy = true
+        connected = false
+        showBatch = false
         selected = key
-        message = if (pairing) "正在申请配对…" else "正在核对版本和素材…"
+        message = if (pairing) "正在配对…" else "正在核对版本和素材…"
         scope.launch {
+            var refresh = false
             try {
                 if (pairing) {
                     val login = withContext(Dispatchers.IO) {
@@ -165,8 +187,10 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
                     }
                     reset()
                     useLogin(login)
-                    message = "等待核对。若服务器没有收到申请，请检查网络，忘记本机申请后重新扫码。"
-                    return@launch
+                    // Verify by reading the authenticated directory, even if the
+                    // claim reply was lost. Never retry the one-time code.
+                    token = login.token
+                    message = "正在验证连接…"
                 }
                 val result = withContext(Dispatchers.IO) {
                     val faces = JSONObject()
@@ -184,26 +208,40 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
                         check(certificate.isNotEmpty())
                         request.put("lanCert",certificate)
                     }
-                    if (key.startsWith("full:")) request.put("inventory",app.inventory(key.split(':')[1]))
-                    val policy = if(local) WifiGuard(app,metered) else guard
+                    val scopeFlags = when {
+                        key.startsWith("full:") || key.startsWith("library:") -> key.split(':')[1]
+                        key.startsWith("upload:lib:") || key.startsWith("download:lib:") -> key.split(':')[2]
+                        else -> ""
+                    }
+                    if (scopeFlags.isNotEmpty()) request.put("inventory", app.inventory(scopeFlags))
+                    val policy = if(local) WifiGuard(app, metered || metadataOnly) else guard
                     JSONObject(ConcatNative.cloudSyncChecked(request.toString(), policy)).also { response ->
                         response.optJSONArray("imports")?.takeIf { it.length()>0 }?.let {
                             response.put("message",response.optString("message")+"\n"+app.importAdditions(it))
                         }
                     }
                 }
+                connected = !result.has("error")
                 pending = result.takeIf { it.has("confirm") }
                 applicant = result.optJSONObject("pendingDevice")
                 when {
                     result.has("error") -> {
-                        batch = false
-                        rows = emptyList()
-                        message = if (checkCode.isNotEmpty() && "设备码" in result.getString("error"))
-                            "尚未获批。若已拒绝或超过 5 分钟，请忘记此申请后重新扫码。"
-                            else result.getString("error")
+                        val error = result.getString("error")
+                        if (error.startsWith("素材缺失或路径不可用")) {
+                            connected = true
+                            message = "无法读取工程原片。请打开工程，重新关联素材后再上传。"
+                        } else {
+                            batch = false
+                            rows = emptyList()
+                            message = if (checkCode.isNotEmpty() && "设备码" in error)
+                                "尚未连接。若对端要求核对，请完成核对后重试。"
+                            else error.replace("允许计费网络", "允许使用流量")
+                        }
                     }
                     result.has("rows") -> {
-                        if (!result.optBoolean("explicitDirection")) {
+                        // Private library lists use their own directional keys and do not return the project flag.
+                        val category = if (key.startsWith("library:")) key.substringAfter(':') else ""
+                        if (category.isEmpty() && !result.optBoolean("explicitDirection")) {
                             message = "请升级原生引擎，当前版本不能保证上传下载方向。"
                             return@launch
                         }
@@ -212,10 +250,21 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
                             withContext(Dispatchers.IO) { login.save(app) }
                             useLogin(login)
                         }
+                        settings = false
+                        temporary = !saved
+                        manual = false
                         val all = result.getJSONArray("rows")
+                        library = category
                         batch = target == null && result.optBoolean("canCreate")
                         rows = List(all.length()) { all.getJSONObject(it) }
                             .filter { target == null || it.optString("path") == target.path }
+                        if (category.isNotEmpty()) rows.forEach { row ->
+                            // Earlier native builds listed originals under lib:m, even for library:mo.
+                            val itemKey = row.getString("key")
+                            val prefix = if (category == "mo" && itemKey.startsWith("lib:m:")) "lib:m:" else "lib:$category:"
+                            require(itemKey.startsWith(prefix) && ':' !in itemKey.removePrefix(prefix))
+                            if (category == "mo") row.put("key", "lib:mo:" + itemKey.removePrefix(prefix))
+                        }
                         previewSelected = target != null && rows.size == 1 &&
                             (target.upload != null || (rows.single().optInt("revision", -1) == 0 &&
                                 rows.single().optBoolean("canUpload") && !rows.single().optBoolean("canDownload")))
@@ -223,8 +272,15 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
                             target != null && rows.isEmpty() -> "未找到可用绑定，请保存原生工程并核对权限。"
                             target?.upload == false && rows.none { it.optBoolean("canDownload") } ->
                                 "此工程尚未上传。可在首页云同步浏览远端工程。"
-                            rows.isEmpty() -> "已连接，暂无可用工程。"
-                            else -> "已连接。选择操作后先核对版本及原片。"
+                            category.isNotEmpty() -> when {
+                                rows.isEmpty() -> "没有需要补齐的条目"
+                                category == "c" -> "仅列单边文案。下载后在工程文案库的「待导入」领取。"
+                                category == "mo" -> "包含可用原片，确认前请核对大小。"
+                                category == "m" -> "只传视频资料，不含原片、私人备注和学习稿。"
+                                else -> "仅列单边 BGM，下载后存入常用 BGM。"
+                            }
+                            rows.isEmpty() -> "暂无可同步的工程"
+                            else -> ""
                         }
                     }
                     else -> {
@@ -233,6 +289,7 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
                             batch = false
                             rows = emptyList()
                             onChanged()
+                            refresh = target == null && key.isNotEmpty()
                         }
                     }
                 }
@@ -244,15 +301,18 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
                 message = if (pairing && e is IllegalStateException) e.message.orEmpty()
                     else "操作未完成，请检查连接、安全存储和工程素材。"
             } finally {
+                if (receipt.isNotBlank()) message = listOf(receipt, message).filter { it.isNotBlank() }.joinToString("\n")
                 busy = false
                 scroll.scrollTo(0)
             }
+            // Refresh only the directory. Never replay a confirmed operation or a project shortcut.
+            if (refresh) submit(directoryKey(), receipt = message)
         }
     }
 
-    LaunchedEffect(lifecycle,local,saved,lan) {
+    LaunchedEffect(lifecycle,local,saved,lan,manual) {
         nearby=emptyMap()
-        if(!local || saved || lan) return@LaunchedEffect
+        if(!local || saved || lan || !manual) return@LaunchedEffect
         lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             flow {
                 while(currentCoroutineContext().isActive) { emit(app.wifiNetwork());delay(1000) }
@@ -275,15 +335,16 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
             val login = withContext(Dispatchers.IO) { CloudLogin.load(app, includePending = true) }
             if (login != null) {
                 useLogin(login)
-                if (invite != null) message = "该目标已有连接或待核对申请，未使用新二维码。更换前请先忘记本机连接。"
+                if (invite != null) message = "已有连接，未使用新二维码。更换前请在连接管理中移除此连接。"
             } else if (invite != null) fill(invite)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             unreadable = true
-            message = "无法读取保存的连接，请忘记本机连接后重新配对。"
+            message = "无法读取保存的连接，请在连接管理中移除此连接后重新配对。"
         } finally { busy = false }
-        if (invite == null && saved && checkCode.isEmpty() && target != null) submit()
+        if (invite != null && !saved && !unreadable) submit()
+        else if (invite == null && saved) submit()
     }
     // A new local project has only one possible direction. Preview it without
     // committing. Existing bindings still let the user choose the direction.
@@ -296,84 +357,200 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
         }
     }
     switchInvite?.let { invite ->
+        val isComputer = invite.pin.isNotEmpty()
         AlertDialog(
             onDismissRequest = { switchInvite = null },
-            title = { Text(if (invite.pin.isEmpty()) "切换至公网服务器？" else "切换至局域网中转？") },
-            text = { Text(invite.origin + "\n切换会保留已有连接。核对并确认申请后才会提交配对码。") },
-            confirmButton = { TextButton(onClick = { switchInvite = null; changeTarget(invite) }) { Text("切换并核对") } },
+            title = { Text(if (isComputer) "连接这台电脑？" else "连接此服务器？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(invite.origin, style = MaterialTheme.typography.titleMedium)
+                    Text("请确认这是你自己的设备。配对后可读写全部个人工程，文案、音乐和素材按出码时的授权同步。")
+                    Text("配对仅查看目录，不会自动上传或下载。")
+                }
+            },
+            confirmButton = { Button(onClick = {
+                switchInvite = null
+                if (isComputer != local) changeTarget(invite)
+                else { fill(invite); submit() }
+            }) { Text("确认") } },
             dismissButton = { TextButton(onClick = { switchInvite = null }) { Text("取消") } }
         )
         return
     }
+    if (scanned != null && !lan) {
+        AlertDialog(onDismissRequest = { scanned = null },
+            title = { Text("这是语音服务二维码") },
+            text = { Text("语音服务与同步连接分别授权。要同步工程，请扫描「局域网同步」里的二维码。") },
+            confirmButton = { TextButton(onClick = { lan = true }) { Text("打开网络服务") } },
+            dismissButton = { TextButton(onClick = { scanned = null }) { Text("取消") } })
+        return
+    }
     if (lan) {
-        Dialog(onDismissRequest = { lan = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize().safeDrawingPadding()) { NetworkPane(onBack = { lan = false }, scanned = scanned) }
+        Dialog(onDismissRequest = { lan = false; scanned = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize().safeDrawingPadding()) { NetworkPane(onBack = { lan = false; scanned = null }, scanned = scanned) }
         }
         return
     }
-    AlertDialog(
-        onDismissRequest = { if (!busy) dismiss() },
-        title = { Text(when (target?.upload) { true -> "上传工程"; false -> "下载工程"; null -> "云同步" }, style = ConcatType.dialogTitle) },
-        text = {
-            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                target?.let { Text(it.name, style = MaterialTheme.typography.titleMedium) }
-                if(pending==null) Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text(if(local) "局域网中转" else "公网服务器",modifier=Modifier.weight(1f))
-                    TextButton(enabled=!busy,onClick={ changeTarget() }) { Text(if(local) "切换至公网" else "切换至局域网") }
+    val setup = !saved && !temporary && !unreadable && pending == null
+    fun back() {
+        when {
+            pending != null -> { pending = null; message = "" }
+            scanning -> scanning = false
+            settings -> settings = false
+            showBatch -> showBatch = false
+            manual && setup -> {
+                manual = false; pairing = true; rememberLogin = false
+                address = ""; secret = ""; fingerprint = ""; reset()
+            }
+            else -> dismiss()
+        }
+    }
+    val directory = !setup && !scanning && !settings && !showBatch && pending == null
+    val title = when {
+        scanning -> "扫码配对"
+        settings -> "连接管理"
+        showBatch -> "批量同步"
+        manual && setup -> "手动连接"
+        pending != null && selected.startsWith("upload:lib:") -> "核对上传内容"
+        pending != null && selected.startsWith("download:lib:") -> "核对下载内容"
+        pending != null && selected.startsWith("upload:") -> "上传工程"
+        pending != null && selected.startsWith("download:") -> "下载工程"
+        target?.upload == true -> "上传工程"
+        target?.upload == false -> "下载工程"
+        else -> "云同步"
+    }
+    LaunchedEffect(title, pending) { scroll.scrollTo(0) }
+    MaterialActionSheet(title, onDismiss = { if (!busy) back() }, scrollable = false,
+        headerAction = {
+            if (directory && (saved || temporary) && !busy) IconAction(ConcatIcons.Reset, "刷新", onClick = { submit(directoryKey()) },
+                size = 19.dp, box = 40.dp)
+        },
+        footer = if (!busy && (pending != null || (setup && manual && !scanning))) ({
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = ::back, modifier = Modifier.weight(1f)) { Text("取消") }
+                Button(enabled = address.isNotBlank() && secret.isNotBlank(), modifier = Modifier.weight(1f),
+                    onClick = { if (pending == null) submit() else submit(selected, pending) }) {
+                    Text(when {
+                        pending == null -> if (pairing) "确认" else "连接"
+                        selected.startsWith("batch:") || selected.startsWith("full:") -> "确认执行"
+                        selected.startsWith("upload:") -> "确认上传"
+                        else -> "确认下载"
+                    })
                 }
-                if (pending != null) Text((if(local) "局域网中转 · " else "公网服务器 · ") + address)
-                if (pending == null && !saved && !unreadable) {
-                    if (pairing) Button(onClick = {
-                        scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                            .setPrompt("扫描 BK CUT 服务器或电脑配对码").setBeepEnabled(false).setOrientationLocked(false))
-                    }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("扫码配对") }
-                    if(local) {
-                        Text(if(nearby.isEmpty()) "等待同一 Wi-Fi 下的电脑，可直接扫码。" else "选择电脑自动填写地址")
+            }
+        }) else null
+    ) {
+        CompositionLocalProvider(LocalContentColor provides ConcatColors.fgMuted) {
+            Column(Modifier.fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (scanning) {
+                    Text("将电脑或服务器上的 BK CUT 配对二维码放入框内。")
+                    PairingCamera(::readCode)
+                    if (setup) TextButton(onClick = { scanning = false; manual = true }) { Text("手动输入配对码") }
+                    return@Column
+                }
+                if (!directory && !settings) target?.let { Text(it.name, style = MaterialTheme.typography.titleMedium) }
+                if (setup && !busy && !manual && !settings) {
+                    Text("在电脑的「BK CUT 局域网同步」或服务器上生成配对码，再用手机扫码。")
+                    Button(onClick = { message = ""; scanning = true }, modifier = Modifier.fillMaxWidth()) { Text("扫码配对") }
+                    TextButton(onClick = { message = ""; manual = true }, modifier = Modifier.fillMaxWidth()) { Text("手动输入配对码") }
+                }
+                if (setup && manual && !settings) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (local) "局域网电脑" else "服务器", modifier = Modifier.weight(1f))
+                        TextButton(enabled = !busy, onClick = { changeTarget() }) { Text(if (local) "改连服务器" else "改连电脑") }
+                    }
+                    if (local) {
+                        Text(if (nearby.isEmpty()) "连接电脑所在的 Wi-Fi，或手动填写电脑地址。" else "选择附近的电脑")
                         nearby.values.distinct().forEach { host ->
-                            TextButton(enabled=!busy,onClick={
-                                address="https://$host"; fingerprint="";secret="";reset()
+                            TextButton(enabled = !busy, onClick = {
+                                address = "https://$host"; fingerprint = ""; secret = ""; reset()
                             }) { Text(host) }
                         }
                     }
-                    OutlinedTextField(address, { address = it; secret = ""; fingerprint=""; reset() }, enabled = !busy,
-                        singleLine = true, label = { Text("HTTPS 服务地址") })
-                    if(local) OutlinedTextField(fingerprint,{fingerprint=it.trim().uppercase()},enabled=!busy,
-                        singleLine=true,label={Text("证书指纹 · 扫码或填前 12 位")})
-                    OutlinedTextField(secret, { secret = it; reset() }, enabled = !busy,
-                        singleLine = true, label = { Text(if (pairing) "一次性配对码" else "设备码") },
+                    OutlinedTextField(address, { address = it; secret = ""; fingerprint = ""; reset() }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                        singleLine = true, label = { Text(if (local) "电脑地址（含 https://）" else "服务器地址（含 https://）") })
+                    if (local) OutlinedTextField(fingerprint, { fingerprint = it.trim().uppercase() }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                        singleLine = true, label = { Text("电脑上显示的 12 位证书指纹") })
+                    OutlinedTextField(secret, {
+                        if (pairing && it.trimStart().startsWith("{")) readCode(it)
+                        else { secret = it; reset() }
+                    }, enabled = !busy, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (pairing) "一次性配对码" else "设备码") },
                         visualTransformation = PasswordVisualTransformation())
-                    if (pairing) Text("有效期 5 分钟。批准后可读写此服务器全部个人工程，凭据将加密保存。")
+                    if (pairing) Text("配对码 5 分钟内有效。确认后可读写全部个人工程，请核对地址。")
                     else Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(rememberLogin, { rememberLogin = it }, enabled = !busy)
                         Text("验证后加密保存连接")
                     }
-                    if(!local) TextButton(enabled = !busy, onClick = {
+                    if (!local) TextButton(enabled = !busy, onClick = {
                         pairing = !pairing; secret = ""; rememberLogin = false; reset()
-                    }) { Text(if (pairing) "使用原设备码" else "改用扫码或配对码") }
+                    }) { Text(if (pairing) "连接旧版服务器" else "返回配对码") }
                 }
-                if ((saved || unreadable) && pending == null) {
-                    Text(address)
+                if (directory && !busy) {
+                    CloudDevice(local, connected, manage = { settings = true })
+                    if (target == null && (batch || library.isNotEmpty())) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("" to "工程", "m" to "视频", "b" to "BGM", "c" to "文案").forEach { (id, label) ->
+                                FilterChip(selected = library.take(1) == id, label = { Text(label) },
+                                    onClick = { submit(if (id.isEmpty()) "" else "library:$id") })
+                            }
+                        }
+                        if (library.startsWith("m")) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(library == "mo", onCheckedChange = { submit(if (it) "library:mo" else "library:m") })
+                            Text("包含原片")
+                        }
+                    }
                     if (checkCode.isNotEmpty()) {
-                        Text("核对码  " + checkCode, style = MaterialTheme.typography.titleMedium)
-                        Text("在服务器上输入核对码批准，或用已有所有者设备刷新云同步并核对批准。批准后点下方检查连接。")
+                        Text("核对码  $checkCode", style = MaterialTheme.typography.titleMedium)
+                        Text("旧版或开启复核的服务需在对端核对。若已过期，请移除此连接并重新扫码。")
                     }
-                    TextButton(enabled = !busy, onClick = {
-                        CloudLogin.forget(app)
-                        address = ""; secret = ""; checkCode = ""; saved = false; unreadable=false; certificate=""; fingerprint=""
-                        rememberLogin = false; pairing = true; reset()
-                        message = "本机已忘记连接。如需撤权请在服务器操作。"
-                    }) { Text("忘记本机连接") }
                 }
-                if (pending == null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(metered, { metered = it }, enabled = !busy)
-                        Text("本次允许使用计费网络")
+                if (setup && !manual && !settings && !busy && CloudLogin.hasOther(app)) {
+                    TextButton(onClick = { settings = true }) { Text("切换已保存的连接") }
+                }
+                if (settings) {
+                    if (address.isNotEmpty()) {
+                        Text(address, style = ConcatType.body)
+                        HorizontalDivider(color = ConcatColors.line)
                     }
+                    if (message.isNotBlank() && !connected) Text(message)
+                    CloudSetting(ConcatIcons.CloudSync, if (local) "切换至服务器" else "切换至局域网电脑") { changeTarget() }
+                    if (!setup) {
+                        CloudSetting(ConcatIcons.Frame, "扫码连接其他设备") { message = ""; scanning = true }
+                        HorizontalDivider(color = ConcatColors.line)
+                        CloudSetting(ConcatIcons.Trash, "移除此连接", danger = true) {
+                            if (!temporary) CloudLogin.forget(app)
+                            temporary = false
+                            address = ""; secret = ""; checkCode = ""; saved = false; unreadable = false
+                            certificate = ""; fingerprint = ""; settings = false; manual = false
+                            rememberLogin = false; pairing = true; reset()
+                            message = "已移除本机连接。要撤销授权，请在对端移除这台手机。"
+                        }
+                    }
+                    return@Column
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (message.isNotBlank()) Text(message)
+                val plan = pending
+                if (plan?.optString("action") == "upload" && selected.startsWith("upload:")) {
+                    var details by remember(plan) { mutableStateOf(false) }
+                    val row = rows.find { "upload:" + it.getString("key") == selected }
+                    if (row != null && target == null) {
+                        val revision = row.optLong("revision")
+                        val name = row.getString("label").substringAfter(" · ")
+                        Text(if (revision > 0) name.substringBeforeLast(" · v$revision · ") else name,
+                            style = ConcatType.title, color = ConcatColors.fg)
+                    }
+                    Text("上传到 $address", style = ConcatType.body)
+                    val bytes = plan.optLong("mediaBytes", -1)
+                    if (bytes >= 0) Text("预计新增素材 " + android.text.format.Formatter.formatFileSize(app, bytes),
+                        style = ConcatType.body, color = ConcatColors.fg)
+                    Text("将上传工程和全部引用素材，包括工程外和未放入时间轴的原片。工程成员可以下载这些文件。")
+                    TextButton(onClick = { details = !details }, contentPadding = PaddingValues(0.dp)) {
+                        Text(if (details) "收起上传详情" else "查看版本和文件明细")
+                    }
+                    if (details) Text(message, style = ConcatType.label)
+                } else if (message.isNotBlank()) Text(message)
                 if (pending == null && !busy) {
-                    applicant?.let { a ->
+                    if (!showBatch) applicant?.let { a ->
                         Text("新设备 " + a.optString("label") + " · 核对码 " + a.optString("check"))
                         Text("批准后可读写全部个人工程。请在手机上核对相同代码。")
                         Row {
@@ -381,8 +558,7 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
                             TextButton(onClick = { submit("approve:" + a.getString("request")) }) { Text("一致，批准") }
                         }
                     }
-                    if (batch) {
-                        Text("全量同步 · 先预览", style = MaterialTheme.typography.titleMedium)
+                    if (batch && showBatch) {
                         Text("仅上传已绑定工程。私人库需单独授权，素材默认只传资料。文案取自最近工程，排除自动收录的历史稿，下载后进入待导入。")
                         listOf('p' to "工程", 'c' to "文案", 'b' to "常用 BGM", 'm' to "素材资料", 'o' to "同时传素材原片").forEach { (k,label) ->
                             if(k!='o' || 'm' in flags) Row(verticalAlignment=Alignment.CenterVertically) {
@@ -398,49 +574,24 @@ internal fun CloudProjects(target: CloudTarget?, onChanged: () -> Unit, dismiss:
                             TextButton(enabled=flags.isNotEmpty(),onClick = { submit(fullKey(flags,"both")) }) { Text("双向补齐") }
                         }
                     }
-                    rows.forEach { row ->
-                        Text(row.getString("label"))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (target?.upload != false && row.optBoolean("canUpload"))
-                                OutlinedButton(onClick = { submit(cloudKey(row, true)) }) { Text("上传") }
-                            if (target?.upload != true && row.optBoolean("canDownload"))
-                                OutlinedButton(onClick = { submit(cloudKey(row, false)) }) { Text("下载") }
-                        }
-                    }
-                    if (target == null) {
-                        if (saved || !pairing) TextButton(onClick = {
-                            scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                .setPrompt("扫描 BK CUT 配对码").setBeepEnabled(false).setOrientationLocked(false))
-                        }) { Text("扫码配对其他目标") }
-                        TextButton(onClick = { legacyWarning = !legacyWarning }) { Text("旧手机协同 · 发送工程副本") }
-                        if (legacyWarning) {
-                            Text("原「手机协同」会提供生成任务。勾选素材同步还会启用整库同步、远程下载和工程交接。交接只另存副本。")
-                            OutlinedButton(onClick = { scanned = null; lan = true }) { Text("进入手机协同") }
-                        }
-                    }
+                    if (directory) CloudRows(rows, target, batch && library.isEmpty(), privateLibrary = library.isNotEmpty(), openBatch = { showBatch = true }, submit = { submit(it) })
                 }
-                Text("请先保存并关闭工程，传输期间保持应用在前台。", style = MaterialTheme.typography.bodySmall)
+                if (pending != null) Text("请先保存并关闭工程，传输期间保持应用在前台。", style = MaterialTheme.typography.bodySmall)
             }
-        },
-        confirmButton = {
-            Button(enabled = !busy && address.isNotBlank() && secret.isNotBlank(),
-                onClick = { if (pending == null) submit() else submit(selected, pending) }) {
-                Text(when {
-                    pending != null -> when {
-                        selected.startsWith("batch:") || selected.startsWith("full:") -> "确认执行"
-                        selected.startsWith("upload:") -> "确认上传"
-                        else -> "确认下载"
-                    }
-                    pairing -> "确认申请"
-                    checkCode.isNotEmpty() -> "检查连接"
-                    else -> "连接并刷新"
-                })
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !busy, onClick = {
-                if (pending == null) dismiss() else { pending = null; message = "" }
-            }) { Text(if (pending == null) "关闭" else "取消") }
         }
-    )
+    }
+}
+
+
+@Composable
+internal fun rememberDataPrompt(): (() -> Unit) -> Unit {
+    var action by remember { mutableStateOf<(() -> Unit)?>(null) }
+    action?.let { proceed ->
+        AlertDialog(onDismissRequest = { action = null },
+            title = { Text("使用流量同步？") },
+            text = { Text("当前网络可能按流量收费，传输视频会消耗较多流量。也可以连接 Wi-Fi 后再试。") },
+            confirmButton = { TextButton(onClick = { action = null; proceed() }) { Text("本次允许") } },
+            dismissButton = { TextButton(onClick = { action = null }) { Text("取消") } })
+    }
+    return { action = it }
 }

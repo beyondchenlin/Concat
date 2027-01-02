@@ -12,17 +12,17 @@ use crate::time::Tick;
 
 use super::place::{Stack, is_free, lanes, nearest_gap};
 use super::speed::with_in_point;
-use super::{CommandError, Cue, Ed, LaneFlag, first_line, refuse};
+use super::{CommandError, Cue, Ed, KeyProperty, LaneFlag, first_line, refuse};
 
 // Keep the same offset domain as the document's key and transform commands.
 const CAPTION_POSITION_LIMIT: f64 = 3.0;
 
-fn checked_caption_shift(animated: &Animated<f64>, target: f64) -> bool {
+fn checked_caption_shift(animated: &Animated<f64>, target: f64, property: KeyProperty) -> bool {
     let delta = target - animated.value;
     animated.value.is_finite()
         && animated.keys.iter().all(|key| {
             let moved = key.value + delta;
-            moved.is_finite() && (-CAPTION_POSITION_LIMIT..=CAPTION_POSITION_LIMIT).contains(&moved)
+            moved.is_finite() && super::look::hold(property, moved) == moved
         })
 }
 
@@ -448,17 +448,13 @@ impl Ed<'_> {
         Ok(())
     }
 
-    /// Move only the selected caption, or synchronize the real caption lane.
-    /// Preflight every animated key before touching the draft.
-    pub(crate) fn set_caption_position(
-        &mut self,
+    fn caption_targets(
+        &self,
         sequence: SequenceId,
         lane: LaneId,
         selected: ItemId,
         all: bool,
-        offset_x: f64,
-        offset_y: f64,
-    ) -> Result<(), CommandError> {
+    ) -> Result<Vec<ItemId>, CommandError> {
         if self.showing()? != sequence
             || !self
                 .d
@@ -473,12 +469,7 @@ impl Ed<'_> {
         {
             return refuse("The caption target has changed.");
         }
-        if !offset_x.is_finite() || !offset_y.is_finite() {
-            return refuse("A caption position is not a finite number.");
-        }
-        let x = offset_x.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
-        let y = offset_y.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
-        let targets: Vec<ItemId> = if all {
+        Ok(if all {
             self.d
                 .items
                 .index()
@@ -493,14 +484,83 @@ impl Ed<'_> {
                 .collect()
         } else {
             vec![selected]
-        };
+        })
+    }
+
+    /// Preserve key times, easing and relative values, including trimmed-out keys.
+    pub(crate) fn set_caption_transform(
+        &mut self,
+        sequence: SequenceId,
+        lane: LaneId,
+        selected: ItemId,
+        all: bool,
+        [scale, rotation, opacity]: [Option<f64>; 3],
+    ) -> Result<(), CommandError> {
+        let targets = self.caption_targets(sequence, lane, selected, all)?;
+        if [scale, rotation, opacity]
+            .into_iter()
+            .flatten()
+            .any(|v| !v.is_finite())
+        {
+            return refuse("A caption transform is not a finite number.");
+        }
+        let scale = scale.map(|v| super::look::hold(KeyProperty::Scale, v));
+        let rotation = rotation.map(super::look::wrap);
+        let opacity = opacity.map(|v| super::look::hold(KeyProperty::Opacity, v));
+        for id in &targets {
+            let item = self.item(*id)?;
+            let p = &item.picture;
+            for (number, target, property) in [
+                (&p.scale, scale, KeyProperty::Scale),
+                (&p.rotation, rotation, KeyProperty::Rotation),
+                (&p.opacity, opacity, KeyProperty::Opacity),
+            ] {
+                if target.is_some_and(|v| !checked_caption_shift(number, v, property)) {
+                    return refuse("Changing these captions would put a key out of range.");
+                }
+            }
+        }
+        for id in targets {
+            self.update(id, |item| {
+                let p = &mut item.picture;
+                for (number, target) in [
+                    (&mut p.scale, scale),
+                    (&mut p.rotation, rotation),
+                    (&mut p.opacity, opacity),
+                ] {
+                    if let Some(value) = target {
+                        shift_caption_axis(number, value);
+                    }
+                }
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Move only the selected caption, or synchronize the real caption lane.
+    /// Preflight every animated key before touching the draft.
+    pub(crate) fn set_caption_position(
+        &mut self,
+        sequence: SequenceId,
+        lane: LaneId,
+        selected: ItemId,
+        all: bool,
+        offset_x: f64,
+        offset_y: f64,
+    ) -> Result<(), CommandError> {
+        let targets = self.caption_targets(sequence, lane, selected, all)?;
+        if !offset_x.is_finite() || !offset_y.is_finite() {
+            return refuse("A caption position is not a finite number.");
+        }
+        let x = offset_x.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
+        let y = offset_y.clamp(-CAPTION_POSITION_LIMIT, CAPTION_POSITION_LIMIT);
         for id in &targets {
             let item = self.d.items.get(*id).ok_or(CommandError::Gone {
                 what: "caption",
                 id: id.any(),
             })?;
-            if !checked_caption_shift(&item.picture.offset_x, x)
-                || !checked_caption_shift(&item.picture.offset_y, y)
+            if !checked_caption_shift(&item.picture.offset_x, x, KeyProperty::OffsetX)
+                || !checked_caption_shift(&item.picture.offset_y, y, KeyProperty::OffsetY)
             {
                 return refuse("Moving these captions would put a position key out of range.");
             }

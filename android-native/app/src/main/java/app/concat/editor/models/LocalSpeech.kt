@@ -4,6 +4,7 @@ package app.concat.editor.models
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import app.concat.editor.api.ModelInfo
 import app.concat.editor.api.ModelsInfo
 import java.io.File
@@ -12,6 +13,7 @@ import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineStart
@@ -60,10 +62,11 @@ internal fun cleanSpeechScratch(root: File) {
         if (take.matches(file.name) && !java.nio.file.Files.isSymbolicLink(file.toPath()) && file.isFile) file.delete()
     }
     val temporary = Regex("""(?:render|qwen)-[0-9]+""")
-    val artifact = Regex("""input.txt|requests\.json|load\.log|part(?:-[0-9]+)?\.wav|mix\.bin""")
+    val artifact = Regex("""tuned\.gguf|ready|complete|preview\.pcm|input\.txt|requests\.json|load\.log|part(?:-[0-9]+)?\.wav|mix\.bin""")
     for (model in SpeechModel.entries) {
         val dir = File(root, model.id)
         if (java.nio.file.Files.isSymbolicLink(dir.toPath())) continue
+        if (model == SpeechModel.BASE06) File(dir, "base.fp16.tmp").delete()
         for (work in dir.listFiles().orEmpty()) {
             if (!temporary.matches(work.name) || java.nio.file.Files.isSymbolicLink(work.toPath()) || !work.isDirectory) continue
             for (file in work.listFiles().orEmpty()) {
@@ -73,6 +76,11 @@ internal fun cleanSpeechScratch(root: File) {
         }
     }
 }
+
+// A cold render may still run on a small device. Only keep its native model
+// between requests when the device can also afford a speculative session.
+internal fun canKeepQwenSession(total: Long, available: Long, threshold: Long, lowMemory: Boolean) =
+    qwenIdleMs(total, available, threshold, lowMemory) > 0
 
 class LocalSpeech(private val context: Context) {
     private val root by lazy {
@@ -87,10 +95,16 @@ class LocalSpeech(private val context: Context) {
     private val gpuWorker get() = File(context.applicationInfo.nativeLibraryDir, "libbkqwenvk.so")
     private val probeLock = Mutex()
     private var gpuDetected: Boolean? = null
-    private var cacheUsesGpu = false
-    private var cachedSampling = QwenSampling.DEFAULT
     // Access and handoff to the first uncached batch are serialized with render/delete.
     private var pending: QwenWorker? = null
+    private data class Panel(val model: SpeechModel, val gpu: Boolean) {
+        var readAhead: Job? = null
+    }
+    private var panel: Panel? = null
+    internal suspend fun activeWorker() = lock.withLock { pending?.takeIf { it.alive }?.work?.name }
+    internal suspend fun readingWeights() = lock.withLock { panel?.readAhead?.isActive == true }
+    internal suspend fun streamedBeforeCompletion() = lock.withLock { pending?.pcmBeforeCompletion == true }
+
     private fun worker(gpu: Boolean) = if (gpu) gpuWorker else File(context.applicationInfo.nativeLibraryDir, "libbkqwen.so")
 
     private fun releasePending() {
@@ -99,48 +113,108 @@ class LocalSpeech(private val context: Context) {
         old?.close()
     }
 
-    internal suspend fun preload(model: SpeechModel, gpu: Boolean, onReady: () -> Unit = {}) =
-        withContext(Dispatchers.IO) {
-            if (!model.isQwen || (gpu && !gpuAvailable())) return@withContext
-            var owned: QwenWorker? = null
-            try {
-                // Give the previous selection a moment to stop its worker. Never queue
-                // a speculative load behind a long render.
-                val child = withTimeoutOrNull(2_000) {
-                    lock.withLock {
-                        if (!installed(model)) return@withLock null
-                        releasePending()
-                        currentCoroutineContext().ensureActive()
-                        val ram = memory()
-                        if (ram.lowMemory || (ram.availMem shr 20) < model.freeMiB + 256) return@withLock null
-                        QwenWorker.start(model, gpu, folder(model), worker(gpu), cores.coerceIn(1, 4)).also {
-                            pending = it
-                            owned = it
-                        }
+    private fun canPreload(model: SpeechModel): Boolean {
+        val ram = memory()
+        return ram.canKeepSession() && (ram.availMem shr 20) >= model.freeMiB + 512
+    }
+
+    // Only the speculative path waits for sequential I/O. A foreground request
+    // cancels it under the lock and can start a worker without waiting for the read.
+    private suspend fun prepareWorker(owner: Panel) = coroutineScope {
+        val model = owner.model
+        val task = lock.withLock {
+            if (panel !== owner || pending != null || !installed(model) || !canPreload(model)) return@coroutineScope
+            val files = parts.getValue(model).filter { it.bytes >= (16L shl 20) }
+                .map { File(folder(model), it.path) }
+            launch {
+                val start = SystemClock.elapsedRealtime()
+                try {
+                    val bytes = withTimeoutOrNull(15_000L) {
+                        readQwenWeights(files, canContinue = { canPreload(model) })
                     }
-                } ?: return@withContext
-                var loaded = false
-                var deadline = android.os.SystemClock.elapsedRealtime() + 120_000
-                while (android.os.SystemClock.elapsedRealtime() < deadline) {
-                    delay(if (loaded) 800L else 150L)
-                    lock.withLock {
-                        if (pending !== child || !child.alive || memory().lowMemory) return@withContext
-                        if (!loaded && child.loaded()) {
-                            loaded = true
-                            deadline = android.os.SystemClock.elapsedRealtime() + 60_000
+                    val outcome = if (bytes == null) "timedOut" else "bytes=$bytes"
+                    android.util.Log.d("LocalSpeech", "Read ahead ${model.id} $outcome ms=${SystemClock.elapsedRealtime() - start}")
+                } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    android.util.Log.d("LocalSpeech", "Skipping optional weight read", e)
+                }
+            }.also { owner.readAhead = it }
+        }
+        task.join()
+        lock.withLock {
+            owner.readAhead = null
+            if (!task.isCancelled && panel === owner && pending == null && installed(model) && canPreload(model)) {
+                pending = QwenWorker.start(model, owner.gpu, folder(model), worker(owner.gpu), cores.coerceIn(1, 4))
+            }
+        }
+    }
+
+    // Keep the lease scoped to the visible sheet. An edit can re-arm an evicted
+    // session, but an untouched sheet must never reload in an eviction loop.
+    internal suspend fun preload(model: SpeechModel, gpu: Boolean, debounceMs: Long = 0, onIdle: () -> Unit = {},
+                                 lastEdit: () -> Long = { 0L },
+                                 onReady: () -> Unit = {}) = withContext(Dispatchers.IO) {
+        if (!model.isQwen || (gpu && !gpuAvailable())) return@withContext
+        val owner = Panel(model, gpu)
+        try {
+            lock.withLock {
+                if (!installed(model)) return@withContext
+                panel?.readAhead?.cancel()
+                if (pending?.let { it.model != model || it.gpu != gpu || !it.alive } == true) releasePending()
+                panel = owner
+            }
+            // A render during debounce can populate this lease. Never replace its worker.
+            delay(debounceMs)
+            prepareWorker(owner)
+            var observed = lastEdit()
+            var attempted = SystemClock.elapsedRealtime()
+            var ready: QwenWorker? = null
+            while (true) {
+                delay(if (ready == null) 300L else 800L)
+                val retry = lock.withLock {
+                    if (panel !== owner) return@withContext
+                    val child = pending
+                    val now = SystemClock.elapsedRealtime()
+                    val edit = lastEdit()
+                    if (child != null) {
+                        observed = edit
+                        val ram = memory()
+                        val loaded = child.loaded()
+                        if (loaded && ready !== child) child.markReady()
+                        val idle = ram.idleMs()
+                        val expired = if (loaded) now - maxOf(child.lastUsed, edit) >= idle
+                            else now - child.lastUsed >= 120_000L
+                        if (!child.alive || idle == 0L || expired) releasePending()
+                        else if (loaded && ready !== child) {
+                            ready = child
                             onReady()
                         }
                     }
+                    if (pending == null && ready != null) {
+                        ready = null
+                        onIdle()
+                    }
+                    child == null && edit > observed && now - attempted >= 5_000L
                 }
-            } catch (_: Exception) {
-                // Preloading is optional. A normal render still has its own launch and fallback.
-                currentCoroutineContext().ensureActive()
-            } finally {
-                if (owned != null) withContext(NonCancellable) {
-                    lock.withLock { if (pending === owned) releasePending() }
+                if (retry) {
+                    prepareWorker(owner)
+                    observed = lastEdit()
+                    attempted = SystemClock.elapsedRealtime()
+                }
+            }
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+        } finally {
+            withContext(NonCancellable) {
+                lock.withLock {
+                    if (panel === owner) {
+                        panel = null
+                        releasePending()
+                    }
                 }
             }
         }
+    }
 
     suspend fun gpuAvailable(): Boolean = withContext(Dispatchers.IO) {
         probeLock.withLock {
@@ -156,6 +230,10 @@ class LocalSpeech(private val context: Context) {
     private val qwenSupported = Build.VERSION.SDK_INT >= 28
     private val activity = context.getSystemService(ActivityManager::class.java)
     private fun memory() = ActivityManager.MemoryInfo().also { activity.getMemoryInfo(it) }
+    private fun ActivityManager.MemoryInfo.idleMs() =
+        qwenIdleMs(totalMem, availMem, threshold, lowMemory || activity.isLowRamDevice)
+    private fun ActivityManager.MemoryInfo.canKeepSession() =
+        canKeepQwenSession(totalMem, availMem, threshold, lowMemory || activity.isLowRamDevice)
     private val cores get() = Runtime.getRuntime().availableProcessors()
 
     fun recommendation(): SpeechModel {
@@ -166,7 +244,9 @@ class LocalSpeech(private val context: Context) {
 
     private val parts by lazy {
         val catalog = JSONObject(context.assets.open("tts-models.json").bufferedReader().use { it.readText() })
-        SpeechModel.downloads.filter { !it.isQwen || qwenSupported }.associateWith { model ->
+        SpeechModel.downloads.filter {
+            (!it.isQwen || qwenSupported) && (!it.isClone || hasReferences)
+        }.associateWith { model ->
             val items = catalog.getJSONArray(model.id)
             List(items.length()) { index ->
                 val item = items.getJSONObject(index)
@@ -191,29 +271,62 @@ class LocalSpeech(private val context: Context) {
     }
     private val hasNeu get() = neuPack != null
 
+    private val hasReferences get() = neuPack?.let { pack ->
+        pack.extras.isNotEmpty() && pack.extras.all { "references/voice-${it.id}.wav" in pack.index }
+    } == true
+
     private fun folder(model: SpeechModel) = File(root, model.id)
     private fun stamp(files: List<Part>) = files.joinToString("\n") { it.path + " " + it.sha256 }
+    @Volatile private var installingBase = false
     private fun installed(model: SpeechModel): Boolean {
+        if (model == SpeechModel.BASE06 && installingBase) return false
         if (model == SpeechModel.NEU) return hasNeu
         val files = parts.getValue(model)
         val dir = folder(model)
         val marker = File(dir, ".ready")
         val saved = try { marker.readText() } catch (_: java.io.FileNotFoundException) { return false }
-        return saved == stamp(files) && files.all { File(dir, it.path).length() == it.bytes }
+        if (saved != stamp(files)) return false
+        return (model == SpeechModel.BASE06 && files.single().sha256 == CompactBase.SOURCE && CompactBase.installed(dir)) ||
+            files.all { File(dir, it.path).length() == it.bytes }
+    }
+
+    internal suspend fun compactBase(progress: (Float) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val model = SpeechModel.BASE06
+        changes.getValue(model).withLock {
+            lock.withLock {
+                check(installed(model))
+                val dir = folder(model)
+                if (panel?.model == model) panel?.readAhead?.cancel()
+                if (pending?.model == model) releasePending()
+                if (CompactBase.installed(dir)) true else {
+                    qwenAudio.clear()
+                    CompactBase.convert(dir, parts.getValue(model).single().sha256, progress)
+                }
+            }
+        }
     }
 
     suspend fun append(info: ModelsInfo, zh: Boolean) = withContext(Dispatchers.IO) {
         val recommended = recommendation()
-        val models = parts.map { (model, files) ->
-            val hint = when (model) {
+        val shared = neuPack?.extras?.size ?: 0
+        val models = parts.entries.sortedByDescending { it.key.isClone }.map { (model, files) ->
+            val hint = if (model.isQwen && !model.isClone && shared > 0) {
+                if (zh) "预设音色 · $shared 款同名近似，其余保留原名"
+                else "Presets with $shared approximate role matches"
+            } else when (model) {
                 SpeechModel.KOKORO -> if (zh) "轻量 · 8 款原声 + 36 款混合音色" else "Light · 8 original + 36 blended voices"
+                SpeechModel.BASE06, SpeechModel.BASE17 ->
+                    if (zh) "与 NeuTTS 共用录音和原文 · 音色复刻" else "Voice cloning with the same recordings as NeuTTS"
                 SpeechModel.Q06 -> if (zh) "均衡 · 9 款原声 + 44 款混合音色" else "Balanced · 9 originals + 44 blends"
                 SpeechModel.NEU -> error("Bundled model")
                 SpeechModel.Q17 -> if (zh) "高性能手机 · 9 款原声 + 44 款混合音色" else "High-end · 9 originals + 44 blends"
             }
             val prefix = if (model != recommended) "" else if (zh) "本机推荐 · " else "Recommended · "
             val ready = installed(model)
-            ModelInfo(model.id, model.label, prefix + hint, model.family, false, files.sumOf { it.bytes }, ready,
+            val compact = ready && model == SpeechModel.BASE06 && CompactBase.installed(folder(model))
+            val label = if (compact) model.label + " · FP16" else model.label
+            ModelInfo(model.id, label, prefix + hint, model.family, false,
+                if (compact) CompactBase.SIZE else files.sumOf { it.bytes }, ready,
                 model == recommended, if (ready) 0L else files.sumOf { File(folder(model), it.path).length() })
         }
         val voices = VoiceCatalog.items(zh, neuPack?.extras.orEmpty()).filter { hasNeu || it.family != SpeechModel.NEU.family }
@@ -227,6 +340,7 @@ class LocalSpeech(private val context: Context) {
     suspend fun delete(model: SpeechModel) = withContext(Dispatchers.IO) {
         changes.getValue(model).withLock {
             lock.withLock {
+                if (panel?.model == model) panel?.readAhead?.cancel()
                 if (pending?.model == model) releasePending()
                 if (model.isQwen) qwenAudio.clear()
                 check(folder(model).deleteRecursively())
@@ -244,6 +358,7 @@ class LocalSpeech(private val context: Context) {
         if (installed(model)) return
         dir.mkdirs()
         File(dir, ".ready").delete()
+        if (model == SpeechModel.BASE06) File(dir, ".mixed-ready").delete()
         val total = files.sumOf { it.bytes }
         val pending = files.sumOf { (it.bytes - File(dir, it.path).length()).coerceAtLeast(0L) }
         check(dir.usableSpace > pending + (128L shl 20)) { if (zh) "存储空间不足，请清理后重试" else "Insufficient storage" }
@@ -255,7 +370,26 @@ class LocalSpeech(private val context: Context) {
             done += file.bytes
         }
         currentCoroutineContext().ensureActive()
-        File(dir, ".ready").writeText(stamp(files))
+        if (model == SpeechModel.BASE06) {
+            lock.withLock {
+                // Keep a recovery stamp for the verified original across process death,
+                // but do not publish the model in this process until conversion ends.
+                installingBase = true
+                try {
+                    File(dir, ".ready").writeText(stamp(files))
+                    try {
+                        CompactBase.convert(dir, files.single().sha256) { fraction ->
+                            progress(ModelDownload((fraction * 1000).toLong(), 1000, false, compacting = true))
+                        }
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        android.util.Log.w("LocalSpeech", "Keeping original Base 0.6B pack", e)
+                    }
+                } finally {
+                    installingBase = false
+                }
+            }
+        } else File(dir, ".ready").writeText(stamp(files))
     }
 
     // The directory is unusable until every file matches the bundled manifest.
@@ -316,47 +450,48 @@ class LocalSpeech(private val context: Context) {
     suspend fun render(model: SpeechModel, voice: Int, text: String, speed: Float, pitch: Float,
                        output: File, zh: Boolean, useGpu: Boolean? = null, onFallback: () -> Unit = {},
                        onWarmStart: () -> Unit = {}, onExecution: (SpeechExecution) -> Unit = {},
-                       sampling: QwenSampling = QwenSampling.DEFAULT,
+                       sampling: QwenSampling = QwenSampling.recommended(model), tuning: SpeechTuning = SpeechTuning(),
+                       preview: Boolean = false, onPcm: (suspend (ByteArray) -> Unit)? = null,
                        progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         lock.withLock {
             check(installed(model)) { if (zh) "请先下载模型" else "Download the model first" }
+            panel?.readAhead?.cancel()
             val requestGpu = model.isQwen && (useGpu ?: gpuAvailable())
             renderWithFallback(requestGpu, onFallback) { gpu ->
                 pending?.let {
-                    if (it.model != model || it.gpu != gpu || !it.alive || memory().lowMemory) releasePending()
+                    if (it.model != model || it.gpu != gpu || !it.alive || !memory().canKeepSession()) releasePending()
                 }
                 if (gpu && !gpuAvailable()) throw QwenGpuFailure(IllegalStateException("Vulkan unavailable"))
-                if (model.isQwen && (cacheUsesGpu != gpu || cachedSampling != sampling)) {
-                    qwenAudio.clear()
-                    cacheUsesGpu = gpu
-                    cachedSampling = sampling
+                if (model.isQwen) qwenAudio.configure(gpu, sampling, tuning)
+                val neuDir = folder(SpeechModel.NEU)
+                if (model == SpeechModel.NEU || model.isClone) {
+                    NeuWorker.prepare(context.assets, neuDir, checkNotNull(neuPack).index)
                 }
-                val program = if (model == SpeechModel.NEU) {
-                    NeuWorker.prepare(context.assets, folder(model), checkNotNull(neuPack).index)
-                    neuWorker
-                } else worker(gpu)
-                val runtime = SpeechRuntime(folder(model), program, cores.coerceIn(1, 4), qwenAudio, gpu, onExecution, sampling,
-                    takeWarm = {
-                        pending?.let { child ->
-                            // Check pressure again at handoff. The resident weights already
-                            // count against availMem, so only cold starts need the full budget.
-                            if (memory().lowMemory) {
-                                releasePending()
-                                null
-                            } else {
-                                onWarmStart()
-                                pending = null
-                                child
-                            }
-                        }
-                    }) {
+                val program = if (model == SpeechModel.NEU) neuWorker else worker(gpu)
+                val prepared = pending
+                var reported = false
+                val runtime = SpeechRuntime(folder(model), program, cores.coerceIn(1, 4), qwenAudio, gpu,
+                    { actual ->
+                        val fromPreload = actual.fromPreload && prepared != null && pending === prepared
+                        if (fromPreload && !reported) { reported = true; onWarmStart() }
+                        onExecution(actual.copy(fromPreload = fromPreload))
+                    }, sampling, tuning, neuDir, preview && tuning.fastPreview && model.isClone,
+                    if (preview && model.isQwen) onPcm else null,
+                    takeWarm = { pending },
+                    onStart = { pending = it }, onFailure = { releasePending() }) {
                     // A cache hit runs only Sonic and does not need RAM for the model.
                     val ram = memory()
                     check(!ram.lowMemory && (ram.availMem shr 20) >= model.freeMiB) {
                         if (zh) "当前可用内存不足，请关闭其他应用或选用更轻量的模型" else "Free up memory or select a lighter model"
                     }
                 }
-                runtime.render(model, voice, text, speed, pitch, output, progress)
+                var success = false
+                try {
+                    runtime.render(model, voice, text, speed, pitch, output, progress)
+                    success = true
+                } finally {
+                    if (!success || panel != Panel(model, gpu) || !memory().canKeepSession()) releasePending()
+                }
             }
         }
     }

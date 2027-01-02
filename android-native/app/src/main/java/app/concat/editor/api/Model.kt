@@ -322,7 +322,7 @@ data class ModelInfo(
     }
 }
 
-data class VoiceItem(val id: Int, val name: String, val family: String)
+data class VoiceItem(val id: Int, val name: String, val family: String, val sharedRoleId: Int? = null)
 
 /** `models.list`: what hears (captions), what reads aloud, and the voices. */
 data class ModelsInfo(val transcribers: List<ModelInfo>, val speech: List<ModelInfo>, val voices: List<VoiceItem>) {

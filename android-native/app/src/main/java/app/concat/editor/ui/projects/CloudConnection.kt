@@ -96,6 +96,7 @@ internal class CloudLogin(val origin: String, val token: String, val check: Stri
             AtomicFile(File(context.noBackupFilesDir, if(local) "lan-owner-v1.json" else "cloud-owner-v1.json"))
         fun local(context: Context) = context.getSharedPreferences("sync-target",0).getBoolean("lan", false)
         fun switch(context: Context, lan: Boolean) = context.getSharedPreferences("sync-target",0).edit().putBoolean("lan",lan).apply()
+        fun hasOther(context: Context) = store(context, !local(context)).baseFile.exists()
         fun forget(context: Context) = store(context,local(context)).delete()
         fun load(context: Context, includePending: Boolean = false): CloudLogin? {
             val lan = local(context)

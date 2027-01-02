@@ -45,7 +45,7 @@ private fun Actions(vararg choices:String,selected:String,pick:(String)->Unit) {
 @Composable
 internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Boolean=false,
                          text:String="",setText:(String)->Unit={},clip:String?=null,
-                         scanned:LanInvite?=null, clips:@Composable ()->Unit={}) {
+                         scanned:LanInvite?=null, speechPosition:(()->Double?)?=null, clips:@Composable ()->Unit={}) {
     val g=(LocalContext.current.applicationContext as ConcatApplication).generation
     val db by g.state.collectAsState()
     val message by g.message.collectAsState()
@@ -114,8 +114,7 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
         }) {Text("确认删除")}},dismissButton={TextButton(onClick={remove=null}) {Text("取消")}})
     send?.let { confirm ->
         AlertDialog(onDismissRequest={send=null},title={Text("发送到已配对电脑？")},
-            text={Text(destination+"\n仅在选定电脑本地计算，不转云、不收取云端费用。发送"+(if(speech)"输入的文案" else "所选片段的声音")+
-                "。任务结束清除输入，结果领取后即清理，未领取保留 24 小时。")},
+            text={Text(destination+"\n\n只发送给选定电脑，不上传工程。连接器在领取后清理结果，未领取保留 24 小时。LocalAI 可能另存推理记录。")},
             confirmButton={TextButton(onClick={ send=null; confirm() }){Text("确认发送")}},
             dismissButton={TextButton(onClick={send=null}){Text("取消")}})
     }
@@ -149,10 +148,13 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
             .padding(horizontal=14.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.primary)
             if(manage) {
-                Text("网络服务",style=MaterialTheme.typography.titleLarge)
-                Text("在 Windows 的设置中打开手机协同。请勿开放自动化接口。")
+                Text("模型中心与网络服务",style=MaterialTheme.typography.titleLarge)
+                Text("LocalAI 在模型电脑启动独立连接器（17425）。使用桌面内置模型请打开手机协同（17421）。同步连接单独设置。")
+                if(scanned==null) ModelScanner { address,pin ->
+                    act { code=g.connect(address,true,pin);if(code.isBlank())g.message.value="已连接" }
+                }
                 if (scanned!=null && code.isEmpty()) {
-                    Text("扫码识别 · "+scanned.address+"\n核对证书后发起手机协同配对。此授权可使用电脑生成任务，素材同步需在电脑另行开启。")
+                    Text("扫码识别 · "+scanned.address+"\n核对证书后发起语音配对。工程和素材请在「同步连接」单独配置。")
                     Button(onClick={pair(scanned.address)}, enabled=!busy) { Text("核验证书并连接") }
                 }
                 if(code.isNotEmpty()) {
@@ -164,7 +166,14 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
                 devices.forEach { d -> key(d.str("pin")) {
                     if(!d.optBoolean("off") && !d.optBoolean("revoked"))
                         failures[d.connectionKey()]?.let { Text(d.str("name")+" · 自动重连中\n"+it) }
-                    Device(g,d,{remove=d},::act) {
+                    Device(g,d,{remove=d},::act, onDefault = { task, selected ->
+                        // Management shares this composition. Adopt an explicit
+                        // choice immediately, without rerouting on device removal.
+                        if (task == kind) {
+                            chosen = d.str("pin")
+                            model = selected
+                        }
+                    }) {
                         if(d.optBoolean("revoked"))pair(d.str("host"))
                         else act {g.test(d);g.message.value="已验证电脑连接"}
                     }
@@ -185,7 +194,7 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
                 }
                 if(remote!=null) {
                     val caps=remote.getJSONObject("caps")
-                    val options=caps.installed(speech)
+                    val options=caps.installed(speech,kind)
                     val resolved=options.resolveModel(model)
                     val connected=remote.str("pin") in online
                     val ready=connected && resolved!=null
@@ -194,16 +203,18 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
                         failure!=null -> "自动重连中 · $failure"
                         !connected -> "正在检查连接"
                         caps.preparing() -> caps.preparationHint()
+                        caps.str("providerStatus").isNotBlank() -> caps.str("providerStatus")
                         !ready -> "所选模型不可用，请重新选择或在电脑安装"
-                        else -> "电脑本地计算 · "+modelName(resolved!!)+" · "+
-                            if(caps.optInt("queued")>0)"需排队" else "模型已就绪"
+                        else -> (if(caps.localAi())"LocalAI · " else "电脑本地计算 · ")+modelName(resolved!!)+" · "+
+                            if(caps.optInt("queued")>0)"需排队" else if(caps.localAi())"已登记" else "模型已就绪"
                     })
                     if(connected && failure==null && caps.optBoolean("checking")) LinearProgressIndicator(Modifier.fillMaxWidth())
                     val choices=listOf("auto")+options
                     Actions(*choices.map(::modelName).toTypedArray(),selected=modelName(model)) { name ->
                         model=choices.first {modelName(it)==name}
                     }
-                    if(speech) {
+                    if(speech && caps.localAi()) Text("音色 · 模型中心默认")
+                    else if(speech) {
                         val voices=caps.getJSONArray("voices")
                         Actions(*Array(voices.length()){voices.getString(it)},selected=voice) { voice=it }
                     }
@@ -220,17 +231,26 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
                     val enabled=ready && failure==null && !busy && g.record(active)?.unfinished()!=true &&
                         (if(speech)text.isNotBlank() && text.length<=200 else clip!=null)
                     fun submit(preview:Boolean) {
-                        val position=editor.ui.value.position
+                        val position=if (speechPosition != null) speechPosition() else editor.ui.value.position
                         val selected=if(speech)null else clip
                         val taskKind=kind
                         val selectedModel=model
-                        val selectedVoice=voice
+                        val selectedVoice=when { !speech->""; caps.localAi()->"default";else->voice }
                         act {
+                            checkNotNull(position) { "原文字片段已删除，请重新选择" }
                             val approved=g.snapshot(editor.path,selected)
-                            val details=if(speech) "配音 · "+selectedVoice+" · "+text.length+" 字符" else {
+                            val details=if(speech) {
+                                val tone=if(caps.localAi()) "默认音色" else selectedVoice
+                                "配音 · $tone\n发送 ${text.length} 个字符，取回 WAV 音频。" +
+                                    (if(preview) "只试听。" else "添加到原播放头位置。")
+                            } else {
                                 val item=editor.ui.value.view?.clips?.firstOrNull { it.id==selected } ?: error("请重新选择片段")
                                 val seconds=approved.getJSONObject("source").getDouble("duration")
-                                item.name.take(48)+" · 时间线 %.2f 秒 · 源音频 %.2f 秒".format(approved.getDouble("at"),seconds)
+                                val budget = caps.optLong("maxInput",32000044L)
+                                check(seconds <= (budget - 44) / 32000.0) { "所选音频超过服务上限，请缩短片段后重试" }
+                                val size = android.text.format.Formatter.formatShortFileSize(g.app, (seconds * 32000).toLong() + 44)
+                                item.name.take(48)+" · 时间线 %.2f 秒\n只发送 %.2f 秒音频，约 %s。".format(approved.getDouble("at"),seconds,size) +
+                                    if(taskKind=="text") "只取回文字。" else "取回全文和字幕时间，校对后再添加。无时间时只保留文字。"
                             }
                             destination=remote.str("name")+" · "+remote.str("host")+"\n"+modelName(resolved!!)+" · "+details
                             send={ act {
@@ -262,7 +282,7 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
                     }) { Text("$name · $address") }
                 }
                 if(manage && (manual || available.isEmpty())) {
-                    OutlinedTextField(host,{host=it},label={Text("电脑地址 · 例如 192.168.1.8:17421")},singleLine=true)
+                    OutlinedTextField(host,{host=it},label={Text("电脑地址 · 例如 192.168.1.8:17425")},singleLine=true)
                     OutlinedButton(onClick={pair(host)},enabled=!busy && host.isNotBlank()){Text("手动连接")}
                 } else OutlinedButton(onClick={manage=true;manual=true}) { Text("添加电脑或手动连接") }
             }
@@ -272,7 +292,8 @@ internal fun NetworkPane(onBack:()->Unit,editor:EditorViewModel?=null, speech:Bo
 }
 
 @Composable
-private fun Device(g:Generation,d:JSONObject,remove:()->Unit,act:(suspend ()->Unit)->Unit,test:()->Unit) {
+private fun Device(g:Generation,d:JSONObject,remove:()->Unit,act:(suspend ()->Unit)->Unit,
+                   onDefault:(String,String)->Unit,test:()->Unit) {
     var name by remember { mutableStateOf(d.str("name")) }
     var editing by remember { mutableStateOf(false) }
     val off=d.optBoolean("off")
@@ -285,7 +306,8 @@ private fun Device(g:Generation,d:JSONObject,remove:()->Unit,act:(suspend ()->Un
             val online by g.reconnect.online.collectAsState()
             if(!off && !revoked && d.str("pin") in online) {
                 Text("在线")
-                MaterialSyncPane(g,d,act)
+                if(!caps.localAi()) MaterialSyncPane(g,d,act)
+                else Text(caps.str("providerStatus").ifBlank { "LocalAI · 仅语音，不含工程或素材权限" })
                 if(caps.preparing()) {
                     Text(caps.preparationHint())
                     if(caps.optBoolean("checking")) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -312,11 +334,19 @@ private fun Device(g:Generation,d:JSONObject,remove:()->Unit,act:(suspend ()->Un
                     }
                 },enabled=name.isNotBlank()) {Text("保存名称")}
                 listOf("tts","captions","text").forEach { kind ->
-                    TextButton(onClick={act {
-                        withContext(Dispatchers.IO) { g.setDefault(kind,d.str("pin"),"auto") }
-                        g.message.value="默认设备已保存"
-                    }},enabled=!off && !revoked) {
-                        Text("设为"+label(kind)+"默认电脑"+if(g.default(kind)?.str("pin")==d.str("pin"))" ✓" else "")
+                    val choices=caps.installed(kind=="tts",kind)
+                    val current=g.default(kind)?.takeIf {it.str("pin")==d.str("pin")}
+                    if(choices.isNotEmpty() && !off && !revoked) {
+                        Text(label(kind)+"默认模型")
+                        val ids=listOf("auto")+choices
+                        Actions(*ids.map(::modelName).toTypedArray(),selected=current?.let {modelName(it.str("model"))}.orEmpty()) { name ->
+                            val selected=ids.first {modelName(it)==name}
+                            act {
+                                withContext(Dispatchers.IO) { g.setDefault(kind,d.str("pin"),selected) }
+                                onDefault(kind, selected)
+                                g.message.value="已设为"+label(kind)+"默认服务 · "+name
+                            }
+                        }
                     }
                 }
             }
@@ -361,6 +391,13 @@ private fun Task(g:Generation,t:JSONObject,editor:EditorViewModel?,remove:()->Un
                     if(!t.optBoolean("cancel")) TextButton(onClick={safely {g.cancel(id)}}){Text("取消任务")}
                 }
             } else {
+                if(payload!=null && t.str("kind")=="captions" && status!="仅全文" && payload.str("text").isNotBlank()) {
+                    TextButton(onClick={safely {
+                        g.app.getSystemService(ClipboardManager::class.java).setPrimaryClip(
+                            ClipData.newPlainText("识别原文",payload.str("text")))
+                        g.message.value="已复制识别原文"
+                    }}) { Text("复制识别原文") }
+                }
                 if(payload!=null && status!="已保存") {
                     TextButton(onClick={expand=!expand}){Text(if(expand)"收起" else "查看结果")}
                     if(expand && (t.str("kind")=="text" || status=="仅全文")) {
@@ -370,13 +407,24 @@ private fun Task(g:Generation,t:JSONObject,editor:EditorViewModel?,remove:()->Un
                             g.message.value="全文已复制"
                         }}) {Text("复制全文")}
                     } else if(expand && status=="待校对") {
-                        Text("使用原始分段时间，不启用逐字高亮")
+                        Text("时间从所选音频开头算起。修改文字后，该句仅保留整句时间。")
                         val lines=payload.getJSONArray("segments")
                         var page by rememberSaveable { mutableIntStateOf(0) }
                         for(i in page until minOf(lines.length(),page+10)) {
                             val item=lines.getJSONObject(i)
                             OutlinedTextField(item.str("text"),{safely {g.edit(id,i,it)}},modifier=Modifier.fillMaxWidth(),
                                 label={Text(item.str("start")+" – "+item.str("end")+" 秒")})
+                            val words = remember(item) { item.validatedWords() }
+                            if (words != null) {
+                                var details by remember(id, i) { mutableStateOf(false) }
+                                TextButton(onClick = { details = !details }) {
+                                    Text(if (details) "收起字词时间" else "查看字词时间")
+                                }
+                                if (details) Text((0 until words.length()).joinToString("  ·  ") { j ->
+                                    val word = words.getJSONObject(j)
+                                    word.str("text") + " " + word.str("start") + "–" + word.str("end") + " 秒"
+                                }, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         if(lines.length()>10)Row {
                             TextButton(onClick={page-=10},enabled=page>0){Text("上一页")}
@@ -396,5 +444,27 @@ private fun Task(g:Generation,t:JSONObject,editor:EditorViewModel?,remove:()->Un
                 TextButton(onClick=remove){Text("删除记录")}
             }
         }
+    }
+}
+
+@Composable
+private fun ModelScanner(onConnect:(String,String)->Unit) {
+    var scanning by remember { mutableStateOf(false) }
+    var candidate by remember { mutableStateOf<LanInvite?>(null) }
+    var error by remember { mutableStateOf("") }
+    if(scanning) {
+        TextButton(onClick={scanning=false}) {Text("取消扫码")}
+        app.concat.editor.ui.projects.PairingCamera { raw ->
+            scanning=false
+            candidate=runCatching { LanInvite.parse(raw) }.getOrNull()
+            error=if(candidate==null)"请扫描语音连接器的二维码。同步库请在同步连接配对。" else ""
+        }
+    } else OutlinedButton(onClick={scanning=true;error=""}) {Text("扫码连接模型电脑")}
+    if(error.isNotEmpty()) Text(error)
+    candidate?.let { invite ->
+        AlertDialog(onDismissRequest={candidate=null},title={Text("连接语音服务？")},
+            text={Text(invite.address+" · 请在电脑端核对配对码。不会更改同步连接。")},
+            confirmButton={TextButton(onClick={candidate=null;onConnect(invite.address,invite.pin)}){Text("核验证书")}},
+            dismissButton={TextButton(onClick={candidate=null}){Text("取消")}})
     }
 }

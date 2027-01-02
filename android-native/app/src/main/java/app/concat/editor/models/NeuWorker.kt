@@ -78,7 +78,8 @@ internal object NeuWorker {
         stamp.writeText(state(dir, index))
     }
 
-    suspend fun speak(worker: File, dir: File, work: File, voice: Int, text: String, threads: Int): ByteArray {
+    suspend fun speak(worker: File, dir: File, work: File, voice: Int, text: String, threads: Int,
+                      backbone: File, seed: Int): ByteArray {
         val name = if (VoiceCatalog.byId.getValue(voice).isReplica) "voice-$voice"
             else NeuPreview.Speaker.forVoice(voice).name.lowercase()
         // Keep user text out of argv and avoid interpreting a leading @ as a file reference.
@@ -86,10 +87,10 @@ internal object NeuWorker {
         val wav = File(work, "part.wav")
         val log = File(work, "load.log")
         val proc = ProcessBuilder(worker.absolutePath,
-            "--backbone", "$dir/neutts-backbone-q8_0.gguf", "--decoder", "$dir/neutts-decoder-q8_0.gguf",
+            "--backbone", backbone.absolutePath, "--decoder", "$dir/neutts-decoder-q8_0.gguf",
             "--voice", "$dir/$name.mtv", "--voice-text", "@$dir/$name.txt", "--voice-lang", "zh",
             "--data", "$dir/data", "--text", "@input.txt", "--lang", "zh", "--out", wav.absolutePath,
-            "--threads", threads.toString(), "--seed", "42", "--neural-engine", "off")
+            "--threads", threads.toString(), "--seed", seed.toString(), "--neural-engine", "off")
             .directory(work).redirectErrorStream(true).redirectOutput(log).start()
         try {
             val started = System.nanoTime()

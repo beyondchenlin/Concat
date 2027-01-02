@@ -352,12 +352,12 @@ object Commands {
         op("setCaptionPosition").put("timelineId", timelineId).put("trackId", trackId)
             .put("clipId", clipId).put("all", all).put("offsetX", offsetX).put("offsetY", offsetY)
 
-    /** A scale/rotation gesture on a caption must not reset its position. */
-    fun setCaptionSizeRotation(clipId: String, scale: Double?, rotation: Double?) =
-        op("setClipTransform").put("clipId", clipId).apply {
-            scale?.let { put("scale", it) }
-            rotation?.let { put("rotation", it) }
-        }
+    /** Move animated values with their base without replacing key times or easing. */
+    fun setCaptionTransform(
+        timelineId: String, trackId: String, clipId: String, all: Boolean,
+        scale: Double? = null, rotation: Double? = null, opacity: Double? = null,
+    ) = op("setCaptionTransform").put("timelineId", timelineId).put("trackId", trackId)
+        .put("clipId", clipId).put("all", all).put("scale", scale).put("rotation", rotation).put("opacity", opacity)
 
     /** The project's cover: a frame at [time], a picture at [picture], or with neither back to a frame early in. */
     fun setCover(time: Double? = null, picture: String? = null) = op("setCover").put(

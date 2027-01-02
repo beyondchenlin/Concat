@@ -35,6 +35,48 @@ if(args is ["bridge",var rootDir]) {
     return;
 }
 if(args.Length==0){
+    using var inventory=JsonDocument.Parse("""{"models":[{"model":"qwen3-asr","installed":false},{"model":"seaco-paraformer","installed":true},{"model":"other"}]}""");
+    Require(LocalAi.MissingModels(inventory.RootElement).SetEquals(["qwen3-asr"]));
+    var sample = new Input("captions","seaco-paraformer","",new byte[32044]);
+    JsonNode Transcript(Input input,string data) => JsonNode.Parse(LocalAi.Normalize(input,Encoding.UTF8.GetBytes(data)))!;
+    var plain=LocalAi.Normalize(sample with {Kind="text"},"""{"text":"早上好。","timestamps":[[10,20]],"internal":"omit"}"""u8.ToArray());
+    Require(Encoding.UTF8.GetString(plain)=="""{"text":"早上好。"}""");
+    var chinese=Transcript(sample,"""{"text":"测试","segments":[{"text":"测试","start":125,"end":900}]}""");
+    Require(chinese["segments"]![0]!["start"]!.GetValue<double>()==.125);
+    var english=Transcript(sample with {Model="whisper-large-v3"},"""{"text":"test","chunks":[{"text":"test","timestamp":[0.25,0.6]}]}""");
+    Require(english["segments"]![0]!["end"]!.GetValue<double>()==.6);
+    var partial=Transcript(sample with {Model="whisper-large-v3"},"""{"text":"one two","chunks":[{"text":"one","timestamp":[0,0.5]}]}""");
+    Require(partial["segments"]==null && partial["text"]!.GetValue<string>()=="one two");
+    var punctuated=Transcript(sample,"""{"text":"早安，朋友！","segments":[{"text":"早安","start":0,"end":400},{"text":"朋友","start":500,"end":900}]}""");
+    Require(punctuated["segments"]![0]!["text"]!.GetValue<string>()=="早安，");
+    Require(punctuated["segments"]![1]!["text"]!.GetValue<string>()=="朋友！");
+    var estimated=Transcript(sample with {Model="qwen3-asr"},"""{"text":"ok","words":[{"word":"ok","start":0,"end":0.5,"estimated":true}]}""");
+    Require(estimated["segments"]==null);
+    foreach(var modelId in new[]{"qwen3-asr", LocalAi.Nano}) {
+        var sentences=Transcript(sample with {Model=modelId},"""{"text":"你好世界","segments":[{"text":"你好","start":0.1,"end":0.4},{"text":"世界","start":0.5,"end":0.9}]}""");
+        Require(sentences["segments"]!.AsArray().Count==2 && sentences["segments"]![0]!["words"]==null);
+        Require(sentences["segments"]![1]!["start"]!.GetValue<double>()==.5);
+    }
+    foreach(var invalid in new[] {
+        """{"text":"ok","segments":[{"start":5,"end":1050,"text":"ok"}]}""",
+        """{"text":"ok","segments":[{"start":5,"end":500,"text":"other"}]}""",
+        """{"text":"ok","segments":[{"start":5,"end":500,"text":"ok","estimated":true}]}""",
+        """{"text":"ok","segments":[{"start":0,"end":400,"text":"o"},{"start":300,"end":600,"text":"k"}]}""",
+        """{"text":"ok"}"""
+    }) {
+        var fallback=Transcript(sample,invalid);
+        Require(fallback["segments"]==null && fallback["text"]!.GetValue<string>()=="ok");
+    }
+    var aligned=Transcript(sample with {Model="qwen3-asr"},"""{"text":"你好，世界！","words":[{"word":"你好","start":0.1,"end":0.3},{"word":"世界","start":0.4,"end":0.98}]}""");
+    Require(aligned["segments"]![0]!["words"]![0]!["text"]!.GetValue<string>()=="你好，");
+    Require(aligned["segments"]![1]!["start"]!.GetValue<double>()==.4);
+    var nano=Transcript(sample with {Model=LocalAi.Nano},"""{"text":"测试。","timestamps":[{"token":"测","start_time":0.1,"end_time":0.2},{"token":"试","start_time":0.3,"end_time":0.5},{"token":"。","start_time":0.5,"end_time":0.5}]}""");
+    Require(nano["segments"]![0]!["words"]![1]!["text"]!.GetValue<string>()=="试。");
+    var characters=Transcript(sample,"""{"text":"测试。","timestamps":[[0,250],[270,900]]}""");
+    Require(characters["segments"]![0]!["words"]![1]!["start"]!.GetValue<double>()==.27);
+    var mismatch=Transcript(sample,"""{"text":"测试。","timestamps":[[0,250]]}""");
+    Require(mismatch["segments"]==null);
+    Console.WriteLine("PASS LocalAI timestamp units, punctuation, word timing and text-only fallback");
 Environment.SetEnvironmentVariable("BKCUT_BRIDGE_PIPE","BKCut-Workbench-"+new string('a',16));
 Environment.SetEnvironmentVariable("BKCUT_BRIDGE_TOKEN",new string('b',64));
 using var captured=Bridge.Take("fixture");

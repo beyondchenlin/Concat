@@ -185,9 +185,54 @@ The first available optional profile is the initial voice. The full voice
 catalog has 45 optional profiles and 3 stock voices. A profile name does
 not imply a verified match to a vendor's specific model release.
 
-Qwen sampling defaults to the original settings. The A and B presets use
+Full packs with all corresponding 24 kHz mono WAVs indexed under
+`assets/neutts/references/voice-ID.wav` also enable separate downloads for
+`qwen-base-06` and `qwen-base-17`. Base consumes the WAV and its matching UTF-8
+transcript. CustomVoice uses a one-to-one approximation from QwenRoles. Both
+use the 45 pack names and IDs and keep the user's role on engine changes.
+Kokoro displays a shared name for the 36 roles with a corresponding preset,
+keeps the preset's original synthesis ID and labels it as an approximation.
+Favorites follow both IDs. A family without a match can show a temporary
+fallback without replacing an explicitly chosen role. Directory aliases
+such as Brayan are searchable even when the displayed title is shorter.
+To require all 45 reference WAVs, add `-PbkcutRequireCloneSpeech=true`
+to an isolated debug build. Partial reference directories fail preflight.
+The stock and unmatched voices remain available. A Base avatar plays the
+labelled NeuTTS reference demo. Use a typed preview to hear the selected model.
+
+Build a new external stage from an existing complete stage and recordings
+that can be used and distributed with the app. The resulting debug APK contains
+the recordings and their transcripts. Use paired files named `voice-6100.wav`
+and `voice-6100.txt` through ID 6144. Review the generated recordings.csv and
+auditions before selecting the new stage.
+
+```sh
+python scripts/stage-clone-voices.py "$STAGE" "$RECORDINGS" "$SNAPSHOT" "$OUTPUT"
+python scripts/fit-voice-roles.py "$CAMPPLUS" "$OUTPUT" "$REPORT"
+```
+
+The first tool uses neutts 2.1.0, NumPy, soundfile and FFmpeg. The second uses
+NumPy, SciPy, soundfile, sherpa-onnx 2.0.4 and the pinned 3D-Speaker Chinese
+CAMPPlus 16 kHz ONNX file. It trains a regularized role classifier from the
+reference clips, evaluates it on generated lines and proposes a unique preset
+per role in matches.csv. Review assignments before updating QwenRoles.shared.
+The two synthesis model families retain their original weights.
+
+In Adjust → Advanced, NeuTTS defaults to 6 steps, 0.30 temperature, 0.40 voice
+guidance, 1.00 text guidance, 0.95 event temperature and seed 42. The worker
+reads the pinned GGUF header from a scratch copy shared by a render's segments.
+Allow about 54 MB of temporary disk space. The original preset skips the copy.
+The tuning instrumentation case checks persistence across the five engines
+and compares 4, 6 and 8 steps on the same text.
+
+CustomVoice 1.7B defaults to the original sampling preset. The other three
+Qwen variants default to B unless the user has a saved selection. The A and B presets use
 temperatures 0.70 and 0.80, both with top-p 0.92 and subtalker temperature
-0.80. Selection is saved per model and applies to typed input only. Changing
+0.80. For CustomVoice 0.6B, segments with up to three letters or digits use
+0.50 in Default, A and B. Custom mode honors the chosen temperature.
+CustomVoice 1.7B in Default mode can reuse a preset's original demo seed
+when the text exactly matches its sample. Moving the seed slider disables
+this behavior, including when returning to 42. Selection is saved per model and applies to typed input only. Changing
 presets invalidates the in-memory generated audio cache. The NeuTTS CLI receives private text
 via a temporary file, outputs 24 kHz float WAV and feeds the shared speed, pitch,
 preview and timeline path. The local pack contains model and runtime notices.
@@ -228,18 +273,29 @@ reference audio. The nine unmodified speakers still accept a single name.
 Apply the role's Sonic adjustments once when preparing preview assets. At
 runtime the user's adjustments are relative to the role. For a device check
 use `-e model qwen-06 -e speaker 1003` or `-e model qwen-17 -e speaker 1011`.
+With the full voice pack, the probe resolves these preset IDs to shared
+roles 6120 and 6104 and retains the requested ID in the output filename.
+Search matches both names and the sample line played by the selected engine.
 Add `-e batch true` to test two short phrases in one worker session. The app
-passes text as JSON and groups up to 12 segments in each session to bound
+passes text as JSON and groups 4 segments by default (1 to 12) in each session to bound
 memory usage. Each session writes its temporary files under the model's
 private directory and removes them on completion or cancellation.
 
-On CPU the 0.6B worker converts talker weights to Q8_0 during loading.
-The 1.7B GGUF already uses quantized weights. Neither download is modified.
+CustomVoice 0.6B converts talker weights to Q8_0 during loading.
+The 1.7B GGUF already uses quantized weights. The Qwen workers use F16 KV caches and convolution weights. Downloads remain unchanged.
 Synthesis can differ slightly from the fixed audition clips.
 
-Both Qwen sizes default to Vulkan on supported devices. Open Adjust to
+Base 0.6B can narrow the pinned GGUF's FP32 weight matrices to FP16 after
+installation. This needs 1,650,506,112 temporary bytes plus 128 MiB headroom.
+The app verifies the output against the expected SHA-256 before atomically
+replacing the 1,991,217,728-byte original. Existing installations can run
+the conversion from Adjust. Downloads report compaction as a separate
+cancellable stage. Cancelling this stage or running out of storage leaves
+the verified original usable.
+
+All Qwen variants default to Vulkan on supported devices. Open Adjust to
 override this per model. Only a manual selection changes the saved preference.
-A failed stdin handoff retries using a request file on the same backend.
+A failed handoff to a prepared worker retries with a fresh worker on the same backend.
 The probe runs the separate `libbkqwenvk.so` worker with
 `--list-devices --json`. The editor keeps the CPU worker for unsupported
 devices and retries there once on GPU worker failure. A cancelled job or
@@ -253,12 +309,27 @@ Use `-e gpu true` with the Qwen instrumentation probe. Check both
 timings. Compare fresh processes on the same phone with the same prompts.
 
 Selecting an installed Qwen model on the visible speech sheet starts one
-speculative worker after a 350 ms debounce if there is memory headroom.
-The worker constructs its session before reading JSON on stdin. It receives
-no text until the first uncached batch. It can be claimed while loading,
-then exits after the batch. Unclaimed workers are released on a model or
-backend change, low memory, leaving the sheet or 60 s after load. A cold
-request still uses the regular JSON file when no preload is available.
+speculative worker after a 350 ms debounce on devices with at least 6 GiB usable RAM and 512 MiB of headroom above the launch threshold.
+The worker loads once and reads short commands on stdin. Text resides in a
+private request file only while rendering. The visible sheet reuses a single
+session across batches, including cached reference prompts. The app releases
+the worker on model or backend changes, low memory, leaving the sheet,
+render cancellation or 60 s of inactivity. Rebuild both CPU and Vulkan
+workers with stage-qwen-runtime.py when changing qwen-mobile.patch.
+
+Typed Qwen previews can stream PCM to AudioTrack. Base previews can also
+use just the speaker embedding. Both options default off. Exports always
+use the full reference and transcript, and skip preview-only results.
+On a device with enough memory for preload and the model installed, run
+`-e model session -e engine qwen-base-06 -e gpu true` or select
+`qwen-base-17`. Add `-e compact true` to convert an installed Base 0.6B.
+To test installation including automatic compaction, stage a complete
+original GGUF in the app's model directory without an installation stamp
+and pass `-e install true`. The probe checks PCM arrival before the worker
+signals completion, export cache isolation, reuse across texts and roles,
+byte-identical cache hits, panel release and a separate mid-render cancellation.
+firstPcmMs measures
+the first successful AudioTrack write, excluding preload and speaker latency.
 
 For a timing comparison run the instrumentation probe in separate processes
 with `-e batch true -e speedProbe true`, then add `-e preload ready` or

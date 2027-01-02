@@ -27,8 +27,14 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** How far one model's download is. */
-data class ModelDownload(val received: Long, val total: Long, val unpacking: Boolean) {
+data class ModelDownload(val received: Long, val total: Long, val unpacking: Boolean, val compacting: Boolean = false) {
     val fraction: Float get() = if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else 0f
+    fun pauseLabel(zh: Boolean): String {
+        val label = if (compacting) {
+            if (zh) "取消精简" else "Cancel optimization"
+        } else if (zh) "暂停下载" else "Pause"
+        return "$label ${(fraction * 100).toInt()}%"
+    }
 }
 
 data class ModelsState(

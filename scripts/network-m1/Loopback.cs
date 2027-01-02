@@ -7,7 +7,12 @@ string root=Path.GetFullPath(args[0]);
 if(Path.GetFileName(root)!="bkcut-sync-test-data" ||
     File.ReadAllText(Path.Combine(root,".bkcut-sync-test")).Trim()!="BK CUT isolated sync data v1") return;
 Environment.SetEnvironmentVariable("BK_CUT_SYNC_TEST_ROOT",root);
-var engines=new Engines(args[1],root,root);
+LocalAi? center=null;
+if(args.Length==3 && args[2]=="localai") {
+    center=new LocalAi(root);
+    await center.Connect(new LocalAi.Settings(ushort.Parse(args[1]),Console.ReadLine()??""));
+}
+var engines=new Engines(args[1],root,root,center);
 if(args.Length==3 && args[2]=="retention") {
     Retention.Verify(engines);
     dynamic manager=Activator.CreateInstance(Type.GetTypeFromCLSID(
@@ -26,6 +31,7 @@ var service=new Service(root,engines);
 var app=await service.Start(parallel ? IPAddress.Parse("127.0.0.2") : IPAddress.Loopback);
 Console.WriteLine("Listening on loopback.");
 async Task Ready() {
+    if(center!=null) { Console.WriteLine("Ready. LocalAI"); return; }
     await engines.Warmup();
     Console.WriteLine($"Ready. ASR {engines.Asr}, TTS {engines.Tts}");
 }

@@ -1,0 +1,69 @@
+diff --git a/app/cli/main.cpp b/app/cli/main.cpp
+index c3517d5..3b36ed8 100644
+--- a/app/cli/main.cpp
++++ b/app/cli/main.cpp
+@@ -28,6 +28,7 @@
+ #include <cmath>
+ #include <cstddef>
+ #include <cstdio>
++#include <cstdlib>
+ #include <fstream>
+ #include <filesystem>
+ #include <iostream>
+@@ -1046,6 +1047,44 @@ int audiocpp_cli_main(int argc, char ** argv) {
+             if (words_out.has_value()) {
+                 base_request.options["return_timestamps"] = "true";
+             }
++            // The mobile app owns this private working directory. Commands are tiny,
++            // payloads stay in files so cancellation never blocks on a full pipe.
++            if (std::getenv("BKCUT_SESSION_V1")) {
++                auto * events = dynamic_cast<engine::runtime::IStreamingVoiceTaskSession *>(session.get());
++                if (!events) throw std::runtime_error("missing stream callback");
++                std::ofstream("ready").put('1');
++                std::string command;
++                while (std::getline(std::cin, command)) {
++                    if (command != "render" && command != "stream") return 2;
++                    auto batch = build_batch_request_from_cli(argc, argv, base_request, batch_audio_role);
++                    std::ofstream pcm;
++                    if (command == "stream") {
++                        pcm.exceptions(std::ios::failbit | std::ios::badbit);
++                        pcm.open("preview.pcm", std::ios::binary | std::ios::trunc);
++                        events->set_stream_event_sink([&](const engine::runtime::StreamEvent & event) {
++                            if (!event.audio_output) return;
++                            const auto & data = event.audio_output->samples;
++                            std::vector<int16_t> samples;
++                            samples.reserve(data.size());
++                            for (float sample : data) {
++                                samples.push_back(static_cast<int16_t>(std::lrint(
++                                    std::clamp(sample * 32768.0f, -32768.0f, 32767.0f))));
++                            }
++                            pcm.write(reinterpret_cast<const char *>(samples.data()),
++                                      samples.size() * sizeof(int16_t));
++                            pcm.flush();
++                        });
++                    }
++                    minitts::app::run_offline_batch(*session, *offline, batch, merge_mode,
++                        [&](size_t index, const minitts::app::AppRequestResult & item) {
++                            minitts::app::emit_batch_item_result(index, item, outputs, &status_out);
++                        });
++                    events->set_stream_event_sink({});
++                    if (pcm.is_open()) pcm.close();
++                    if (!std::ofstream("complete").put('1')) return 3;
++                }
++                return 0;
++            }
+             auto batch_request = build_batch_request_from_cli(argc, argv, base_request, batch_audio_role);
+             if (words_out.has_value()) {
+                 for (auto & item : batch_request.requests) {
+diff --git a/src/models/qwen3_tts/session.cpp b/src/models/qwen3_tts/session.cpp
+index 9adce9a..04ef49e 100644
+--- a/src/models/qwen3_tts/session.cpp
++++ b/src/models/qwen3_tts/session.cpp
+@@ -563,5 +563,6 @@ runtime::TaskResult Qwen3TTSSession::run(const runtime::TaskRequest & request) {
+     if (task_.mode != runtime::RunMode::Offline) {
+         throw std::runtime_error("Qwen3 TTS run requires an offline session");
+     }
+-    return synthesize(request, false);
++    // The mobile worker attaches a sink for typed previews only.
++    return synthesize(request, static_cast<bool>(stream_event_sink()));
+ }

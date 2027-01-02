@@ -22,23 +22,43 @@ internal data class TextDraft(
     val draggingStyle: Boolean = false,
     val duration: Double? = null,
     val offsetY: Double? = null,
+    /** Immutable view when editing started. Queued saves can change the current view. */
+    val original: JSONObject? = null,
+    val paintEdits: Set<PaintEdit> = emptySet(),
 ) {
-    fun command(view: ProjectView, fontCommand: (String) -> JSONObject?, preview: Boolean = false): JSONObject {
+    private fun changesSince(base: JSONObject?): CaptionStylePatch {
+        val fields = JSONObject()
+        extras.keys().forEach { fields.put(it, extras.get(it)) }
+        if (size != base?.optDouble("fontSize", 0.07)) fields.put("fontSize", size)
+        if (colour != base?.optString("color", "#ffffff")) fields.put("color", colour)
+        if (weight != null && (fields.has("fontFamily") || weight != base?.optDouble("fontWeight", 700.0))) {
+            fields.put("fontWeight", weight)
+        }
+        return CaptionStylePatch(fields, paintEdits)
+    }
+
+    fun command(
+        view: ProjectView, fontCommand: (String) -> JSONObject?, preview: Boolean = false, linkCaptions: Boolean = true,
+    ): JSONObject {
         val clip = clipId?.let { requireNotNull(view.clip(it)) }
-        fun styled(words: String, base: JSONObject?) =
-            Commands.textStyle(words, size, colour, base, weight).apply {
+        val previous = clip?.text?.optString("content")
+        val words = if (previous != null && content == original?.optString("content")) previous else content
+        val patch = if (clip?.caption == true) changesSince(original ?: clip.text) else null
+        val style = if (patch != null) {
+            JSONObject(clip?.text?.toString() ?: "{}").put("content", words).also(patch::applyTo)
+        } else {
+            Commands.textStyle(words, size, colour, clip?.text, weight).apply {
                 extras.keys().forEach { put(it, extras.get(it)) }
             }
+        }
 
         val reference = resizeFrom?.takeIf { preview && it in 0.005..1.0 && it != size }
-        val style = styled(content, clip?.text)
         if (reference != null) style.put("fontSize", reference)
-        val previous = clip?.text?.optString("content")
-        if (previous != null && content != previous) {
+        if (previous != null && words != previous) {
             // Omit stale time ranges so the engine realigns unchanged spoken words.
             style.remove("words")
             style.optJSONArray("runs")?.takeIf { it.length() > 0 }?.let {
-                style.put("runs", moveTextRuns(previous, content, it))
+                style.put("runs", moveTextRuns(previous, words, it))
             }
         }
         val commands = mutableListOf<JSONObject>()
@@ -48,15 +68,14 @@ internal data class TextDraft(
                 offsetY?.let { put("offsetY", it) }
             })
         } else {
-            commands.add(Commands.updateClip(clip.id, JSONObject().put("text", style)))
-            // While dragging only repaint the active cue. Link the whole
-            // caption lane once, in the same undo step as the confirmed words.
-            if (clip.caption && !preview) {
-                view.tracks.firstOrNull { it.id == clip.trackId }?.captions?.let { captions ->
-                    val look = JSONObject(captions.toString()).put("style", styled("", captions.optJSONObject("style")))
-                    commands.add(Commands.setCaptionLook(clip.trackId, look, preservePositions = true))
-                }
+            // Preview and word-only corrections never restyle a lane. Explicit
+            // preset fields apply together, even when one already matches.
+            if (linkCaptions && !preview && patch != null && !patch.isEmpty) {
+                commands.addAll(view.captionStyleEdits(clip, patch))
             }
+            // Apply the selected cue last so its words, runs and any local
+            // attributes survive the native lane-wide restyle.
+            commands.add(Commands.updateClip(clip.id, JSONObject().put("text", style)))
         }
         val edit = commands.singleOrNull() ?: Commands.batch(commands)
         if (reference == null && !(preview && draggingStyle)) return edit

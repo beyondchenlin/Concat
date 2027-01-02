@@ -90,6 +90,29 @@ class GenerationTest {
         assertTrue(runCatching { validatedSegments(data,8.0) }.isFailure)
     }
 
+    @Test fun keepOriginalWordTimesOnlyWhileTheyMatchTheLine() {
+        val data = JSONObject("""{"segments":[{"start":0.1,"end":1,"text":"你好！","timing":"original","words":[{"start":0.1,"end":0.4,"text":"你"},{"start":0.5,"end":1,"text":"好！"}]}]}""")
+        val line = data.getJSONArray("segments").getJSONObject(0)
+        assertEquals(2, validatedSegments(data,1.0).single().words!!.length())
+        line.put("originalText","你好！").put("text","大家好！")
+        assertNull(validatedSegments(data,1.0).single().words)
+        line.put("text","你好！").getJSONArray("words").getJSONObject(1).put("start",0.3)
+        assertNull(validatedSegments(data,1.0).single().words)
+    }
+
+    @Test fun malformedWordDetailsDoNotPreventProofreadingOrShowUnsafeRows() {
+        val data = JSONObject("""{"text":"早","segments":[{"start":0,"end":1,"text":"早","timing":"original","words":[null]}]}""")
+        val line = data.getJSONArray("segments").getJSONObject(0)
+        assertEquals("待校对", receivedState("captions", data, 1.0))
+        assertNull(line.validatedWords())
+        assertNull(validatedSegments(data, 1.0).single().words)
+        val token = JSONObject("""{"start":0,"end":0.5,"text":"早","estimated":true}""")
+        line.getJSONArray("words").put(0, token)
+        assertNull(line.validatedWords())
+        token.remove("estimated")
+        assertSame(line.getJSONArray("words"), line.validatedWords())
+    }
+
     @Test fun selectionFollowsNewSheetAndRejectsChangedSource() {
         assertEquals("B",initialCaptionClip(listOf("A","B"),"B","A"))
         assertEquals("B",initialCaptionClip(listOf("B"),null,"A"))

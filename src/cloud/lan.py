@@ -170,7 +170,7 @@ def main():
                 print("Discovery unavailable. QR pairing is still available.")
         print("BK CUT 局域网同步",address,PORT," · 证书",pin[:12])
         print("保持窗口打开。在 Windows 云同步选择本机中转。")
-        print("输入 desktop 获取本次电脑设备码，pair 手机名 出码，approve 手机名 允许，revoke 手机名 撤销，quit 退出。")
+        print("输入 desktop 获取本次电脑设备码，pair 手机名 出码授权全部工程，revoke 手机名 撤销，quit 退出。")
         while True:
             cmd=input("> ").strip().split()
             try:
@@ -179,22 +179,17 @@ def main():
                 if cmd==["desktop"]:
                     relay.revoke(root,".local-desktop")
                     print(relay.issue(root,".local-desktop"))
-                elif len(cmd)==2 and cmd[0]=="pair":
-                    payload=relay.new_pairing(root,f"https://{address}:{PORT}",cmd[1])
+                elif len(cmd)>=2 and cmd[0]=="pair":
+                    payload=relay.new_pairing(root,f"https://{address}:{PORT}",cmd[1],preauthorized=cmd[2:])
                     payload.update(kind="bkcut-lan-sync",pin=pin)
                     qr=qrcode.QRCode(border=4)
                     qr.add_data(relay.encode(payload))
                     qr.print_ascii(invert=True)
-                    print("5 分钟内扫码或选择附近电脑并输入",payload["code"],"· 证书",pin[:12])
-                elif len(cmd)==2 and cmd[0]=="approve":
-                    code=input("全部个人工程读写。输入手机上的 12 位核对码：").strip().lower()
-                    kinds=input("额外授权哪些私人库？可输入 copies bgm materials，留空仅工程：").split()
-                    relay.approve_local(root,cmd[1],code,kinds)
-                    print("已批准")
+                    print("仅限本人使用，手机确认即可读写全部工程。5 分钟内扫码或输入",payload["code"],"· 证书",pin[:12])
                 elif len(cmd)==2 and cmd[0]=="revoke":
                     print("已撤销" if relay.revoke(root,cmd[1]) else "无此授权")
                 else:
-                    print("desktop | pair phone | approve phone | revoke phone | quit")
+                    print("desktop | pair phone [copies bgm materials] | revoke phone | quit")
             except (relay.Refusal,ValueError):
                 print("未完成，请检查设备名、核对码、有效期及授权范围。")
     finally:

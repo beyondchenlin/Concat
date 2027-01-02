@@ -35,7 +35,8 @@ sealed partial class Service {
     bool accepting;
     public const int Port=17421;
     public string Pin { get; }
-    public string Name => $"BK CUT {Environment.MachineName} {Pin[..6]}";
+    public ushort ListenPort => engines.Center==null ? (ushort)Port : LocalAi.Port;
+    public string Name => $"{(engines.Center==null ? "BK CUT" : "LocalAI")} {Environment.MachineName} {Pin[..6]}";
     public Device[] Devices { get { lock(gate) return devices.ToArray(); } }
     public string? Code {
         get {
@@ -223,7 +224,7 @@ sealed partial class Service {
             k.Limits.MaxConcurrentConnections=32;
             k.Limits.MaxRequestHeadersTotalSize=8192;
             k.Limits.KeepAliveTimeout=TimeSpan.FromSeconds(60);
-            k.Listen(address,Port,o=>{o.Protocols=HttpProtocols.Http1; o.UseHttps(cert);});
+            k.Listen(address,ListenPort,o=>{o.Protocols=HttpProtocols.Http1; o.UseHttps(cert);});
         });
         b.Services.AddRouting();
         var app=b.Build();
@@ -235,12 +236,21 @@ sealed partial class Service {
             await next();
         });
         app.Use(next=>ctx=>Authorize(ctx,next));
-        MapSync(app);
+        if(engines.Center==null)MapSync(app);
         app.MapGet("/v1/info",()=>Results.Json(new {version=1,name=Name}));
         app.MapPost("/v1/pair",(Pair pair)=>RequestPair(pair));
         app.MapGet("/v1/capabilities",async (HttpContext c)=>{
             var authenticated=Auth(c,_=>Results.Ok());
             if(authenticated is not IStatusCodeHttpResult { StatusCode:200 })return authenticated;
+            if(engines.Center is LocalAi center) {
+                var catalog=await center.Connect(ct:c.RequestAborted);
+                return Auth(c,_=>Results.Json(new {
+                    version=1,execution="localai",name=Name,language="zh",providerStatus=catalog.Status,
+                    tts=catalog.Tts.Length>0,asr=catalog.Asr.Length>0,voices=new[]{LocalAi.DefaultVoice},
+                    ttsModels=catalog.Tts,asrModels=catalog.Asr,queued=jobs.Count,concurrency=1,
+                    maxInput=LocalAi.MaxInput,maxText=200,maxResult=67108864,format="audio/wav"
+                }));
+            }
             // Never hold the authorization lock while hashing gigabytes of weights.
             var (checking,checkFailed,checkedModels,totalModels,checkingModel)=engines.Preparation();
             var ttsModels=checking || checkFailed ? Array.Empty<string>() : engines.SpeechModels;
@@ -259,7 +269,8 @@ sealed partial class Service {
         app.MapPost("/v1/jobs",async (HttpContext c,Guid request,string kind,string model,string? voice)=>{
             var authenticated=Auth(c,_=>Results.Ok());
             if(authenticated is not IStatusCodeHttpResult { StatusCode:200 }) return authenticated;
-            if(c.Request.ContentLength is not long n || n<=0 || n>(kind=="tts"?1600:32000044))
+            var maxAudio=engines.Center==null ? 32000044 : LocalAi.MaxInput;
+            if(c.Request.ContentLength is not long n || n<=0 || n>(kind=="tts"?1600:maxAudio))
                 return Results.StatusCode(413);
             byte[] bytes=new byte[(int)n];
             await c.Request.Body.ReadExactlyAsync(bytes,c.RequestAborted);

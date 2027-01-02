@@ -224,7 +224,8 @@ android {
     } else null
     val neuTtsDir = providers.gradleProperty("neuTtsDir")
         .orElse(providers.environmentVariable("BK_CUT_NEUTTS_DIR")).orNull?.let { file(it) } ?: localSpeechDir
-    val fullSpeechDebug = isolatedIdentity && (localSpeechDir != null ||
+    val requireClones = providers.gradleProperty("bkcutRequireCloneSpeech").orNull == "true"
+    val fullSpeechDebug = isolatedIdentity && (requireClones || localSpeechDir != null ||
         providers.gradleProperty("bkcutRequireOfflineSpeech").orNull == "true")
     if (neuTtsDir != null) {
         check(neuTtsDir.resolve("assets/neutts/index.json").isFile)
@@ -239,8 +240,15 @@ android {
                 val model = assets.resolve("neutts")
                 val index = JsonSlurper().parse(model.resolve("index.json")) as Map<*, *>
                 val required = listOf("lin", "wei", "jun") + (6100..6144).map { "voice-$it" }
+                val expectClones = requireClones || index.keys.any { it.toString().startsWith("references/") } ||
+                    model.resolve("references").isDirectory
                 for (voice in required) {
                     check(listOf("mtv", "txt").all { "$voice.$it" in index }) { "Missing NeuTTS voice $voice" }
+                    check(model.resolve("$voice.txt").readText().isNotBlank()) { "Empty transcript for $voice" }
+                    if (expectClones && voice.startsWith("voice-")) {
+                        val wav = "references/$voice.wav"
+                        check(wav in index && model.resolve(wav).length() > 44) { "Missing Base recording $wav" }
+                    }
                     if (voice.startsWith("voice-")) check(assets.resolve("neutts-samples/$voice.ogg").length() > 0)
                 }
                 check(listOf("neutts-backbone-q8_0.gguf", "neutts-decoder-q8_0.gguf").all { it in index })
@@ -507,7 +515,7 @@ tasks.matching { it.name == "preBuild" }.configureEach {
                 val markers = String(worker, Charsets.ISO_8859_1)
                 check(worker.copyOfRange(0, 6).contentEquals(byteArrayOf(127, 69, 76, 70, 2, 1)) &&
                     worker[18] == machine.toByte() && worker[19] == 0.toByte() &&
-                    markers.contains("Invalid Qwen speaker mix ratio") &&
+                    markers.contains("Invalid Qwen speaker mix ratio") && markers.contains("BKCUT_SESSION_V1") &&
                     markers.contains("ggml_vulkan") == gpu) { restage }
             }
             val engine = file("src/main/jniLibs/$abi/libconcat_mobile.so")

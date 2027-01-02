@@ -2,6 +2,7 @@
 package app.concat.editor.quickcut
 
 import app.concat.editor.ui.editor.ReplacementMedia
+import app.concat.editor.ui.quickcut.QuickCutDraft
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -10,6 +11,17 @@ import org.junit.rules.TemporaryFolder
 
 class QuickProjectReviewTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun returningFromMaterialsKeepsManualTypographyOnlyInTheCurrentDraft() {
+        val draft = QuickCutDraft()
+        val preset = TransparentTextPreset.ART_FRAME
+        val state = draft.styleState(preset.id)
+        assertEquals(preset, state.value.preset)
+        val edited = state.value.copy(offsetX = 0.12, offsetY = -0.1, fontSize = 0.111)
+        state.value = edited
+        assertEquals(edited, draft.styleState(preset.id).value)
+        assertEquals(QuickCutStyleConfig().withPreset(preset), QuickCutDraft().styleState(preset.id).value)
+    }
 
     @Test fun managedFontRepairsCorruptCopiesWithoutReopeningEveryPreview() {
         val target = folder.newFile("quick-v1-smiley.otf")

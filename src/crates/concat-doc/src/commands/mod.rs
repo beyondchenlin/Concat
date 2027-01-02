@@ -609,6 +609,23 @@ pub enum Command {
         /// Absolute vertical position.
         offset_y: f64,
     },
+    /// Adjust only the requested caption properties, including their animation.
+    SetCaptionTransform {
+        /// The timeline showing at the beginning of the edit.
+        sequence: SequenceId,
+        /// The real caption lane.
+        lane: LaneId,
+        /// A caption on that lane.
+        item: ItemId,
+        /// Apply to the whole lane.
+        all: bool,
+        /// Scale over the fitted size.
+        scale: Option<f64>,
+        /// Clockwise degrees.
+        rotation: Option<f64>,
+        /// Clip opacity.
+        opacity: Option<f64>,
+    },
 
     // ----- Keys -----
     /// `setClipKey`: a key on one of an item's numbers, replacing one
@@ -1133,6 +1150,7 @@ impl Command {
             Command::EditCaptions { .. } => "Edit captions",
             Command::SetCaptionLook { .. } => "Restyle captions",
             Command::SetCaptionPosition { .. } => "Caption position",
+            Command::SetCaptionTransform { .. } => "Caption transform",
             Command::SetClipKey { .. }
             | Command::SetEffectKey { .. }
             | Command::SetMaskKey { .. } => "Add key",
@@ -1520,6 +1538,21 @@ impl Ed<'_> {
                 offset_x,
                 offset_y,
             } => self.set_caption_position(*sequence, *lane, *item, *all, *offset_x, *offset_y),
+            C::SetCaptionTransform {
+                sequence,
+                lane,
+                item,
+                all,
+                scale,
+                rotation,
+                opacity,
+            } => self.set_caption_transform(
+                *sequence,
+                *lane,
+                *item,
+                *all,
+                [*scale, *rotation, *opacity],
+            ),
             C::SetClipKey {
                 item,
                 property,

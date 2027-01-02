@@ -120,6 +120,23 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+// Only the active composition session owns these potentially large lists.
+// Do not put imported text packs or file lists in the Android saved-state Bundle.
+internal class QuickCutDraft {
+    val media = mutableStateListOf<String>()
+    val lines = mutableStateListOf<String>()
+
+    // Session preferences contain only the preset. Keep manual typography and
+    // drag offsets in the draft while another workbench tab owns the screen.
+    private var typography: androidx.compose.runtime.MutableState<QuickCutStyleConfig>? = null
+    fun styleState(presetId: String): androidx.compose.runtime.MutableState<QuickCutStyleConfig> {
+        typography?.let { return it }
+        val preset = TransparentTextPreset.entries.firstOrNull { it.id == presetId }
+            ?: TransparentTextPreset.WHITE_STROKE
+        return mutableStateOf(QuickCutStyleConfig().withPreset(preset)).also { typography = it }
+    }
+}
+
 /**
  * Tab 2: Standalone Quick-Cut Workspace (PRD D04: Quick-Cut is Quick-Cut, Templates are Templates —
  * NO "All Templates" mixed entry in header). Features 4 built-in transparent text styles, WYSIWYG
@@ -127,7 +144,8 @@ import kotlin.math.roundToInt
  * safety guard, BGM beat-sync toggle, and 1-tap generation of real editable BK CUT projects.
  */
 @Composable
-fun QuickCutScreen(
+internal fun QuickCutScreen(
+    draft: QuickCutDraft,
     seedMediaPaths: List<String>,
     seedCopyText: String?,
     seedPresetId: String? = null,
@@ -153,16 +171,12 @@ fun QuickCutScreen(
     var canvasWidth by rememberSaveable { mutableIntStateOf(savedSession.canvasWidth) }
     var canvasHeight by rememberSaveable { mutableIntStateOf(savedSession.canvasHeight) }
 
-    var style by remember {
-        val initialPreset = TransparentTextPreset.entries.firstOrNull { it.id == savedSession.presetId }
-            ?: TransparentTextPreset.WHITE_STROKE
-        mutableStateOf(QuickCutStyleConfig().withPreset(initialPreset))
-    }
+    var style by draft.styleState(savedSession.presetId)
     var snapXActive by remember { mutableStateOf(false) }
     var snapYActive by remember { mutableStateOf(false) }
 
-    val selectedMedia = remember { mutableStateListOf<String>() }
-    var bgmPath by rememberSaveable { mutableStateOf<String?>(savedSession.bgmPath) }
+    val selectedMedia = draft.media
+    var bgmPath by remember { mutableStateOf<String?>(savedSession.bgmPath) }
     var beatSync by rememberSaveable { mutableStateOf(savedSession.beatSync) }
     var batchMode by rememberSaveable { mutableStateOf(false) }
 
@@ -180,7 +194,7 @@ fun QuickCutScreen(
     }
 
     var activePackName by rememberSaveable { mutableStateOf("") }
-    val copyLines = remember { mutableStateListOf<String>() }
+    val copyLines = draft.lines
     var activeLineIndex by rememberSaveable { mutableIntStateOf(0) }
     var copyText by rememberSaveable { mutableStateOf(locale.text("bkcut.quickcut.sampleText")) }
 
@@ -198,7 +212,11 @@ fun QuickCutScreen(
                 selectedMedia.addAll(seedMediaPaths)
             }
             if (!seedCopyText.isNullOrBlank()) {
-                copyText = seedCopyText.take(500)
+                activePackName = ""
+                activeLineIndex = 0
+                copyLines.clear()
+                batchMode = false
+                copyText = seedCopyText.take(2000)
             }
             if (!seedPresetId.isNullOrBlank()) {
                 TransparentTextPreset.entries.firstOrNull { it.id == seedPresetId }?.let {
@@ -928,10 +946,30 @@ private fun ConfigRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 @Composable
+private fun BgmPanel(
+    embedded: Boolean,
+    title: String,
+    onClose: () -> Unit,
+    actions: @Composable () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    if (embedded) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("点曲目用于快剪", Modifier.weight(1f), style = ConcatType.caption, color = ConcatColors.fgMuted)
+                actions()
+            }
+            content()
+        }
+    } else app.concat.editor.ui.components.PickerPanel(title, onClose, actions) { content() }
+}
+
+@Composable
 internal fun BgmLibrarySheet(
     tracks: List<BgmTrack>,
     activePath: String?,
     replacing: Boolean = false,
+    embedded: Boolean = false,
     onSelect: (String?) -> Unit,
     onImportAudio: () -> Unit,
     onSaveExtractedToLibrary: (path: String, title: String) -> Unit,
@@ -994,19 +1032,20 @@ internal fun BgmLibrarySheet(
         if (onlyFavorites) tracks.filter { it.favorite } else tracks
     }
     var cloudOpen by remember { mutableStateOf(false) }
-    if (cloudOpen) app.concat.editor.ui.projects.LibraryTransfers(null) { cloudOpen = false }
+    var cloudTrack by remember { mutableStateOf<String?>(null) }
+    if (cloudOpen) app.concat.editor.ui.projects.LibraryTransfers(null, trackId = cloudTrack) { cloudOpen = false }
 
     var pendingPath by remember { mutableStateOf<String?>(null) }
     fun choose(path: String) {
         stopPreview()
         if (replacing) pendingPath = path else onSelect(path)
     }
-    app.concat.editor.ui.components.PickerPanel(
+    BgmPanel(embedded,
         title = if (replacing) (if (zh) "替换音频" else "Replace audio") else locale.text("bkcut.quickcut.bgmLibrary"),
         onClose = { stopPreview(); onClose() },
         actions = {
             Text(if (zh) "云同步" else "Sync", color = ConcatColors.accent, style = ConcatType.label,
-                modifier = Modifier.clickable { stopPreview(); cloudOpen = true }.padding(8.dp))
+                modifier = Modifier.clickable { stopPreview(); cloudTrack = null; cloudOpen = true }.padding(8.dp))
             Text(locale.text("bkcut.quickcut.bgmImport"), color = ConcatColors.accent, style = ConcatType.label,
                 modifier = Modifier.clickable { stopPreview(); onImportAudio() }.padding(10.dp))
         },
@@ -1181,14 +1220,20 @@ internal fun BgmLibrarySheet(
                                         .padding(horizontal = 5.dp, vertical = 4.dp),
                                 )
                             }
-                            if (!replacing) IconAction(
-                                ConcatIcons.Trash,
-                                locale.text("bkcut.material.deleteItem"),
-                                onClick = { onDelete(track.id) },
-                                tint = ConcatColors.fgDim,
-                                size = 14.dp,
-                                box = 26.dp,
-                            )
+                            if (!replacing) Box {
+                                var menu by remember(track.id) { mutableStateOf(false) }
+                                IconAction(ConcatIcons.More, "更多操作", { menu = true }, size = 18.dp, box = 32.dp)
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    DropdownMenuItem(text = { Text("上传这首 BGM") }, onClick = {
+                                        menu = false
+                                        stopPreview()
+                                        cloudTrack = track.id
+                                        cloudOpen = true
+                                    })
+                                    DropdownMenuItem(text = { Text(locale.text("bkcut.material.deleteItem")) },
+                                        onClick = { menu = false; onDelete(track.id) })
+                                }
+                            }
                         }
                     }
                 }

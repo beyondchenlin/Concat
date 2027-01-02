@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import wave
@@ -10,7 +11,11 @@ import tempfile
 
 def verify(app):
     launcher = app / "BK-CUT-Beta.exe"
-    base = Path(os.environ["LOCALAPPDATA"]) / "BK CUT Beta 0.2.15-6 Data"
+    header = (app / "READ-ME-BETA.txt").read_text(encoding="utf-8-sig").splitlines()[0]
+    version = re.match(r"BK CUT Beta (\d+\.\d+\.\d+)-beta\.(\d+)\b", header)
+    if not version:
+        raise ValueError("Missing Windows Beta version in READ-ME-BETA.txt")
+    base = Path(os.environ["LOCALAPPDATA"]) / f"BK CUT Beta {version[1]}-{version[2]} Data"
     prior = set(base.glob("diagnostic-*"))
     result = subprocess.run([launcher, "--smoke"], cwd=app, timeout=150,
                             capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)

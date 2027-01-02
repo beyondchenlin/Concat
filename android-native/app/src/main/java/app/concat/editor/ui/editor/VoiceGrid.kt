@@ -55,7 +55,7 @@ internal fun VoiceGrid(voices: List<VoiceItem>, ui: SpeechUi, zh: Boolean, onSav
             for (row in voices.chunked(columns)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (voice in row) {
-                        val profile = VoiceCatalog.byId.getValue(voice.id)
+                        val profile = VoiceCatalog.displayProfile(voice)
                         val portrait = profile.portrait
                         val atlas = when { portrait < 16 -> original; portrait < 41 -> women; else -> men }
                         val index = when { portrait < 16 -> portrait; portrait < 41 -> portrait - 16; else -> portrait - 41 }

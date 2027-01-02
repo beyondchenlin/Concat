@@ -2309,6 +2309,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::SetCaptionLook { look: Some(_), .. } => "Caption style",
         Command::SetCaptionLook { look: None, .. } => "Captions to titles",
         Command::SetCaptionPosition { .. } => "Caption position",
+        Command::SetCaptionTransform { .. } => "Caption transform",
         Command::SetCover { cover: Some(_) } => "Set cover",
         Command::SetCover { cover: None } => "Cover from the edit",
         Command::LayPieces { .. } => "Lay out in pieces",

@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
@@ -52,6 +53,30 @@ import kotlin.math.sin
 data class Placement(val scale: Double, val offsetX: Double, val offsetY: Double, val rotation: Double) {
     companion object {
         fun of(clip: Clip) = Placement(clip.scale, clip.offsetX, clip.offsetY, clip.rotation)
+    }
+}
+
+/** Accumulate deltas from continuing pointers. A stationary pinch or corner
+ * drag must not snap the original offset to the centre. */
+internal class PlacementDrag(private val anchor: Offset, private val snapPx: Float, private val slop: Float) {
+    private var total = Offset.Zero
+    private var panning = false
+    val distance get() = total.getDistance()
+    var snapped = false to false
+        private set
+
+    fun update(current: Placement, delta: Offset, frame: Size): Placement {
+        total += delta
+        if (!panning && total.getDistance() <= slop) return current
+        panning = true
+        val offset = anchor + total - frame.center
+        val snapX = abs(offset.x) < snapPx
+        val snapY = abs(offset.y) < snapPx
+        snapped = snapX to snapY
+        return current.copy(
+            offsetX = if (snapX) 0.0 else (offset.x / frame.width).toDouble(),
+            offsetY = if (snapY) 0.0 else (offset.y / frame.height).toDouble(),
+        )
     }
 }
 
@@ -238,10 +263,9 @@ fun PreviewOverlay(
                 val start = live?.takeIf { it.first == clip.id }?.second ?: Placement.of(clip)
                 var now = start
                 val startBox = boxOf(v, clip, start, frame, currentBounds)
-                val grabbed = down.position - startBox.anchor
                 var travelled = 0f
                 var twoFingers = false
-                val snapPx = 8.dp.toPx()
+                val drag = PlacementDrag(startBox.anchor, 8.dp.toPx(), viewConfiguration.touchSlop)
                 var snapped = Pair(false, false)
                 moving = true
                 while (true) {
@@ -251,41 +275,32 @@ fun PreviewOverlay(
                     if (pressed.size > 1) twoFingers = true
                     var scale = now.scale
                     var rotation = now.rotation
-                    var centre: Offset
                     if (grip == Grip.Corner && !twoFingers) {
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         val from = down.position - startBox.anchor
                         val to = change.position - startBox.anchor
                         scale = (start.scale * to.getDistance() / max(1f, from.getDistance())).coerceIn(0.05, 8.0)
                         rotation = start.rotation + (atan2(to.y, to.x) - atan2(from.y, from.x)) * 180.0 / PI
-                        centre = startBox.anchor
                         travelled = max(travelled, (change.position - down.position).getDistance())
-                    } else if (pressed.size > 1) {
-                        scale = (now.scale * event.calculateZoom()).coerceIn(0.05, 8.0)
-                        rotation = now.rotation + event.calculateRotation()
-                        val pan = event.calculatePan()
-                        centre = boxOf(v, clip, now, frame, currentBounds).anchor + pan
-                        travelled += pan.getDistance() + 20f
                     } else {
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: pressed.first()
-                        centre = change.position - grabbed
-                        travelled = max(travelled, (change.position - down.position).getDistance())
+                        if (pressed.size > 1) {
+                            scale = (now.scale * event.calculateZoom()).coerceIn(0.05, 8.0)
+                            rotation = now.rotation + event.calculateRotation()
+                            travelled += 20f
+                        }
+                        // calculatePan only includes pointers down on both frames,
+                        // including when one finger remains after a pinch.
+                        val pan = event.calculatePan()
+                        now = drag.update(now, pan, frame)
+                        travelled = max(travelled, drag.distance)
                     }
-                    // Snap the centre to the frame's middle lines, and square turns.
-                    val snapX = abs(centre.x - frame.width / 2) < snapPx
-                    val snapY = abs(centre.y - frame.height / 2) < snapPx
-                    if (snapX) centre = Offset(frame.width / 2, centre.y)
-                    if (snapY) centre = Offset(centre.x, frame.height / 2)
+                    val (snapX, snapY) = drag.snapped
                     val square = (rotation / 90.0).roundToInt() * 90.0
-                    if (abs(rotation - square) < 4.0 && (grip == Grip.Corner || twoFingers)) rotation = square
+                    if (abs(rotation - square) < 4.0 && abs(rotation - start.rotation) > 1e-6 &&
+                        (grip == Grip.Corner || twoFingers)) rotation = square
                     if ((snapX && !snapped.first) || (snapY && !snapped.second)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     snapped = Pair(snapX, snapY)
-                    now = Placement(
-                        scale,
-                        ((centre.x - frame.width / 2) / frame.width).toDouble(),
-                        ((centre.y - frame.height / 2) / frame.height).toDouble(),
-                        rotation,
-                    )
+                    now = now.copy(scale = scale, rotation = rotation)
                     if (travelled > viewConfiguration.touchSlop) {
                         live = clip.id to now
                         guides = snapped

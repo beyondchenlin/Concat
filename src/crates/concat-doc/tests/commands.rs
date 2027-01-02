@@ -3186,6 +3186,74 @@ fn bkcut_caption_position_moves_one_or_all_and_preserves_animated_keys() {
 }
 
 #[test]
+fn bkcut_caption_transform_shifts_only_requested_curves_and_rejects_overflow() {
+    let mut h = project();
+    let sequence = showing(&h);
+    let (lane, ids) = bkcut_caption_pair(&mut h);
+    let (_, other) = bkcut_caption_pair(&mut h);
+    let outside = item(&h, other[0]);
+    let ease = Ease::Bezier {
+        x1: 0.1,
+        y1: 0.2,
+        x2: 0.7,
+        y2: 1.0,
+    };
+    for (property, at, value) in [
+        (KeyProperty::Scale, 0.2, 1.5),
+        (KeyProperty::Scale, 1.2, 2.0),
+        (KeyProperty::Opacity, 0.5, 0.75),
+        (KeyProperty::Rotation, 0.5, 15.0),
+    ] {
+        exec(
+            &mut h,
+            Command::SetClipKey {
+                item: ids[1],
+                property,
+                at: secs(at),
+                value,
+                ease: ease.clone(),
+            },
+        );
+    }
+    let edit = |all, scale, opacity| Command::SetCaptionTransform {
+        sequence,
+        lane,
+        item: ids[0],
+        all,
+        scale,
+        rotation: Some(30.0),
+        opacity,
+    };
+    let before = item(&h, ids[1]);
+    exec(&mut h, edit(false, Some(1.25), None));
+    assert_eq!(item(&h, ids[1]), before);
+    let steps = h.undo_len();
+    exec(&mut h, edit(true, Some(2.0), Some(0.5)));
+    assert_eq!(h.undo_len(), steps + 1);
+    let updated = item(&h, ids[1]);
+    let p = &updated.picture;
+    assert_eq!(p.scale.value, 2.0);
+    assert_eq!(p.scale.keys[0].value, 2.5);
+    assert_eq!(p.scale.keys[1].value, 3.0);
+    assert_eq!(p.scale.keys[1].at, secs(1.2));
+    assert_eq!(p.scale.keys[1].ease, ease);
+    assert_eq!(p.opacity.keys[0].value, 0.25);
+    assert_eq!(p.rotation.keys[0].value, 45.0);
+    assert_eq!(p.offset_y, before.picture.offset_y);
+    assert_eq!(item(&h, other[0]), outside);
+    let baseline = h.current().clone();
+    for invalid in [
+        edit(true, Some(8.0), None),
+        edit(true, None, Some(0.0)),
+        edit(true, Some(f64::NAN), None),
+    ] {
+        assert!(try_exec(&mut h, invalid).is_err());
+        assert_eq!(h.current().tables(), baseline.tables());
+        assert_eq!(h.undo_len(), steps + 1);
+    }
+}
+
+#[test]
 fn bkcut_caption_position_overflow_and_stale_target_are_atomic() {
     let mut h = project();
     let sequence = showing(&h);

@@ -13,6 +13,7 @@ import app.concat.editor.concat
 import app.concat.editor.material.*
 import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.icons.ConcatIcons
+import app.concat.editor.ui.projects.rememberDataPrompt
 import app.concat.editor.ui.projects.CloudLogin
 import app.concat.editor.ui.projects.CloudProjects
 import app.concat.editor.ui.projects.hasOriginalOnDisk
@@ -32,25 +33,30 @@ internal fun SingleMaterialSheet(item: MaterialItem, dismiss: () -> Unit) {
     var original by remember { mutableStateOf(false) }
     var partial by remember(item) { mutableStateOf(false) }
     var privateText by remember { mutableStateOf(false) }
-    var allowMetered by remember { mutableStateOf(false) }
-    fun run(direction: Boolean? = null) {
+    val dataPrompt = rememberDataPrompt()
+    fun run(direction: Boolean? = null, allowMetered: Boolean = false) {
         if (busy) return
-        val network = context.getSystemService(ConnectivityManager::class.java)
-        if (!allowMetered && network?.isActiveNetworkMetered != false) {
-            message = "请连接 Wi-Fi，或允许本次使用流量。"
-            return
-        }
         busy = true
         message = if (direction == null) "正在核对云端版本…" else "正在传输，请保持应用在前台…"
         scope.launch {
             try {
                 val login = withContext(Dispatchers.IO) { CloudLogin.load(context) }
                 if (login == null) {
-                    message = "请先配对或保存本人设备连接，完成后关闭连接窗口回到此处。"
+                    message = "请先连接电脑或服务器。"
                     return@launch
                 }
                 check(login.check.isEmpty()) { "请先在云同步完成设备授权" }
-                val client = SingleMaterialCloud(store, login.origin, login.token, item, allowMetered, login)
+                val network = context.getSystemService(ConnectivityManager::class.java)
+                if (network?.activeNetwork == null) {
+                    message = "未连接网络，请检查网络后重试。"
+                    return@launch
+                }
+                if (direction != null && !allowMetered && network.isActiveNetworkMetered) {
+                    message = "可连接 Wi-Fi 后重试。"
+                    dataPrompt { run(direction, allowMetered = true) }
+                    return@launch
+                }
+                val client = SingleMaterialCloud(store, login.origin, login.token, item, direction == null || allowMetered, login)
                 if (direction == null) {
                     owner = login
                     val remote = withContext(Dispatchers.IO) { client.head() }
@@ -87,7 +93,7 @@ internal fun SingleMaterialSheet(item: MaterialItem, dismiss: () -> Unit) {
         }
     }
     if (pairing) {
-        CloudProjects(null, onChanged = {}, dismiss = { pairing = false })
+        CloudProjects(null, onChanged = {}, dismiss = { pairing = false; run() })
         return
     }
     LaunchedEffect(Unit) { run() }
@@ -130,8 +136,6 @@ internal fun SingleMaterialSheet(item: MaterialItem, dismiss: () -> Unit) {
                     }
                 }
             }
-            SheetOptionRow("本次允许使用计费网络", if (allowMetered) ConcatIcons.Check else ConcatIcons.Settings,
-                accent = allowMetered) { allowMetered = !allowMetered }
         }
     }
 }

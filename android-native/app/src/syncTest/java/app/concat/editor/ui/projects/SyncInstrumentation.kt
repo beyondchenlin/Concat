@@ -13,11 +13,48 @@ import java.io.File
 
 /** The fixture supplies an invitation via run-as, never a production credential. */
 class SyncInstrumentation: Instrumentation() {
+    private var workflow = false
+    private var captionEdits = false
+    private var center = ""
     override fun onCreate(arguments: Bundle?) {
+        center = arguments?.getString("localai").orEmpty()
+        workflow = arguments?.getString("workflow") == "true"
+        captionEdits = arguments?.getString("captionEdits") == "true"
         super.onCreate(arguments)
         start()
     }
     override fun onStart() {
+        if (captionEdits) {
+            try {
+                runBlocking { checkCaptionEdits(targetContext.concat) }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("captionEdits", "PASS") })
+            } catch (e: Throwable) {
+                finish(Activity.RESULT_CANCELED, Bundle().apply { putString("failure", e.stackTraceToString().take(1800)) })
+            }
+            return
+        }
+        if (center.isNotEmpty()) {
+            try {
+                runBlocking { checkLocalAiWorkflow(targetContext.concat, center) { step ->
+                    sendStatus(1, Bundle().apply { putString("progress", step) })
+                } }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("localai", "PASS") })
+            } catch (e: Throwable) {
+                finish(Activity.RESULT_CANCELED, Bundle().apply { putString("failure", e.stackTraceToString().take(1500)) })
+            }
+            return
+        }
+        if (workflow) {
+            try {
+                runBlocking { checkEditorWorkflow(targetContext.concat) { step ->
+                    sendStatus(1, Bundle().apply { putString("passed", step) })
+                } }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("workflow","PASS") })
+            } catch (e: Throwable) {
+                finish(Activity.RESULT_CANCELED, Bundle().apply { putString("failure", e.stackTraceToString().take(1500)) })
+            }
+            return
+        }
         var step="startup"
         try {
             runBlocking {
@@ -49,6 +86,14 @@ class SyncInstrumentation: Instrumentation() {
                 }
                 check(request("").getBoolean("explicitDirection"))
                 CloudLogin(saved.origin,saved.token,certificate=saved.certificate).save(app)
+                step="single-item-previews"
+                for (category in listOf("b", "c", "m", "mo")) {
+                    val entries=request("library:$category").getJSONArray("rows")
+                    check(entries.length()==1)
+                    val item=entries.getJSONObject(0)
+                    val action=cloudKey(item,false).replace("lib:m:", "lib:$category:")
+                    check(request(action).has("confirm"))
+                }
                 step="preview"
                 val key="full:pcbmo:download"
                 val plan=request(key)
@@ -69,7 +114,9 @@ class SyncInstrumentation: Instrumentation() {
                 check(app.inboxRows().count { it.getString("text")=="sync-probe" }==1)
                 step="unicode-upload"
                 val local = JSONObject("""{"c":[{"text":"🎬𠮷","group":"","episode":0}]}""")
-                val send = "full:c:upload"
+                val choices = request("library:c", inventory=local).getJSONArray("rows")
+                val single = (0 until choices.length()).map { choices.getJSONObject(it) }.single { it.getBoolean("canUpload") }
+                val send = cloudKey(single, true)
                 val proof = request(send, inventory=local).getString("confirm")
                 check(!request(send, proof, local).has("error"))
                 check(!request(send, inventory=local).has("confirm"))

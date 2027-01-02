@@ -31,7 +31,7 @@ pub(crate) fn tidy_background(background: &Background) -> Background {
 }
 
 /// A value held to what an item's number may be.
-fn hold(property: KeyProperty, value: f64) -> f64 {
+pub(super) fn hold(property: KeyProperty, value: f64) -> f64 {
     match property {
         KeyProperty::Scale => value.clamp(0.05, 8.0),
         KeyProperty::StretchX | KeyProperty::StretchY => value.clamp(0.1, 10.0),
@@ -91,7 +91,7 @@ fn take_key<T>(keys: &mut Vec<Key<T>>, at: Tick) {
 }
 
 /// The rotation brought into (-180, 180].
-fn wrap(degrees: f64) -> f64 {
+pub(super) fn wrap(degrees: f64) -> f64 {
     let mut d = degrees % 360.0;
     if d <= -180.0 {
         d += 360.0;

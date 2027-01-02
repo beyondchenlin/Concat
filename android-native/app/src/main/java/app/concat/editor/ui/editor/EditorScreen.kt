@@ -133,17 +133,18 @@ private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, 
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters)
 
 /** One tool of the bottom toolbar. */
-private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val replacement: Boolean = false, val onClick: () -> Unit)
+private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val replacement: Boolean = false, val shots: Boolean = false, val onClick: () -> Unit)
 
 // Count whole cells after the back button. Only the initial viewport determines
 // the order; every tool scrolls together, even when a label is wider than a cell.
 internal fun clipToolColumns(availableDp: Float): Int =
     (availableDp / 64f + 0.5f).toInt().coerceAtLeast(2)
 
-internal fun <T> placeReplacement(items: List<T>, replacement: T, columns: Int): List<T> =
+internal fun <T> placeReplacement(items: List<T>, replacement: T, columns: Int, keepPairAt: Int = -1): List<T> =
     items.toMutableList().apply {
         remove(replacement)
-        add((columns - 2).coerceIn(0, size), replacement)
+        val slot = (columns - 2).coerceIn(0, size)
+        add(if (slot > 0 && slot == keepPairAt) slot - 1 else slot, replacement)
     }
 
 /**
@@ -183,13 +184,17 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     )
     val ui by model.ui.collectAsStateWithLifecycle()
     var autoSplit by rememberSaveable(path, session) { mutableStateOf(startTool == "split-video") }
-    if (autoSplit && ui.view != null) {
+    var shotTarget by remember(path, session) { mutableStateOf<Clip?>(null) }
+    val shotClip = shotTarget
+    if ((autoSplit || shotClip != null) && ui.view != null) {
         var task by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
         var committing by remember(task) { mutableStateOf(false) }
         var failure by remember(task) { mutableStateOf<String?>(null) }
         LaunchedEffect(task) {
             try {
-                model.splitOriginal(task) { committing = true }
+                if (shotClip == null) model.splitOriginal(task) { committing = true }
+                else model.splitSelectedShots(shotClip, task) { committing = true }
+                shotTarget = null
                 autoSplit = false
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -200,19 +205,24 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         fun cancelSplit() {
             if (!committing || failure != null) {
                 autoSplit = false
+                shotTarget = null
                 model.cancelVideoSplit(task)
             }
         }
-        AlertDialog(onDismissRequest = ::cancelSplit, title = { Text("视频分割", style = ConcatType.dialogTitle) },
+        AlertDialog(onDismissRequest = ::cancelSplit, title = { Text(if (shotClip == null) "视频分割" else "按镜头分割", style = ConcatType.dialogTitle) },
             text = { Column {
-                Text(failure ?: if (committing) "正在保存镜头…" else "原片已导入，正在识别镜头…")
+                Text(failure ?: when {
+                    committing -> "正在保存镜头…"
+                    shotClip == null -> "原片已导入，正在识别镜头…"
+                    else -> "正在识别所选视频的镜头…首次使用需下载约 31 MB 模型。"
+                })
                 if (failure == null) androidx.compose.material3.LinearProgressIndicator()
             } },
             confirmButton = { if (failure != null) TextButton(onClick = {
                 task = java.util.UUID.randomUUID().toString()
             }) { Text("重试") } },
             dismissButton = { if (!committing || failure != null) TextButton(onClick = ::cancelSplit) {
-                Text(if (failure != null) "继续剪原片" else "取消")
+                Text(if (failure != null) "返回剪辑" else "取消")
             } })
     }
     val haptics = LocalHapticFeedback.current
@@ -404,9 +414,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             model.previewText(null)
         }
     }
-    val captionLane = selected?.takeIf { it.caption }
-        ?.let { clip -> view?.tracks?.firstOrNull { it.id == clip.trackId && it.captions != null } }
-    val captionLinked = captionLane == null || (view!!.timelineId to captionLane.id) !in ui.singleCaptionPosition
+    val captionLane = selected?.let { view?.captionLane(it) }
+    val captionLinked = captionLane != null && ui.captionsLinked(captionLane.id)
     val mainTrackId = view?.let { v -> v.tracks.getOrNull(mainTrackIndex(v))?.id }
 
     // A clip's panels go when the clip does.
@@ -497,6 +506,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                             clip.id, clip.start, content,
                                             style?.optDouble("fontSize", 0.07) ?: 0.07,
                                             style?.optString("color", "#ffffff") ?: "#ffffff",
+                                            original = style,
                                         ))
                                         inlineEdit = null
                                     })
@@ -548,18 +558,19 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
               }
             if (captionLane != null && !imeVisible) {
                 val lane = captionLane
-                val count = view!!.clips.count { it.trackId == lane.id && it.kind == ClipKind.Text }
+                val count = view!!.captionsOn(lane.id).count()
                 Row(
                     Modifier.fillMaxWidth().height(42.dp)
                         .background(ConcatColors.panel)
                         .toggleable(value = captionLinked, enabled = !ui.busy && !assistantOpen, role = Role.Switch,
-                            onValueChange = { model.setCaptionPositionLinked(lane.id, it) })
+                            onValueChange = { model.setCaptionsLinked(lane.id, it) })
                         .padding(horizontal = Spacing.md),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(locale.text("bkcut.mobile.captionPositionLink"), color = ConcatColors.fg, fontSize = 13.sp)
+                        Text(locale.text("bkcut.mobile.captionStyleLink"), color = ConcatColors.fg, fontSize = 13.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (captionLinked) locale.text("bkcut.mobile.captionPositionAll", count.toString())
                             else locale.text("bkcut.mobile.captionPositionSingle"),
                             color = ConcatColors.fgMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -630,7 +641,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.TextNew, Panel.TextEdit -> androidx.compose.runtime.key(textSession) {
                                     val clip = selected?.takeIf { shownPanel == Panel.TextEdit && it.kind == ClipKind.Text }
                                     if (shownPanel == Panel.TextNew || clip != null) {
-                                        TextPanel(clip, ui.position, active = panel != null, editor = model, onClose = close)
+                                        TextPanel(clip, ui.position, active = panel != null, editor = model, onClose = close,
+                                            captionsLinked = captionLinked)
                                     }
                                 }
                                 Panel.Effects -> PackagePanel(Shelf.Effects, catalogue, model, onMore = {
@@ -680,6 +692,19 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     openPoster(clip?.id)
                                     return@open
                                 }
+                                if (tool == Panel.Speech && panel != Panel.Speech) {
+                                    val clip = selected?.takeIf { it.kind == ClipKind.Text }
+                                    val current = speech.ui.value
+                                    if (clip != null && current.running && !current.previewing) {
+                                        android.widget.Toast.makeText(application, "正在生成语音，请完成后再试", android.widget.Toast.LENGTH_SHORT).show()
+                                        return@open
+                                    }
+                                    if (!current.running || current.previewing) {
+                                        speech.stopAudition()
+                                        speech.prepareText(clip, ui.view?.timelineId)
+                                        if (clip != null) model.scrubTo(clip.start)
+                                    }
+                                }
                                 panel = if (panel == tool) null else tool
                                 if (panel == Panel.TextEdit || panel == Panel.TextNew) {
                                     textSession++ // Reopening during the exit animation starts a fresh draft.
@@ -706,6 +731,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             reversing = ui.reversing,
                             view = view,
                             selectMain = { model.selectAtPlayhead(mainTrackId) },
+                            splitShots = { clip ->
+                                panel = null
+                                model.pause()
+                                shotTarget = clip
+                            },
                             detachAudio = {
                                 panel = null
                                 model.detachAudio()
@@ -1101,7 +1131,9 @@ private fun Toolbar(tools: List<Tool>, selectionId: String?, key: String) {
                     val replace = items.firstOrNull { it.replacement }
                     val columns = clipToolColumns(maxWidth.value).coerceAtMost(items.size)
                     val cell = if (replace != null) maxWidth / columns else null
-                    val shown = if (replace != null) placeReplacement(items, replace, columns) else items
+                    // Keep shot detection directly after volume when six buttons fit.
+                    val shown = if (replace != null) placeReplacement(items, replace, columns,
+                        items.indexOfFirst { it.shots }) else items
                     val scroll = androidx.compose.runtime.key(selectionId, columns) { rememberScrollState() }
                     Row(
                         Modifier.fillMaxSize().horizontalScroll(scroll)
@@ -1150,7 +1182,7 @@ private fun Toolbar(tools: List<Tool>, selectionId: String?, key: String) {
                                 else -> tool.label
                             }
                             ToolButton(tool.icon, label, tool.onClick,
-                                modifier = if (cell == null) Modifier else Modifier.width(cell),
+                                modifier = if (cell == null || tool.shots) Modifier else Modifier.width(cell),
                                 active = tool.active, enabled = tool.enabled)
                         }
                     }
@@ -1176,6 +1208,7 @@ private class ToolActions(
     val selectMain: () -> Unit,
     val split: () -> Unit,
     val detachAudio: () -> Unit,
+    val splitShots: (Clip) -> Unit,
     val catalogue: (Shelf, Boolean) -> Unit,
     val model: EditorViewModel,
 )
@@ -1247,11 +1280,14 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
             add(Tool(ConcatIcons.TextMark, stringResource(if (selected.caption) R.string.titleBar_edit else R.string.common_text),
                 active = panel == Panel.TextEdit, onClick = open(Panel.TextEdit)))
             if (!selected.caption) add(Tool(ConcatIcons.Frame, "大字报", active = panel == Panel.Poster, onClick = open(Panel.Poster)))
+            add(Tool(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech),
+                active = panel == Panel.Speech, onClick = open(Panel.Speech)))
         }
         add(Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split))
         if (selected.kind == ClipKind.Video) add(Tool(ConcatIcons.Waveform, "音频分离", onClick = a.detachAudio))
         if (selected.kind != ClipKind.Text) add(Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed)))
         if (sound) add(Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), active = panel == Panel.Volume, onClick = open(Panel.Volume)))
+        if (selected.kind == ClipKind.Video) add(Tool(ConcatIcons.Dopesheet, "按镜头分割", shots = true) { a.splitShots(selected) })
         if (sound) add(Tool(ConcatIcons.Curves, stringResource(R.string.motion_fade), active = panel == Panel.Fade, onClick = open(Panel.Fade)))
         add(Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete))
         add(Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), onClick = m::duplicate))

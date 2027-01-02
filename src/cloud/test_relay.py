@@ -159,6 +159,82 @@ class RelayTests(unittest.TestCase):
         self.call(BASE+"/estimate", {"base":0, "assets":[FILE]}, status=409)
         self.assertEqual(self.call(BASE+"/estimate", {"base":1,"assets":[FILE]})["mediaBytes"], 0)
 
+    def test_upgrade_does_not_preauthorize_an_old_invite(self):
+        code = "x"*22
+        with r.connect(self.root, True) as db:
+            db.execute("DROP TABLE pairing")
+            db.execute("""CREATE TABLE pairing(
+                slot INTEGER PRIMARY KEY CHECK(slot=1), code TEXT UNIQUE NOT NULL,
+                expires INTEGER NOT NULL, label TEXT UNIQUE NOT NULL, candidate TEXT,
+                check_code TEXT, request TEXT)""")
+            db.execute("INSERT INTO pairing(slot,code,expires,label) VALUES(1,?,?,?)",
+                       (r.sha(code.encode()), int(r.time.time())+60, "old"))
+        r.initialize(self.root)
+        r.initialize(self.root)
+        token = "a"*64
+        claim = dict(code=code, digest=r.sha(token.encode()))
+        self.assertEqual(self.call(ROOT+"/pair", claim, token=""), {"pending": True})
+        self.call(token=token, status=401)
+        r.approve_local(self.root, "old", self.call()["pendingDevice"]["check"])
+        self.call(token=token)
+
+    def test_preapproved_code_is_single_use_and_only_grants_issuer_selection(self):
+        invite = r.new_pairing(self.root, "https://sync.example.org", "mine", preauthorized=["copies"])
+        tokens = ["b"*64, "c"*64]
+        def redeem(token):
+            body = dict(code=invite["code"], digest=r.sha(token.encode()))
+            return self.call(ROOT+"/pair", body, token="", status=(200, 410))
+        self.call(ROOT+"/pair", dict(code=invite["code"], digest="a"*64, libraries=["bgm"]), token="", status=400)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(redeem, tokens))
+        self.assertCountEqual(results, [{"pending": False}, {"error": "expired"}])
+        winner = tokens[results.index({"pending": False})]
+        self.assertIsNone(self.call()["pendingDevice"])
+        self.assertTrue(self.call(token=winner)["canCreate"])
+        self.call(token=next(t for t in tokens if t != winner), status=401)
+        self.call(ROOT+"/library/copies", token=winner)
+        self.call(ROOT+"/library/bgm", token=winner, status=403)
+        self.call(ROOT+"/library/materials", token=winner, status=403)
+        r.revoke(self.root, "mine")
+        self.call(token=winner, status=401)
+
+    def test_revoke_covers_unredeemed_and_concurrently_redeemed_grants(self):
+        token = "b"*64
+        def invite():
+            code = r.new_pairing(self.root, "https://sync.example.org", "mine",
+                                 preauthorized=["materials"])["code"]
+            return dict(code=code, digest=r.sha(token.encode()))
+        obj = invite()
+        self.assertFalse(r.revoke(self.root, "another"))
+        self.assertTrue(r.revoke(self.root, "mine"))
+        self.call(ROOT+"/pair", obj, token="", status=410)
+        obj = invite()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            claim = pool.submit(self.call, ROOT+"/pair", obj, "", (200, 410))
+            self.assertTrue(pool.submit(r.revoke, self.root, "mine").result())
+            claim.result()
+        self.call(ROOT+"/pair", obj, token="", status=410)
+        self.call(token=token, status=401)
+        with r.connect(self.root) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM library_grant").fetchall())
+
+    def test_reissued_and_expired_preapproval_cannot_leak_grants(self):
+        def issue(grants):
+            return r.new_pairing(self.root, "https://sync.example.org", "mine", preauthorized=grants)["code"]
+        token = "b"*64
+        def claim(code, status):
+            return self.call(ROOT+"/pair", dict(code=code, digest=r.sha(token.encode())), token="", status=status)
+        first = issue(["materials"])
+        second = issue(["bgm"])
+        claim(first, 410)
+        with r.connect(self.root, True) as db:
+            db.execute("UPDATE pairing SET expires=0")
+        claim(second, 410)
+        self.assertEqual(claim(issue([]), 200), {"pending": False})
+        self.call(token=token)
+        for kind in ("copies", "materials", "bgm"):
+            self.call(ROOT+"/library/"+kind, token=token, status=403)
+
     def test_pairing_is_one_use_approved_and_project_only(self):
         payload = r.new_pairing(self.root, "https://sync.example.org", "second")
         candidate = "d"*64

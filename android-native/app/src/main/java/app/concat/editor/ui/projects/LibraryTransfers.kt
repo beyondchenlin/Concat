@@ -42,24 +42,34 @@ internal fun CopyBook.importCloudCopy(item: JSONObject): CopyBook {
 }
 
 @Composable
-internal fun LibraryTransfers(copies: ProjectCopies?, dismiss: () -> Unit) {
+internal fun LibraryTransfers(
+    copies: ProjectCopies?, trackId: String? = null, writing: Boolean = false,
+    singleText: String? = null, dismiss: () -> Unit,
+) {
+    val music = copies == null && !writing
     val app = LocalContext.current.concat
     val scope = rememberCoroutineScope()
     var login by remember { mutableStateOf<CloudLogin?>(null) }
     var message by remember { mutableStateOf("正在读取已保存的连接…") }
-    var metered by remember { mutableStateOf(false) }
+    val dataPrompt = rememberDataPrompt()
     var busy by remember { mutableStateOf(false) }
     var upload by remember { mutableStateOf(true) }
     var remote by remember { mutableStateOf(emptyList<JSONObject>()) }
-    var selected by remember { mutableStateOf(emptySet<Int>()) }
     var review by remember { mutableStateOf(false) }
     // Freeze the list shown at entry. Never use row indices against a changing live list.
-    val drafts = remember { copies?.book?.value?.privateDrafts().orEmpty() }
+    val drafts = remember {
+        singleText?.let { listOf(CopyEntry("单条文案", it)) } ?: copies?.book?.value?.privateDrafts().orEmpty()
+    }
     var inbox by remember { mutableStateOf<List<JSONObject>?>(null) }
-    val tracks = remember { if (copies == null) app.bgmLibrary.tracks.value else emptyList() }
+    val tracks = remember {
+        if (music) app.bgmLibrary.tracks.value.filter { trackId == null || trackId == it.id } else emptyList()
+    }
     val localLabels = remember {
-        if (copies != null) drafts.map { it.group + " " + it.text.take(64) }
+        if (!music) drafts.map { it.group + " " + it.text.take(64) }
         else tracks.map { it.name + " · " + File(it.path).length() / 1024 + " kB" }
+    }
+    var selected by remember {
+        mutableStateOf<Set<Int>>(if ((singleText != null || trackId != null) && localLabels.size == 1) setOf(0) else emptySet())
     }
     val labels = if (upload) localLabels else remote.map {
         it.optString("group") + " " + it.optString("name") + " · " + it.optLong("size") + " B"
@@ -69,10 +79,19 @@ internal fun LibraryTransfers(copies: ProjectCopies?, dismiss: () -> Unit) {
             ?.takeIf { it.check.isEmpty() }
         message = if (login == null) "请先在首页「云同步」完成配对或验证并保存连接。" else ""
     }
-    fun runTransfer(listOnly: Boolean) {
+    fun runTransfer(listOnly: Boolean, metered: Boolean = false) {
         val identity = login ?: return
         if (busy) return
-        val cloud = LibraryCloud(app, identity, copies == null, metered)
+        val network = app.getSystemService(android.net.ConnectivityManager::class.java)
+        if (network?.activeNetwork == null) {
+            message = "未连接网络，请检查网络后重试。"
+            return
+        }
+        if (!listOnly && !metered && network.isActiveNetworkMetered) {
+            dataPrompt { runTransfer(listOnly, metered = true) }
+            return
+        }
+        val cloud = LibraryCloud(app, identity, music, listOnly || metered)
         val chosen = selected.sorted()
         busy = true
         message = "正在连接…"
@@ -96,9 +115,9 @@ internal fun LibraryTransfers(copies: ProjectCopies?, dismiss: () -> Unit) {
                             check(current?.origin == identity.origin && current.token == identity.token) {
                                 "连接已更换，请重新核对"
                             }
-                            if (upload && copies != null) {
+                            if (upload && !music) {
                                 val draft = drafts[i]
-                                check(draft in copies.book.value.rows) { "文案已变化，请重新选择" }
+                                check(copies == null || draft in copies.book.value.rows) { "文案已变化，请重新选择" }
                                 cloud.saveCopy(JSONObject().put("text", draft.text)
                                     .put("group", draft.group).put("episode", draft.episode))
                             } else if (upload) {
@@ -107,7 +126,20 @@ internal fun LibraryTransfers(copies: ProjectCopies?, dismiss: () -> Unit) {
                             } else {
                                 val id = remote[i].getString("id")
                                 val item = cloud.read(id)
-                                if (copies != null) {
+                                if (writing) {
+                                    val text = item.getString("text")
+                                    require(text.isNotBlank() && text.length <= 2000) { "文案为空或超过 2000 字" }
+                                    withContext(Dispatchers.Main.immediate) {
+                                        val packs = app.copyLibrary.packs.value
+                                        if (packs.any { text in it.lines }) true else {
+                                            check(packs.size < 40) { "文案包已满，请先整理" }
+                                            val name = generateSequence(1) { it + 1 }.map { "同步文案 $it" }
+                                                .first { name -> packs.none { it.name == name } }
+                                            app.copyLibrary.savePack(name, listOf(text))
+                                            false
+                                        }
+                                    }
+                                } else if (copies != null) {
                                     var same = false
                                     check(copies.change { old ->
                                         old.importCloudCopy(item).also { same = it == old }
@@ -143,6 +175,9 @@ internal fun LibraryTransfers(copies: ProjectCopies?, dismiss: () -> Unit) {
             } finally { busy = false }
         }
     }
+    LaunchedEffect(login) {
+        if (writing && singleText == null && login != null) runTransfer(true)
+    }
     if(inbox != null && copies != null) {
         AlertDialog(onDismissRequest={ if(!busy) inbox=null },title={ Text("待导入 · 当前工程", style = ConcatType.dialogTitle) },
             text={
@@ -170,7 +205,7 @@ internal fun LibraryTransfers(copies: ProjectCopies?, dismiss: () -> Unit) {
         return
     }
     AlertDialog(onDismissRequest = { if (!busy) dismiss() },
-        title = { Text(if (copies == null) "常用 BGM · 云同步" else "工程文案 · 云同步", style = ConcatType.dialogTitle) },
+        title = { Text(if (music) "常用 BGM · 云同步" else if (writing) "素材文案 · 云同步" else "工程文案 · 云同步", style = ConcatType.dialogTitle) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 item {
@@ -188,18 +223,15 @@ internal fun LibraryTransfers(copies: ProjectCopies?, dismiss: () -> Unit) {
                         }) { Text("待导入") }
                         if (!review && login != null) {
                             Row {
-                                TextButton(onClick = { upload = true; selected = emptySet(); message = "" }, enabled = !busy) { Text("本机上传") }
+                                if (!writing || singleText != null) TextButton(onClick = { upload = true; selected = emptySet(); message = "" }, enabled = !busy) { Text("本机上传") }
                                 TextButton(onClick = { runTransfer(true) }, enabled = !busy) { Text("浏览远端") }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(metered, { metered = it }, enabled = !busy)
-                                Text("本次允许计费网络")
                             }
                         }
                         if (message.isNotEmpty()) Text(message)
                         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (login != null) {
                             Text((if (upload) "本机 → 服务器" else "服务器 → 本机") + " · 新增副本，不覆盖旧稿")
+                            if (writing) Text("仅传正文。下载到素材文案包，同文跳过。", style = MaterialTheme.typography.bodySmall)
                             if (copies != null) Text("仅正文、分组和集数。下载到当前工程，不更改字幕。",style = MaterialTheme.typography.bodySmall)
                             if (!review && labels.isNotEmpty()) TextButton(enabled = !busy, onClick = {
                                 selected = if (selected.size == labels.size) emptySet() else labels.indices.toSet()
